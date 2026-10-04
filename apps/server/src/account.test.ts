@@ -78,6 +78,7 @@ test("one day short of 18 is under 18: the account is closed and its data delete
     reason: "",
     sentAt: Date.now(),
     roomId: "r",
+    channel: "room",
   });
   const r = await declare("kid", dobFor(18, 1), "existing-account");
   assert.deepEqual(r.body, { status: "under-age" });

@@ -22,7 +22,7 @@ import type { LegendState, TerraConnection } from "@/lib/terra";
 import { LegendAvatar, type AvatarTint } from "../avatar/LegendAvatar";
 import { monsterLayout, type AnimationName, type LegendLayout, type OneShotName } from "../avatar/legendParts";
 import { NamePlate } from "../three/NamePlate";
-import { TAG_Y } from "../play/HubPeople";
+import { TAG_Y, selectable } from "../play/HubPeople";
 
 // Everything that moves in a Terra fight, drawn from the room's live state
 // (positions arrive ~20 times a second and are smoothed here). Hit feedback
@@ -227,7 +227,7 @@ function Crystal({ look, dead, flashAt }: { look: MonsterLook; dead: boolean; fl
 
 /* ---------- Other Legends in the run (Phase 4 parties) ---------- */
 
-export function PartyLegends({ conn, fx }: { conn: TerraConnection; fx: FxRegistry }) {
+export function PartyLegends({ conn, fx, onSelect }: { conn: TerraConnection; fx: FxRegistry; onSelect?: (name: string) => void }) {
   const ids = useLiveKeys(() => conn.state?.legends);
   const mine = conn.welcome?.playerId;
   return (
@@ -235,13 +235,13 @@ export function PartyLegends({ conn, fx }: { conn: TerraConnection; fx: FxRegist
       {ids
         .filter((id) => id !== mine)
         .map((id) => (
-          <PartyLegend key={id} id={id} conn={conn} fx={fx} />
+          <PartyLegend key={id} id={id} conn={conn} fx={fx} onSelect={onSelect} />
         ))}
     </>
   );
 }
 
-function PartyLegend({ id, conn, fx }: { id: string; conn: TerraConnection; fx: FxRegistry }) {
+function PartyLegend({ id, conn, fx, onSelect }: { id: string; conn: TerraConnection; fx: FxRegistry; onSelect?: (name: string) => void }) {
   const first = conn.state?.legends.get(id) as LegendState | undefined;
   const recipe = useMemo(() => (first ? parseAppearance(safeJson(first.appearance)) : null), [first]);
   const group = useRef<THREE.Group>(null);
@@ -262,6 +262,8 @@ function PartyLegend({ id, conn, fx }: { id: string; conn: TerraConnection; fx: 
     const l = conn.state?.legends.get(id);
     const g = group.current;
     if (!l || !g) return;
+    // Dropped out (party runs keep their place for a while): hidden until they're back.
+    g.visible = !l.away;
     const dt = Math.min(rawDt, 0.1);
     const k = 1 - Math.exp(-dt * 12);
     if ((l.x - g.position.x) ** 2 + (l.z - g.position.z) ** 2 > 25) g.position.set(l.x, 0, l.z);
@@ -285,15 +287,18 @@ function PartyLegend({ id, conn, fx }: { id: string; conn: TerraConnection; fx: 
   return (
     <group ref={group} position={[first.x, 0, first.z]}>
       <LegendAvatar recipe={recipe} classId={first.classId} animation={anim} liftRef={lift} oneShot={oneShot} flashAt={handle.flashAt} />
-      <NamePlate
-        title={first.name}
-        subtitle={`Human · ${CLASSES[first.classId].name}`}
-        position={[0, TAG_Y, 0]}
-        height={0.45}
-        near={[1.2, 2.5]}
-        far={[22, 30]}
-        color="#EDE6D6"
-      />
+      {/* Only the name tag opens their card: clicking a body in a fight is an attack. */}
+      <group {...selectable(first.name, onSelect)}>
+        <NamePlate
+          title={first.name}
+          subtitle={`Human · ${CLASSES[first.classId].name}`}
+          position={[0, TAG_Y, 0]}
+          height={0.45}
+          near={[1.2, 2.5]}
+          far={[22, 30]}
+          color="#EDE6D6"
+        />
+      </group>
     </group>
   );
 }

@@ -1,0 +1,219 @@
+// Chat and social plumbing shared by the game rooms (Aetheria and Terra runs):
+//  - RoomChat: lines said aloud in one room, filtered and rate-limited, never
+//    shown between Legends who blocked each other, and reportable;
+//  - registerSocialHandlers: whispers, party chat, invites, party changes and
+//    blocks, forwarded to the social hub whichever room the player is in.
+
+import type { Client, Room } from "@colyseus/core";
+import {
+  SOCIAL_MESSAGES,
+  type ChatLine,
+  type ChatResponse,
+  type InviteReplyRequest,
+  type NameRequest,
+  type PartyChatRequest,
+  type ReportResponse,
+  type SocialResponse,
+  type WhisperRequest,
+} from "@eternal-nexus/shared";
+import { filterChat } from "../chat/filter";
+import { CHAT_LIMITS, RateLimiter } from "../chat/limits";
+import { getServices } from "../services";
+import { socialHub } from "./hub";
+
+/** A chat line plus what only the server knows about it (for reports). */
+interface LoggedLine extends ChatLine {
+  senderUid?: string;
+  original?: string;
+}
+
+interface Speaker {
+  uid: string;
+  name: string;
+  chat: RateLimiter;
+  reports: RateLimiter;
+  lastText: string;
+  lastAt: number;
+  reported: Set<string>;
+}
+
+const KEEP = 200;
+
+export class RoomChat {
+  private log: LoggedLine[] = [];
+  private seq = 0;
+  private speakers = new Map<string, Speaker>();
+
+  constructor(
+    private room: Room,
+    /** The chat line type clients listen for. */
+    private lineType = "chatLine",
+  ) {}
+
+  join(sessionId: string, uid: string, name: string) {
+    this.speakers.set(sessionId, {
+      uid,
+      name,
+      chat: new RateLimiter(CHAT_LIMITS.burst, CHAT_LIMITS.windowMs),
+      reports: new RateLimiter(CHAT_LIMITS.reportsPerWindow, CHAT_LIMITS.reportWindowMs),
+      lastText: "",
+      lastAt: 0,
+      reported: new Set(),
+    });
+  }
+
+  leave(sessionId: string) {
+    this.speakers.delete(sessionId);
+  }
+
+  say(client: Client, raw: unknown): ChatResponse {
+    const s = this.speakers.get(client.sessionId);
+    if (!s) return { ok: false, error: "Not connected." };
+    const now = Date.now();
+    if (now - s.lastAt < CHAT_LIMITS.minGapMs || !s.chat.allow(now))
+      return { ok: false, error: "You're sending messages too fast. Wait a moment." };
+    const result = filterChat(raw);
+    if (!result.ok) return result;
+    if (result.text === s.lastText && now - s.lastAt < CHAT_LIMITS.repeatWindowMs) return { ok: false, error: "You just said that." };
+    s.lastText = result.text;
+    s.lastAt = now;
+    this.post({
+      kind: "say",
+      channel: "room",
+      sessionId: client.sessionId,
+      name: s.name,
+      text: result.text,
+      senderUid: s.uid,
+      original: String(raw),
+    });
+    return { ok: true };
+  }
+
+  system(text: string) {
+    this.post({ kind: "system", channel: "room", text });
+  }
+
+  /** The last few lines, as this player may see them (for the welcome message). */
+  recent(uid: string, count: number): ChatLine[] {
+    const hub = socialHub();
+    return this.log
+      .filter((l) => !l.senderUid || !hub.blockedEither(l.senderUid, uid))
+      .slice(-count)
+      .map(toPublic);
+  }
+
+  private post(line: Omit<LoggedLine, "id" | "at">) {
+    const full: LoggedLine = { ...line, id: `${this.room.roomId}-${++this.seq}`, at: Date.now() };
+    this.log.push(full);
+    if (this.log.length > KEEP) this.log.splice(0, this.log.length - KEEP);
+    const pub = toPublic(full);
+    const hub = socialHub();
+    // Never between Legends who blocked each other (either way).
+    for (const c of this.room.clients) {
+      const viewer = this.speakers.get(c.sessionId);
+      if (full.senderUid && viewer && viewer.uid !== full.senderUid && hub.blockedEither(full.senderUid, viewer.uid)) continue;
+      c.send(this.lineType, pub);
+    }
+  }
+
+  /** Reports a line said in this room, or a whisper/party line this player received. */
+  async report(client: Client, messageId: unknown, reason: unknown): Promise<ReportResponse> {
+    const s = this.speakers.get(client.sessionId);
+    if (!s) return { ok: false, error: "Not connected." };
+    const roomLine = typeof messageId === "string" ? this.log.find((l) => l.id === messageId) : undefined;
+    const privateLine = roomLine ? undefined : socialHub().privateLineFor(s.uid, messageId);
+    const line = roomLine ?? privateLine;
+    if (!line || line.kind !== "say" || !line.senderUid) return { ok: false, error: "That message can't be reported any more." };
+    if (line.senderUid === s.uid) return { ok: false, error: "You can't report your own message." };
+    if (s.reported.has(line.id)) return { ok: true };
+    if (!s.reports.allow(Date.now())) return { ok: false, error: "You've sent a lot of reports. Try again in a few minutes." };
+    s.reported.add(line.id);
+    try {
+      await getServices().store.saveReport({
+        messageId: line.id,
+        text: line.text,
+        original: line.original ?? line.text,
+        senderUid: line.senderUid,
+        senderName: line.name ?? "",
+        reporterUid: s.uid,
+        reporterName: s.name,
+        reason: typeof reason === "string" ? reason.slice(0, 200) : "",
+        sentAt: line.at,
+        roomId: privateLine ? `private:${privateLine.channel}` : this.room.roomId,
+        channel: line.channel ?? "room",
+      });
+    } catch (e) {
+      s.reported.delete(line.id);
+      console.error("report failed", e);
+      return { ok: false, error: "The report couldn't be saved. Try again." };
+    }
+    return { ok: true };
+  }
+}
+
+/** What players see of a chat line: never the sender's account id or unfiltered text. */
+export function toPublic({ id, kind, channel, sessionId, name, to, text, at }: LoggedLine): ChatLine {
+  return {
+    id,
+    kind,
+    ...(channel ? { channel } : {}),
+    ...(sessionId ? { sessionId } : {}),
+    ...(name ? { name } : {}),
+    ...(to ? { to } : {}),
+    text,
+    at,
+  };
+}
+
+/** Whispers, party chat, invites, party changes and blocks, for any game room. */
+export function registerSocialHandlers(room: Room, uidOf: (client: Client) => string | undefined) {
+  const hub = socialHub();
+  const guard =
+    <T>(run: (uid: string, m: T) => SocialResponse | Promise<SocialResponse>) =>
+    async (client: Client, m: T): Promise<SocialResponse> => {
+      const uid = uidOf(client);
+      if (!uid) return { ok: false, error: "Not connected." };
+      try {
+        return await run(uid, (m ?? {}) as T);
+      } catch (e) {
+        console.error("social request failed", e);
+        return { ok: false, error: "The server couldn't do that. Try again." };
+      }
+    };
+  room.onMessage(
+    SOCIAL_MESSAGES.whisper,
+    guard<WhisperRequest>((uid, m) => hub.whisper(uid, m.to, m.text)),
+  );
+  room.onMessage(
+    SOCIAL_MESSAGES.partyChat,
+    guard<PartyChatRequest>((uid, m) => hub.partyChat(uid, m.text)),
+  );
+  room.onMessage(
+    SOCIAL_MESSAGES.invite,
+    guard<NameRequest>((uid, m) => hub.invite(uid, m.name)),
+  );
+  room.onMessage(
+    SOCIAL_MESSAGES.inviteReply,
+    guard<InviteReplyRequest>((uid, m) => hub.reply(uid, m.id, m.accept === true)),
+  );
+  room.onMessage(
+    SOCIAL_MESSAGES.leave,
+    guard<object>((uid) => hub.leave(uid)),
+  );
+  room.onMessage(
+    SOCIAL_MESSAGES.kick,
+    guard<NameRequest>((uid, m) => hub.kick(uid, m.name)),
+  );
+  room.onMessage(
+    SOCIAL_MESSAGES.promote,
+    guard<NameRequest>((uid, m) => hub.promote(uid, m.name)),
+  );
+  room.onMessage(
+    SOCIAL_MESSAGES.block,
+    guard<NameRequest>((uid, m) => hub.block(uid, m.name)),
+  );
+  room.onMessage(
+    SOCIAL_MESSAGES.unblock,
+    guard<NameRequest>((uid, m) => hub.unblock(uid, m.name)),
+  );
+}

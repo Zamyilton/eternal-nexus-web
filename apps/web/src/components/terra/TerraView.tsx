@@ -9,6 +9,9 @@ import { useAuth } from "../play/AuthProvider";
 import { createControls, isTouchPrimary } from "../play/controls";
 import { No3DNotice } from "../play/No3DNotice";
 import { FirebaseMissing, PlayLoading } from "../play/PlayStatus";
+import { SettingsPanel, WalkHint } from "../play/SettingsPanel";
+import { ChatPanel, loadMuted, saveMuted } from "../play/ChatPanel";
+import { PartyPanel, PlayerCard, SocialToasts, useSocial, type CardTarget } from "../play/Social";
 import { TouchControls } from "../play/TouchControls";
 import { Scene3D } from "../three/Scene3D";
 import { createCombatInput } from "./combatInput";
@@ -58,6 +61,13 @@ export function TerraView() {
   const [welcomeReady, setWelcomeReady] = useState(false);
   const [is2d, setIs2d] = useState(false);
   const [showNo3d, setShowNo3d] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [card, setCard] = useState<CardTarget | null>(null);
+  const [draft, setDraft] = useState<{ text: string; key: number } | null>(null);
+  const [muted, setMuted] = useState<Set<string>>(() => new Set());
+  const [seenChat, setSeenChat] = useState(0);
+  const ownName = state.status === "signedIn" && state.legend && state.legend !== "loading" ? state.legend.name : "";
   const [, setTick] = useState(0);
   const controls = useRef(createControls()).current;
   const input = useRef(createCombatInput()).current;
@@ -70,6 +80,7 @@ export function TerraView() {
 
   useEffect(() => {
     setTouch(isTouchPrimary());
+    setMuted(loadMuted());
     const onPointer = (e: PointerEvent) => {
       if (e.pointerType === "touch") setTouch(true);
     };
@@ -77,24 +88,49 @@ export function TerraView() {
     return () => window.removeEventListener("pointerdown", onPointer);
   }, []);
 
-  // Open the run once signed in. The floor comes from the Portal Gate (?start=1 or 10).
+  // Open the run once signed in. The floor comes from the Portal Gate (?start=1 or a checkpoint);
+  // a party run's room comes from the leader's travel order (?run=…), which also rejoins it after a reload.
   useEffect(() => {
     if (!user) return;
-    // Floor 1 or a checkpoint (every tenth floor); the server checks it's one this Legend has reached.
-    const asked = Number(new URLSearchParams(window.location.search).get("start"));
+    const q = new URLSearchParams(window.location.search);
+    // Floor 1 or a checkpoint (every tenth floor); the server checks it's one this Legend (or party) has reached.
+    const asked = Number(q.get("start"));
     const start = Number.isInteger(asked) && asked >= 10 && asked <= BUILT_FLOORS && asked % 10 === 0 ? asked : 1;
-    const c = new TerraConnection(user, start);
+    const run = q.get("run");
+    const c = new TerraConnection(user, start, run && /^[\w-]{1,64}$/.test(run) ? run : null, () => ownName);
     setConn(c);
     const off = c.subscribe(() => setStatus(c.status));
-    void c.connect();
+    // Next tick: a mount that is undone at once (React's dev double-mount) never opens a connection,
+    // which in a party run would count as leaving it.
+    const t = setTimeout(() => void c.connect(), 0);
     // E2E tests only (never set on Vercel): the run, for the test to read.
     if (process.env.NEXT_PUBLIC_E2E === "1") (window as unknown as { __terra?: TerraConnection }).__terra = c;
     return () => {
+      clearTimeout(t);
       off();
       c.close();
       setConn(null);
     };
-  }, [user]);
+  }, [user, ownName]);
+
+  const social = conn?.social ?? null;
+  const chatVersion = useSocial(social);
+  useEffect(() => {
+    if (chatOpen) setSeenChat(chatVersion);
+  }, [chatOpen, chatVersion]);
+  const latestLine = social?.lines.at(-1);
+  const chatUnread = !chatOpen && chatVersion > seenChat && latestLine?.kind === "say" && latestLine.name !== ownName;
+  const toggleMute = useCallback((name: string) => {
+    setMuted((prev) => {
+      const next = new Set(prev);
+      const key = name.toLowerCase();
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      saveMuted(next);
+      return next;
+    });
+  }, []);
+  const whisperTo = useCallback((name: string) => setDraft((d) => ({ text: `/w ${name} `, key: (d?.key ?? 0) + 1 })), []);
 
   // The HUD reads the live state ten times a second.
   useEffect(() => {
@@ -233,7 +269,14 @@ export function TerraView() {
         return;
       }
       if (e.code === "KeyJ" || e.code === "KeyF") input.attackHeld = true;
-      if (e.code === "Escape") setConfirmAbandon(false);
+      if ((e.key === "Enter" || e.key === "/") && !e.repeat && t?.tagName !== "BUTTON" && t?.tagName !== "A") {
+        e.preventDefault();
+        setChatOpen(true);
+      }
+      if (e.code === "Escape") {
+        setConfirmAbandon(false);
+        setCard(null);
+      }
     };
     const up = (e: KeyboardEvent) => {
       if (e.code === "KeyJ" || e.code === "KeyF") input.attackHeld = false;
@@ -270,6 +313,24 @@ export function TerraView() {
     router.push("/play/aetheria?arrive=portal");
   };
 
+  // A fallen party member watches until the floor is cleared; then the server sends them home.
+  const leaveRef = useRef(leave);
+  leaveRef.current = leave;
+  useEffect(() => {
+    if (!conn) return;
+    conn.onSentHome = (m) => {
+      setToast(
+        m.reason === "party-fell"
+          ? "Your whole party has fallen. You wake in Aetheria."
+          : "The floor is cleared. You return to Aetheria to recover.",
+      );
+      setTimeout(() => void leaveRef.current(), 1500);
+    };
+    return () => {
+      conn.onSentHome = null;
+    };
+  }, [conn]);
+
   if (state.status === "unconfigured") return <FirebaseMissing />;
   if (state.status !== "signedIn" || !state.legend || state.legend === "loading")
     return <PlayLoading label="Stepping through the Portal Gate…" />;
@@ -288,7 +349,16 @@ export function TerraView() {
           <div className="kicker">PLANET TERRA</div>
           <h2>The gate closes</h2>
           <p>{text}</p>
-          <button type="button" className="btn btn-gold" onClick={() => router.push("/play/aetheria?arrive=portal")}>
+          {status.kind === "ended" && status.rejoin && (
+            <button type="button" className="btn btn-gold" onClick={() => window.location.reload()}>
+              Rejoin the run
+            </button>
+          )}{" "}
+          <button
+            type="button"
+            className={`btn${status.kind === "ended" && status.rejoin ? "" : " btn-gold"}`}
+            onClick={() => router.push("/play/aetheria?arrive=portal")}
+          >
             Back to Aetheria
           </button>
         </div>
@@ -302,6 +372,9 @@ export function TerraView() {
   const sealed = phase === "sealed";
   const nextCheckpoint = Math.ceil((floor + 1) / 10) * 10;
   const attackLabel = BASIC_ATTACKS[legend.classId].name;
+  // Fallen in a party run with others still standing: watch them until the floor is cleared.
+  const inParty = Boolean(conn?.welcome?.party);
+  const spectating = Boolean(fell && snap && snap.othersStanding.length > 0 && phase === "fight");
 
   return (
     <div
@@ -341,6 +414,7 @@ export function TerraView() {
             onLoaded={onLoaded}
             onSkillError={onSkillError}
             onHurt={onHurt}
+            onSelectLegend={(name) => setCard({ name })}
           />
         </Scene3D>
       )}
@@ -362,7 +436,21 @@ export function TerraView() {
         </div>
       )}
 
-      {touch && !fell && <TouchControls controls={controls} talkLabel={null} onTalk={() => {}} combat />}
+      {touch && !fell && (
+        <TouchControls
+          controls={controls}
+          talkLabel={null}
+          onTalk={() => {}}
+          onChat={() => setChatOpen((o) => !o)}
+          chatUnread={Boolean(chatUnread)}
+          combat
+        />
+      )}
+      {touch && fell && (
+        <button type="button" className="btn btn-small terra-chat-btn" onClick={() => setChatOpen((o) => !o)}>
+          Chat
+        </button>
+      )}
       {!fell && (
         <ActionBar
           slots={slots}
@@ -376,14 +464,43 @@ export function TerraView() {
           }}
         />
       )}
-      {!touch && !fell && !(sealed && snap?.atDoor) && (
-        <div className="walk-hint terra-hint">
-          <kbd>WASD</kbd> move · <kbd>Shift</kbd> sprint · <kbd>Space</kbd> jump · <kbd>Click</kbd>/<kbd>J</kbd> attack · <kbd>1</kbd>–
-          <kbd>4</kbd> skills &amp; potions · right-drag to look
+      {!touch && !fell && !(sealed && snap?.atDoor) && !settingsOpen && !chatOpen && <WalkHint combat />}
+
+      {phase === "fight" && (snap?.gathering ?? 0) > 0 && (
+        <div className="terra-gathering" role="status">
+          Waiting for {snap!.gathering} more party member{snap!.gathering === 1 ? "" : "s"} to come through the gate…
         </div>
       )}
 
+      <ChatPanel
+        social={social}
+        controls={controls}
+        open={chatOpen}
+        onOpenChange={setChatOpen}
+        muted={muted}
+        ownName={legend.name}
+        onSelectName={(name, line) => setCard({ name, line })}
+        draft={draft}
+        roomLabel="this run"
+      />
+      <PartyPanel social={social} ownName={legend.name} onSelect={(name) => setCard({ name })} compact={touch} />
+      <SocialToasts social={social} />
+      {card && (
+        <PlayerCard
+          social={social}
+          target={card}
+          ownName={legend.name}
+          muted={muted}
+          onToggleMute={toggleMute}
+          onWhisper={whisperTo}
+          onClose={() => setCard(null)}
+        />
+      )}
+
       <nav className="hud-actions">
+        <button type="button" className="btn btn-small" onClick={() => setSettingsOpen((o) => !o)} aria-expanded={settingsOpen}>
+          Settings
+        </button>
         {!canLeave && !fell && (
           <button type="button" className="btn btn-small" onClick={() => setConfirmAbandon(true)}>
             Abandon run
@@ -436,13 +553,39 @@ export function TerraView() {
               </p>
             </>
           )}
+          {!sealed && snap && !snap.leading && snap.leaderName && (
+            <p className="muted small">
+              {snap.leaderName} leads the party down: the way opens when they walk through the door. You can still bank and return now.
+            </p>
+          )}
           <button type="button" className="btn btn-gold btn-small" disabled={leaving} onClick={leave}>
             {leaving ? "Banking…" : "Return to Aetheria"}
           </button>
         </div>
       )}
 
-      {fell && (
+      {settingsOpen && <SettingsPanel combat onClose={() => setSettingsOpen(false)} />}
+
+      {fell && spectating && (
+        <div className="terra-panel terra-fell is-spectating" role="status" aria-label="You fell">
+          <div className="kicker">FLOOR {fell.floor} · YOU FELL</div>
+          <p>
+            Struck down by {fell.by}.{" "}
+            {fell.lost > 0 ? (
+              <>
+                Your <strong>{fell.lost.toLocaleString()} unbanked Nexium</strong> is lost.
+              </>
+            ) : (
+              "You carried nothing unbanked."
+            )}{" "}
+            Watching <strong>{snap!.othersStanding[0]}</strong>: you return to Aetheria when the floor is cleared.
+          </p>
+          <button type="button" className="btn btn-small" disabled={leaving} onClick={leave}>
+            {leaving ? "Returning…" : "Return now"}
+          </button>
+        </div>
+      )}
+      {fell && !spectating && (
         <div className="terra-panel terra-fell" role="alertdialog" aria-label="You fell">
           <div className="kicker">FLOOR {fell.floor}</div>
           <h2>You fell</h2>
@@ -469,6 +612,7 @@ export function TerraView() {
           <p>
             You can only bank from a cleared floor. Leaving now forfeits the{" "}
             <strong>{(snap?.uncollected ?? 0).toLocaleString()} Nexium</strong> you haven&apos;t banked.
+            {inParty && " Your party carries on without you."}
           </p>
           <div className="terra-confirm-buttons">
             <button type="button" className="btn btn-small" onClick={() => setConfirmAbandon(false)}>

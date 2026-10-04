@@ -1,0 +1,133 @@
+"use client";
+
+// Player settings kept in this browser: how the camera is controlled and how
+// fast it turns. Read every frame by the camera (plain mutable object, no
+// React re-renders); the Settings panel changes it through setSettings().
+
+import { useSyncExternalStore } from "react";
+
+/**
+ * mouse:    the wheel zooms.
+ * trackpad: two-finger swipe turns and tilts the camera, pinch zooms.
+ * auto:     guess from the wheel events themselves (a trackpad sends small,
+ *           smooth and sideways scrolls; a mouse wheel sends big vertical steps).
+ */
+export type ControlMode = "auto" | "mouse" | "trackpad";
+
+export interface PlaySettings {
+  controlMode: ControlMode;
+  /** Camera turn speed multiplier (drag, arrow keys, trackpad swipe). */
+  sensitivity: number;
+  /** Up and down swapped for tilting the camera. */
+  invertY: boolean;
+}
+
+export const SENSITIVITY_RANGE = { min: 0.25, max: 3, step: 0.05 } as const;
+
+const KEY = "en.settings";
+const DEFAULTS: PlaySettings = { controlMode: "auto", sensitivity: 1, invertY: false };
+
+function load(): PlaySettings {
+  try {
+    const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(KEY);
+    const v = raw ? (JSON.parse(raw) as Partial<PlaySettings>) : {};
+    const mode = v.controlMode === "mouse" || v.controlMode === "trackpad" ? v.controlMode : "auto";
+    const s = typeof v.sensitivity === "number" && Number.isFinite(v.sensitivity) ? v.sensitivity : DEFAULTS.sensitivity;
+    return {
+      controlMode: mode,
+      sensitivity: Math.min(SENSITIVITY_RANGE.max, Math.max(SENSITIVITY_RANGE.min, s)),
+      invertY: v.invertY === true,
+    };
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+
+/** The current settings (loaded once, on first use in the browser). */
+export const settings: PlaySettings = { ...DEFAULTS };
+let loaded = false;
+const listeners = new Set<() => void>();
+let snapshot: PlaySettings = { ...DEFAULTS };
+
+function ensureLoaded() {
+  if (loaded || typeof window === "undefined") return;
+  loaded = true;
+  Object.assign(settings, load());
+  snapshot = { ...settings };
+}
+
+export function getSettings(): PlaySettings {
+  ensureLoaded();
+  return settings;
+}
+
+export function setSettings(change: Partial<PlaySettings>) {
+  ensureLoaded();
+  Object.assign(settings, change);
+  snapshot = { ...settings };
+  try {
+    localStorage.setItem(KEY, JSON.stringify(settings));
+  } catch {
+    // Private mode or storage blocked: settings last for this visit only.
+  }
+  listeners.forEach((fn) => fn());
+}
+
+/** Settings for React (re-renders when they change). */
+export function useSettings(): PlaySettings {
+  return useSyncExternalStore(
+    (fn) => {
+      ensureLoaded();
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    () => {
+      ensureLoaded();
+      return snapshot;
+    },
+    () => DEFAULTS,
+  );
+}
+
+/* ---------- Telling a trackpad from a mouse wheel ---------- */
+
+let guessed: "mouse" | "trackpad" | null = null;
+const guessListeners = new Set<() => void>();
+
+/**
+ * In "auto" mode, learns from each wheel event. Trackpads send sideways
+ * scrolls and small or fractional steps in pixels; mouse wheels send whole
+ * steps (usually 100 or 120 pixels, or lines) with no sideways part. Pinches
+ * arrive as wheel events with ctrlKey and say nothing either way. Once a sign
+ * is seen it sticks until the other kind shows up clearly.
+ */
+export function noteWheel(e: Pick<WheelEvent, "deltaX" | "deltaY" | "deltaMode" | "ctrlKey">): "mouse" | "trackpad" {
+  const before = guessed;
+  if (!e.ctrlKey) {
+    const ay = Math.abs(e.deltaY);
+    if (e.deltaMode !== 0) guessed = "mouse";
+    else if (Math.abs(e.deltaX) > 0.5) guessed = "trackpad";
+    else if (!Number.isInteger(e.deltaY) || (ay > 0 && ay < 8)) guessed = "trackpad";
+    else if (ay >= 100 && (ay % 100 === 0 || ay % 120 === 0)) guessed = "mouse";
+  }
+  if (before !== guessed) guessListeners.forEach((fn) => fn());
+  return guessed ?? "mouse";
+}
+
+/** What the camera should do with wheel events right now. */
+export function wheelMode(): "mouse" | "trackpad" {
+  const mode = getSettings().controlMode;
+  return mode === "auto" ? (guessed ?? "mouse") : mode;
+}
+
+/** The auto-detected device so far (null until the first scroll), for the Settings panel and hints. */
+export function useDetectedPointer(): "mouse" | "trackpad" | null {
+  return useSyncExternalStore(
+    (fn) => {
+      guessListeners.add(fn);
+      return () => guessListeners.delete(fn);
+    },
+    () => guessed,
+    () => null,
+  );
+}

@@ -13,6 +13,7 @@ import {
   PORTAL_FEE_TERRA,
   STATS,
   allowedStartFloors,
+  partyStartFloors,
   tierOf,
   effectiveStats,
   getMartialRank,
@@ -24,9 +25,12 @@ import {
   type HubResponse,
   type ItemDefinition,
   type NpcId,
+  type PartyView,
   type ProgressDoc,
   type StatId,
 } from "@eternal-nexus/shared";
+import type { SocialClient } from "@/lib/social";
+import { useSocial } from "./Social";
 import type { HubConnection, HubStatus } from "@/lib/hub";
 
 // Aetheria's HTML overlays: the HUD, Denizen panels (training and the market),
@@ -121,7 +125,7 @@ function ConnectionLine({ status, othersOnline }: { status: HubStatus; othersOnl
 
 /* ---------- Shared panel shell ---------- */
 
-function Panel({ title, kicker, onClose, children }: { title: string; kicker?: string; onClose: () => void; children: ReactNode }) {
+export function Panel({ title, kicker, onClose, children }: { title: string; kicker?: string; onClose: () => void; children: ReactNode }) {
   return (
     <div className="hub-panel" role="dialog" aria-label={title}>
       <div className="hub-panel-head">
@@ -516,12 +520,32 @@ export function PortalPanel({
   online,
   onClose,
   onEnter,
+  social,
+  ownName,
 }: {
   progress: ProgressDoc;
   online: boolean;
   onClose: () => void;
   onEnter: (start: number) => void;
+  /** Party runs: the leader takes everyone in Aetheria through together. */
+  social?: SocialClient | null;
+  ownName?: string;
 }) {
+  useSocial(social ?? null);
+  const party = social?.state.party ?? null;
+  if (party && party.members.length > 1 && social) {
+    return (
+      <PartyPortal
+        party={party}
+        social={social}
+        ownName={ownName ?? ""}
+        progress={progress}
+        online={online}
+        onClose={onClose}
+        onEnter={onEnter}
+      />
+    );
+  }
   const starts = allowedStartFloors(progress.checkpointFloor);
   const deepest = starts.at(-1)!;
   const others = starts.filter((f) => f !== 1 && f !== deepest);
@@ -561,6 +585,97 @@ export function PortalPanel({
             </button>
           ))}
         </div>
+      )}
+    </Panel>
+  );
+}
+
+/** The Portal Gate for a Legend in a party: the leader leads everyone in Aetheria through; others can still go alone. */
+function PartyPortal({
+  party,
+  social,
+  ownName,
+  progress,
+  online,
+  onClose,
+  onEnter,
+}: {
+  party: PartyView;
+  social: SocialClient;
+  ownName: string;
+  progress: ProgressDoc;
+  online: boolean;
+  onClose: () => void;
+  onEnter: (start: number) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const travellers = party.members.filter((m) => m.location === "aetheria");
+  const staying = party.members.filter((m) => m.location !== "aetheria");
+  const starts = partyStartFloors(travellers.map((m) => m.checkpoint));
+  const iLead = party.leader === ownName;
+  const lead = async (start: number) => {
+    setBusy(true);
+    setError(null);
+    const res = await social.partyRun(start);
+    setBusy(false);
+    if (!res.ok) setError(res.error);
+  };
+  return (
+    <Panel title="Portal Gate" kicker="To Planet Terra, with your party" onClose={onClose}>
+      {party.run ? (
+        <p>Your party already has a run going. {party.run.members.includes(ownName) ? "Rejoin it from the party panel." : ""}</p>
+      ) : iLead ? (
+        <>
+          <p>
+            You lead. Everyone in your party who is in Aetheria comes through with you:{" "}
+            <strong>{travellers.map((m) => m.name).join(", ")}</strong>.
+            {staying.length > 0 &&
+              ` Staying behind: ${staying.map((m) => `${m.name} (${m.location === "offline" ? "offline" : "in Terra"})`).join(", ")}.`}{" "}
+            Each pays the {PORTAL_FEE_TERRA} Nexium crossing (waived if they can&apos;t).
+          </p>
+          <ul className="portal-rules">
+            <li>Monsters are tougher and more numerous with more of you.</li>
+            <li>
+              Each of you keeps your own uncollected Nexium. Fall, and you lose yours, then watch the others until the floor is cleared.
+            </li>
+            <li>Boss loot goes to everyone standing; the killing blow wins a bonus roll.</li>
+            <li>You lead the way down. Anyone can bank and return from a cleared floor.</li>
+          </ul>
+          <p className="muted small">The run can start on floor 1 or at a checkpoint every traveller has reached.</p>
+          {!online && <p className="hub-msg hub-msg-err">Not connected to the game server.</p>}
+          <div className="portal-starts">
+            {[...starts].reverse().map((f, i) => (
+              <button
+                key={f}
+                type="button"
+                className={`btn ${i === 0 ? "btn-gold" : "btn-small"}`}
+                disabled={!online || busy}
+                onClick={() => void lead(f)}
+              >
+                {busy ? "Opening the gate…" : `Lead the party to floor ${f}${f > 1 ? ` (${tierOf(f)})` : ""}`}
+              </button>
+            ))}
+          </div>
+          {error && <p className="hub-msg hub-msg-err">{error}</p>}
+        </>
+      ) : (
+        <>
+          <p>
+            <strong>{party.leader}</strong> leads your party: when they open the gate, everyone in Aetheria travels together.
+          </p>
+          <p className="muted small">Or go on your own (your party stays a party):</p>
+          <div className="portal-others">
+            {allowedStartFloors(progress.checkpointFloor)
+              .slice()
+              .reverse()
+              .map((f) => (
+                <button key={f} type="button" className="btn btn-small" disabled={!online} onClick={() => onEnter(f)}>
+                  Alone to floor {f}
+                </button>
+              ))}
+          </div>
+        </>
       )}
     </Panel>
   );

@@ -2,15 +2,20 @@
 // The server runs the fight: it decides every hit, death and reward. The
 // client sends where its Legend is and which attack, skill or potion it used.
 
-import type { MoveMessage } from "../protocol";
+import type { ChatLine, MoveMessage } from "../protocol";
 import type { ProgressDoc } from "../legend";
 
 export const TERRA_ROOM = "terra";
 
-/** Join options. `party` groups Legends into one room (Phase 4); today it's the Legend's own id. */
+/** Join options. A solo run is created by its Legend; a party run is created by the server (see `ticket`). */
 export interface TerraJoinOptions {
-  /** Floor to start on: 1, or the Legend's checkpoint. */
+  /** Floor to start on: 1, or the Legend's checkpoint (a party: one every member has). */
   start: number;
+  /**
+   * Party runs only: the one-time ticket the game server issued when the leader
+   * opened the gate. Clients never make these; a made-up ticket is ignored.
+   */
+  ticket?: string;
 }
 
 /** Seconds a dropped connection has to come back before the run is forfeit. */
@@ -27,7 +32,17 @@ export const DUNGEON_MESSAGES = {
   snap: "snap",
   fx: "fx",
   cooldown: "cooldown",
+  /** Chat said aloud in the run (room chat), and reporting it. Lines arrive as "chatLine". */
+  chat: "chat",
+  report: "report",
+  /** Server → one client: your part in this run is over (you fell and the floor was cleared, or everyone fell). */
+  sentHome: "sentHome",
 } as const;
+
+/** Why a Legend was sent back to Aetheria. */
+export interface SentHomeMessage {
+  reason: "fell" | "party-fell";
+}
 
 export type { MoveMessage };
 
@@ -65,6 +80,12 @@ export interface DungeonWelcome {
   skills: string[];
   inventory: Record<string, number>;
   progress: ProgressDoc;
+  /** A party run (several Legends; the leader leads the way down). */
+  party: boolean;
+  /** Came back to a run after dropping out (nothing was charged again). */
+  rejoined: boolean;
+  /** The last few lines said in this run. */
+  recentChat: ChatLine[];
 }
 
 /** Server → one client: a cooldown started (seconds), so the HUD can show it. */
@@ -84,7 +105,8 @@ export type CombatEvent =
   /** A monster struck or fired (for its animation). */
   | { t: "mattack"; id: string }
   | { t: "death"; id: string; x: number; z: number }
-  | { t: "loot"; amount: number; x: number; z: number; id: string }
+  /** Nexium for one Legend (`bonus`: the killing blow's bonus roll on a boss). */
+  | { t: "loot"; amount: number; x: number; z: number; id: string; bonus?: boolean }
   | { t: "heal"; id: string; amount: number }
   | { t: "banner"; title: string; sub: string }
   | { t: "shake"; amount: number }

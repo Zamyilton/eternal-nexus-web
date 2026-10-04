@@ -35,6 +35,13 @@ export interface TerraSnapshot {
   nearChest: boolean;
   /** Floor 100: standing before the sealed door. */
   atDoor: boolean;
+  /** Party runs: this Legend leads the way down; the name of whoever does. */
+  leading: boolean;
+  leaderName: string;
+  /** Party runs: members still on their way through the gate. */
+  gathering: number;
+  /** Other Legends in the run who are still standing (for spectating). */
+  othersStanding: string[];
 }
 
 export function readSnapshot(conn: TerraConnection | null): TerraSnapshot | null {
@@ -65,7 +72,19 @@ export function readSnapshot(conn: TerraConnection | null): TerraSnapshot | null
     monstersLeft: left,
     nearChest,
     atDoor: st.phase === "sealed" && atSealedDoor(arenaFor(st.floor), me.x, me.z),
+    leading: st.leaderId === conn?.welcome?.playerId,
+    leaderName: st.legends.get(st.leaderId)?.name ?? "",
+    gathering: st.gathering ?? 0,
+    othersStanding: standing(st, conn?.welcome?.playerId),
   };
+}
+
+function standing(st: NonNullable<TerraConnection["state"]>, mine: string | undefined): string[] {
+  const out: string[] = [];
+  st.legends.forEach((l, id) => {
+    if (id !== mine && l.alive && !l.away) out.push(l.name);
+  });
+  return out;
 }
 
 export function TerraPlate({

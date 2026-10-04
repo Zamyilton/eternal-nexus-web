@@ -21,8 +21,8 @@ import type { Controls } from "./controls";
 import { Follow, TAG_Y } from "./HubPeople";
 
 // The player's Legend in the capital, Roblox-style:
-//  - WASD / arrow keys move relative to where the camera faces; the Legend
-//    turns to face the way they walk;
+//  - WASD moves relative to where the camera faces (the arrow keys belong to
+//    the camera, FollowCamera.tsx); the Legend turns to face the way they walk;
 //  - the on-screen joystick does the same on phones;
 //  - Left Shift held (or the Sprint toggle) sprints; Space (or Jump) jumps;
 //  - clicking or tapping the ground still walks there.
@@ -32,13 +32,9 @@ import { Follow, TAG_Y } from "./HubPeople";
 
 const KEYS: Record<string, [number, number]> = {
   KeyW: [0, 1],
-  ArrowUp: [0, 1],
   KeyS: [0, -1],
-  ArrowDown: [0, -1],
   KeyA: [-1, 0],
-  ArrowLeft: [-1, 0],
   KeyD: [1, 0],
-  ArrowRight: [1, 0],
 };
 /** A jump pressed this long before landing still happens on landing. */
 const JUMP_BUFFER_MS = 150;

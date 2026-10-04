@@ -30,6 +30,17 @@ function firestoreStore(): LegendStore {
       return { name: data.name, classId: data.classId, appearance };
     },
 
+    async loadBlocks(uid) {
+      const list = (await db.collection(COLLECTIONS.blocks).doc(uid).get()).data()?.list;
+      return Array.isArray(list)
+        ? list.filter((b): b is { uid: string; name: string } => typeof b?.uid === "string" && typeof b?.name === "string")
+        : [];
+    },
+
+    async saveBlocks(uid, list) {
+      await db.collection(COLLECTIONS.blocks).doc(uid).set({ list, updatedAt: FieldValue.serverTimestamp() });
+    },
+
     async saveReport(report: ChatReport) {
       await db
         .collection(COLLECTIONS.reports)

@@ -9,12 +9,16 @@
 //   a jump lasts (no flying), and never through the town's walls.
 // - Chat goes through the server only: length and rate limits, links refused,
 //   emails and phone numbers masked, word list filtered (chat/). Players can
-//   report a line; reports are saved for moderators.
+//   report a line; reports are saved for moderators. Lines are never shown
+//   between Legends who blocked each other.
+// - Whispers, party chat, invites and blocks go through the social hub
+//   (social/), which works across rooms. The party leader starts the party's
+//   Terra run from here, at the Portal Gate.
 // - Learning skills, buying items and equipping gear are requests the server
 //   checks (class lock, standing next to the right NPC, enough Nexium) and
 //   saves in a Firestore transaction. The client never writes any of it.
 
-import { CloseCode, Room, type AuthContext, type Client } from "@colyseus/core";
+import { CloseCode, Room, matchMaker, type AuthContext, type Client } from "@colyseus/core";
 import { schema, t, type SchemaType } from "@colyseus/schema";
 import {
   HUB_MESSAGES,
@@ -23,11 +27,14 @@ import {
   NPCS,
   REQUEST_ID_PATTERN,
   SKILLS,
+  SOCIAL_MESSAGES,
   aetheriaTown,
+  effectiveStats,
   isWalkable,
+  maxVitals,
+  partyStartFloors,
   visitSpot,
   type BuyItemRequest,
-  type ChatLine,
   type ChatResponse,
   type ChatSendRequest,
   type ClassId,
@@ -37,18 +44,22 @@ import {
   type LearnSkillRequest,
   type MoveMessage,
   type NpcId,
+  type PartyRunRequest,
+  type TerraJoinOptions,
+  type PartyTravelMessage,
   type ProgressDoc,
   type ReportRequest,
   type ReportResponse,
   type SnapMessage,
+  type SocialResponse,
   type TravelRequest,
   type WelcomeMessage,
 } from "@eternal-nexus/shared";
-import { filterChat } from "../chat/filter";
-import { CHAT_LIMITS, RateLimiter } from "../chat/limits";
-import { buyItem, equip, grantStartingNexium, learnSkill } from "../economy/rules";
+import { buyItem, equip, grantStartingNexium, learnSkill, readOnly } from "../economy/rules";
 import { checkMove, MOVE_BUDGET_CAP, resetMoveTracker } from "../movement";
 import { getServices, type LegendIdentity, type MutationResult } from "../services";
+import { socialHub } from "../social/hub";
+import { RoomChat, registerSocialHandlers } from "../social/rooms";
 
 export const LegendPresence = schema(
   {
@@ -96,11 +107,6 @@ interface Session {
   lastTravelAt: number;
   /** When the Legend left the ground (null on the ground). */
   airSince: number | null;
-  chat: RateLimiter;
-  reports: RateLimiter;
-  lastChatText: string;
-  lastChatAt: number;
-  reported: Set<string>;
   /** One economy request at a time per Legend. */
   busy: boolean;
   /** Where they arrived and their progress at join, for the "hello" reply. */
@@ -108,8 +114,7 @@ interface Session {
 }
 
 export const MAX_LEGENDS = 60;
-/** Chat lines kept for reports, and how many a newcomer sees. */
-const CHAT_KEEP = 200;
+/** How many chat lines a newcomer sees. */
 const CHAT_ON_ARRIVAL = 20;
 /** The server's collision radius is a little smaller than the client's, so honest moves never fail. */
 const SERVER_WALK_RADIUS = 0.25;
@@ -118,19 +123,12 @@ const TRAVEL_COOLDOWN_MS = 2000;
 const town = aetheriaTown();
 const npcStand = (id: NpcId) => town.npcs.find((n) => n.id === id);
 
-/** A chat line plus what only the server knows about it (for reports). */
-interface LoggedLine extends ChatLine {
-  senderUid?: string;
-  original?: string;
-}
-
 export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   override maxClients = MAX_LEGENDS;
   override maxMessagesPerSecond = 40;
   override state = new AetheriaState();
   private sessions = new Map<string, Session>();
-  private chatLog: LoggedLine[] = [];
-  private chatSeq = 0;
+  private chat = new RoomChat(this, HUB_MESSAGES.chatLine);
 
   override onCreate() {
     this.onMessage(HUB_MESSAGES.hello, (client) => this.sessions.get(client.sessionId)?.welcome ?? null);
@@ -164,8 +162,13 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     );
 
     this.onMessage(HUB_MESSAGES.travel, (client, message: TravelRequest) => this.handleTravel(client, message));
-    this.onMessage(HUB_MESSAGES.chat, (client, message: ChatSendRequest) => this.handleChat(client, message));
-    this.onMessage(HUB_MESSAGES.report, (client, message: ReportRequest) => this.handleReport(client, message));
+    this.onMessage(HUB_MESSAGES.chat, (client, message: ChatSendRequest): ChatResponse => this.chat.say(client, message?.text));
+    this.onMessage(
+      HUB_MESSAGES.report,
+      (client, message: ReportRequest): Promise<ReportResponse> => this.chat.report(client, message?.messageId, message?.reason),
+    );
+    registerSocialHandlers(this, (client) => this.sessions.get(client.sessionId)?.uid);
+    this.onMessage(SOCIAL_MESSAGES.partyRun, (client, message: PartyRunRequest) => this.handlePartyRun(client, message));
   }
 
   override async onAuth(_client: Client, _options: unknown, context: AuthContext): Promise<AuthData> {
@@ -178,6 +181,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     if (!legend) throw new Error("No Legend for this account yet");
     // Canon "Initial Spawn": paid once per Legend, new or existing, by the server.
     const granted = await store.mutate(uid, "initial-spawn", grantStartingNexium);
+    await socialHub().prepare(uid);
     return { uid, legend, progress: granted.progress };
   }
 
@@ -209,22 +213,31 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       lastSnapAt: 0,
       lastTravelAt: 0,
       airSince: null,
-      chat: new RateLimiter(CHAT_LIMITS.burst, CHAT_LIMITS.windowMs),
-      reports: new RateLimiter(CHAT_LIMITS.reportsPerWindow, CHAT_LIMITS.reportWindowMs),
-      lastChatText: "",
-      lastChatAt: 0,
-      reported: new Set(),
       busy: false,
-      welcome: { ...spot, progress: auth.progress, recentChat: this.publicChat(CHAT_ON_ARRIVAL) },
+      welcome: { ...spot, progress: auth.progress, recentChat: this.chat.recent(auth.uid, CHAT_ON_ARRIVAL) },
     });
-    this.system(`${auth.legend.name} arrived in Aetheria.`);
+    this.chat.join(client.sessionId, auth.uid, auth.legend.name);
+    socialHub().attach({
+      uid: auth.uid,
+      name: auth.legend.name,
+      classId: auth.legend.classId,
+      client,
+      room: "aetheria",
+      roomId: this.roomId,
+      ...hubStatus(auth.progress),
+    });
+    this.chat.system(`${auth.legend.name} arrived in Aetheria.`);
   }
 
   override onLeave(client: Client) {
     const s = this.sessions.get(client.sessionId);
     this.state.legends.delete(client.sessionId);
     this.sessions.delete(client.sessionId);
-    if (s) this.system(`${s.name} left Aetheria.`);
+    this.chat.leave(client.sessionId);
+    if (s) {
+      socialHub().detach(s.uid, client);
+      this.chat.system(`${s.name} left Aetheria.`);
+    }
   }
 
   /* ---------- Movement ---------- */
@@ -282,71 +295,53 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     return Boolean(p && stand && Math.hypot(p.x - stand.x, p.z - stand.z) <= INTERACT_RADIUS);
   }
 
-  /* ---------- Chat ---------- */
+  /* ---------- Parties ---------- */
 
-  private handleChat(client: Client, m: ChatSendRequest): ChatResponse {
+  /**
+   * The party leader, at the Portal Gate, starts the party's run: every member
+   * who is in Aetheria travels with them (the others stay behind). The run can
+   * start on floor 1 or any checkpoint every traveller has reached.
+   */
+  private async handlePartyRun(client: Client, m: PartyRunRequest): Promise<SocialResponse> {
     const s = this.sessions.get(client.sessionId);
     if (!s) return { ok: false, error: "Not in Aetheria." };
-    const now = Date.now();
-    if (now - s.lastChatAt < CHAT_LIMITS.minGapMs || !s.chat.allow(now)) {
-      return { ok: false, error: "You're sending messages too fast. Wait a moment." };
-    }
-    const result = filterChat(m?.text);
-    if (!result.ok) return result;
-    if (result.text === s.lastChatText && now - s.lastChatAt < CHAT_LIMITS.repeatWindowMs) {
-      return { ok: false, error: "You just said that." };
-    }
-    s.lastChatText = result.text;
-    s.lastChatAt = now;
-    this.post({ kind: "say", sessionId: client.sessionId, name: s.name, text: result.text, senderUid: s.uid, original: String(m.text) });
-    return { ok: true };
-  }
-
-  private async handleReport(client: Client, m: ReportRequest): Promise<ReportResponse> {
-    const s = this.sessions.get(client.sessionId);
-    if (!s) return { ok: false, error: "Not in Aetheria." };
-    const line = typeof m?.messageId === "string" ? this.chatLog.find((l) => l.id === m.messageId) : undefined;
-    if (!line || line.kind !== "say" || !line.senderUid) return { ok: false, error: "That message can't be reported any more." };
-    if (line.senderUid === s.uid) return { ok: false, error: "You can't report your own message." };
-    if (s.reported.has(line.id)) return { ok: true }; // already reported: nothing more to do
-    if (!s.reports.allow(Date.now())) return { ok: false, error: "You've sent a lot of reports. Try again in a few minutes." };
-    s.reported.add(line.id);
-    const reason = typeof m.reason === "string" ? m.reason.slice(0, 200) : "";
+    const hub = socialHub();
+    const party = hub.partyFor(s.uid);
+    if (!party) return { ok: false, error: "You're not in a party." };
+    if (party.leader !== s.uid) return { ok: false, error: "Only your party leader can start the run." };
+    if (party.run) return { ok: false, error: "Your party already has a run going." };
+    if (!this.isNearPortal(client)) return { ok: false, error: "Stand at the Portal Gate to lead your party through." };
+    if (s.busy) return { ok: false, error: "Still working on your last request." };
+    s.busy = true;
     try {
-      await getServices().store.saveReport({
-        messageId: line.id,
-        text: line.text,
-        original: line.original ?? line.text,
-        senderUid: line.senderUid,
-        senderName: line.name ?? "",
-        reporterUid: s.uid,
-        reporterName: s.name,
-        reason,
-        sentAt: line.at,
-        roomId: this.roomId,
-      });
+      const travellers = hub.membersIn(party, "aetheria");
+      const progress = await Promise.all(travellers.map((uid) => getServices().store.mutate(uid, null, readOnly)));
+      const allowed = partyStartFloors(progress.map((p) => p.progress.checkpointFloor));
+      const start = Number(m?.start);
+      if (!allowed.includes(start)) {
+        return {
+          ok: false,
+          error: `Everyone travelling must have reached that checkpoint. Your party can start on floor ${allowed.join(", ")}.`,
+        };
+      }
+      const ticket = hub.issueRunTicket({ partyId: party.id, members: travellers, start });
+      const room = await matchMaker.createRoom("terra", { start, ticket } satisfies TerraJoinOptions);
+      hub.setRun(party.id, { roomId: room.roomId, members: travellers, start });
+      for (const uid of travellers) hub.sendTo(uid, SOCIAL_MESSAGES.travel, { roomId: room.roomId, start } satisfies PartyTravelMessage);
+      hub.partySystem(party, `${s.name} leads the party through the Portal Gate to floor ${start}.`);
+      return { ok: true };
     } catch (e) {
-      s.reported.delete(line.id);
-      console.error("report failed", e);
-      return { ok: false, error: "The report couldn't be saved. Try again." };
+      console.error("party run failed", e);
+      return { ok: false, error: "The Portal Gate wouldn't open. Try again." };
+    } finally {
+      s.busy = false;
     }
-    return { ok: true };
   }
 
-  /** "X arrived in Aetheria." and the like. */
-  private system(text: string) {
-    this.post({ kind: "system", text });
-  }
-
-  private post(line: Omit<LoggedLine, "id" | "at">) {
-    const full: LoggedLine = { ...line, id: `${this.roomId}-${++this.chatSeq}`, at: Date.now() };
-    this.chatLog.push(full);
-    if (this.chatLog.length > CHAT_KEEP) this.chatLog.splice(0, this.chatLog.length - CHAT_KEEP);
-    this.broadcast(HUB_MESSAGES.chatLine, toPublic(full));
-  }
-
-  private publicChat(count: number): ChatLine[] {
-    return this.chatLog.slice(-count).map(toPublic);
+  private isNearPortal(client: Client): boolean {
+    const p = this.state.legends.get(client.sessionId);
+    const { stand } = town.portal;
+    return Boolean(p && Math.hypot(p.x - stand.x, p.z - stand.z) <= INTERACT_RADIUS + 1.5);
   }
 
   /* ---------- Economy ---------- */
@@ -357,7 +352,9 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     if (s.busy) return { ok: false, error: "Still working on your last request." };
     s.busy = true;
     try {
-      return await run(s);
+      const out = await run(s);
+      if ("progress" in out && out.progress) socialHub().update(s.uid, hubStatus(out.progress));
+      return out;
     } catch (e) {
       console.error("economy request failed", e);
       return { ok: false, error: "The server couldn't save that. Try again." };
@@ -367,9 +364,10 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   }
 }
 
-/** What players see of a chat line: never the sender's account id or unfiltered text. */
-function toPublic({ id, kind, sessionId, name, text, at }: LoggedLine): ChatLine {
-  return { id, kind, ...(sessionId ? { sessionId } : {}), ...(name ? { name } : {}), text, at };
+/** A Legend's status for the party HUD while in town (full health). */
+function hubStatus(p: ProgressDoc) {
+  const v = maxVitals(effectiveStats(p.stats, p.equipped));
+  return { level: p.level, hp: v.hp, maxHp: v.hp, mana: v.mana, maxMana: v.mana, alive: true, floor: 0, checkpoint: p.checkpointFloor };
 }
 
 function validRequestId(id: unknown): id is string {

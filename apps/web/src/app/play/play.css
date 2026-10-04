@@ -1864,3 +1864,485 @@
     font-size: 1.1rem;
   }
 }
+
+/* Settings panel (controls, camera) and the controls help list. */
+.settings-group {
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+}
+.settings-group legend,
+.settings-group h3 {
+  margin: 0 0 8px;
+  font-family: "Grenze Gotisch", serif;
+  font-size: 1.1rem;
+  font-weight: 400;
+  color: var(--gold);
+}
+.settings-modes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.settings-mode {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border: 1px solid var(--panel-line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.settings-mode.is-on {
+  border-color: var(--gold);
+  background: rgba(232, 196, 106, 0.1);
+}
+.settings-mode input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.settings-mode:focus-within {
+  outline: 2px solid var(--void);
+}
+.settings-mode-name {
+  font-weight: 600;
+}
+.settings-mode-note {
+  font-size: 0.78rem;
+  color: var(--ink-dim);
+}
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0;
+}
+.settings-row input[type="range"] {
+  flex: 1;
+  accent-color: var(--gold);
+}
+.settings-row output {
+  min-width: 3.2em;
+  text-align: right;
+}
+.settings-check input {
+  accent-color: var(--gold);
+  width: 18px;
+  height: 18px;
+}
+.controls-help {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 12px;
+  margin: 0;
+  font-size: 0.9rem;
+}
+.controls-help dt {
+  color: var(--ink);
+  white-space: nowrap;
+}
+.controls-help dd {
+  margin: 0;
+  color: var(--ink-dim);
+}
+.controls-help kbd + kbd {
+  margin-left: 2px;
+}
+@media (max-width: 640px) {
+  .settings-modes {
+    grid-template-columns: 1fr;
+  }
+  .controls-help {
+    grid-template-columns: 1fr;
+  }
+  .controls-help dd {
+    margin-bottom: 4px;
+  }
+}
+
+/* ---------- Chat channels ---------- */
+.chat-tabs {
+  display: flex;
+  gap: 4px;
+  opacity: 0.7;
+  transition: opacity 0.4s;
+}
+.chat.is-active .chat-tabs,
+.chat:hover .chat-tabs {
+  opacity: 1;
+}
+.chat-tab {
+  all: unset;
+  cursor: pointer;
+  position: relative;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(18, 14, 32, 0.6);
+  border: 1px solid transparent;
+  color: var(--ink-dim);
+  font-size: 0.8rem;
+}
+.chat-tab.is-on {
+  color: var(--gold);
+  border-color: var(--panel-line);
+  background: var(--panel);
+}
+.chat-tab:focus-visible {
+  outline: 2px solid var(--void);
+}
+.chat-tab-dot {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ember);
+}
+.chat-line .chat-name {
+  all: unset;
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--gold);
+}
+.chat-line .chat-name:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.chat-line .chat-name:disabled {
+  cursor: default;
+}
+.chat-line .chat-name:focus-visible {
+  outline: 2px solid var(--void);
+}
+.chat-tag {
+  margin-right: 2px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.chat-whisper,
+.chat-whisper .chat-tag {
+  color: #e2b8ff;
+}
+.chat-whisper .chat-name {
+  color: #f0d6ff;
+}
+.chat-party .chat-tag,
+.chat-system.chat-party {
+  color: var(--heal);
+}
+
+/* ---------- A Legend's card ---------- */
+.player-card {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(380px, calc(100% - 32px));
+  padding: 14px 16px 16px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 4px 18px 4px 4px;
+  z-index: 15;
+  animation: card-in 0.25s ease both;
+}
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -46%);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%);
+  }
+}
+.player-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+.player-card-head h2 {
+  margin: 0 0 2px;
+  color: var(--gold);
+  overflow-wrap: anywhere;
+}
+.player-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+.player-card-help {
+  margin: 10px 0 0;
+}
+
+/* ---------- The party panel ---------- */
+.party-panel {
+  position: absolute;
+  left: 14px;
+  top: calc(236px + var(--safe-t));
+  width: 240px;
+  max-height: calc(100% - 236px - 290px - var(--safe-t) - var(--safe-b));
+  min-height: 34px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  z-index: 4;
+}
+.terra .party-panel {
+  top: calc(204px + var(--safe-t));
+  max-height: calc(100% - 204px - 290px - var(--safe-t) - var(--safe-b));
+}
+.party-panel:not(.is-empty) {
+  padding: 6px 10px 8px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 4px 14px 4px 4px;
+}
+.party-head {
+  all: unset;
+  cursor: pointer;
+  display: block;
+  width: 100%;
+  font-family: var(--display);
+  color: var(--gold);
+  font-size: 1.05rem;
+}
+.party-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+.party-member {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: 6px;
+  padding: 4px 0;
+}
+.party-member .party-meter {
+  grid-column: 1 / -1;
+}
+.party-member + .party-member {
+  border-top: 1px solid rgba(237, 230, 214, 0.08);
+}
+.party-member.is-fallen .party-name,
+.party-member.is-offline {
+  opacity: 0.55;
+}
+.party-name {
+  all: unset;
+  cursor: pointer;
+  display: block;
+  font-weight: 600;
+  font-size: 0.9rem;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.party-name:disabled {
+  cursor: default;
+  color: var(--gold);
+}
+.party-name:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.party-crown {
+  margin-right: 4px;
+  color: var(--gold);
+}
+.party-sub {
+  font-weight: 400;
+  font-size: 0.78rem;
+  color: var(--ink-dim);
+}
+.party-meter {
+  height: 4px;
+  margin-top: 2px;
+  border-radius: 999px;
+  background: rgba(237, 230, 214, 0.12);
+  overflow: hidden;
+}
+.party-meter > div {
+  height: 100%;
+  transition: width 0.3s;
+}
+.party-hp > div {
+  background: var(--heal);
+}
+.party-mana > div {
+  background: var(--void);
+}
+.party-where {
+  grid-column: 2;
+  grid-row: 1;
+  font-size: 0.72rem;
+  color: var(--ink-dim);
+  white-space: nowrap;
+}
+.party-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.party-rejoin {
+  width: 100%;
+  margin-top: 6px;
+}
+.party-invite {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+}
+.party-invite input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--panel-line);
+  background: rgba(14, 11, 26, 0.92);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+.party-panel.is-empty .party-invite {
+  margin-top: 0;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 8px;
+}
+.party-start {
+  background: var(--panel);
+}
+.party-msg {
+  margin-top: 4px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 0.8rem;
+  color: var(--ink-dim);
+}
+/* Phones: a slim list on the right, under the buttons. */
+.party-panel.is-compact {
+  width: 132px;
+  padding: 3px 7px 5px;
+}
+.party-panel.is-compact .party-member {
+  padding: 2px 0;
+}
+.party-panel.is-compact .party-name {
+  font-size: 0.78rem;
+}
+.party-panel.is-compact .party-where {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  font-size: 0.66rem;
+}
+.party-panel.is-compact .party-head {
+  font-size: 0.9rem;
+}
+.party-panel.is-compact .btn-small {
+  padding: 2px 8px;
+  font-size: 0.75rem;
+}
+.aetheria.is-touch .party-panel {
+  left: auto;
+  right: 10px;
+  top: calc(160px + var(--safe-t));
+  max-height: calc(100% - 160px - 250px - var(--safe-t) - var(--safe-b));
+}
+.terra.is-touch .party-panel {
+  top: calc(196px + var(--safe-t));
+  max-height: calc(100% - 196px - 250px - var(--safe-t) - var(--safe-b));
+}
+.aetheria.is-touch .party-panel.is-empty {
+  width: auto;
+}
+@media (max-height: 500px) {
+  .aetheria.is-touch .party-panel,
+  .terra.is-touch .party-panel {
+    left: 10px;
+    right: auto;
+    top: calc(108px + var(--safe-t));
+    max-height: calc(100% - 108px - 10px - var(--safe-t) - var(--safe-b));
+  }
+}
+
+/* ---------- Invites and notices ---------- */
+.social-toasts {
+  position: absolute;
+  left: 50%;
+  top: calc(60px + var(--safe-t));
+  transform: translateX(-50%);
+  width: min(420px, calc(100% - 28px));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 12;
+}
+.social-toast {
+  padding: 8px 12px;
+  background: var(--panel);
+  border: 1px solid var(--gold);
+  border-radius: 10px;
+  color: var(--ink);
+  animation: panel-in 0.3s ease both;
+}
+.social-toast.is-notice {
+  border-color: var(--panel-line);
+  text-align: center;
+}
+.social-toast-buttons {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+@media (max-width: 640px) {
+  .social-toasts {
+    top: calc(140px + var(--safe-t));
+  }
+}
+
+/* ---------- Party runs in Terra ---------- */
+.terra-gathering {
+  position: absolute;
+  left: 50%;
+  top: calc(60px + var(--safe-t));
+  transform: translateX(-50%);
+  max-width: calc(100% - 28px);
+  padding: 6px 14px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 999px;
+  color: var(--ink);
+  font-size: 0.9rem;
+  z-index: 5;
+}
+.terra-fell.is-spectating {
+  top: calc(64px + var(--safe-t));
+  bottom: auto;
+  width: min(420px, calc(100% - 32px));
+  padding: 10px 14px 12px;
+}
+.terra-fell.is-spectating p {
+  font-size: 0.92rem;
+}
+@media (max-width: 640px) {
+  .terra-gathering {
+    top: calc(140px + var(--safe-t));
+  }
+  /* Fallen on a phone: the controls are gone, so the note sits low, clear of the party list. */
+  .terra-fell.is-spectating {
+    top: auto;
+    bottom: calc(72px + var(--safe-b));
+  }
+}
+.terra-chat-btn {
+  position: absolute;
+  left: 14px;
+  bottom: calc(14px + var(--safe-b));
+  background: var(--panel);
+  z-index: 5;
+}

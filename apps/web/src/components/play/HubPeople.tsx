@@ -1,6 +1,6 @@
 "use client";
 
-import { useFrame } from "@react-three/fiber";
+import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import * as THREE from "three";
 import { CLASSES, GRAVITY, JUMP_VELOCITY, NPCS, type TownLayout } from "@eternal-nexus/shared";
@@ -33,7 +33,16 @@ export function Denizens({ layout }: { layout: TownLayout }) {
   );
 }
 
-export function OtherLegends({ hub, muted }: { hub: HubConnection; muted: ReadonlySet<string> }) {
+export function OtherLegends({
+  hub,
+  muted,
+  onSelect,
+}: {
+  hub: HubConnection;
+  muted: ReadonlySet<string>;
+  /** Clicking or tapping a Legend (body or name tag) opens their card. */
+  onSelect?: (name: string) => void;
+}) {
   // Re-render only when someone joins or leaves; positions are read per frame.
   const ids = useSyncExternalStore(
     (fn) => hub.subscribe(fn),
@@ -47,7 +56,9 @@ export function OtherLegends({ hub, muted }: { hub: HubConnection; muted: Readon
         .filter(Boolean)
         .map((id) => {
           const legend = hub.others.get(id);
-          return legend ? <OtherLegend key={id} legend={legend} hub={hub} muted={muted.has(legend.name.toLowerCase())} /> : null;
+          return legend ? (
+            <OtherLegend key={id} legend={legend} hub={hub} muted={muted.has(legend.name.toLowerCase())} onSelect={onSelect} />
+          ) : null;
         })}
     </>
   );
@@ -57,7 +68,17 @@ function idsKey(hub: HubConnection) {
   return [...hub.others.keys()].join(",");
 }
 
-function OtherLegend({ legend, hub, muted }: { legend: RemoteLegend; hub: HubConnection; muted: boolean }) {
+function OtherLegend({
+  legend,
+  hub,
+  muted,
+  onSelect,
+}: {
+  legend: RemoteLegend;
+  hub: HubConnection;
+  muted: boolean;
+  onSelect?: (name: string) => void;
+}) {
   const group = useRef<THREE.Group>(null);
   const lift = useRef(legend.y);
   const vy = useRef(0);
@@ -105,8 +126,9 @@ function OtherLegend({ legend, hub, muted }: { legend: RemoteLegend; hub: HubCon
   });
 
   return (
-    <group ref={group} position={[legend.x, 0, legend.z]} rotation={[0, legend.rotY, 0]}>
+    <group ref={group} position={[legend.x, 0, legend.z]} rotation={[0, legend.rotY, 0]} {...selectable(legend.name, onSelect)}>
       <LegendAvatar recipe={legend.appearance} classId={legend.classId} animation={animation} liftRef={lift} />
+      {onSelect && <Hitbox />}
       <Follow lift={lift}>
         <NamePlate
           title={legend.name}
@@ -130,4 +152,37 @@ export function Follow({ lift, children }: { lift: RefObject<number>; children: 
     if (g.current) g.current.position.y = lift.current ?? 0;
   });
   return <group ref={g}>{children}</group>;
+}
+
+/**
+ * Click/tap handlers that open a Legend's card. A short press only (a drag
+ * that turned the camera isn't a click), and the click stops here so it
+ * doesn't also walk you to the spot behind them.
+ */
+export function selectable(name: string, onSelect?: (name: string) => void) {
+  if (!onSelect) return {};
+  return {
+    onClick: (e: ThreeEvent<MouseEvent>) => {
+      if (e.delta > 6 || e.nativeEvent.button !== 0) return;
+      e.stopPropagation();
+      onSelect(name);
+    },
+    onPointerOver: (e: ThreeEvent<PointerEvent>) => {
+      e.stopPropagation();
+      document.body.style.cursor = "pointer";
+    },
+    onPointerOut: () => {
+      document.body.style.cursor = "";
+    },
+  };
+}
+
+/** An invisible column around a Legend, easier to click than their animated body. */
+export function Hitbox() {
+  return (
+    <mesh position={[0, 1, 0]}>
+      <cylinderGeometry args={[0.5, 0.5, 2.2, 8]} />
+      <meshBasicMaterial visible={false} />
+    </mesh>
+  );
 }

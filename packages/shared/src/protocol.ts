@@ -83,11 +83,23 @@ export interface ChatSendRequest {
 }
 export type ChatResponse = { ok: true } | { ok: false; error: string };
 
+/**
+ * Where a chat line belongs (its tab):
+ *  room    said aloud in the room you're in (Aetheria, or your dungeon run), and system lines;
+ *  whisper a private message between two Legends;
+ *  party   your party's chat, wherever its members are.
+ */
+export type ChatChannel = "room" | "whisper" | "party";
+
 /** Server → everyone: one line of chat, already filtered by the server. */
 export interface ChatLine {
   /** Server-made id (used to report a message). */
   id: string;
   kind: "say" | "system";
+  /** Missing means "room" (older servers). */
+  channel?: ChatChannel;
+  /** Whispers: who it was sent to (the sender is `name`). */
+  to?: string;
   /** Speaker's session, for the speech bubble (absent for system lines). */
   sessionId?: string;
   /** Speaker's Legend name (names are unique; muting uses it). */

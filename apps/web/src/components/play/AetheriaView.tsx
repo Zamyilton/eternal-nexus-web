@@ -62,6 +62,7 @@ export function AetheriaView() {
         )}
       >
         <AetheriaWorld recipe={legend.appearance} classId={legend.classId} />
+        {!bannerOpen && <div className="walk-hint">Tap the ground to walk · WASD or arrow keys · drag to look around</div>}
       </Scene3D>
 
       <div className="hud-plate">

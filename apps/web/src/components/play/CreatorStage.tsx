@@ -2,7 +2,7 @@
 
 import { Canvas } from "@react-three/fiber";
 import type { AppearanceRecipe, ClassId } from "@eternal-nexus/shared";
-import { Avatar } from "../avatar/Avatar";
+import { LegendAvatar } from "../avatar/LegendAvatar";
 import { Orbit } from "../three/Orbit";
 import { ContextLossWatcher } from "../three/ContextLossWatcher";
 import { toon } from "../three/toon";
@@ -16,7 +16,7 @@ const CLASS_GLOW: Record<ClassId, string> = {
 export default function CreatorStage({ recipe, classId }: { recipe: AppearanceRecipe; classId: ClassId }) {
   const glow = CLASS_GLOW[classId];
   return (
-    <Canvas dpr={[1, 1.75]} camera={{ position: [0, 1.05, 4.6], fov: 34 }} gl={{ antialias: true, powerPreference: "high-performance" }}>
+    <Canvas dpr={[1, 1.75]} camera={{ position: [0, 1.05, 5.1], fov: 34 }} gl={{ antialias: true, powerPreference: "high-performance" }}>
       <color attach="background" args={["#0E0B1A"]} />
       <fog attach="fog" args={["#0E0B1A", 6, 14]} />
       <hemisphereLight args={["#EDE6D6", "#2A2240", 1.1]} />
@@ -24,7 +24,7 @@ export default function CreatorStage({ recipe, classId }: { recipe: AppearanceRe
       <directionalLight position={[-3, 2, -2]} intensity={0.6} color={glow} />
 
       <ContextLossWatcher />
-      <Avatar recipe={recipe} classId={classId} />
+      <LegendAvatar recipe={recipe} classId={classId} animation="idle" />
 
       {/* Rune pedestal */}
       <mesh position={[0, -0.06, 0]} material={toon("#2A2240")}>

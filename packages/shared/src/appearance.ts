@@ -4,20 +4,26 @@
 // an index into one of the option lists below. The weapon is NOT stored — it
 // always follows the Legend's class (see CLASSES[classId].weapon).
 //
+// Version 2 maps onto the KayKit Adventurers character pack: each hair style
+// is one of the pack's heads (face and hair come together), each outfit is one
+// of its costumes, and colours recolour the pack's texture swatches. Version 1
+// recipes (the earlier procedural avatar) are migrated on read; see
+// migrateV1 and docs/decisions.md.
+//
 // Changing option lists: only ever APPEND options. Reordering or removing
 // entries changes existing Legends' looks. Bump APPEARANCE_VERSION if the
-// recipe shape itself changes, and mirror any range change in firestore.rules.
+// meaning of indices changes, and mirror any range change in firestore.rules.
 
-export const APPEARANCE_VERSION = 1 as const;
+export const APPEARANCE_VERSION = 2 as const;
 
 export interface AppearanceRecipe {
   /** Recipe version. */
   v: typeof APPEARANCE_VERSION;
   /** Head shape. */
   hd: number;
-  /** Face (eyes, brows, mouth). */
+  /** Face. The pack bakes each face into its head, so there is one option (0). */
   fc: number;
-  /** Hair style. */
+  /** Hair style or headwear (selects the pack head, plus a hat or helm). */
   hs: number;
   /** Hair colour. */
   hc: number;
@@ -25,7 +31,7 @@ export interface AppearanceRecipe {
   sk: number;
   /** Body build. */
   bd: number;
-  /** Outfit cut. */
+  /** Outfit (pack costume). */
   of: number;
   /** Outfit colour. */
   oc: number;
@@ -40,25 +46,19 @@ export interface ColorOption extends NamedOption {
   hex: string;
 }
 
-export const HEAD_SHAPES: readonly NamedOption[] = [{ name: "Round" }, { name: "Soft square" }, { name: "Tall oval" }, { name: "Wide" }];
+export const HEAD_SHAPES: readonly NamedOption[] = [{ name: "Round" }, { name: "Tall" }, { name: "Wide" }];
 
-export const FACES: readonly NamedOption[] = [
-  { name: "Calm" },
-  { name: "Fierce" },
-  { name: "Cheerful" },
-  { name: "Sly" },
-  { name: "Sleepy" },
-];
+export const FACES: readonly NamedOption[] = [{ name: "Default" }];
 
 export const HAIR_STYLES: readonly NamedOption[] = [
-  { name: "Crop" },
-  { name: "Spiky" },
+  { name: "Short crop" },
+  { name: "Wavy" },
   { name: "Long" },
-  { name: "Bun" },
-  { name: "Mohawk" },
-  { name: "Swept" },
-  { name: "Twin tails" },
-  { name: "Shaved" },
+  { name: "Swept & goatee" },
+  { name: "Bald & bearded" },
+  { name: "Hood" },
+  { name: "Wizard hat" },
+  { name: "Knight's helm" },
 ];
 
 export const HAIR_COLORS: readonly ColorOption[] = [
@@ -79,13 +79,19 @@ export const SKIN_TONES: readonly ColorOption[] = [
   { name: "Olive", hex: "#C08A5B" },
   { name: "Amber", hex: "#A86F44" },
   { name: "Umber", hex: "#7F4E2E" },
-  { name: "Ebony", hex: "#5B3520" },
-  { name: "Deep", hex: "#3E2416" },
+  { name: "Ebony", hex: "#6A4129" },
+  { name: "Deep", hex: "#563421" },
 ];
 
 export const BODY_BUILDS: readonly NamedOption[] = [{ name: "Slim" }, { name: "Standard" }, { name: "Sturdy" }];
 
-export const OUTFITS: readonly NamedOption[] = [{ name: "Tunic" }, { name: "Robe" }, { name: "Long coat" }, { name: "Vest & sash" }];
+export const OUTFITS: readonly NamedOption[] = [
+  { name: "Ranger tunic" },
+  { name: "Mage robe" },
+  { name: "Rogue leathers" },
+  { name: "Barbarian furs" },
+  { name: "Knight plate" },
+];
 
 export const OUTFIT_COLORS: readonly ColorOption[] = [
   { name: "Gold", hex: "#E8C46A" },
@@ -112,7 +118,7 @@ export const APPEARANCE_OPTIONS: Record<AppearancePart, readonly NamedOption[]> 
 export const APPEARANCE_PART_LABELS: Record<AppearancePart, string> = {
   hd: "Head",
   fc: "Face",
-  hs: "Hair style",
+  hs: "Hair & headwear",
   hc: "Hair colour",
   sk: "Skin tone",
   bd: "Body",
@@ -149,10 +155,33 @@ export function randomAppearance(rand: () => number = Math.random): AppearanceRe
   };
 }
 
-/** Returns a clean recipe if `value` is valid, otherwise null. Used on both client and server. */
+/** Index maps from version 1 options to their closest version 2 option (old index → new index). */
+const V1_TO_V2: Partial<Record<AppearancePart, readonly number[]>> = {
+  // Round, Soft square, Tall oval, Wide → Round, Round, Tall, Wide
+  hd: [0, 0, 1, 2],
+  // Calm, Fierce, Cheerful, Sly, Sleepy → the single pack face
+  fc: [0, 0, 0, 0, 0],
+  // Crop, Spiky, Long, Bun, Mohawk, Swept, Twin tails, Shaved
+  hs: [0, 1, 2, 1, 4, 3, 2, 4],
+  // Tunic, Robe, Long coat, Vest & sash → Ranger tunic, Mage robe, Rogue leathers, Barbarian furs
+  of: [0, 1, 2, 3],
+};
+
+/** Upgrades a version 1 recipe; colours, skin and build keep their meaning. */
+function migrateV1(rec: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...rec, v: APPEARANCE_VERSION };
+  for (const [part, map] of Object.entries(V1_TO_V2) as Array<[AppearancePart, readonly number[]]>) {
+    const n = rec[part];
+    out[part] = typeof n === "number" && Number.isInteger(n) ? (map[n] ?? -1) : n;
+  }
+  return out;
+}
+
+/** Returns a clean recipe if `value` is valid (migrating older versions), otherwise null. Used on both client and server. */
 export function parseAppearance(value: unknown): AppearanceRecipe | null {
   if (typeof value !== "object" || value === null) return null;
-  const rec = value as Record<string, unknown>;
+  let rec = value as Record<string, unknown>;
+  if (rec.v === 1) rec = migrateV1(rec);
   if (rec.v !== APPEARANCE_VERSION) return null;
   const out: AppearanceRecipe = { ...DEFAULT_APPEARANCE };
   for (const part of APPEARANCE_PARTS) {

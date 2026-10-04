@@ -1,19 +1,32 @@
-// 2D (SVG) portrait of a Legend, used when the device can't run the 3D scenes.
-// Draws the same recipe as the 3D avatar — head shape, face, hair style and
-// colour, skin tone, build, outfit and the class weapon — with no three.js.
-//
-// The layout mirrors RIG in rig.ts at 160 px per metre, ground at y = 268.
+// 2D (SVG) portrait of a Legend (viewBox leaves headroom for the wizard hat), used when the device can't run the 3D scenes.
+// Drawn to echo the KayKit Adventurers look of the 3D Legend: the same hair
+// and headwear, costume, colours, head shape, build and class weapon, chosen
+// through the same layout as the 3D avatar (legendParts.ts). No three.js.
 
-import { useId } from "react";
-import type { AppearanceRecipe, ClassId, WeaponKind } from "@eternal-nexus/shared";
-import { buildOf, hairScale, headScale, resolvePalette, weaponFor, type AvatarPalette } from "./rig";
+import type { AppearanceRecipe, ClassId } from "@eternal-nexus/shared";
+import { shade } from "@/lib/color";
+import { layoutFor } from "./legendParts";
 
-const R = 67; // head radius in px (RIG.headRadius × 160)
-const HEAD_Y = 81;
-const SHOULDER_Y = 153;
-const TORSO_Y = 175;
-const INK = "#1A1426";
-const MOUTH = "#5A1E2A";
+const HEAD_X = 100;
+const HEAD_Y = 92;
+const HW = 64; // head half-width
+const HH = 56; // head half-height
+const EYE = "#202A2D";
+const LEATHER = "#8A5A3C";
+const LEATHER_DARK = "#5E3C28";
+const STEEL = "#A4B2B8";
+const STEEL_DARK = "#6F7B80";
+const CREAM = "#F4E8DC";
+const BOOT = "#7B4A32";
+
+interface Palette {
+  skin: string;
+  skinDark: string;
+  hair: string;
+  hairDark: string;
+  dye: string;
+  dyeDark: string;
+}
 
 interface Avatar2DProps {
   recipe: AppearanceRecipe;
@@ -24,359 +37,340 @@ interface Avatar2DProps {
 }
 
 export function Avatar2D({ recipe, classId, className, title }: Avatar2DProps) {
-  const p = resolvePalette(recipe);
-  const sx = buildOf(recipe).sx;
-  const weapon = weaponFor(classId);
-  const [hx, hy] = headScale(recipe.hd);
-  const hs = hairScale(recipe.hd);
-  const glowId = `glow-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  const shoulderX = 40 * sx + 6;
+  const layout = layoutFor(recipe, classId);
+  const { skin, hair, dye } = layout.colors;
+  const p: Palette = {
+    skin,
+    skinDark: shade(skin, -0.1),
+    hair,
+    hairDark: shade(hair, -0.12),
+    dye,
+    dyeDark: shade(dye, -0.16),
+  };
+  const [bx] = layout.buildScale;
+  const [hx, hy] = layout.headScale;
+  const tw = 36 * bx; // torso half-width
+  const shoulder = tw + 7;
+  const weapons = layout.gear.map((g) => g.node);
 
   return (
-    <svg viewBox="0 0 200 280" className={className} role="img" aria-label={title ?? `Your Legend, a human ${classId}`}>
-      <defs>
-        <radialGradient id={glowId}>
-          <stop offset="0%" stopColor="#A98BFF" stopOpacity="0.9" />
-          <stop offset="100%" stopColor="#A98BFF" stopOpacity="0" />
-        </radialGradient>
-      </defs>
+    <svg viewBox="0 -40 200 320" className={className} role="img" aria-label={title ?? `Your Legend, a human ${classId}`}>
+      <ellipse cx="100" cy="266" rx={46 * bx} ry="8" fill="#000" opacity="0.35" />
 
-      <ellipse cx="100" cy="266" rx={48 * sx} ry="8" fill="#000" opacity="0.35" />
-
-      {/* Behind the body: long hair, twin tails, bun, coat tails, staff */}
-      <g transform={`translate(100 ${HEAD_Y}) scale(${hx * hs} ${hy * hs})`}>
+      {/* Behind the body */}
+      <Cape outfit={recipe.of} p={p} tw={tw} />
+      <g transform={`translate(${HEAD_X} ${HEAD_Y}) scale(${hx} ${hy})`}>
         <HairBack style={recipe.hs} p={p} />
       </g>
-      {recipe.of === 2 && (
-        <path
-          d={`M ${100 - 38 * sx} 180 L ${100 - 50 * sx} 240 L ${96} 236 Z M ${100 + 38 * sx} 180 L ${100 + 50 * sx} 240 L ${104} 236 Z`}
-          fill={p.outfit}
-        />
-      )}
-      {weapon === "staff" && <Staff x={100 - shoulderX - 14} glowId={glowId} />}
+      {weapons.includes("staff") && <Staff x={100 - shoulder - 10} />}
 
       {/* Legs and boots */}
       {[-1, 1].map((s) => (
         <g key={s}>
-          <rect x={100 + s * 16 * sx - 13} y="206" width="26" height="52" rx="13" fill={recipe.of === 1 ? p.outfitDark : p.pants} />
-          <ellipse cx={100 + s * 16 * sx} cy="259" rx="17" ry="9" fill={p.boots} />
+          <rect
+            x={100 + s * 15 * bx - 12}
+            y="208"
+            width="24"
+            height="40"
+            rx="9"
+            fill={recipe.of === 3 ? p.dyeDark : recipe.of === 4 ? STEEL_DARK : LEATHER_DARK}
+          />
+          <rect x={100 + s * 15 * bx - 15} y="238" width="30" height="24" rx="9" fill={recipe.of === 4 ? STEEL : BOOT} />
         </g>
       ))}
 
-      {/* Torso and outfit */}
-      {recipe.of === 1 && (
-        <>
-          <path d={`M ${100 - 34 * sx} 186 L ${100 - 50 * sx} 256 L ${100 + 50 * sx} 256 L ${100 + 34 * sx} 186 Z`} fill={p.outfit} />
-          <rect x={100 - 50 * sx} y="252" width={100 * sx} height="5" rx="2" fill={p.gold} />
-        </>
-      )}
-      <ellipse cx="100" cy={TORSO_Y} rx={40 * sx} ry="40" fill={recipe.of === 3 ? p.shirt : p.outfit} />
-      <Outfit cut={recipe.of} p={p} sx={sx} />
+      <Torso outfit={recipe.of} p={p} tw={tw} />
 
-      {/* Arms (right arm on the viewer's left holds the weapon) */}
-      <Arm x={100 - shoulderX} angle={weapon === "gadget" ? 35 : 14} p={p} sleeve={recipe.of === 3 ? p.shirt : p.outfitDark} />
-      <Arm x={100 + shoulderX} angle={-12} p={p} sleeve={recipe.of === 3 ? p.shirt : p.outfitDark} />
-      {weapon !== "staff" && <HeldWeapon kind={weapon} x={100 - shoulderX} />}
-
-      {/* Head, face, hair */}
-      <g transform={`translate(100 ${HEAD_Y}) scale(${hx} ${hy})`}>
-        {[-1, 1].map((s) => (
-          <ellipse key={s} cx={s * R * 0.97} cy="-2" rx="9" ry="12" fill={p.skin} />
-        ))}
-        {recipe.hd === 1 ? (
-          <rect x={-R * 0.93} y={-R * 0.93} width={R * 1.86} height={R * 1.86} rx={R * 0.5} fill={p.skin} />
-        ) : (
-          <circle r={R} fill={p.skin} />
-        )}
-        <Face face={recipe.fc} p={p} />
-        <g transform={`scale(${hs})`}>
-          <HairFront style={recipe.hs} p={p} />
+      {/* Arms: the weapon hand is on the viewer's left */}
+      {[-1, 1].map((s) => (
+        <g key={s} transform={`translate(${100 + s * shoulder} 158) rotate(${s * -8})`}>
+          <rect x="-10" y="-6" width="20" height="44" rx="10" fill={sleeveColor(recipe.of, p)} />
+          <rect x="-11" y="20" width="22" height="10" rx="4" fill={recipe.of === 4 ? STEEL_DARK : LEATHER} />
+          <circle cy="44" r="11" fill={p.skin} />
         </g>
+      ))}
+      {weapons.includes("sword_1handed") && <Sword x={100 - shoulder - 6} />}
+      {weapons.includes("crossbow_1handed") && <Crossbow x={100 - shoulder - 4} />}
+      {weapons.includes("smokebomb") && <SmokeBomb x={100 + shoulder + 6} />}
+
+      {/* Head */}
+      <g transform={`translate(${HEAD_X} ${HEAD_Y}) scale(${hx} ${hy})`}>
+        {[-1, 1].map((s) => (
+          <ellipse key={s} cx={s * (HW - 2)} cy="6" rx="10" ry="13" fill={p.skin} />
+        ))}
+        <rect x={-HW + 6} y={-HH} width={(HW - 6) * 2} height={HH * 2} rx="30" fill={p.skin} />
+        <Face p={p} />
+        <HairFront style={recipe.hs} p={p} />
       </g>
     </svg>
   );
 }
 
-function Arm({ x, angle, p, sleeve }: { x: number; angle: number; p: AvatarPalette; sleeve: string }) {
-  return (
-    <g transform={`translate(${x} ${SHOULDER_Y}) rotate(${angle})`}>
-      <rect x="-11" y="-6" width="22" height="42" rx="11" fill={sleeve} />
-      <circle cy="46" r="12" fill={p.skin} />
-    </g>
-  );
+function sleeveColor(outfit: number, p: Palette) {
+  switch (outfit) {
+    case 1:
+      return p.dye; // robe
+    case 2:
+      return p.dyeDark; // rogue
+    case 3:
+      return p.skin; // bare arms
+    case 4:
+      return STEEL;
+    default:
+      return CREAM; // ranger
+  }
 }
 
-function Outfit({ cut, p, sx }: { cut: number; p: AvatarPalette; sx: number }) {
-  const w = 40 * sx;
-  switch (cut) {
-    case 1: // Robe: gold sash
-      return <rect x={100 - w * 0.95} y="186" width={w * 1.9} height="6" rx="3" fill={p.gold} />;
-    case 2: // Long coat: lapels and buttons
+/* ---------- Costumes ---------- */
+
+function Cape({ outfit, p, tw }: { outfit: number; p: Palette; tw: number }) {
+  if (outfit === 3) return null; // no cape on the barbarian
+  const color = outfit === 0 ? p.dye : outfit === 1 ? p.dyeDark : outfit === 2 ? p.dye : p.dye;
+  return <path d={`M ${100 - tw - 4} 158 L ${100 - tw - 12} 250 L ${100 + tw + 12} 250 L ${100 + tw + 4} 158 Z`} fill={color} />;
+}
+
+function Torso({ outfit, p, tw }: { outfit: number; p: Palette; tw: number }) {
+  const body = (fill: string) => <rect x={100 - tw} y="148" width={tw * 2} height="66" rx="16" fill={fill} />;
+  const belt = (fill = LEATHER) => (
+    <g>
+      <rect x={100 - tw} y="198" width={tw * 2} height="9" rx="3" fill={fill} />
+      <rect x="93" y="196" width="14" height="13" rx="2" fill={STEEL} />
+    </g>
+  );
+  switch (outfit) {
+    case 1: // Mage robe: long robe with buttons
       return (
         <g>
-          <path d={`M 88 140 L 100 170 L 112 140`} fill="none" stroke={p.outfitDark} strokeWidth="7" strokeLinejoin="round" />
-          {[176, 189, 202].map((y) => (
-            <circle key={y} cx="100" cy={y} r="3" fill={p.gold} />
+          <path
+            d={`M ${100 - tw} 160 Q ${100 - tw} 148 ${100 - tw + 14} 148 L ${100 + tw - 14} 148 Q ${100 + tw} 148 ${100 + tw} 160 L ${100 + tw + 6} 246 L ${100 - tw - 6} 246 Z`}
+            fill={p.dye}
+          />
+          {[166, 180].map((y) => (
+            <circle key={y} cx="100" cy={y} r="3" fill={STEEL} />
           ))}
+          {belt()}
+          <rect x={100 + tw - 16} y="192" width="12" height="20" rx="2" fill="#2B7D81" />
         </g>
       );
-    case 3: // Vest & sash
+    case 2: // Rogue leathers: dark tunic, lighter collar
       return (
         <g>
-          <path d={`M ${100 - w} ${TORSO_Y} A ${w} 40 0 0 1 90 136 L 92 212 A ${w} 40 0 0 1 ${100 - w} ${TORSO_Y} Z`} fill={p.outfit} />
-          <path d={`M ${100 + w} ${TORSO_Y} A ${w} 40 0 0 0 110 136 L 108 212 A ${w} 40 0 0 0 ${100 + w} ${TORSO_Y} Z`} fill={p.outfit} />
-          <path d={`M ${100 - w * 0.8} 148 L ${100 + w * 0.85} 200`} stroke={p.outfitDark} strokeWidth="9" strokeLinecap="round" />
-          <rect x={100 - w * 0.93} y="192" width={w * 1.86} height="6" rx="3" fill="#4A3426" />
+          {body(p.dyeDark)}
+          <path d={`M ${100 - tw + 6} 148 L 100 172 L ${100 + tw - 6} 148 Z`} fill={p.dye} />
+          <path d="M 94 176 L 106 186 M 106 176 L 94 186" stroke={LEATHER} strokeWidth="3" />
+          {belt()}
         </g>
       );
-    default: // Tunic: belt, buckle, collar
+    case 3: // Barbarian furs: bare chest, strap, fur shoulders, dyed belt
       return (
         <g>
-          <rect x={100 - w * 0.96} y="188" width={w * 1.92} height="8" rx="4" fill="#4A3426" />
-          <rect x="94" y="187" width="12" height="10" rx="2" fill={p.gold} />
-          <path d="M 86 140 Q 100 152 114 140" fill="none" stroke={p.outfitDark} strokeWidth="6" strokeLinecap="round" />
+          {body(p.skin)}
+          <path d={`M ${100 - tw + 4} 152 L ${100 + tw - 8} 200`} stroke={LEATHER_DARK} strokeWidth="8" strokeLinecap="round" />
+          {[-1, 1].map((s) => (
+            <ellipse key={s} cx={100 + s * (tw - 2)} cy="152" rx="16" ry="11" fill="#7B6B5F" />
+          ))}
+          <rect x={100 - tw - 2} y="196" width={tw * 2 + 4} height="14" rx="4" fill={p.dye} />
+          <circle cx="100" cy="203" r="6" fill={STEEL_DARK} />
+        </g>
+      );
+    case 4: // Knight plate: steel with a dyed gem
+      return (
+        <g>
+          {body(STEEL)}
+          <path d={`M ${100 - tw + 8} 160 L 100 176 L ${100 + tw - 8} 160`} fill="none" stroke={STEEL_DARK} strokeWidth="3" />
+          <circle cx="88" cy="170" r="5" fill={p.dye} />
+          {belt(LEATHER)}
+        </g>
+      );
+    default: // Ranger tunic: cream tunic, dyed scarf
+      return (
+        <g>
+          {body(CREAM)}
+          <path d={`M ${100 - tw + 2} 148 L 100 180 L ${100 + tw - 2} 148 Z`} fill={p.dye} />
+          {belt()}
+          <path
+            d={`M ${100 - tw + 4} 214 L ${100 - tw + 10} 224 L ${100 - 10} 214 L 100 224 L ${100 + 10} 214 L ${100 + tw - 10} 224 L ${100 + tw - 4} 214 Z`}
+            fill={CREAM}
+          />
         </g>
       );
   }
 }
 
-function HeldWeapon({ kind, x }: { kind: WeaponKind; x: number }) {
-  const hand = `translate(${x - 12} ${SHOULDER_Y + 45})`;
-  if (kind === "gadget") {
-    return (
-      <g transform={`translate(${x - 26} ${SHOULDER_Y + 40})`}>
-        <rect x="-14" y="-10" width="30" height="20" rx="6" fill="#C99A45" />
-        <circle cx="2" cy="0" r="13" fill="none" stroke="#4A3426" strokeWidth="5" strokeDasharray="4 3" />
-        <circle cx="-16" cy="0" r="7" fill="#FF8A3D" />
-        <circle cx="-16" cy="0" r="12" fill="#FF8A3D" opacity="0.25" />
-        <line x1="12" y1="-8" x2="20" y2="-20" stroke="#C99A45" strokeWidth="2" />
-        <circle cx="20" cy="-21" r="3" fill="#7CF2B0" />
-      </g>
-    );
-  }
-  // Sword, held up and out
+/* ---------- Weapons ---------- */
+
+function Sword({ x }: { x: number }) {
   return (
-    <g transform={`${hand} rotate(-28)`}>
-      <rect x="-3.5" y="-6" width="7" height="22" rx="3" fill="#4A3426" />
-      <circle cy="18" r="5" fill="#E8C46A" />
-      <rect x="-16" y="-11" width="32" height="6" rx="3" fill="#E8C46A" />
-      <path d="M -5 -11 L -5 -84 L 0 -96 L 5 -84 L 5 -11 Z" fill="#D9DEE8" />
-      <line x1="0" y1="-16" x2="0" y2="-78" stroke="#A98BFF" strokeWidth="2" />
+    <g transform={`translate(${x} 204) rotate(-14)`}>
+      <rect x="-4" y="-4" width="8" height="20" rx="3" fill={LEATHER_DARK} />
+      <circle cy="20" r="6" fill={STEEL_DARK} />
+      <rect x="-16" y="-10" width="32" height="7" rx="3" fill={STEEL_DARK} />
+      <path d="M -8 -10 L -8 -82 L 0 -96 L 8 -82 L 8 -10 Z" fill={STEEL} />
+      <path d="M 8 -40 L 3 -46 L 8 -52" fill={STEEL_DARK} />
     </g>
   );
 }
 
-function Staff({ x, glowId }: { x: number; glowId: string }) {
+function Staff({ x }: { x: number }) {
   return (
     <g>
-      <line x1={x} y1="262" x2={x} y2="62" stroke="#6B4A2E" strokeWidth="6" strokeLinecap="round" />
-      <circle cx={x} cy="48" r="26" fill={`url(#${glowId})`} />
-      <circle cx={x} cy="62" r="13" fill="none" stroke="#E8C46A" strokeWidth="3" />
-      <circle cx={x} cy="48" r="11" fill="#A98BFF" />
-      <circle cx={x - 3} cy="45" r="3" fill="#EDE6D6" opacity="0.8" />
+      <rect x={x - 4} y="62" width="8" height="198" rx="4" fill="#A9674D" />
+      <rect x={x - 6} y="150" width="12" height="16" rx="3" fill="#2B7D81" />
+      <rect x={x - 7} y="70" width="14" height="8" rx="2" fill={STEEL} />
+      <circle cx={x} cy="52" r="16" fill="#3DB36B" />
+      <circle cx={x - 4} cy="48" r="6" fill="#A8E66B" />
+      <path d={`M ${x + 10} 38 A 18 18 0 0 1 ${x + 14} 66`} fill="none" stroke={STEEL} strokeWidth="5" />
     </g>
   );
 }
 
-/* ---------- Face (head-local, radius R) ---------- */
-
-function Eye({ x, squash = 1 }: { x: number; squash?: number }) {
+function Crossbow({ x }: { x: number }) {
   return (
-    <g transform={`translate(${x} -3)`}>
-      <ellipse rx="8.5" ry={12 * squash} fill={INK} />
-      <circle cx="3" cy={-5 * squash} r="3" fill="#fff" />
+    <g transform={`translate(${x} 202)`}>
+      <rect x="-6" y="-4" width="12" height="20" rx="3" fill={LEATHER} />
+      <rect x="-30" y="-8" width="60" height="6" rx="3" fill={STEEL} />
+      <path d="M -30 -5 L 0 12 L 30 -5" fill="none" stroke={STEEL_DARK} strokeWidth="2" />
+      <rect x="-4" y="-22" width="8" height="20" rx="2" fill={LEATHER_DARK} />
     </g>
   );
 }
 
-function Brow({ x, tilt, lift = 0, color }: { x: number; tilt: number; lift?: number; color: string }) {
-  return <rect x={x - 9} y={-23 - lift} width="18" height="4" rx="2" fill={color} transform={`rotate(${tilt} ${x} ${-21 - lift})`} />;
-}
-
-function Blush() {
+function SmokeBomb({ x }: { x: number }) {
   return (
-    <>
-      <circle cx="-40" cy="15" r="6" fill="#F08A8A" opacity="0.8" />
-      <circle cx="40" cy="15" r="6" fill="#F08A8A" opacity="0.8" />
-    </>
+    <g transform={`translate(${x} 206)`}>
+      <circle r="11" fill="#5E5550" />
+      <path d="M -10 -3 Q 0 3 10 -3 M -9 4 Q 0 10 9 4" fill="none" stroke="#3E3632" strokeWidth="2" />
+      <rect x="-3" y="-16" width="6" height="6" rx="2" fill={LEATHER} />
+    </g>
   );
 }
 
-function Face({ face, p }: { face: number; p: AvatarPalette }) {
-  const brow = p.hairDark;
-  const line = { fill: "none", stroke: MOUTH, strokeWidth: 3, strokeLinecap: "round" as const };
-  switch (face) {
-    case 1: // Fierce
-      return (
-        <g>
-          <Eye x={-24} squash={0.8} />
-          <Eye x={24} squash={0.8} />
-          <Brow x={-24} tilt={20} lift={-2} color={brow} />
-          <Brow x={24} tilt={-20} lift={-2} color={brow} />
-          <line x1="-7" y1="24" x2="7" y2="24" {...line} />
+/* ---------- Face (head-local) ---------- */
+
+function Face({ p }: { p: Palette }) {
+  return (
+    <g>
+      {[-1, 1].map((s) => (
+        <g key={s}>
+          <ellipse cx={s * 22} cy="8" rx="7" ry="10" fill={EYE} />
+          <rect x={s * 22 - 13} y="-12" width="26" height="8" rx="4" fill={p.hairDark} transform={`rotate(${s * 6} ${s * 22} -8)`} />
         </g>
-      );
-    case 2: // Cheerful
-      return (
-        <g>
-          <path d="M -32 0 Q -24 -12 -16 0" fill="none" stroke={INK} strokeWidth="3.5" strokeLinecap="round" />
-          <path d="M 16 0 Q 24 -12 32 0" fill="none" stroke={INK} strokeWidth="3.5" strokeLinecap="round" />
-          <Brow x={-24} tilt={-6} lift={3} color={brow} />
-          <Brow x={24} tilt={6} lift={3} color={brow} />
-          <path d="M -10 19 Q 0 34 10 19 Z" fill={MOUTH} />
-          <Blush />
-        </g>
-      );
-    case 3: // Sly
-      return (
-        <g>
-          <Eye x={-24} squash={0.55} />
-          <Eye x={24} squash={0.55} />
-          <Brow x={-24} tilt={-3} lift={-2} color={brow} />
-          <Brow x={24} tilt={-14} lift={5} color={brow} />
-          <path d="M -3 23 Q 5 28 12 20" {...line} />
-        </g>
-      );
-    case 4: // Sleepy
-      return (
-        <g>
-          <line x1="-31" y1="0" x2="-17" y2="0" stroke={INK} strokeWidth="3.5" strokeLinecap="round" />
-          <line x1="17" y1="0" x2="31" y2="0" stroke={INK} strokeWidth="3.5" strokeLinecap="round" />
-          <Brow x={-24} tilt={-5} lift={-1} color={brow} />
-          <Brow x={24} tilt={5} lift={-1} color={brow} />
-          <circle cy="24" r="3.5" {...line} strokeWidth={2.5} />
-          <Blush />
-        </g>
-      );
-    default: // Calm
-      return (
-        <g>
-          <Eye x={-24} />
-          <Eye x={24} />
-          <Brow x={-24} tilt={-3} color={brow} />
-          <Brow x={24} tilt={3} color={brow} />
-          <path d="M -8 20 Q 0 28 8 20" {...line} />
-          <Blush />
-        </g>
-      );
-  }
+      ))}
+      <ellipse cx="0" cy="22" rx="8" ry="7" fill={p.skinDark} />
+      <path d="M -9 38 Q 0 42 9 38" fill="none" stroke={p.skinDark} strokeWidth="3" strokeLinecap="round" />
+    </g>
+  );
 }
 
-/* ---------- Hair (head-local, radius R) ---------- */
+/* ---------- Hair & headwear (head-local) ---------- */
 
-const CAP = 72; // 1.07 × R
-
-/** The part of the hair seen around and behind the head. */
-function HairBack({ style, p }: { style: number; p: AvatarPalette }) {
-  const sides = <path d={`M ${-CAP + 2} 30 A ${CAP} ${CAP} 0 1 1 ${CAP - 2} 30 Z`} fill={p.hairDark} />;
+function HairBack({ style, p }: { style: number; p: Palette }) {
   switch (style) {
     case 2: // Long
+    case 6: // Wizard hat (long hair under it)
+      return <rect x={-HW - 4} y="-30" width={(HW + 4) * 2} height="120" rx="26" fill={p.hair} />;
+    case 1: // Wavy
+      return <rect x={-HW - 2} y="-30" width={(HW + 2) * 2} height="84" rx="30" fill={p.hair} />;
+    case 5: // Hood
       return (
-        <g>
-          <rect x={-R * 0.98} y="-20" width={R * 1.96} height="130" rx="40" fill={p.hair} />
-          {sides}
-        </g>
-      );
-    case 3: // Bun
-      return (
-        <g>
-          <circle cy={-CAP + 4} r="24" fill={p.hairDark} />
-          {sides}
-        </g>
-      );
-    case 4: // Mohawk: no back hair
-      return null;
-    case 6: // Twin tails
-      return (
-        <g>
-          {[-1, 1].map((s) => (
-            <ellipse key={s} cx={s * 84} cy="34" rx="17" ry="38" transform={`rotate(${s * -14} ${s * 84} 34)`} fill={p.hair} />
-          ))}
-          {sides}
-        </g>
+        <path
+          d={`M ${-HW - 10} 70 L ${-HW - 10} -10 Q ${-HW - 10} ${-HH - 18} 0 ${-HH - 18} Q ${HW + 10} ${-HH - 18} ${HW + 10} -10 L ${HW + 10} 70 Z`}
+          fill={p.dye}
+        />
       );
     default:
-      return sides;
+      return null;
   }
 }
 
-function Cap({ color, r = CAP }: { color: string; r?: number }) {
-  return <path d={`M ${-r} 4 A ${r} ${r} 0 0 1 ${r} 4 Q ${r * 0.8} -30 0 -32 Q ${-r * 0.8} -30 ${-r} 4 Z`} fill={color} />;
-}
-
-function Fringe({ color }: { color: string }) {
+function Cap({ color, depth = -18 }: { color: string; depth?: number }) {
   return (
-    <g fill={color}>
-      <ellipse cx="-26" cy="-30" rx="19" ry="12" transform="rotate(-18 -26 -30)" />
-      <ellipse cx="0" cy="-33" rx="19" ry="12" />
-      <ellipse cx="26" cy="-30" rx="19" ry="12" transform="rotate(18 26 -30)" />
-    </g>
+    <path
+      d={`M ${-HW + 2} ${depth + 20} Q ${-HW + 2} ${-HH - 10} 0 ${-HH - 10} Q ${HW - 2} ${-HH - 10} ${HW - 2} ${depth + 20} Q ${HW - 18} ${depth} 20 ${depth - 2} Q 0 ${depth + 6} -24 ${depth} Q ${-HW + 16} ${depth} ${-HW + 2} ${depth + 20} Z`}
+      fill={color}
+    />
   );
 }
 
-/** The part of the hair drawn over the head. */
-function HairFront({ style, p }: { style: number; p: AvatarPalette }) {
+function HairFront({ style, p }: { style: number; p: Palette }) {
   switch (style) {
-    case 1: // Spiky
+    case 1: // Wavy, with an earring
       return (
         <g>
           <Cap color={p.hair} />
-          {[-62, -38, -14, 10, 34, 58].map((deg, i) => (
-            <polygon
-              key={deg}
-              points="-13,0 13,0 0,-34"
-              fill={i % 2 ? p.hair : p.hairDark}
-              transform={`rotate(${deg}) translate(0 ${-CAP + 6})`}
-            />
-          ))}
+          <path d={`M ${-HW + 2} 0 Q ${-HW - 8} 30 ${-HW + 4} 50 L ${-HW + 14} 20 Z`} fill={p.hairDark} />
+          <path d={`M ${HW - 2} 0 Q ${HW + 8} 30 ${HW - 4} 50 L ${HW - 14} 20 Z`} fill={p.hairDark} />
+          <circle cx={HW - 2} cy="22" r="4" fill={STEEL} />
         </g>
       );
-    case 2: // Long
+    case 2: // Long, centre parting
       return (
         <g>
-          <Cap color={p.hair} />
-          <rect x={-R - 2} y="-6" width="18" height="58" rx="9" fill={p.hairDark} />
-          <rect x={R - 16} y="-6" width="18" height="58" rx="9" fill={p.hairDark} />
-          <Fringe color={p.hair} />
+          <Cap color={p.hair} depth={-14} />
+          <rect x={-HW - 2} y="-6" width="14" height="70" rx="7" fill={p.hair} />
+          <rect x={HW - 12} y="-6" width="14" height="70" rx="7" fill={p.hair} />
+          <path d={`M 0 ${-HH - 8} L 0 -14`} stroke={p.hairDark} strokeWidth="3" />
         </g>
       );
-    case 4: // Mohawk
+    case 3: // Swept, moustache and goatee
       return (
         <g>
-          {[-40, -20, 0, 20, 40].map((deg, i) => (
-            <polygon
-              key={deg}
-              points="-9,0 9,0 0,-30"
-              fill={i % 2 ? p.hair : p.hairDark}
-              transform={`rotate(${deg}) translate(0 ${-R + 4})`}
-            />
-          ))}
+          <path
+            d={`M ${-HW + 2} 2 Q ${-HW} ${-HH - 14} 6 ${-HH - 10} Q ${HW + 4} ${-HH - 4} ${HW - 2} 2 Q ${HW - 12} -22 ${HW - 30} -20 Q 10 -34 -30 -16 Q ${-HW + 10} -12 ${-HW + 2} 2 Z`}
+            fill={p.hair}
+          />
+          <path d="M -14 31 Q 0 24 14 31 Q 0 33 -14 31 Z" fill={p.hair} />
+          <path d="M -6 42 L 6 42 L 0 56 Z" fill={p.hair} />
         </g>
       );
-    case 5: // Swept
+    case 4: // Bald & bearded
       return (
         <g>
-          <Cap color={p.hair} />
-          <ellipse cx="14" cy="-44" rx="42" ry="16" transform="rotate(-18 14 -44)" fill={p.hair} />
+          <path
+            d={`M ${-HW + 4} 10 Q ${-HW + 4} 62 0 70 Q ${HW - 4} 62 ${HW - 4} 10 Q ${HW - 18} 28 10 30 L -10 30 Q ${-HW + 18} 28 ${-HW + 4} 10 Z`}
+            fill={p.hair}
+          />
+          <path d="M -16 30 Q 0 24 16 30 L 10 34 L -10 34 Z" fill={p.hairDark} />
+          <rect x="-11" y="36" width="22" height="5" rx="2" fill={p.skinDark} />
         </g>
       );
-    case 6: // Twin tails
+    case 5: // Hood with a fringe
       return (
         <g>
-          <Cap color={p.hair} />
-          <circle cx={-R + 2} cy="6" r="7" fill={p.outfit} />
-          <circle cx={R - 2} cy="6" r="7" fill={p.outfit} />
-          <Fringe color={p.hair} />
+          <path
+            d={`M ${-HW - 10} 20 Q ${-HW - 10} ${-HH - 18} 0 ${-HH - 18} Q ${HW + 10} ${-HH - 18} ${HW + 10} 20 L ${HW - 6} 20 Q ${HW - 6} ${-HH + 2} 0 ${-HH + 2} Q ${-HW + 6} ${-HH + 2} ${-HW + 6} 20 Z`}
+            fill={p.dye}
+          />
+          <ellipse cx="-16" cy={-HH + 10} rx="20" ry="9" transform={`rotate(-14 -16 ${-HH + 10})`} fill={p.hair} />
+          <ellipse cx="16" cy={-HH + 8} rx="14" ry="7" transform={`rotate(12 16 ${-HH + 8})`} fill={p.hairDark} />
         </g>
       );
-    case 7: // Shaved
-      return <Cap color={p.hairDark} r={R + 1} />;
-    default: // Crop, Bun
+    case 6: // Wizard hat over long hair
       return (
         <g>
-          <Cap color={p.hair} />
-          <Fringe color={p.hair} />
+          <rect x={-HW - 2} y="-10" width="14" height="74" rx="7" fill={p.hair} />
+          <rect x={HW - 12} y="-10" width="14" height="74" rx="7" fill={p.hair} />
+          <ellipse cx="0" cy={-HH + 2} rx={HW + 30} ry="18" fill={p.dyeDark} />
+          <path d={`M -44 ${-HH} L 10 ${-HH - 86} Q 22 ${-HH - 92} 26 ${-HH - 80} L 46 ${-HH} Z`} fill={p.dye} />
+          <rect x="-44" y={-HH - 16} width="90" height="14" rx="5" fill="#D67032" />
+          <rect x="-8" y={-HH - 18} width="16" height="18" rx="2" fill={STEEL} />
         </g>
       );
+    case 7: // Knight's helm
+      return (
+        <g>
+          <path
+            d={`M ${-HW - 8} 52 Q ${-HW - 10} ${-HH - 16} 0 ${-HH - 16} Q ${HW + 10} ${-HH - 16} ${HW + 8} 52 L ${HW - 10} 52 L ${HW - 10} -18 Q 0 -30 ${-HW + 10} -18 L ${-HW + 10} 52 Z`}
+            fill={STEEL}
+          />
+          <path
+            d={`M -30 ${-HH - 14} L -20 ${-HH - 30} L -10 ${-HH - 14} M 10 ${-HH - 14} L 20 ${-HH - 30} L 30 ${-HH - 14}`}
+            fill={STEEL_DARK}
+          />
+          <path d={`M ${-HW + 10} 52 Q 0 70 ${HW - 10} 52`} fill="none" stroke={STEEL_DARK} strokeWidth="6" />
+        </g>
+      );
+    default: // Short crop
+      return <Cap color={p.hair} depth={-22} />;
   }
 }

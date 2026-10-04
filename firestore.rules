@@ -102,6 +102,12 @@ service cloud.firestore {
       }
     }
 
+    // Chat reports: written by the game server (with the reported message,
+    // sender and time) for moderators. Clients can neither read nor write them.
+    match /reports/{report} {
+      allow read, write: if false;
+    }
+
     // Everything else is closed by default.
     match /{document=**} {
       allow read, write: if false;

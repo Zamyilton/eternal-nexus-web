@@ -1,7 +1,7 @@
 "use client";
 
 import { useFrame } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { AppearanceRecipe, ClassId } from "@eternal-nexus/shared";
@@ -14,6 +14,7 @@ import {
   layoutFor,
   SKIN_CELL,
   type AnimationName,
+  type ClipName,
   type LegendLayout,
   type MeshPart,
   type PartRole,
@@ -32,7 +33,7 @@ const bone = (name: string) => THREE.PropertyBinding.sanitizeNodeName(name);
 interface BuiltLegend {
   root: THREE.Object3D;
   mixer: THREE.AnimationMixer;
-  actions: Partial<Record<AnimationName, THREE.AnimationAction>>;
+  actions: Partial<Record<ClipName, THREE.AnimationAction>>;
   dispose: () => void;
 }
 
@@ -109,9 +110,14 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
 
   const mixer = new THREE.AnimationMixer(root);
   const actions: BuiltLegend["actions"] = {};
-  for (const [name, clipName] of Object.entries(CLIP_NAMES) as Array<[AnimationName, string]>) {
+  for (const [name, clipName] of Object.entries(CLIP_NAMES) as Array<[ClipName, string]>) {
     const clip = assets.anims.animations.find((a) => a.name === clipName);
     if (clip) actions[name] = mixer.clipAction(clip);
+  }
+  // One-shot jump phases hold their last pose until the next clip takes over.
+  for (const once of ["jumpStart", "jumpLand"] as const) {
+    actions[once]?.setLoop(THREE.LoopOnce, 1);
+    if (actions[once]) actions[once].clampWhenFinished = true;
   }
 
   // Weapons: pose the rig in its idle stance once, then attach each weapon so it
@@ -160,11 +166,13 @@ export interface LegendAvatarProps {
   animation?: AnimationName;
   position?: [number, number, number];
   rotationY?: number;
+  /** Height above the ground, read every frame (jumps); the shadow stays on the ground. */
+  liftRef?: RefObject<number>;
   /** Called once the models are loaded and the Legend is on screen. */
   onReady?: () => void;
 }
 
-export function LegendAvatar({ recipe, classId, animation = "idle", position, rotationY = 0, onReady }: LegendAvatarProps) {
+export function LegendAvatar({ recipe, classId, animation = "idle", position, rotationY = 0, liftRef, onReady }: LegendAvatarProps) {
   // Rebuild only when the look actually changes, not when a new recipe object with the same values arrives.
   const lookKey = `${classId}|${JSON.stringify(recipe)}`;
   const layout = useMemo(() => layoutFor(recipe, classId), [lookKey]);
@@ -194,33 +202,67 @@ export function LegendAvatar({ recipe, classId, animation = "idle", position, ro
     [],
   );
 
-  // Start or cross-fade the requested animation.
+  // Start or cross-fade the requested animation. "air" plays Jump_Start, then
+  // loops Jump_Idle; landing into "idle" plays Jump_Land first.
   const current = useRef<THREE.AnimationAction | null>(null);
+  const wasAir = useRef(false);
   useEffect(() => {
     if (!shown) return;
-    const next = shown.actions[animation] ?? shown.actions.idle;
-    if (!next) return;
-    const prev = current.current;
-    if (prev && prev !== next && prev.getMixer() === shown.mixer) {
-      next.reset().fadeIn(0.25).play();
-      prev.fadeOut(0.25);
-    } else {
+    const { actions, mixer } = shown;
+    const fadeTo = (next: THREE.AnimationAction | undefined, time = 0.2) => {
+      if (!next) return;
+      const prev = current.current;
+      if (prev === next) return;
       next.reset().play();
+      if (prev && prev.getMixer() === mixer) next.crossFadeFrom(prev, time, false);
+      current.current = next;
+    };
+    const ground = actions[animation === "air" ? "idle" : animation] ?? actions.idle;
+    let onFinished: ((e: { action: THREE.AnimationAction }) => void) | null = null;
+
+    if (animation === "air") {
+      fadeTo(actions.jumpStart ?? actions.jumpAir, 0.08);
+      onFinished = (e) => {
+        if (e.action === actions.jumpStart) fadeTo(actions.jumpAir, 0.1);
+      };
+    } else if (wasAir.current && animation === "idle" && actions.jumpLand) {
+      fadeTo(actions.jumpLand, 0.08);
+      onFinished = (e) => {
+        if (e.action === actions.jumpLand) fadeTo(ground, 0.2);
+      };
+    } else {
+      fadeTo(ground, wasAir.current ? 0.12 : 0.25);
     }
-    current.current = next;
+    wasAir.current = animation === "air";
+    if (onFinished) mixer.addEventListener("finished", onFinished);
+    return () => {
+      if (onFinished) mixer.removeEventListener("finished", onFinished);
+    };
   }, [shown, animation]);
 
-  useFrame((_, delta) => shown?.mixer.update(Math.min(delta, 0.1)));
+  const body = useRef<THREE.Group>(null);
+  const shadow = useRef<THREE.Mesh>(null);
+  useFrame((_, delta) => {
+    shown?.mixer.update(Math.min(delta, 0.1));
+    if (liftRef && body.current) {
+      const y = liftRef.current ?? 0;
+      body.current.position.y = y;
+      // The shadow stays on the ground and shrinks as the Legend rises.
+      shadow.current?.scale.setScalar(Math.max(0.55, 1 - y * 0.35));
+    }
+  });
 
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.005, 0]}>
+      <mesh ref={shadow} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.005, 0]}>
         <planeGeometry args={[1, 1]} />
         <meshBasicMaterial map={blobShadowTexture()} transparent depthWrite={false} />
       </mesh>
-      {shown ? <primitive object={shown.root} scale={LEGEND_SCALE} /> : <SummoningGlyph y={0.8} />}
-      {/* New parts still downloading: keep the current look and show a small glyph above the head. */}
-      {shown && !ready && <SummoningGlyph y={1.95} size={0.16} />}
+      <group ref={body}>
+        {shown ? <primitive object={shown.root} scale={LEGEND_SCALE} /> : <SummoningGlyph y={0.8} />}
+        {/* New parts still downloading: keep the current look and show a small glyph above the head. */}
+        {shown && !ready && <SummoningGlyph y={1.95} size={0.16} />}
+      </group>
     </group>
   );
 }

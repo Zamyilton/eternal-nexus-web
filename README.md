@@ -90,3 +90,17 @@ Other Legends in the capital come from the hub room's shared state
 (`lib/hub.ts`, `play/HubPeople.tsx`): each is drawn from their saved
 appearance recipe with a name tag, gliding between the ~10 position updates a
 second. Without `NEXT_PUBLIC_GAME_SERVER_URL` the town runs offline.
+
+## Movement, camera and chat
+
+`play/WalkingLegend.tsx` is the character controller (camera-relative WASD,
+Shift sprint, Space jump, click/tap to walk, joystick input from
+`play/TouchControls.tsx`); `play/FollowCamera.tsx` is the third-person camera
+(right-drag or one-finger drag to orbit, wheel or pinch to zoom, stops in front
+of buildings using `clearDistance` in the town layout). The server checks every
+step for speed, height, time in the air and walls.
+
+Chat goes only through the game server (`apps/server/src/chat/`): `filter.ts`
+refuses links, masks emails and phone numbers and stars out words from
+**`wordlist.ts`** (edit that one file to change the list); `limits.ts` sets the
+rate limits. Reports are saved to Firestore `reports`.

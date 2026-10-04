@@ -7,18 +7,33 @@ import type { ProgressDoc } from "./legend";
 
 export const AETHERIA_ROOM = "aetheria";
 
-/** Fastest a Legend walks, metres per second. The server rejects faster movement. */
+/** Walking speed, metres per second. */
 export const WALK_SPEED = 2.6;
+/** Sprinting speed (Shift held, or the Sprint toggle on phones). The server refuses anything faster. */
+export const SPRINT_SPEED = 4.6;
+/** Jump: upward speed at take-off (m/s) and gravity (m/s²). About 1 m high, 0.65 s in the air. */
+export const JUMP_VELOCITY = 6.5;
+export const GRAVITY = 20;
+export const JUMP_HEIGHT = (JUMP_VELOCITY * JUMP_VELOCITY) / (2 * GRAVITY);
+export const JUMP_AIR_TIME = (2 * JUMP_VELOCITY) / GRAVITY;
 
-/** How often the client sends its position while moving, per second. */
+/** How often the client sends its position while moving, per second (faster mid-jump). */
 export const MOVE_SEND_RATE = 10;
+export const MOVE_SEND_RATE_AIR = 15;
+
+/** 0 standing, 1 walking, 2 sprinting. */
+export type Gait = 0 | 1 | 2;
 
 /** Client → server: where the Legend is now (fire-and-forget, ~10/s while moving). */
 export interface MoveMessage {
   x: number;
   z: number;
+  /** Height above the ground (jumping). */
+  y: number;
   rotY: number;
-  moving: boolean;
+  gait: Gait;
+  /** In the air (jumping or falling). */
+  air: boolean;
 }
 
 /** Client → server requests (sent with room.request, answered with a {@link HubResponse}). */
@@ -48,7 +63,44 @@ export interface WelcomeMessage {
   z: number;
   rotY: number;
   progress: ProgressDoc;
+  /** The last few chat lines, so a new arrival sees the conversation. */
+  recentChat: ChatLine[];
 }
+
+/* ---------- Chat ---------- */
+
+/** Longest chat message, in characters. The server refuses longer ones. */
+export const CHAT_MAX_LENGTH = 150;
+
+/** Client → server (room.request): say something. Answered with {@link ChatResponse}. */
+export interface ChatSendRequest {
+  text: string;
+}
+export type ChatResponse = { ok: true } | { ok: false; error: string };
+
+/** Server → everyone: one line of chat, already filtered by the server. */
+export interface ChatLine {
+  /** Server-made id (used to report a message). */
+  id: string;
+  kind: "say" | "system";
+  /** Speaker's session, for the speech bubble (absent for system lines). */
+  sessionId?: string;
+  /** Speaker's Legend name (names are unique; muting uses it). */
+  name?: string;
+  text: string;
+  /** Server time, epoch ms. */
+  at: number;
+}
+
+/** Client → server (room.request): report a chat line. */
+export interface ReportRequest {
+  messageId: string;
+  reason?: string;
+}
+export type ReportResponse = { ok: true } | { ok: false; error: string };
+
+/** How long a speech bubble stays above a Legend's head, ms. */
+export const BUBBLE_MS = 6000;
 
 /** Sent when the server rejected a move; the client jumps back to this spot. */
 export interface SnapMessage {
@@ -64,6 +116,9 @@ export const HUB_MESSAGES = {
   travel: "travel",
   hello: "hello",
   snap: "snap",
+  chat: "chat",
+  chatLine: "chatLine",
+  report: "report",
 } as const;
 
 /** Request ids: 8–64 URL-safe characters. */

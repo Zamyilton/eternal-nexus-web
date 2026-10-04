@@ -1,0 +1,132 @@
+"use client";
+
+import { useFrame, useThree } from "@react-three/fiber";
+import { useEffect, useRef, type RefObject } from "react";
+import * as THREE from "three";
+import { clearDistance, type TownLayout } from "@eternal-nexus/shared";
+import { CAMERA_LIMITS, type Controls } from "./controls";
+
+// A Roblox-style third-person camera that follows the Legend:
+//  - desktop: hold the right mouse button and drag to orbit, scroll to zoom;
+//  - touch: drag with one finger on the scene to orbit, pinch to zoom
+//    (the joystick lives in its own overlay, so its touches never reach here).
+// The camera never passes through buildings, trees or hills: it slides in
+// front of whatever blocks its line of sight to the Legend.
+
+/** Look at the Legend's chest/head, not their feet. */
+const LOOK_HEIGHT = 1.25;
+const ROTATE_SPEED = 0.006; // radians per pixel
+const offset = new THREE.Vector3();
+const target = new THREE.Vector3();
+const dir = new THREE.Vector3();
+
+export function FollowCamera({ body, layout, controls }: { body: RefObject<THREE.Group | null>; layout: TownLayout; controls: Controls }) {
+  const camera = useThree((s) => s.camera);
+  const dom = useThree((s) => s.gl.domElement);
+  const aspect = useThree((s) => s.size.width / s.size.height);
+  /** Distance actually used this frame (after collision), smoothed when backing out. */
+  const shown = useRef(controls.camera.distance);
+  const lookY = useRef(LOOK_HEIGHT);
+
+  // Portrait phones start a little further back so more of the town fits.
+  useEffect(() => {
+    if (aspect < 1) controls.camera.distance = Math.max(controls.camera.distance, 14);
+  }, [aspect, controls]);
+
+  useEffect(() => {
+    const cam = controls.camera;
+    const clamp = () => {
+      cam.pitch = THREE.MathUtils.clamp(cam.pitch, CAMERA_LIMITS.minPitch, CAMERA_LIMITS.maxPitch);
+      cam.distance = THREE.MathUtils.clamp(cam.distance, CAMERA_LIMITS.minDistance, CAMERA_LIMITS.maxDistance);
+    };
+
+    // Active pointers on the canvas: right-mouse drags and finger touches.
+    const pointers = new Map<number, { x: number; y: number }>();
+    let pinchStart = 0;
+    let pinchDistance = 0;
+    const spread = () => {
+      const [a, b] = [...pointers.values()];
+      return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+    };
+
+    const down = (e: PointerEvent) => {
+      const isRight = e.pointerType === "mouse" && e.button === 2;
+      if (!isRight && e.pointerType !== "touch") return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 2) {
+        pinchStart = spread();
+        pinchDistance = cam.distance;
+      }
+      if (isRight) dom.setPointerCapture(e.pointerId);
+    };
+    const move = (e: PointerEvent) => {
+      const p = pointers.get(e.pointerId);
+      if (!p) return;
+      const dx = e.clientX - p.x;
+      const dy = e.clientY - p.y;
+      p.x = e.clientX;
+      p.y = e.clientY;
+      if (pointers.size >= 2) {
+        const now = spread();
+        if (pinchStart > 0 && now > 0) cam.distance = pinchDistance * (pinchStart / now);
+      } else {
+        cam.yaw -= dx * ROTATE_SPEED;
+        cam.pitch += dy * ROTATE_SPEED;
+      }
+      clamp();
+    };
+    const up = (e: PointerEvent) => {
+      if (!pointers.delete(e.pointerId)) return;
+      pinchStart = 0;
+      if (pointers.size === 1) {
+        // Lifting one finger of a pinch: carry on orbiting with the other.
+        pinchDistance = cam.distance;
+      }
+    };
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      cam.distance *= Math.exp(e.deltaY * 0.0012);
+      clamp();
+    };
+    const noMenu = (e: Event) => e.preventDefault();
+
+    dom.addEventListener("pointerdown", down);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    dom.addEventListener("wheel", wheel, { passive: false });
+    dom.addEventListener("contextmenu", noMenu);
+    return () => {
+      dom.removeEventListener("pointerdown", down);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      dom.removeEventListener("wheel", wheel);
+      dom.removeEventListener("contextmenu", noMenu);
+    };
+  }, [dom, controls]);
+
+  useFrame((_, rawDelta) => {
+    const b = body.current;
+    if (!b) return;
+    const dt = Math.min(rawDelta, 0.1);
+    const { yaw, pitch, distance } = controls.camera;
+    // Follow only half of a jump, so the view doesn't bob.
+    const lift = (b.userData.lift as number | undefined) ?? 0;
+    lookY.current += (LOOK_HEIGHT + lift * 0.5 - lookY.current) * Math.min(1, dt * 10);
+    target.set(b.position.x, lookY.current, b.position.z);
+    dir.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+
+    // Stop in front of anything solid between the Legend and the camera.
+    const clear = clearDistance(layout, target, dir, distance + 0.4) - 0.4;
+    const wanted = Math.max(0.8, Math.min(distance, clear));
+    // Snap in at once (never show the inside of a wall); ease back out.
+    shown.current = wanted < shown.current ? wanted : shown.current + (wanted - shown.current) * Math.min(1, dt * 4);
+
+    offset.copy(dir).multiplyScalar(shown.current);
+    camera.position.copy(target).add(offset);
+    camera.lookAt(target);
+  });
+
+  return null;
+}

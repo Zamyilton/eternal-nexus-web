@@ -2,12 +2,13 @@
 // Never wired up by index.ts, so a deployed server can't fall back to it.
 
 import { normalizeProgress, type ProgressDoc } from "@eternal-nexus/shared";
-import type { LegendIdentity, LegendStore, MutationResult, Services } from "./services";
+import type { ChatReport, LegendIdentity, LegendStore, MutationResult, Services } from "./services";
 
 export interface MemoryServices extends Services {
   legends: Map<string, LegendIdentity>;
   progress: Map<string, ProgressDoc>;
   ledger: Map<string, Set<string>>;
+  reports: ChatReport[];
 }
 
 /** Tokens look like "test:<uid>". */
@@ -15,7 +16,11 @@ export function memoryServices(): MemoryServices {
   const legends = new Map<string, LegendIdentity>();
   const progress = new Map<string, ProgressDoc>();
   const ledger = new Map<string, Set<string>>();
+  const reports: ChatReport[] = [];
   const store: LegendStore = {
+    async saveReport(report) {
+      reports.push(report);
+    },
     async loadLegend(uid) {
       return legends.get(uid) ?? null;
     },
@@ -37,6 +42,7 @@ export function memoryServices(): MemoryServices {
     legends,
     progress,
     ledger,
+    reports,
     store,
     async verifyToken(token) {
       if (!token.startsWith("test:")) throw new Error("Invalid token");

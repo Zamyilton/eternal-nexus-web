@@ -62,6 +62,14 @@ test("the purchase ledger is closed to clients", async () => {
   await assertFails(setDoc(doc(db, "progress/ava/ledger/fake"), { kind: "grant", nexium: 100000 }));
 });
 
+test("chat reports are closed to clients", async () => {
+  await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "reports/r1"), { text: "rude", senderUid: "bram" }));
+  const db = as("ava");
+  await assertFails(getDoc(doc(db, "reports/r1")));
+  await assertFails(setDoc(doc(db, "reports/fake"), { text: "made up", senderUid: "bram" }));
+  await assertFails(deleteDoc(doc(db, "reports/r1")));
+});
+
 test("Nexium, skills or inventory can't be smuggled into the Legend record", async () => {
   const db = as("ava");
   await assertFails(updateDoc(doc(db, "legends/ava"), { nexium: 999999, updatedAt: serverTimestamp() }));

@@ -1,6 +1,6 @@
 "use client";
 
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Canvas, useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
 import {
@@ -16,8 +16,9 @@ import {
 } from "@eternal-nexus/shared";
 import type { HubConnection } from "@/lib/hub";
 import { ContextLossWatcher } from "../three/ContextLossWatcher";
-import { Orbit } from "../three/Orbit";
 import { AetheriaTown } from "../town/AetheriaTown";
+import type { Controls } from "./controls";
+import { FollowCamera } from "./FollowCamera";
 import { Denizens, OtherLegends } from "./HubPeople";
 import { WalkingLegend, type Teleport } from "./WalkingLegend";
 
@@ -50,42 +51,18 @@ function SkyDome() {
   );
 }
 
-/** Places the camera for the first view, further back on portrait screens. */
-function CameraStart({ x, z }: { x: number; z: number }) {
-  const camera = useThree((s) => s.camera);
-  const aspect = useThree((s) => s.size.width / s.size.height);
-  useEffect(() => {
-    // From the east-south-east, down the open avenues, so no building blocks the first view.
-    const back = aspect < 1 ? 15 : 11;
-    camera.position.set(x + back * 0.9, aspect < 1 ? 8 : 6, z + back * 0.42);
-    camera.lookAt(x, 1.1, z);
-  }, [camera, aspect, x, z]);
-  return null;
-}
-
 /**
  * Lets the server place the Legend: on arrival, after a refused step, and
  * after travelling to a Denizen (then the camera swings round behind them).
  */
-function ServerPlacement({
-  hub,
-  body,
-  teleport,
-}: {
-  hub: HubConnection;
-  body: RefObject<THREE.Group | null>;
-  teleport: RefObject<Teleport | null>;
-}) {
-  const camera = useThree((s) => s.camera);
+function ServerPlacement({ hub, teleport, controls }: { hub: HubConnection; teleport: RefObject<Teleport | null>; controls: Controls }) {
   useEffect(() => {
     hub.onTeleport = (spot, reason) => {
-      const b = body.current;
-      if (reason === "travel" && b && spot.rotY !== undefined) {
-        // Orbit follows the Legend by moving the camera with them, so place the camera
-        // relative to where the Legend is now; it arrives behind them after the jump.
-        // Over the shoulder (a little to the side) so the Denizen isn't hidden behind the Legend.
-        const a = spot.rotY + 0.55;
-        camera.position.set(b.position.x - Math.sin(a) * 8, 5.5, b.position.z - Math.cos(a) * 8);
+      if (reason === "travel" && spot.rotY !== undefined) {
+        // Behind the Legend, over the shoulder, so the Denizen they face isn't hidden.
+        controls.camera.yaw = spot.rotY + Math.PI + 0.55;
+        controls.camera.pitch = 0.4;
+        controls.camera.distance = 8;
       }
       teleport.current?.(spot);
     };
@@ -93,7 +70,7 @@ function ServerPlacement({
     return () => {
       hub.onTeleport = null;
     };
-  }, [hub, body, teleport, camera]);
+  }, [hub, teleport, controls]);
   return null;
 }
 
@@ -132,11 +109,16 @@ export default function AetheriaWorld({
   recipe,
   classId,
   hub,
+  controls,
+  muted,
   onNearNpc,
 }: {
   recipe: AppearanceRecipe;
   classId: ClassId;
   hub: HubConnection | null;
+  controls: Controls;
+  /** Lower-case names of Legends this player muted (no bubbles from them). */
+  muted: ReadonlySet<string>;
   onNearNpc: (id: NpcId | null) => void;
 }) {
   const body = useRef<THREE.Group>(null);
@@ -157,7 +139,6 @@ export default function AetheriaWorld({
       <directionalLight position={[-30, 50, 25]} intensity={1.9} color="#FFF6EA" />
 
       <ContextLossWatcher />
-      <CameraStart x={spawn.x} z={spawn.z} />
       <AetheriaTown layout={layout} />
       <WalkingLegend
         recipe={recipe}
@@ -166,15 +147,17 @@ export default function AetheriaWorld({
         walkable={walkable}
         spawn={spawn}
         groundRadius={(WALK_RADIUS + 1) * HEX_W}
+        controls={controls}
         onMove={hub ? (m) => hub.sendMove(m) : undefined}
         teleportRef={teleport}
+        bubble={hub ? () => (hub.sessionId ? hub.bubbles.get(hub.sessionId) : undefined) : undefined}
       />
       <Denizens layout={layout} />
-      {hub && <OtherLegends hub={hub} />}
-      {hub && <ServerPlacement hub={hub} body={body} teleport={teleport} />}
+      {hub && <OtherLegends hub={hub} muted={muted} />}
+      {hub && <ServerPlacement hub={hub} teleport={teleport} controls={controls} />}
       <NpcProximity layout={layout} body={body} onNearNpc={onNearNpc} />
 
-      <Orbit target={[0, 1.1, 0]} minDistance={3} maxDistance={22} minPolar={0.35} maxPolar={1.36} follow={body} />
+      <FollowCamera body={body} layout={layout} controls={controls} />
     </Canvas>
   );
 }

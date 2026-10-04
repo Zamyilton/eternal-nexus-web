@@ -153,6 +153,18 @@ awake.
 `firestore.rules` changed in this update (purchases ledger, comments). Paste
 it again into Firestore → **Rules** → **Publish**, as in step 1.6.
 
-## 4. Paystack (not needed yet)
+## 4. Chat moderation
+
+- **Edit the blocked words** in `apps/server/src/chat/wordlist.ts` (GitHub →
+  the file → ✏️ edit → commit). It has three lists: English, Nigerian English /
+  Pidgin, and off-platform contact words. Render redeploys the game server on
+  every push to `main`, so a change is live a few minutes after it's merged.
+- **Read reports** in Firebase console → Firestore Database → `reports`. Each
+  report has the message as players saw it (`text`), what was actually typed
+  (`original`), the sender and reporter (names and account ids) and the times.
+  Only you (in the console) and the game server can see them.
+- Republish `firestore.rules` (step 1.6) whenever a PR changes it.
+
+## 5. Paystack (not needed yet)
 
 Real-money Nexium arrives in Phase 5. Nothing to set up now.

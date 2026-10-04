@@ -1,0 +1,162 @@
+/* Eternal Nexus — design tokens shared by the site and the game client. */
+:root {
+  /* Palette (CLAUDE.md) */
+  --abyss: #0e0b1a;
+  --ink: #ede6d6;
+  --gold: #e8c46a;
+  --ember: #ff8a3d;
+  --void: #a98bff;
+  --blood: #e5484d;
+  --heal: #7cf2b0;
+
+  /* Derived */
+  --ink-dim: #b4aac8;
+  --gold-dim: #9c7a2b;
+  --panel: rgba(18, 14, 32, 0.86);
+  --panel-line: rgba(232, 196, 106, 0.3);
+  --rule: rgba(232, 196, 106, 0.2);
+
+  --display: var(--font-display), Georgia, "Times New Roman", serif;
+  --text: var(--font-text), Georgia, "Times New Roman", serif;
+
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--abyss);
+  color: var(--ink);
+}
+
+body {
+  font-family: var(--text);
+  font-size: 1.0625rem;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--display);
+  font-weight: 500;
+  margin: 0;
+  letter-spacing: 0.01em;
+}
+
+a {
+  color: var(--void);
+}
+
+img {
+  max-width: 100%;
+  display: block;
+}
+
+button {
+  font-family: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+::selection {
+  background: var(--gold-dim);
+  color: var(--abyss);
+}
+
+:focus-visible {
+  outline: 2px solid var(--void);
+  outline-offset: 3px;
+}
+
+/* Buttons shared by site and game */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 22px;
+  border-radius: 3px;
+  border: 1px solid var(--panel-line);
+  background: rgba(18, 14, 32, 0.6);
+  color: var(--ink);
+  font-family: var(--text);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+  transition: border-color 0.2s, background 0.2s, transform 0.15s, box-shadow 0.2s;
+}
+.btn:hover:not(:disabled) {
+  border-color: var(--gold);
+}
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn-gold {
+  background: linear-gradient(180deg, #f2d488, var(--gold));
+  border-color: var(--gold);
+  color: var(--abyss);
+  box-shadow: 0 6px 22px rgba(232, 196, 106, 0.25);
+}
+.btn-gold:hover:not(:disabled) {
+  box-shadow: 0 8px 30px rgba(232, 196, 106, 0.45);
+}
+.btn-ghost {
+  background: transparent;
+}
+.btn-small {
+  min-height: 36px;
+  padding: 6px 14px;
+  font-size: 0.92rem;
+}
+.btn-google {
+  width: 100%;
+  background: var(--ink);
+  color: #231b33;
+  border-color: var(--ink);
+}
+
+.kicker {
+  font-family: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  color: var(--void);
+  margin-bottom: 12px;
+}
+
+.muted {
+  color: var(--ink-dim);
+}
+.small {
+  font-size: 0.9rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

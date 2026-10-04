@@ -1,0 +1,102 @@
+rules_version = '2';
+
+// Eternal Nexus: Echoes — Firestore security rules.
+// Paste into Firebase console → Firestore Database → Rules, then Publish.
+//
+// Principle: the client may only write a Legend's identity and look.
+// Anything authoritative (level, stats, rank, Nexium, inventory, floor progress,
+// purchases) is written by the game server through the Admin SDK, which
+// bypasses these rules. Clients can never write those fields.
+//
+// Keep the ranges in validAppearance() in sync with packages/shared/src/appearance.ts.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isUser(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function inRange(v, count) {
+      return v is int && v >= 0 && v < count;
+    }
+
+    function validAppearance(a) {
+      let keys = ['v', 'hd', 'fc', 'hs', 'hc', 'sk', 'bd', 'of', 'oc'];
+      return a is map
+        && a.keys().hasOnly(keys)
+        && a.keys().hasAll(keys)
+        && a.v == 1
+        && inRange(a.hd, 4)
+        && inRange(a.fc, 5)
+        && inRange(a.hs, 8)
+        && inRange(a.hc, 8)
+        && inRange(a.sk, 8)
+        && inRange(a.bd, 3)
+        && inRange(a.of, 4)
+        && inRange(a.oc, 8);
+    }
+
+    function legendPath(uid) {
+      return /databases/$(database)/documents/legends/$(uid);
+    }
+
+    function namePath(key) {
+      return /databases/$(database)/documents/names/$(key);
+    }
+
+    // Name reservations keep Legend names unique (case-insensitive).
+    // A name can only be claimed in the same batch that creates the Legend.
+    match /names/{key} {
+      allow read: if signedIn();
+      allow create: if isUser(request.resource.data.uid)
+        && request.resource.data.keys().hasOnly(['uid'])
+        && !exists(legendPath(request.auth.uid))
+        && getAfter(legendPath(request.auth.uid)).data.name.lower() == key;
+      allow update, delete: if false;
+    }
+
+    // Legend identity and look. Readable by any signed-in Legend (names and
+    // looks are visible in-game). Created once by its owner; afterwards only
+    // the appearance can change. Class, name and race are fixed client-side.
+    match /legends/{uid} {
+      allow read: if signedIn();
+
+      allow create: if isUser(uid)
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'classId', 'race', 'appearance', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['uid', 'name', 'classId', 'race', 'appearance', 'createdAt', 'updatedAt'])
+        && request.resource.data.uid == uid
+        && request.resource.data.name is string
+        && request.resource.data.name.matches('^[A-Za-z][A-Za-z0-9_-]{2,15}$')
+        && request.resource.data.classId in ['swordsman', 'mage', 'merchant']
+        && request.resource.data.race == 'human'
+        && validAppearance(request.resource.data.appearance)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && getAfter(namePath(request.resource.data.name.lower())).data.uid == uid;
+
+      allow update: if isUser(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['appearance', 'updatedAt'])
+        && validAppearance(request.resource.data.appearance)
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // Authoritative progress: level, XP, rank, stats, Nexium, checkpoint floor.
+    // Server-only writes.
+    match /progress/{uid} {
+      allow read: if isUser(uid);
+      allow write: if false;
+    }
+
+    // Everything else is closed by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

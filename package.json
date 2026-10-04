@@ -1,0 +1,21 @@
+{
+  "name": "eternal-nexus-web",
+  "private": true,
+  "description": "Eternal Nexus: Echoes \u2014 web edition (monorepo)",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "dev:web": "npm run dev -w @eternal-nexus/web",
+    "dev:server": "npm run dev -w @eternal-nexus/server",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "overrides": {
+    "@grpc/grpc-js": "^1.14.5"
+  }
+}

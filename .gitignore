@@ -1,0 +1,15 @@
+node_modules/
+.next/
+out/
+dist/
+*.tsbuildinfo
+next-env.d.ts
+.vercel/
+
+# env files (never commit secrets — use the .env.example files as templates)
+.env
+.env.*
+!.env.example
+
+.DS_Store
+npm-debug.log*

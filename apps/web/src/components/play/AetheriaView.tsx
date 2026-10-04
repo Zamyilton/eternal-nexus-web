@@ -99,10 +99,10 @@ export function AetheriaView() {
         <div className="arrival">
           <div className="kicker">PLANET AETHERIA</div>
           <h1>Welcome, {legend.name}</h1>
-          <p>You stand in a plaza of Aetheria&apos;s capital — neutral ground, rich in mana, where every Legend begins.</p>
+          <p>You stand in the central plaza of Aetheria&apos;s capital — neutral ground, rich in mana, where every Legend begins.</p>
           <p className="muted small">
-            Placeholder scene. The walkable capital — the Swordmaster&apos;s Guild, Archer&apos;s Lodge, Mage Tower, Church, Grand Library,
-            Transformation Sage and the market — arrives in the next build.
+            Walk the capital: the Swordmaster&apos;s Guild, Archer&apos;s Lodge, Mage Tower, Church, Grand Library, Transformation Sage and
+            the market. Their masters, shops and quests open in the next build.
           </p>
           <button type="button" className="btn btn-gold btn-small" onClick={() => setBannerOpen(false)}>
             Look around

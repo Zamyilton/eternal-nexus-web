@@ -4,13 +4,17 @@
   "description": "Offline build step for the 3D models (not part of the app's workspaces, so Vercel never installs it).",
   "type": "module",
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs && node build-town.mjs",
+    "build:town": "node build-town.mjs",
+    "postcard": "node postcard.mjs"
   },
   "dependencies": {
     "@gltf-transform/core": "4.5.1",
     "@gltf-transform/extensions": "4.5.1",
     "@gltf-transform/functions": "4.5.1",
+    "esbuild": "^0.28.2",
     "meshoptimizer": "1.3.0",
+    "playwright-core": "^1.56.1",
     "sharp": "0.35.5"
   }
 }

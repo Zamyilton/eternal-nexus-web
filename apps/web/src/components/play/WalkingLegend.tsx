@@ -6,14 +6,12 @@ import * as THREE from "three";
 import type { AppearanceRecipe, ClassId } from "@eternal-nexus/shared";
 import { LegendAvatar } from "../avatar/LegendAvatar";
 
-// Lets the player walk the placeholder plaza: tap/click the ground to walk
-// there, or use WASD / arrow keys (relative to the camera). Movement is local
-// only for now; the server-authoritative hub arrives in Phase 2.
+// Lets the player walk the capital: tap/click the ground to walk there, or
+// use WASD / arrow keys (relative to the camera). Buildings and woods block the
+// way and the Legend slides along them. Movement is local only for now; the
+// server-authoritative hub arrives in Phase 2.
 
-const SPEED = 2.2; // metres per second
-const PLAZA_RADIUS = 9.5;
-const FOUNTAIN = new THREE.Vector2(0, -4.6);
-const FOUNTAIN_RADIUS = 1.75;
+const SPEED = 2.6; // metres per second
 
 const KEYS: Record<string, [number, number]> = {
   KeyW: [0, 1],
@@ -29,25 +27,52 @@ const KEYS: Record<string, [number, number]> = {
 const forward = new THREE.Vector3();
 const right = new THREE.Vector3();
 const step = new THREE.Vector3();
-const flat = new THREE.Vector2();
 
-function keepInPlaza(p: THREE.Vector3) {
-  flat.set(p.x, p.z);
-  if (flat.length() > PLAZA_RADIUS) flat.setLength(PLAZA_RADIUS);
-  const away = flat.clone().sub(FOUNTAIN);
-  if (away.length() < FOUNTAIN_RADIUS) flat.copy(FOUNTAIN).add(away.setLength(FOUNTAIN_RADIUS));
-  p.set(flat.x, 0, flat.y);
+// When the way ahead is blocked, try veering off at these angles (radians) so
+// the Legend slides around buildings, trees and the well instead of stopping.
+const VEER = [0.45, -0.45, 0.9, -0.9, 1.35, -1.35];
+
+/** Moves `pos` by `step` if the way is clear, sliding around obstacles; returns false if fully blocked. */
+function tryMove(pos: THREE.Vector3, step: THREE.Vector3, walkable: Walkable): boolean {
+  if (walkable(pos.x + step.x, pos.z + step.z)) {
+    pos.x += step.x;
+    pos.z += step.z;
+    return true;
+  }
+  for (const a of VEER) {
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    // Shorter the further we veer, so sliding feels like brushing past.
+    const k = Math.cos(a) * 0.9;
+    const dx = (step.x * c - step.z * s) * k;
+    const dz = (step.x * s + step.z * c) * k;
+    if (walkable(pos.x + dx, pos.z + dz)) {
+      pos.x += dx;
+      pos.z += dz;
+      return true;
+    }
+  }
+  return false;
 }
+
+export type Walkable = (x: number, z: number) => boolean;
 
 export function WalkingLegend({
   recipe,
   classId,
   bodyRef,
+  walkable,
+  spawn,
+  groundRadius,
 }: {
   recipe: AppearanceRecipe;
   classId: ClassId;
   /** Receives the moving group, e.g. for the camera to follow. */
   bodyRef: RefObject<THREE.Group | null>;
+  walkable: Walkable;
+  spawn: { x: number; z: number; rotY: number };
+  /** Radius of the tappable ground, metres. */
+  groundRadius: number;
 }) {
   const camera = useThree((s) => s.camera);
   const destination = useRef<THREE.Vector3 | null>(null);
@@ -106,10 +131,13 @@ export function WalkingLegend({
       else step.setLength(Math.min(dist, SPEED * dt));
     }
 
-    const isMoving = step.lengthSq() > 0;
+    let isMoving = step.lengthSq() > 0;
+    if (isMoving && !tryMove(body.position, step, walkable)) {
+      // Walked into a wall: give up on the tapped destination.
+      destination.current = null;
+      isMoving = false;
+    }
     if (isMoving) {
-      body.position.add(step);
-      keepInPlaza(body.position);
       // Turn smoothly toward the direction of travel (the model faces +Z).
       const yaw = Math.atan2(step.x, step.z);
       let diff = yaw - body.rotation.y;
@@ -128,22 +156,20 @@ export function WalkingLegend({
 
   const onGround = (e: ThreeEvent<MouseEvent>) => {
     if (e.delta > 6) return; // a drag that rotated the camera, not a tap
-    const p = e.point.clone();
-    keepInPlaza(p);
-    destination.current = p;
+    destination.current = e.point.clone().setY(0);
   };
 
   return (
     <>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} onClick={onGround}>
-        <circleGeometry args={[PLAZA_RADIUS + 3, 48]} />
+        <circleGeometry args={[groundRadius, 48]} />
         <meshBasicMaterial visible={false} />
       </mesh>
       <mesh ref={marker} rotation={[-Math.PI / 2, 0, 0]} visible={false}>
         <ringGeometry args={[0.22, 0.3, 32]} />
         <meshBasicMaterial color="#E8C46A" transparent opacity={0.85} depthWrite={false} />
       </mesh>
-      <group ref={bodyRef}>
+      <group ref={bodyRef} position={[spawn.x, 0, spawn.z]} rotation={[0, spawn.rotY, 0]}>
         <LegendAvatar recipe={recipe} classId={classId} animation={moving ? "walk" : "idle"} />
       </group>
     </>

@@ -1,6 +1,18 @@
 "use client";
 
-import { CLASSES, ITEMS, MONSTERS, NPCS, SKILLS, tierOf, type ClassId, type SkillDefinition } from "@eternal-nexus/shared";
+import {
+  CLASSES,
+  ITEMS,
+  NPCS,
+  SKILLS,
+  arenaFor,
+  atSealedDoor,
+  bandOf,
+  monsterDef,
+  tierOf,
+  type ClassId,
+  type SkillDefinition,
+} from "@eternal-nexus/shared";
 import type { TerraConnection, TerraStatus } from "@/lib/terra";
 
 // The Terra HUD: the Legend's plate (HP, mana, floor, uncollected Nexium),
@@ -18,9 +30,11 @@ export interface TerraSnapshot {
   maxMana: number;
   alive: boolean;
   uncollected: number;
-  boss: { name: string; hp: number; maxHp: number } | null;
+  boss: { name: string; hp: number; maxHp: number; shielded: boolean } | null;
   monstersLeft: number;
   nearChest: boolean;
+  /** Floor 100: standing before the sealed door. */
+  atDoor: boolean;
 }
 
 export function readSnapshot(conn: TerraConnection | null): TerraSnapshot | null {
@@ -47,9 +61,10 @@ export function readSnapshot(conn: TerraConnection | null): TerraSnapshot | null
     maxMana: me.maxMana,
     alive: me.alive,
     uncollected: me.uncollected,
-    boss: boss ? { name: MONSTERS[boss.kind as keyof typeof MONSTERS]?.name ?? "Boss", hp: boss.hp, maxHp: boss.maxHp } : null,
+    boss: boss ? { name: monsterDef(boss.kind).name, hp: boss.hp, maxHp: boss.maxHp, shielded: boss.shielded } : null,
     monstersLeft: left,
     nearChest,
+    atDoor: st.phase === "sealed" && atSealedDoor(arenaFor(st.floor), me.x, me.z),
   };
 }
 
@@ -72,9 +87,13 @@ export function TerraPlate({
         Human · {CLASSES[classId].name} · Terra, floor {floor || "…"}
         {floor > 0 && ` · ${tierOf(floor)}`}
       </div>
+      {floor > 0 && <div className="hud-line terra-band">{bandOf(floor).name}</div>}
       <Bar label="HP" value={snap?.hp ?? 0} max={snap?.maxHp ?? 0} kind="hp" />
       <Bar label="Mana" value={snap?.mana ?? 0} max={snap?.maxMana ?? 0} kind="mana" />
-      <div className="hud-nexium terra-uncollected" title="Uncollected: lost if you fall, banked when you leave or reach floor 10">
+      <div
+        className="hud-nexium terra-uncollected"
+        title="Uncollected: lost if you fall, banked when you leave or reach a checkpoint (every tenth floor)"
+      >
         <span aria-hidden="true">◈</span> {(snap?.uncollected ?? 0).toLocaleString()} uncollected
       </div>
       {snap && snap.phase === "fight" && snap.waves > 1 && (
@@ -117,8 +136,11 @@ export function BossBar({ boss }: { boss: NonNullable<TerraSnapshot["boss"]> }) 
   const pct = boss.maxHp > 0 ? (boss.hp / boss.maxHp) * 100 : 0;
   return (
     <div className="boss-bar" role="meter" aria-label={boss.name} aria-valuemin={0} aria-valuemax={boss.maxHp} aria-valuenow={boss.hp}>
-      <div className="boss-name">{boss.name}</div>
-      <div className="boss-track">
+      <div className="boss-name">
+        {boss.name}
+        {boss.shielded && <span className="boss-ward"> · Warded: break its anchors</span>}
+      </div>
+      <div className={`boss-track${boss.shielded ? " is-warded" : ""}`}>
         <div className="boss-fill" style={{ width: `${pct}%` }} />
         <div className="boss-half" aria-hidden="true" />
       </div>

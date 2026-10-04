@@ -105,23 +105,26 @@ refuses links, masks emails and phone numbers and stars out words from
 **`wordlist.ts`** (edit that one file to change the list); `limits.ts` sets the
 rate limits. Reports are saved to Firestore `reports`.
 
-## Terra dungeon (Phase 3a: floors 1–10)
+## Terra dungeon (Phase 3: floors 1–100)
 
 Legends reach Terra through the **Portal Gate** west of Aetheria's plaza (or
-"Places" → Portal Gate) and play at `/play/terra?start=1` (or `10`, once they
-have the checkpoint).
+"Places" → Portal Gate) and play at `/play/terra?start=1` (or any checkpoint
+they've reached: 10, 20 … 100). Ten bands of ten floors, each with its own
+canon monster types, look and boss; tiers by floor (Common, Rare, Elite,
+Legendary); a boss every tenth floor up to 90; floor 100 is the Architect's
+sealed door, which never opens.
 
 - **Data** (`packages/shared/src/dungeon/`): `monsters.ts` (monster types,
-  stats, looks), `floors.ts` (tiers, waves, rewards, checkpoint rules),
+  stats, looks), `floors.ts` (bands, tiers, scaling, waves, rewards, checkpoint rules),
   `arenas.ts` (each floor's hall from the KayKit Dungeon pack, plus collision),
   `combat.ts` (class attacks, skills, stat formulas), `protocol.ts` (messages),
   `bot.ts` (a scripted player for tests). All numbers are placeholders; see
   `docs/decisions.md`.
-- **Server** (`apps/server/src/dungeon/sim.ts`, `rooms/TerraRoom.ts`): the
-  whole fight runs on the server at 30 ticks a second (hits, AI, the Warden,
-  drops, deaths). Uncollected Nexium is banked in a Firestore transaction when
-  the Legend leaves a cleared floor or reaches floor 10 (which also saves the
-  checkpoint); a fall or an abandoned run forfeits it. One room per run, with a
+- **Server** (`apps/server/src/dungeon/sim.ts`, `bosses.ts`, `rooms/TerraRoom.ts`): the
+  whole fight runs on the server at 30 ticks a second (hits, AI, telegraphs,
+  pools and beams, spike traps, the bosses' scripts, drops, deaths). Uncollected
+  Nexium is banked in a Firestore transaction when the Legend leaves a cleared
+  floor or reaches a checkpoint floor (which also saves the checkpoint); a fall or an abandoned run forfeits it. One room per run, with a
   member list ready for Phase 4 parties.
 - **Client** (`apps/web/src/components/terra/`): `DungeonWorld.tsx` (3D),
   `Dungeon2D.tsx` (top-down fallback for devices without 3D), `TerraView.tsx`
@@ -129,10 +132,13 @@ have the checkpoint).
   `autopilot.ts` is for automated browser tests only and is compiled in only
   when `NEXT_PUBLIC_E2E=1` (never set it on Vercel).
 - **Models**: `npm run build:dungeon` in `tools/models` rebuilds
-  `public/models/dungeon.glb` from `tools/models/source/KayKit_Dungeon`.
-- **Tests**: `npm test -w @eternal-nexus/server` includes a simulated run from
-  floor 1 to the Warden and WebSocket tests of the Portal Gate fee, potions,
-  banking, the checkpoint and the Warden fight.
+  `public/models/dungeon.glb` from `tools/models/source/KayKit_Dungeon`;
+  `npm run build` there also rebuilds the monsters (`legend-skeleton.glb`)
+  from `tools/models/source/KayKit_Skeletons`.
+- **Tests**: `npm test -w @eternal-nexus/server` includes simulated runs from
+  floor 1 to the Warden and from floor 11 to the Bone Marshal, a floor in each
+  tier, every boss from 20 to 90, floor 100, and WebSocket tests of the Portal
+  Gate fee, potions, banking, the checkpoints and the sealed door.
 
 ## 18+ age check
 

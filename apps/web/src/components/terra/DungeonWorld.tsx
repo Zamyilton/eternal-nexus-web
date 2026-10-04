@@ -6,8 +6,11 @@ import * as THREE from "three";
 import {
   BASIC_ATTACKS,
   SKILL_COMBAT,
+  TIER_INDEX,
   arenaFor,
   arenaWalkable,
+  bandOf,
+  tierOf,
   type AppearanceRecipe,
   type ClassId,
   type CombatEvent,
@@ -63,10 +66,6 @@ export default function DungeonWorld(props: DungeonWorldProps) {
       camera={{ position: [0, 9, 12], fov: 50, far: 200 }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
     >
-      <color attach="background" args={["#0E0B1A"]} />
-      <fog attach="fog" args={["#0E0B1A", 24, 60]} />
-      <hemisphereLight args={["#B8A6E8", "#3A2C3E", 1.45]} />
-      <directionalLight position={[8, 22, 12]} intensity={1.5} color="#FFD9A8" />
       <ContextLossWatcher />
       <Floor {...props} />
     </Canvas>
@@ -193,6 +192,7 @@ function Floor({ conn, recipe, classId, controls, input, floatLayer, onLoaded, o
   if (!gltf) return null;
   return (
     <>
+      <BandLighting floor={floor} />
       <DungeonFloor arena={arena} gltf={gltf} exitOpen={exitOpen} />
       <WalkingLegend
         recipe={recipe}
@@ -222,6 +222,27 @@ function Floor({ conn, recipe, classId, controls, input, floatLayer, onLoaded, o
       <SwingArcs api={swing} />
       <FloatingText layer={floatLayer} api={floats} />
       <FollowCamera body={body} controls={controls} shake={shake} minPitch={0.35} />
+    </>
+  );
+}
+
+/**
+ * Each stretch of floors has its own light: the First Gate's lilac, the
+ * Ossuary's bone-yellow, the Thin Veil's red… Deeper tiers are darker and the
+ * fog closes in, so the far end of the hall is harder to read.
+ */
+function BandLighting({ floor }: { floor: number }) {
+  const theme = bandOf(floor).theme;
+  const tier = TIER_INDEX[tierOf(floor)];
+  const dim = floor <= 10 ? 1 : 1 - tier * 0.07;
+  const fogNear = floor <= 10 ? 24 : 24 - tier * 3;
+  const fogFar = floor <= 10 ? 60 : 60 - tier * 7;
+  return (
+    <>
+      <color attach="background" args={[theme.fog]} />
+      <fog attach="fog" args={[theme.fog, fogNear, fogFar]} />
+      <hemisphereLight args={[theme.sky, theme.ground, 1.45 * dim]} />
+      <directionalLight position={[8, 22, 12]} intensity={1.5 * dim} color={theme.sun} />
     </>
   );
 }

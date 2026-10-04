@@ -8,14 +8,15 @@ import type { ClassId } from "../classes";
 import { SPRINT_SPEED } from "../protocol";
 import { arenaWalkable, atExit, type Arena } from "./arenas";
 import { BASIC_ATTACKS, SKILL_COMBAT } from "./combat";
+import { monsterDef } from "./monsters";
 
 export interface BotView {
   arena: Arena;
   phase: string;
   exitOpen: boolean;
   me: { x: number; z: number; hp: number; maxHp: number; mana: number; alive: boolean };
-  monsters: Array<{ x: number; z: number; radius: number; kind: string; active: boolean }>;
-  marks: Array<{ shape: string; x: number; z: number; r: number; len: number; width: number; angle: number }>;
+  monsters: Array<{ x: number; z: number; radius: number; kind: string; active: boolean; shielded?: boolean }>;
+  marks: Array<{ shape: string; x: number; z: number; r: number; len: number; width: number; angle: number; arc?: number; inner?: number }>;
   shots: Array<{ hostile: boolean; x: number; z: number; vx: number; vz: number }>;
   chests: Array<{ x: number; z: number; opened: boolean }>;
 }
@@ -62,13 +63,17 @@ export class DungeonBot {
     let target: (typeof live)[number] | null = null;
 
     if (live.length) {
-      // Minions near me first, then whatever is closest.
-      target = live.reduce((a, b) =>
-        dist(me.x, me.z, a.x, a.z) - (a.kind === "warden" ? 3 : 0) <= dist(me.x, me.z, b.x, b.z) - (b.kind === "warden" ? 3 : 0) ? a : b,
-      );
+      // Minions near me first, then whatever is closest (anchors and summoners first); never a shielded boss while its anchors stand.
+      const cost = (m: (typeof live)[number]) =>
+        dist(me.x, me.z, m.x, m.z) -
+        (monsterDef(m.kind).ai === "boss" ? 3 : 0) -
+        (monsterDef(m.kind).ai === "anchor" ? 6 : 0) -
+        (monsterDef(m.kind).ai === "summoner" ? 3 : 0) +
+        (m.shielded ? 100 : 0);
+      target = live.reduce((a, b) => (cost(a) <= cost(b) ? a : b));
       goal = target;
       keep = ranged ? 5.5 : target.radius + 1.2;
-    } else if (v.phase === "cleared" || v.phase === "victory") {
+    } else if (v.phase === "cleared") {
       const chest = v.chests.find((c) => !c.opened);
       if (chest) goal = chest;
       else if (v.phase === "cleared") {
@@ -88,8 +93,41 @@ export class DungeonBot {
         sz += ((goal.z - me.z) / d) * k;
       }
     }
+    // "Find the light": everything outside the safe circles is about to be hit.
+    const safe = v.marks.filter((m) => m.shape === "safe");
+    if (safe.length) {
+      const s = safe.reduce((a, b) => (dist(me.x, me.z, a.x, a.z) <= dist(me.x, me.z, b.x, b.z) ? a : b));
+      const d = dist(me.x, me.z, s.x, s.z);
+      if (d > s.r * 0.5) {
+        sx = ((s.x - me.x) / d) * 4;
+        sz = ((s.z - me.z) / d) * 4;
+      } else {
+        sx = 0;
+        sz = 0;
+      }
+    }
     for (const m of v.marks) {
-      if (m.shape === "circle") {
+      if (m.shape === "safe" || m.shape === "room") continue;
+      if (m.shape === "ring") {
+        // Inside the ring's hole is safe.
+        const d = dist(me.x, me.z, m.x, m.z);
+        const inner = m.inner ?? 0;
+        if (d > inner - 1 && d < m.r + 0.9 && d > 0.01) {
+          sx += ((m.x - me.x) / d) * 3;
+          sz += ((m.z - me.z) / d) * 3;
+        }
+      } else if (m.shape === "cone") {
+        const d = dist(me.x, me.z, m.x, m.z);
+        const a = Math.atan2(me.x - m.x, me.z - m.z);
+        const off = Math.atan2(Math.sin(a - m.angle), Math.cos(a - m.angle));
+        if (d < m.r + 1 && Math.abs(off) < (m.arc ?? 1) / 2 + 0.35) {
+          // Out of the cone sideways (towards its nearer edge), and away.
+          const side = off >= 0 ? 1 : -1;
+          const t = a + (side * Math.PI) / 2;
+          sx += Math.sin(t) * 3 + Math.sin(a) * 1.5;
+          sz += Math.cos(t) * 3 + Math.cos(a) * 1.5;
+        }
+      } else if (m.shape === "circle") {
         const d = dist(me.x, me.z, m.x, m.z);
         if (d < m.r + 0.9) {
           const ax = d > 0.01 ? (me.x - m.x) / d : 1;

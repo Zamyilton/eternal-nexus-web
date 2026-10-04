@@ -1,10 +1,20 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { MONSTERS, SPRINT_SPEED, WALK_SPEED, arenaFor, arenaWalkable, type ClassId, type CombatEvent } from "@eternal-nexus/shared";
+import {
+  SPRINT_SPEED,
+  WALK_SPEED,
+  arenaFor,
+  arenaWalkable,
+  bandOf,
+  monsterDef,
+  type ClassId,
+  type CombatEvent,
+} from "@eternal-nexus/shared";
 import type { TerraConnection } from "@/lib/terra";
 import type { Controls } from "../play/controls";
 import { isActive, runCombatFrame, type CombatInput } from "./combatInput";
+import { architectGlyphs, drawGlyphs } from "./glyphs";
 
 // Terra for devices that can't run the 3D scene: the same fight, seen from
 // above on a 2D canvas. Same server, same rules, same controls (keys or the
@@ -22,8 +32,22 @@ const KEYS: Record<string, [number, number]> = {
   ArrowRight: [1, 0],
 };
 
-const MONSTER_COLORS: Record<string, string> = { shade: "#8E6BFF", sentinel: "#7FA7C9", brute: "#A08A70", warden: "#C9A15A" };
-const SHOT_COLORS: Record<string, string> = { orb: "#E5484D", ring: "#B07CFF", spiral: "#FF5FA2" };
+const SHOT_COLORS: Record<string, string> = {
+  orb: "#E5484D",
+  ring: "#B07CFF",
+  spiral: "#FF5FA2",
+  bolt: "#FFD27A",
+  pulse: "#C9B8FF",
+  quake: "#C8A070",
+};
+
+const GLYPHS = architectGlyphs(7);
+
+/** "#RRGGBB" → "r,g,b" for rgba(). */
+const rgb = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+};
 
 interface Float {
   text: string;
@@ -206,8 +230,9 @@ export function Dungeon2D({
       const X = (x: number) => view.ox + x * ppm;
       const Y = (z: number) => view.oy + z * ppm;
 
-      // Floor and walls.
-      ctx.fillStyle = "#211A35";
+      // Floor and walls, in the colours of this stretch of the dungeon.
+      const theme = bandOf(st.floor).theme;
+      ctx.fillStyle = theme.floor2d;
       ctx.fillRect(X(-arena.halfW), Y(-arena.halfD), arena.halfW * 2 * ppm, arena.halfD * 2 * ppm);
       ctx.strokeStyle = "rgba(237,230,214,0.06)";
       ctx.lineWidth = 1;
@@ -215,36 +240,112 @@ export function Dungeon2D({
       ctx.strokeStyle = "#4A3D70";
       ctx.lineWidth = Math.max(4, ppm * 0.6);
       ctx.strokeRect(X(-arena.halfW), Y(-arena.halfD), arena.halfW * 2 * ppm, arena.halfD * 2 * ppm);
-      // The door north.
-      ctx.fillStyle = st.exitOpen ? "#E8C46A" : "#3A2A66";
-      ctx.fillRect(X(arena.exit.x - 0.9), Y(arena.exit.z) - ppm * 0.45, 1.8 * ppm, ppm * 0.6);
-      // Pillars and clutter.
+      if (arena.sealedDoor) {
+        // Floor 100: the sealed door, with the Architect's script (placeholder glyphs) across it.
+        const d = arena.sealedDoor;
+        ctx.fillStyle = "#2A2240";
+        ctx.fillRect(X(d.x - d.w / 2), Y(-arena.halfD) - ppm * 0.9, d.w * ppm, ppm * 0.9);
+        ctx.strokeStyle = "#E8C46A";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(X(d.x - d.w / 2), Y(-arena.halfD) - ppm * 0.9, d.w * ppm, ppm * 0.9);
+        ctx.strokeStyle = `rgba(232,196,106,${0.55 + Math.sin(now / 700) * 0.2})`;
+        ctx.lineWidth = 1.5;
+        drawGlyphs(ctx, GLYPHS, X(d.x), Y(-arena.halfD) - ppm * 0.45, ppm * 0.5);
+      } else {
+        // The door north.
+        ctx.fillStyle = st.exitOpen ? "#E8C46A" : "#3A2A66";
+        ctx.fillRect(X(arena.exit.x - 0.9), Y(arena.exit.z) - ppm * 0.45, 1.8 * ppm, ppm * 0.6);
+      }
+      // Spike tiles (they spring on a timer: watch for their warning circles).
+      for (const sp of arena.spikes) {
+        ctx.fillStyle = "rgba(14,11,26,0.45)";
+        ctx.fillRect(X(sp.x - sp.r), Y(sp.z - sp.r), sp.r * 2 * ppm, sp.r * 2 * ppm);
+        ctx.fillStyle = "rgba(237,230,214,0.35)";
+        for (let i = -1; i <= 1; i++)
+          for (let j = -1; j <= 1; j++) {
+            ctx.beginPath();
+            ctx.arc(X(sp.x + i * sp.r * 0.55), Y(sp.z + j * sp.r * 0.55), Math.max(1.2, ppm * 0.08), 0, Math.PI * 2);
+            ctx.fill();
+          }
+      }
+      // Pillars, clutter and half-walls.
       ctx.fillStyle = "#3B3152";
       for (const s of arena.solids) {
         ctx.beginPath();
         ctx.arc(X(s.x), Y(s.z), s.r * ppm, 0, Math.PI * 2);
         ctx.fill();
       }
+      for (const b of arena.boxes) ctx.fillRect(X(b.x - b.hw), Y(b.z - b.hd), b.hw * 2 * ppm, b.hd * 2 * ppm);
 
-      // Telegraphs.
+      // Telegraphs and hazards (same shapes as the server's sim.ts).
+      const hazardCol = rgb(theme.torch);
+      // The whole floor is about to be hit: tint it first, then show the safe circles on top.
       st.marks.forEach((k) => {
+        if (k.shape !== "room") return;
         const p = 1 - k.left / Math.max(0.05, k.duration);
-        const col = k.heavy ? "229,72,77" : "255,138,61";
-        if (k.shape === "circle") {
-          ctx.fillStyle = `rgba(${col},${0.12 + p * 0.25})`;
-          ctx.beginPath();
-          ctx.arc(X(k.x), Y(k.z), k.r * ppm, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = `rgba(${col},0.9)`;
-          ctx.lineWidth = 2;
-          ctx.stroke();
-        } else {
-          ctx.save();
-          ctx.translate(X(k.x), Y(k.z));
-          ctx.rotate(-k.angle);
-          ctx.fillStyle = `rgba(${col},${0.15 + p * 0.25})`;
-          ctx.fillRect((-k.width / 2) * ppm, 0, k.width * ppm, k.len * ppm);
-          ctx.restore();
+        ctx.fillStyle = `rgba(229,72,77,${0.06 + p * 0.22})`;
+        ctx.fillRect(X(-arena.halfW), Y(-arena.halfD), arena.halfW * 2 * ppm, arena.halfD * 2 * ppm);
+      });
+      st.marks.forEach((k) => {
+        const p = k.hazard ? 0.6 : 1 - k.left / Math.max(0.05, k.duration);
+        const col = k.hazard ? hazardCol : k.heavy ? "229,72,77" : "255,138,61";
+        ctx.lineWidth = 2;
+        switch (k.shape) {
+          case "room":
+            return;
+          case "safe":
+            ctx.fillStyle = `rgba(124,242,176,${0.2 + Math.sin(now / 200) * 0.08})`;
+            ctx.strokeStyle = "rgba(124,242,176,0.95)";
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(X(k.x), Y(k.z), k.r * ppm, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            return;
+          case "circle":
+            ctx.fillStyle = `rgba(${col},${k.hazard ? 0.3 + Math.sin(now / 180) * 0.08 : 0.12 + p * 0.25})`;
+            ctx.beginPath();
+            ctx.arc(X(k.x), Y(k.z), k.r * ppm, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = `rgba(${col},0.9)`;
+            ctx.stroke();
+            return;
+          case "ring":
+            ctx.fillStyle = `rgba(${col},${0.12 + p * 0.25})`;
+            ctx.beginPath();
+            ctx.arc(X(k.x), Y(k.z), k.r * ppm, 0, Math.PI * 2);
+            ctx.arc(X(k.x), Y(k.z), k.inner * ppm, 0, Math.PI * 2, true);
+            ctx.fill("evenodd");
+            ctx.strokeStyle = `rgba(${col},0.9)`;
+            ctx.beginPath();
+            ctx.arc(X(k.x), Y(k.z), k.inner * ppm, 0, Math.PI * 2);
+            ctx.stroke();
+            return;
+          case "cone": {
+            // The sim's angle 0 points south (+z, down the screen).
+            const mid = Math.PI / 2 - k.angle;
+            ctx.fillStyle = `rgba(${col},${0.12 + p * 0.25})`;
+            ctx.beginPath();
+            ctx.moveTo(X(k.x), Y(k.z));
+            ctx.arc(X(k.x), Y(k.z), k.r * ppm, mid - k.arc / 2, mid + k.arc / 2);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = `rgba(${col},0.9)`;
+            ctx.stroke();
+            return;
+          }
+          default: {
+            ctx.save();
+            ctx.translate(X(k.x), Y(k.z));
+            ctx.rotate(-k.angle);
+            ctx.fillStyle = k.hazard ? `rgba(${col},0.55)` : `rgba(${col},${0.15 + p * 0.25})`;
+            ctx.fillRect((-k.width / 2) * ppm, 0, k.width * ppm, k.len * ppm);
+            if (k.hazard) {
+              ctx.fillStyle = "rgba(255,243,214,0.7)";
+              ctx.fillRect((-k.width / 5) * ppm, 0, (k.width / 2.5) * ppm, k.len * ppm);
+            }
+            ctx.restore();
+          }
         }
       });
       // Traps.
@@ -262,18 +363,35 @@ export function Dungeon2D({
       });
       // Monsters.
       st.monsters.forEach((m) => {
-        const def = MONSTERS[m.kind as keyof typeof MONSTERS];
-        const r = (def?.radius ?? 0.5) * ppm;
-        ctx.globalAlpha = m.anim === "dead" ? 0.3 : isActive(m) ? 1 : 0.55;
-        ctx.fillStyle = MONSTER_COLORS[m.kind] ?? "#999";
+        const def = monsterDef(m.kind);
+        const r = def.radius * ppm;
+        ctx.globalAlpha = m.anim === "dead" ? 0.3 : (isActive(m) ? 1 : 0.55) * Math.max(0.6, def.look.opacity);
+        ctx.fillStyle = def.look.tint;
+        ctx.strokeStyle = def.look.glow;
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(X(m.x), Y(m.z), r * (1 + m.y * 0.15), 0, Math.PI * 2);
+        if (def.look.body === "crystal") {
+          // A boss's anchor: a diamond.
+          ctx.moveTo(X(m.x), Y(m.z) - r * 1.3);
+          ctx.lineTo(X(m.x) + r, Y(m.z));
+          ctx.lineTo(X(m.x), Y(m.z) + r * 1.3);
+          ctx.lineTo(X(m.x) - r, Y(m.z));
+          ctx.closePath();
+        } else ctx.arc(X(m.x), Y(m.z), r * (1 + m.y * 0.15), 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
+        if (m.shielded) {
+          ctx.strokeStyle = `rgba(${rgb(def.look.glow)},${0.6 + Math.sin(now / 150) * 0.3})`;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(X(m.x), Y(m.z), r * 1.5, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         ctx.strokeStyle = "#0E0B1A";
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(X(m.x), Y(m.z));
-        ctx.lineTo(X(m.x + Math.sin(m.rotY) * (def?.radius ?? 0.5)), Y(m.z + Math.cos(m.rotY) * (def?.radius ?? 0.5)));
+        ctx.lineTo(X(m.x + Math.sin(m.rotY) * def.radius), Y(m.z + Math.cos(m.rotY) * def.radius));
         ctx.stroke();
         if (m.hp < m.maxHp && m.anim !== "dead") {
           ctx.fillStyle = "#0E0B1A";

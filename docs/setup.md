@@ -182,27 +182,30 @@ lawyer before you rely on them.
 3. When the drafts are final, remove `<DraftNotice />` from each page.
 4. Bundle sizes and prices are in `packages/shared/src/store.ts`.
 
-## 6. The Terra dungeon (Phase 3a)
+## 6. The Terra dungeon (floors 1–100)
 
 Nothing new to configure: Terra runs on the same game server (Render redeploys
 it when the PR is merged into `main`) and uses the same Firebase project. To try it on a Vercel preview, open Aetheria,
 walk to the glowing stone gate west of the plaza (or **Places → Portal Gate**)
-and step through.
+and step through. Each boss floor you reach (10, 20 … 90) and floor 100 become
+starting points at the Portal Gate.
 
-**Optional: real monster models.** Monsters are stand-ins built from the
-Adventurers characters because the KayKit Skeletons pack wasn't in the repo.
-To use it:
+**Monster models** come from the KayKit Skeletons pack in
+`tools/models/source/KayKit_Skeletons`. Monsters that aren't undead are
+re-tinted skeletons for now; `docs/decisions.md` lists every stand-in. To swap
+in real models later (for example your own from Blender), add them to
+`tools/models`, and only the `look` of each monster in
+`packages/shared/src/dungeon/monsters.ts` changes.
 
-1. Download **KayKit Skeletons** (free) from kaylousberg.itch.io.
-2. On GitHub, open `tools/models/source/`, choose **Add file → Upload files**,
-   and upload the unzipped folder as `KayKit_Skeletons`.
-3. Ask Claude to "wire up the Skeletons pack for the Terra monsters". The
-   models are built by `tools/models`, and only the `look` of each monster in
-   `packages/shared/src/dungeon/monsters.ts` changes.
+**Tuning.** Monster health, damage, waves, rewards, the depth and tier scaling,
+spike traps, boss patterns, the portal fee and the class attacks are
+placeholders in `packages/shared/src/dungeon/` and `apps/server/src/dungeon/bosses.ts`
+(see `docs/decisions.md`). Edit them on GitHub like any other file.
 
-**Tuning.** Monster health, damage, waves, rewards, the portal fee and the
-class attacks are placeholders in `packages/shared/src/dungeon/` (see
-`docs/decisions.md`). Edit them on GitHub like any other file.
+**The sealed door (floor 100)** shows canon's inscription and never opens. The
+glyphs carved on it are placeholders for the Architect's script
+(`apps/web/src/components/terra/glyphs.ts`). What lies behind the door is yours
+to decide.
 
 ## 7. The 18+ age check
 

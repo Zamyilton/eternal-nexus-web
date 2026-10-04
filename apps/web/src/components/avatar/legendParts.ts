@@ -3,9 +3,20 @@
 //
 // Files come from tools/models/build.mjs; keep the mesh names in sync with it.
 
-import { colorOf, HAIR_COLORS, OUTFIT_COLORS, SKIN_TONES, type AppearanceRecipe, type ClassId } from "@eternal-nexus/shared";
+import {
+  colorOf,
+  HAIR_COLORS,
+  OUTFIT_COLORS,
+  SKIN_TONES,
+  type AppearanceRecipe,
+  type ClassId,
+  type MonsterLook,
+  type SkeletonBody,
+  type SkeletonGear,
+} from "@eternal-nexus/shared";
 
-export type BundleId = "knight" | "mage" | "rogue" | "ranger" | "barbarian";
+/** The Adventurers pack's five costumes, and the Skeletons pack (Terra's monsters). */
+export type BundleId = "knight" | "mage" | "rogue" | "ranger" | "barbarian" | "skeleton";
 
 export const BUNDLE_URL: Record<BundleId, string> = {
   knight: "/models/legend-knight.glb",
@@ -13,6 +24,7 @@ export const BUNDLE_URL: Record<BundleId, string> = {
   rogue: "/models/legend-rogue.glb",
   ranger: "/models/legend-ranger.glb",
   barbarian: "/models/legend-barbarian.glb",
+  skeleton: "/models/legend-skeleton.glb",
 };
 /** Skeleton + animation clips; every Legend is built on this rig. */
 export const ANIMS_URL = "/models/legend-anims.glb";
@@ -47,8 +59,9 @@ export const CLIP_NAMES: Record<ClipName, string> = {
  *  outfit → skin (hands, bare arms) + dye
  *  hat    → dye only
  *  gear   → untouched
+ *  glow   → a flat glowing colour (a skeleton's eyes), untouched by tints
  */
-export type PartRole = "head" | "outfit" | "hat" | "gear";
+export type PartRole = "head" | "outfit" | "hat" | "gear" | "glow";
 
 export interface MeshPart {
   bundle: BundleId;
@@ -128,6 +141,7 @@ export const DYE_CELLS: Record<BundleId, readonly Cell[]> = {
     [6, 0], // belt, bracers
     [7, 1], // trousers
   ],
+  skeleton: [], // monsters are tinted whole instead
 };
 
 export interface LegendColors {
@@ -183,5 +197,51 @@ export function layoutFor(recipe: AppearanceRecipe, classId: ClassId): LegendLay
     bundles,
     headScale: HEAD_SCALES[recipe.hd] ?? HEAD_SCALES[0]!,
     buildScale: BUILD_SCALES[recipe.bd] ?? BUILD_SCALES[1]!,
+  };
+}
+
+/* ---------- Terra's monsters: the KayKit Skeletons pack ---------- */
+
+/** Each skeleton body's meshes (tools/models/build.mjs → legend-skeleton.glb). */
+const SKELETON_PARTS: Record<SkeletonBody, string[]> = {
+  warrior: ["Body", "ArmLeft", "ArmRight", "LegLeft", "LegRight", "Head", "Jaw", "Helmet", "Cloak"],
+  mage: ["Body", "ArmLeft", "ArmRight", "LegLeft", "LegRight", "Skull", "Jaw", "Hat"],
+  minion: ["Body", "ArmLeft", "ArmRight", "LegLeft", "LegRight", "Head", "Jaw", "Cloak"],
+  rogue: ["Body", "ArmLeft", "ArmRight", "LegLeft", "LegRight", "Head", "Jaw", "Hood", "Cape"],
+};
+
+const SKELETON_GEAR: Record<SkeletonGear, { node: string; pose: [number, number, number]; lift?: number; shield?: boolean }> = {
+  axe: { node: "Skeleton_Axe", pose: [0.3, 0, 0.25] },
+  blade: { node: "Skeleton_Blade", pose: [0.3, 0, 0.25] },
+  crossbow: { node: "Skeleton_Crossbow", pose: [0, 0, 0] },
+  staff: { node: "Skeleton_Staff", pose: [0, 0, 0], lift: 0.3 },
+  shield_large_a: { node: "Skeleton_Shield_Large_A", pose: [0, 0, 0], shield: true },
+  shield_large_b: { node: "Skeleton_Shield_Large_B", pose: [0, 0, 0], shield: true },
+  shield_small_a: { node: "Skeleton_Shield_Small_A", pose: [0, 0, 0], shield: true },
+  shield_small_b: { node: "Skeleton_Shield_Small_B", pose: [0, 0, 0], shield: true },
+};
+
+/** A monster's parts on the shared rig: a skeleton body, its eyes glowing, gear in hand (first right, then left). */
+export function monsterLayout(look: MonsterLook): LegendLayout {
+  const body = look.body === "crystal" ? "minion" : look.body;
+  const prefix = `Skeleton_${body[0]!.toUpperCase()}${body.slice(1)}`;
+  const parts: MeshPart[] = [
+    ...SKELETON_PARTS[body].map((p) => ({ bundle: "skeleton" as const, mesh: `${prefix}_${p}`, role: "gear" as const })),
+    { bundle: "skeleton", mesh: `${prefix}_Eyes`, role: "glow" },
+  ];
+  const gear: GearPart[] = look.gear.slice(0, 2).map((g, i) => {
+    const def = SKELETON_GEAR[g];
+    // A shield always goes on the left arm; otherwise the first item is in the right hand.
+    const slot = def.shield || i === 1 ? "handslot.l" : "handslot.r";
+    return { bundle: "skeleton", node: def.node, slot, pose: def.pose, lift: def.lift };
+  });
+  return {
+    parts,
+    gear,
+    dyeHead: false,
+    colors: { skin: look.tint, hair: look.tint, dye: look.glow },
+    bundles: ["skeleton"],
+    headScale: [1, 1, 1],
+    buildScale: [1, 1, 1],
   };
 }

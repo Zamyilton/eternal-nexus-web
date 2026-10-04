@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BASIC_ATTACKS, BUILT_FLOORS, type CombatEvent } from "@eternal-nexus/shared";
+import { BASIC_ATTACKS, BUILT_FLOORS, bandOf, isBossFloor, monsterDef, type CombatEvent } from "@eternal-nexus/shared";
 import { TerraConnection, type TerraStatus } from "@/lib/terra";
 import { useAuth } from "../play/AuthProvider";
 import { createControls, isTouchPrimary } from "../play/controls";
@@ -12,6 +12,7 @@ import { FirebaseMissing, PlayLoading } from "../play/PlayStatus";
 import { TouchControls } from "../play/TouchControls";
 import { Scene3D } from "../three/Scene3D";
 import { createCombatInput } from "./combatInput";
+import { SEALED_DOOR_TRANSLATION } from "./glyphs";
 import { Dungeon2D } from "./Dungeon2D";
 import { ActionBar, Banner, BossBar, TerraPlate, actionSlots, readSnapshot, type ActionSlot, type TerraSnapshot } from "./TerraHud";
 
@@ -19,7 +20,13 @@ import { ActionBar, Banner, BossBar, TerraPlate, actionSlots, readSnapshot, type
 // Portal Gate in Aetheria. The fight runs on the game server; this page draws
 // it, sends the Legend's moves and actions, and shows what the server says:
 // rewards held "uncollected" until banked, a fall that forfeits them, the
-// floor 10 checkpoint, and the way back to Aetheria.
+// checkpoints every tenth floor, the sealed door on floor 100, and the way back to Aetheria.
+
+/** The guardian of a boss floor (the floor 10 Warden is "The Warden of the First Gate"). */
+function bossName(floor: number) {
+  const name = monsterDef(bandOf(floor).boss ?? "warden").name;
+  return name.startsWith("The ") || floor !== 10 ? name : `The ${name}`;
+}
 
 const DungeonWorld = dynamic(() => import("./DungeonWorld"), {
   ssr: false,
@@ -73,7 +80,9 @@ export function TerraView() {
   // Open the run once signed in. The floor comes from the Portal Gate (?start=1 or 10).
   useEffect(() => {
     if (!user) return;
-    const start = Number(new URLSearchParams(window.location.search).get("start")) === 10 ? 10 : 1;
+    // Floor 1 or a checkpoint (every tenth floor); the server checks it's one this Legend has reached.
+    const asked = Number(new URLSearchParams(window.location.search).get("start"));
+    const start = Number.isInteger(asked) && asked >= 10 && asked <= BUILT_FLOORS && asked % 10 === 0 ? asked : 1;
     const c = new TerraConnection(user, start);
     setConn(c);
     const off = c.subscribe(() => setStatus(c.status));
@@ -289,7 +298,9 @@ export function TerraView() {
 
   const phase = snap?.phase;
   const floor = snap?.floor ?? 0;
-  const canLeave = phase === "cleared" || phase === "victory";
+  const canLeave = phase === "cleared" || phase === "sealed";
+  const sealed = phase === "sealed";
+  const nextCheckpoint = Math.ceil((floor + 1) / 10) * 10;
   const attackLabel = BASIC_ATTACKS[legend.classId].name;
 
   return (
@@ -365,7 +376,7 @@ export function TerraView() {
           }}
         />
       )}
-      {!touch && !fell && (
+      {!touch && !fell && !(sealed && snap?.atDoor) && (
         <div className="walk-hint terra-hint">
           <kbd>WASD</kbd> move · <kbd>Shift</kbd> sprint · <kbd>Space</kbd> jump · <kbd>Click</kbd>/<kbd>J</kbd> attack · <kbd>1</kbd>–
           <kbd>4</kbd> skills &amp; potions · right-drag to look
@@ -380,24 +391,48 @@ export function TerraView() {
         )}
       </nav>
 
-      {canLeave && !fell && (
+      {sealed && !fell && snap?.atDoor && (
+        <div className="terra-panel terra-sealed" role="dialog" aria-label="The sealed door">
+          <div className="kicker">FLOOR {floor} · THE DEEPEST FLOOR</div>
+          <h2>The sealed door</h2>
+          <p>
+            A single door, impossibly large, with no handle, no lock and no visible mechanism. Carved into it is one phrase in the
+            Architect&apos;s ancient script. The scholars&apos; best translation:
+          </p>
+          <blockquote className="terra-inscription">“{SEALED_DOOR_TRANSLATION}”</blockquote>
+          <p className="muted small">It does not open.</p>
+          <button type="button" className="btn btn-gold btn-small" disabled={leaving} onClick={leave}>
+            {leaving ? "Banking…" : "Return to Aetheria"}
+          </button>
+        </div>
+      )}
+
+      {canLeave && !fell && !(sealed && snap?.atDoor) && (
         <div className="terra-panel terra-cleared">
-          {phase === "victory" ? (
+          {sealed ? (
             <>
               <div className="kicker">FLOOR {floor} · CHECKPOINT</div>
-              <h2>The Warden of the First Gate falls</h2>
+              <h2>The end of the way down</h2>
+              <p>Nothing stirs here. Walk up the hall to the door, or return to Aetheria.</p>
+            </>
+          ) : isBossFloor(floor) ? (
+            <>
+              <div className="kicker">FLOOR {floor} · CHECKPOINT</div>
+              <h2>{bossName(floor)} falls</h2>
               <p>
-                {snap?.nearChest ? "Open the Warden's chest, then return" : "Return"} to Aetheria to bank your{" "}
-                <strong>{(snap?.uncollected ?? 0).toLocaleString()} Nexium</strong>. The floors below {BUILT_FLOORS} open in a later update.
+                {snap?.nearChest ? "Open the guardian's chest, then walk" : "Walk"} through the glowing door to floor {floor + 1}, or return
+                now and bank <strong>{(snap?.uncollected ?? 0).toLocaleString()} Nexium</strong>. Your next run can start here.
               </p>
             </>
           ) : (
             <>
-              <div className="kicker">FLOOR {floor} CLEARED</div>
+              <div className="kicker">
+                FLOOR {floor} CLEARED · {bandOf(floor).name.toUpperCase()}
+              </div>
               <p>
                 {snap?.nearChest ? "Open the chest, then walk" : "Walk"} through the glowing door to go deeper, or return now and bank{" "}
-                <strong>{(snap?.uncollected ?? 0).toLocaleString()} Nexium</strong>.
-                {floor < 10 && " Falling below loses everything not yet banked; floor 10 banks it for you."}
+                <strong>{(snap?.uncollected ?? 0).toLocaleString()} Nexium</strong>. Falling below loses everything not yet banked; floor{" "}
+                {nextCheckpoint} banks it for you.
               </p>
             </>
           )}

@@ -10,7 +10,6 @@
 import {
   BASIC_ATTACKS,
   CLEAR_HEAL,
-  KILLING_BLOW_BONUS,
   MONSTERS,
   PLAYER_COMBAT,
   SKILL_COMBAT,
@@ -24,6 +23,7 @@ import {
   damageTakenMultiplier,
   floorPlan,
   isCheckpointFloor,
+  monsterDef,
   type AppearanceRecipe,
   type Arena,
   type AttackDef,
@@ -31,8 +31,10 @@ import {
   type CombatEvent,
   type FloorPlan,
   type MonsterKind,
+  type PoolSpec,
   type StatBlock,
 } from "@eternal-nexus/shared";
+import { BossDirector, hasBossScript } from "./bosses";
 
 const TAU = Math.PI * 2;
 /** The Warden's leap: telegraph time (seconds) and the circle it lands in (metres). */
@@ -114,6 +116,14 @@ export interface SimMonster {
   boss: BossBrain | null;
   /** Legend who last hit it (for the killing blow bonus). */
   lastHitBy: string | null;
+  /** Can't be hurt (a boss behind its anchors' shield). */
+  shielded: boolean;
+  /** Script of a Phase 3b boss (bosses.ts). */
+  director: BossDirector | null;
+  /** The boss this monster belongs to (anchors, a boss's split copies). */
+  ownerId: string | null;
+  /** Raised by a summoner or boss: drops nothing (no farming a summoner). */
+  summoned: boolean;
 }
 
 export interface SimShot {
@@ -136,20 +146,54 @@ export interface SimShot {
   hit: Set<string>;
 }
 
-/** A telegraph: where an enemy attack is about to land. */
+/**
+ * A telegraph (where an enemy attack is about to land) or, with `hazard`, a
+ * zone that hurts while you stand in it (pools, spinning beams).
+ *  circle: within r of (x, z)          line: from (x, z) along `angle`, `len` long, `width` wide
+ *  cone:   within r, `arc` wide        ring: between `inner` and r
+ *  safe:   a safe circle (everything outside every safe circle is hit)
+ *  room:   the whole floor (drawn under safe circles)
+ */
+export type MarkShape = "circle" | "line" | "cone" | "ring" | "safe" | "room";
+
 export interface SimMark {
   id: string;
-  shape: "circle" | "line";
+  shape: MarkShape;
   x: number;
   z: number;
   r: number;
   len: number;
   width: number;
   angle: number;
+  /** Cone width (radians). */
+  arc: number;
+  /** Ring inner radius. */
+  inner: number;
   duration: number;
   left: number;
   /** Boss attacks are drawn bigger and redder. */
   heavy: boolean;
+  /** A lasting zone that hurts, rather than a warning. */
+  hazard: boolean;
+}
+
+/** A lasting zone that hurts while you stand in it (fire, bile, a spinning beam). */
+interface SimHazard {
+  markId: string;
+  /** Damage per second. */
+  dps: number;
+  until: number;
+  by: string;
+  /** Spinning beams: turn speed (radians per second) and the monster they come from. */
+  turn: number;
+  anchorId: string | null;
+}
+
+/** An attack that lands when its telegraph runs out. */
+interface Pending {
+  at: number;
+  markIds: string[];
+  run: () => void;
 }
 
 export interface SimTrap {
@@ -172,7 +216,8 @@ export interface SimChest {
   opened: boolean;
 }
 
-export type Phase = "intro" | "fight" | "cleared" | "victory";
+/** "sealed": floor 100, the Architect's door (no monsters, no way on). */
+export type Phase = "intro" | "fight" | "cleared" | "sealed";
 
 export interface SimHooks {
   /** A Legend fell; their uncollected rewards are already zeroed. */
@@ -212,10 +257,15 @@ export class DungeonSim {
   readonly marks = new Map<string, SimMark>();
   readonly traps = new Map<string, SimTrap>();
   readonly chests = new Map<string, SimChest>();
+  readonly hazards = new Map<string, SimHazard>();
+  private pending: Pending[] = [];
+  /** When each Legend last took a hazard tick. */
+  private hazardTickAt = new Map<string, number>();
+  private trapsAt = 0;
   events: CombatEvent[] = [];
   private seq = 0;
   private waveDelay = 0;
-  private rand: () => number;
+  readonly rand: () => number;
 
   constructor(
     private hooks: SimHooks = {},
@@ -224,7 +274,7 @@ export class DungeonSim {
     this.rand = rng(seed);
   }
 
-  private id(prefix: string) {
+  id(prefix: string) {
     return `${prefix}${++this.seq}`;
   }
 
@@ -234,7 +284,7 @@ export class DungeonSim {
     this.floor = floor;
     this.plan = floorPlan(floor);
     this.arena = arenaFor(floor);
-    this.phase = "intro";
+    this.phase = this.plan.sealed ? "sealed" : "intro";
     this.phaseT = this.plan.boss ? 2.4 : 1.6;
     this.wave = 0;
     this.exitOpen = false;
@@ -245,12 +295,19 @@ export class DungeonSim {
     this.marks.clear();
     this.traps.clear();
     this.chests.clear();
+    this.hazards.clear();
+    this.pending = [];
+    this.trapsAt = this.plan.traps.every > 0 ? 4 : Infinity;
     let i = 0;
     for (const p of this.players.values()) this.placeAtStart(p, i++);
     this.emit({
       t: "banner",
-      title: this.plan.boss ? MONSTERS[this.plan.boss].name : `Floor ${floor}`,
-      sub: this.plan.boss ? `Floor ${floor} · Checkpoint` : `${this.plan.tier} · ${this.plan.intro}`,
+      title: this.plan.sealed ? `Floor ${floor}` : this.plan.boss ? monsterDef(this.plan.boss).name : `Floor ${floor}`,
+      sub: this.plan.sealed
+        ? "The sealed door · Checkpoint"
+        : this.plan.boss
+          ? `Floor ${floor} · ${this.plan.tier} · Checkpoint`
+          : `${this.plan.tier} · ${this.plan.band.name} · ${this.plan.intro}`,
     });
     if (isCheckpointFloor(floor)) this.hooks.onCheckpoint?.(floor);
   }
@@ -271,7 +328,7 @@ export class DungeonSim {
 
   /** Leaving (and banking) is allowed only when the floor has no living monsters. */
   canLeave() {
-    return this.phase === "cleared" || this.phase === "victory";
+    return this.phase === "cleared" || this.phase === "sealed";
   }
 
   /* ---------- Players ---------- */
@@ -325,11 +382,11 @@ export class DungeonSim {
     return arenaWalkable(this.arena, x, z, radius);
   }
 
-  private alivePlayers() {
+  alivePlayers() {
     return [...this.players.values()].filter((p) => p.alive);
   }
 
-  private nearestPlayer(x: number, z: number) {
+  nearestPlayer(x: number, z: number) {
     let best: SimPlayer | null = null;
     let bestD = Infinity;
     for (const p of this.players.values()) {
@@ -462,20 +519,25 @@ export class DungeonSim {
 
   private hurtMonster(m: SimMonster, raw: number, crit: boolean, by: SimPlayer, knockback: number) {
     if (m.anim === "dead" || m.spawnLeft > 0) return;
+    if (m.shielded) {
+      this.emit({ t: "block", id: m.id, x: m.x, z: m.z });
+      return;
+    }
     const amount = Math.max(1, Math.round(raw));
     m.hp -= amount;
     m.lastHitBy = by.id;
     this.emit({ t: "dmg", id: m.id, amount, crit, x: m.x, z: m.z, player: false });
-    if (knockback > 0 && m.kind !== "warden") {
+    const ai = monsterDef(m.kind).ai;
+    if (knockback > 0 && ai !== "boss" && ai !== "anchor") {
       const a = angleTo(by.x, by.z, m.x, m.z);
-      const k = m.kind === "brute" ? 0.35 : 1;
+      const k = ai === "heavy" ? 0.35 : 1;
       m.kx += dirX(a) * knockback * 9 * k;
       m.kz += dirZ(a) * knockback * 9 * k;
     }
     if (m.hp <= 0) this.killMonster(m);
   }
 
-  private killMonster(m: SimMonster, silent = false) {
+  killMonster(m: SimMonster, silent = false) {
     if (m.anim === "dead") return;
     m.hp = 0;
     m.anim = "dead";
@@ -484,18 +546,22 @@ export class DungeonSim {
     m.markId = null;
     this.emit({ t: "death", id: m.id, x: m.x, z: m.z });
     if (silent) return;
-    const def = MONSTERS[m.kind];
-    // Drops go to every Legend still standing (party-friendly).
-    for (const p of this.alivePlayers()) {
-      p.uncollected += def.nexium;
-      this.emit({ t: "loot", amount: def.nexium, x: m.x, z: m.z, id: p.id });
-    }
-    if (m.kind === "warden") this.bossDefeated(m);
-    else this.emit({ t: "shake", amount: m.kind === "brute" ? 6 : 2 });
+    const def = monsterDef(m.kind);
+    // Drops go to every Legend still standing (party-friendly), more deeper down.
+    const drop = m.summoned ? 0 : Math.max(1, Math.round(def.nexium * this.plan.rewardScale));
+    if (drop > 0)
+      for (const p of this.alivePlayers()) {
+        p.uncollected += drop;
+        this.emit({ t: "loot", amount: drop, x: m.x, z: m.z, id: p.id });
+      }
+    if (m.id === this.bossId) this.bossDefeated(m);
+    else this.emit({ t: "shake", amount: def.ai === "heavy" ? 6 : 2 });
+    // A boss's anchors: when the last falls, its shield drops.
+    if (m.ownerId) this.monsters.get(m.ownerId)?.director?.onMinionDown(m);
   }
 
-  private hurtPlayer(p: SimPlayer, raw: number, by: string) {
-    if (!p.alive || this.time < p.invulnerableUntil || this.phase === "victory") return;
+  hurtPlayer(p: SimPlayer, raw: number, by: string) {
+    if (!p.alive || this.time < p.invulnerableUntil || this.phase === "cleared") return;
     let amount = raw * damageTakenMultiplier(p.stats);
     if (this.time < p.guardUntil) amount *= 1 - p.guardReduction;
     if (this.time < p.wardUntil && p.wardLeft > 0) {
@@ -514,17 +580,19 @@ export class DungeonSim {
       p.alive = false;
       const lost = p.uncollected;
       p.uncollected = 0;
-      this.emit({ t: "fell", id: p.id, lost, by: MONSTERS[by.split(":")[0] as MonsterKind]?.name ?? "the dungeon" });
+      const source = by.split(":")[0]!;
+      this.emit({ t: "fell", id: p.id, lost, by: source === "trap" ? "a spike trap" : (MONSTERS[source]?.name ?? "the dungeon") });
       this.hooks.onFell?.(p, lost);
     }
   }
 
   /* ---------- Monsters ---------- */
 
-  private spawn(kind: MonsterKind, x: number, z: number, spawnLeft = 0.9): SimMonster {
-    const def = MONSTERS[kind];
-    // Bosses have their own HP (more for a bigger party); other monsters toughen with depth.
-    const scale = def.role === "boss" ? 1 + 0.6 * Math.max(0, this.players.size - 1) : this.plan.hpScale;
+  spawn(kind: MonsterKind, x: number, z: number, spawnLeft = 0.9): SimMonster {
+    const def = monsterDef(kind);
+    // Bosses and their anchors have their own HP (more for a bigger party); other monsters toughen with depth.
+    const own = def.ai === "boss" || def.ai === "anchor";
+    const scale = own ? 1 + 0.6 * Math.max(0, this.players.size - 1) : this.plan.hpScale;
     const hp = Math.round(def.hp * scale);
     const m: SimMonster = {
       id: this.id("m"),
@@ -554,6 +622,10 @@ export class DungeonSim {
       markId: null,
       boss: null,
       lastHitBy: null,
+      shielded: false,
+      director: null,
+      ownerId: null,
+      summoned: false,
     };
     const near = this.nearestPlayer(x, z);
     if (near) m.rotY = angleTo(x, z, near.p.x, near.p.z);
@@ -577,19 +649,102 @@ export class DungeonSim {
   }
 
   private spawnBoss() {
-    const m = this.spawn("warden", 0, -this.arena.halfD * 0.4, 1.6);
-    m.boss = { phase: 1, act: "idle", actT: 2.2, sub: 0, n: 0, spin: 0, ox: 0, oz: 0, tx: 0, tz: 0 };
+    const kind = this.plan.boss!;
+    const m = this.spawn(kind, 0, -this.arena.halfD * 0.4, 1.6);
+    if (kind === "warden") m.boss = { phase: 1, act: "idle", actT: 2.2, sub: 0, n: 0, spin: 0, ox: 0, oz: 0, tx: 0, tz: 0 };
+    else if (hasBossScript(kind)) m.director = new BossDirector(this, m);
     this.bossId = m.id;
     this.emit({ t: "shake", amount: 10 });
   }
 
-  private addMark(mark: Omit<SimMark, "id" | "left">): string {
+  addMark(mark: Omit<SimMark, "id" | "left" | "arc" | "inner" | "hazard"> & Partial<Pick<SimMark, "arc" | "inner" | "hazard">>): string {
     const id = this.id("k");
-    this.marks.set(id, { ...mark, id, left: mark.duration });
+    this.marks.set(id, { arc: 0, inner: 0, hazard: false, ...mark, id, left: mark.duration });
     return id;
   }
 
-  private fireOrb(from: SimMonster, angle: number, speed: number, damage: number, radius = 0.3, kind = "orb") {
+  /** Telegraphs `marks`, then after `delay` seconds removes them and runs `land` (the hit). */
+  telegraph(marks: Array<Parameters<DungeonSim["addMark"]>[0]>, delay: number, land: () => void) {
+    const markIds = marks.map((mk) => this.addMark({ ...mk, duration: delay }));
+    this.pending.push({ at: this.time + delay, markIds, run: land });
+  }
+
+  /** Legends standing in a shape (with their body radius); a jump doesn't save you from these. */
+  playersIn(mk: Pick<SimMark, "shape" | "x" | "z" | "r" | "len" | "width" | "angle" | "arc" | "inner">): SimPlayer[] {
+    const pr = PLAYER_COMBAT.radius;
+    return this.alivePlayers().filter((p) => {
+      const dx = p.x - mk.x;
+      const dz = p.z - mk.z;
+      const d = Math.hypot(dx, dz);
+      switch (mk.shape) {
+        case "circle":
+          return d < mk.r + pr;
+        case "ring":
+          return d > mk.inner - pr && d < mk.r + pr;
+        case "cone":
+          return d < mk.r + pr && (d < 1 || angleDiff(Math.atan2(dx, dz), mk.angle) < mk.arc / 2);
+        case "line": {
+          const ux = dirX(mk.angle);
+          const uz = dirZ(mk.angle);
+          const along = dx * ux + dz * uz;
+          const across = Math.abs(dx * uz - dz * ux);
+          return along > -pr && along < mk.len + pr && across < mk.width / 2 + pr;
+        }
+        default:
+          return false;
+      }
+    });
+  }
+
+  /** A lasting zone that hurts (dps at floor 1, scaled by depth). */
+  addHazard(x: number, z: number, pool: PoolSpec, by: string) {
+    const markId = this.addMark({
+      shape: "circle",
+      x,
+      z,
+      r: pool.radius,
+      len: 0,
+      width: 0,
+      angle: 0,
+      duration: pool.seconds,
+      heavy: false,
+      hazard: true,
+    });
+    this.hazards.set(markId, {
+      markId,
+      dps: pool.dps * this.plan.damageScale,
+      until: this.time + pool.seconds,
+      by,
+      turn: 0,
+      anchorId: null,
+    });
+  }
+
+  /** A spinning beam from a monster: a line hazard that turns. */
+  addBeam(from: SimMonster, angle: number, len: number, width: number, dps: number, seconds: number, turn: number) {
+    const markId = this.addMark({
+      shape: "line",
+      x: from.x,
+      z: from.z,
+      r: 0,
+      len,
+      width,
+      angle,
+      duration: seconds,
+      heavy: true,
+      hazard: true,
+    });
+    this.hazards.set(markId, {
+      markId,
+      dps: dps * this.plan.damageScale,
+      until: this.time + seconds,
+      by: `${from.kind}:beam`,
+      turn,
+      anchorId: from.id,
+    });
+  }
+
+  fireOrb(from: SimMonster, angle: number, speed: number, damage: number, radius = 0.3, kind = "orb") {
     const id = this.id("s");
     this.shots.set(id, {
       id,
@@ -611,7 +766,7 @@ export class DungeonSim {
     });
   }
 
-  private moveMonster(m: SimMonster, angle: number, speed: number, dt: number) {
+  moveMonster(m: SimMonster, angle: number, speed: number, dt: number) {
     if (this.time < m.rootedUntil) return;
     m.x += dirX(angle) * speed * dt;
     m.z += dirZ(angle) * speed * dt;
@@ -637,16 +792,43 @@ export class DungeonSim {
     m.kz *= fade;
 
     const target = this.nearestPlayer(m.x, m.z);
+    const def = monsterDef(m.kind);
     if (m.boss) this.updateBoss(m, target, dt);
+    else if (m.director) m.director.update(target, dt);
     else if (target) {
       const a = angleTo(m.x, m.z, target.p.x, target.p.z);
-      if (m.kind === "shade") this.updateShade(m, target.p, target.d, a, dt);
-      else if (m.kind === "sentinel") this.updateSentinel(m, target.p, target.d, a, dt);
-      else if (m.kind === "brute") this.updateBrute(m, target.p, target.d, a, dt);
+      switch (def.ai) {
+        case "chaser":
+          this.updateShade(m, target.p, target.d, a, dt);
+          break;
+        case "ranged":
+          this.updateSentinel(m, target.p, target.d, a, dt);
+          break;
+        case "heavy":
+          this.updateBrute(m, target.p, target.d, a, dt);
+          break;
+        case "archer":
+          this.updateArcher(m, target.p, target.d, a, dt);
+          break;
+        case "caster":
+          this.updateCaster(m, target.p, target.d, a, dt);
+          break;
+        case "exploder":
+          this.updateExploder(m, target.p, target.d, a, dt);
+          break;
+        case "summoner":
+          this.updateSummoner(m, target.p, target.d, a, dt);
+          break;
+        case "anchor":
+          this.updateAnchor(m, dt);
+          break;
+        default:
+          m.anim = "idle";
+      }
     } else {
       m.anim = "idle";
     }
-    clampToArena(this.arena, m, m.radius);
+    if (def.ai !== "anchor") clampToArena(this.arena, m, m.radius);
 
     // Touching a Legend hurts (not while a boss is in the air).
     if (m.y < 0.6) {
@@ -657,10 +839,11 @@ export class DungeonSim {
             m.chargeHit.add(p.id);
             this.hurtPlayer(p, m.damage * 1.2, `${m.kind}:charge`);
             this.emit({ t: "shake", amount: 8 });
-          } else if (this.time >= m.contactReadyAt && (m.kind === "shade" || m.kind === "warden")) {
+          } else if (this.time >= m.contactReadyAt && (def.ai === "chaser" || def.ai === "boss")) {
             m.contactReadyAt = this.time + 0.9;
             this.emit({ t: "mattack", id: m.id });
-            this.hurtPlayer(p, m.damage, `${m.kind}:touch`);
+            // Scripted bosses hurt through their moves; bumping into one is a lesser hit.
+            this.hurtPlayer(p, m.damage * (m.director ? 0.6 : 1), `${m.kind}:touch`);
           }
         }
       }
@@ -786,6 +969,8 @@ export class DungeonSim {
           this.emit({ t: "shake", amount: 9 });
           for (const pl of this.alivePlayers())
             if (Math.hypot(pl.x - m.x, pl.z - m.z) < 2.6 + PLAYER_COMBAT.radius) this.hurtPlayer(pl, m.damage, `${m.kind}:slam`);
+          const pool = monsterDef(m.kind).pool;
+          if (pool) this.addHazard(m.x, m.z, pool, `${m.kind}:pool`);
           m.state = "rest";
           m.stateT = 0.8;
         }
@@ -802,6 +987,172 @@ export class DungeonSim {
         m.state = "move";
     }
     void p;
+  }
+
+  /** Ranged monsters keep their distance, strafing. */
+  private keepDistance(m: SimMonster, d: number, a: number, near: number, far: number, dt: number) {
+    let toward = 0;
+    if (d > far) toward = 1;
+    else if (d < near) toward = -1;
+    const strafe = a + Math.PI / 2;
+    const s = Math.sin(m.t * 0.9) * 0.6;
+    const vx = dirX(a) * toward + dirX(strafe) * s;
+    const vz = dirZ(a) * toward + dirZ(strafe) * s;
+    const len = Math.hypot(vx, vz);
+    if (len > 0.05) this.moveMonster(m, Math.atan2(vx, vz), m.speed, dt);
+    m.anim = len > 0.05 ? "walk" : "idle";
+  }
+
+  /** A fan of shots along telegraphed lines. */
+  private updateArcher(m: SimMonster, p: SimPlayer, d: number, a: number, dt: number) {
+    const def = monsterDef(m.kind);
+    m.rotY = a;
+    if (m.state === "aim") {
+      m.stateT -= dt;
+      m.anim = "attack";
+      if (m.stateT <= 0) {
+        const n = def.shots ?? 3;
+        const spread = def.spread ?? 0.3;
+        for (let i = 0; i < n; i++)
+          this.fireOrb(m, m.dir + (n === 1 ? 0 : -spread / 2 + (spread * i) / (n - 1)), 8, m.damage, 0.26, "bolt");
+        this.emit({ t: "mattack", id: m.id });
+        m.state = "move";
+        m.cd = (def.cooldown ?? 2.5) + this.rand() * 0.8;
+      }
+      return;
+    }
+    this.keepDistance(m, d, a, 5.5, 9.5, dt);
+    m.cd -= dt;
+    if (m.cd <= 0 && d < 13) {
+      const n = def.shots ?? 3;
+      const spread = def.spread ?? 0.3;
+      m.state = "aim";
+      m.stateT = 0.7;
+      m.dir = angleTo(m.x, m.z, p.x, p.z);
+      for (let i = 0; i < n; i++)
+        this.addMark({
+          shape: "line",
+          x: m.x,
+          z: m.z,
+          r: 0,
+          len: Math.min(14, d + 3),
+          width: 0.4,
+          angle: m.dir + (n === 1 ? 0 : -spread / 2 + (spread * i) / (n - 1)),
+          duration: 0.7,
+          heavy: false,
+        });
+    }
+  }
+
+  /** Drops a telegraphed blast where a Legend stands (and a pool, for some). */
+  private updateCaster(m: SimMonster, p: SimPlayer, d: number, a: number, dt: number) {
+    const def = monsterDef(m.kind);
+    m.rotY = a;
+    if (m.state === "aim") {
+      m.stateT -= dt;
+      m.anim = "attack";
+      if (m.stateT <= 0) m.state = "move";
+      return;
+    }
+    this.keepDistance(m, d, a, 6, 10, dt);
+    m.cd -= dt;
+    if (m.cd <= 0 && d < 14) {
+      m.state = "aim";
+      m.stateT = 0.6;
+      m.cd = (def.cooldown ?? 3) + this.rand() * 0.8;
+      const r = def.blast ?? 1.6;
+      const at = { x: p.x, z: p.z };
+      this.emit({ t: "mattack", id: m.id });
+      this.telegraph([{ shape: "circle", x: at.x, z: at.z, r, len: 0, width: 0, angle: 0, duration: 1, heavy: r > 2 }], 1.05, () => {
+        for (const pl of this.playersIn({ shape: "circle", x: at.x, z: at.z, r, len: 0, width: 0, angle: 0, arc: 0, inner: 0 }))
+          this.hurtPlayer(pl, m.damage, `${m.kind}:blast`);
+        if (def.pool) this.addHazard(at.x, at.z, def.pool, `${m.kind}:pool`);
+        this.emit({ t: "shake", amount: r > 2 ? 6 : 3 });
+      });
+    }
+  }
+
+  /** Runs in, stops, flares (telegraphed) and bursts. Killing it first stops the blast. */
+  private updateExploder(m: SimMonster, _p: SimPlayer, d: number, a: number, dt: number) {
+    const def = monsterDef(m.kind);
+    const r = def.blast ?? 2;
+    if (m.state === "wind") {
+      m.stateT -= dt;
+      m.anim = "attack";
+      if (m.stateT <= 0) {
+        for (const pl of this.playersIn({ shape: "circle", x: m.x, z: m.z, r, len: 0, width: 0, angle: 0, arc: 0, inner: 0 }))
+          this.hurtPlayer(pl, m.damage, `${m.kind}:burst`);
+        if (def.pool) this.addHazard(m.x, m.z, def.pool, `${m.kind}:pool`);
+        this.emit({ t: "shake", amount: 7 });
+        this.killMonster(m, true);
+      }
+      return;
+    }
+    m.rotY = a;
+    this.moveMonster(m, a + Math.sin(m.t * 4) * 0.3, m.speed, dt);
+    m.anim = "run";
+    if (d < r * 0.6) {
+      m.state = "wind";
+      m.stateT = 0.85;
+      m.markId = this.addMark({ shape: "circle", x: m.x, z: m.z, r, len: 0, width: 0, angle: 0, duration: 0.85, heavy: true });
+    }
+  }
+
+  /** Keeps well back and raises others (they drop nothing). */
+  private updateSummoner(m: SimMonster, _p: SimPlayer, d: number, a: number, dt: number) {
+    const def = monsterDef(m.kind);
+    m.rotY = a;
+    if (m.state === "aim") {
+      m.stateT -= dt;
+      m.anim = "attack";
+      if (m.stateT <= 0) m.state = "move";
+      return;
+    }
+    this.keepDistance(m, d, a, 7, 11, dt);
+    m.cd -= dt;
+    if (m.cd > 0) return;
+    m.cd = (def.cooldown ?? 7) + this.rand() * 1.5;
+    // At most 12 on the floor, and at most 3 of its own raised at a time, so it can't bury a Legend in summons.
+    const living = [...this.monsters.values()].filter((o) => o.anim !== "dead");
+    const mine = living.filter((o) => o.ownerId === m.id).length;
+    const n = Math.min(def.summonCount ?? 2, Math.max(0, 12 - living.length), Math.max(0, 3 - mine));
+    if (n <= 0) return;
+    m.state = "aim";
+    m.stateT = 0.9;
+    const pts: Array<{ x: number; z: number }> = [];
+    for (let i = 0; i < n; i++) {
+      const ang = (i * TAU) / n + this.rand();
+      const pt = { x: m.x + dirX(ang) * 1.8, z: m.z + dirZ(ang) * 1.8 };
+      clampToArena(this.arena, pt, 0.5);
+      pts.push(pt);
+    }
+    this.emit({ t: "mattack", id: m.id });
+    this.telegraph(
+      pts.map((pt) => ({ shape: "circle" as const, x: pt.x, z: pt.z, r: 0.6, len: 0, width: 0, angle: 0, duration: 0.9, heavy: false })),
+      0.9,
+      () => {
+        if (m.anim === "dead") return;
+        for (const pt of pts) {
+          const s = this.spawn(def.summons ?? "shade", pt.x, pt.z, 0.5);
+          s.hp = s.maxHp = Math.round(s.maxHp * 0.7);
+          s.damage *= 0.75;
+          s.summoned = true;
+          s.ownerId = m.id;
+        }
+      },
+    );
+  }
+
+  /** Stands still and pulses slow orbs outward (a boss's phylactery). */
+  private updateAnchor(m: SimMonster, dt: number) {
+    const def = monsterDef(m.kind);
+    m.anim = "idle";
+    m.rotY += dt * 0.8;
+    m.cd -= dt;
+    if (m.cd > 0) return;
+    m.cd = def.cooldown ?? 4;
+    for (let i = 0; i < 6; i++) this.fireOrb(m, m.rotY + (i * TAU) / 6, 3.6, m.damage, 0.3, "pulse");
+    this.emit({ t: "mattack", id: m.id });
   }
 
   /* ---------- The Warden of the First Gate ---------- */
@@ -939,6 +1290,7 @@ export class DungeonSim {
       // Summoned shades are echoes: weaker than the floor's own.
       const shade = this.spawn("shade", p.x, p.z, 0.7);
       shade.hp = shade.maxHp = Math.round(shade.maxHp * 0.6);
+      shade.summoned = true;
     }
   }
 
@@ -946,14 +1298,25 @@ export class DungeonSim {
     for (const o of this.monsters.values()) if (o !== m && o.anim !== "dead") this.killMonster(o, true);
     this.shots.clear();
     this.marks.clear();
+    this.hazards.clear();
+    this.pending = [];
+    // Canon: boss loot goes to every Legend present (the drop above); the killing blow earns a bonus.
     const killer = m.lastHitBy ? this.players.get(m.lastHitBy) : undefined;
+    const bonus = this.plan.killingBlowBonus;
     if (killer?.alive) {
-      killer.uncollected += KILLING_BLOW_BONUS;
-      this.emit({ t: "loot", amount: KILLING_BLOW_BONUS, x: m.x, z: m.z, id: killer.id });
+      killer.uncollected += bonus;
+      this.emit({ t: "loot", amount: bonus, x: m.x, z: m.z, id: killer.id });
     }
+    for (const p of this.alivePlayers()) this.heal(p.id, p.maxHp * CLEAR_HEAL, 0);
     this.emit({ t: "shake", amount: 26 });
-    this.emit({ t: "banner", title: "The Warden falls", sub: "The first gate stands open" });
-    this.phase = "victory";
+    const name = monsterDef(m.kind).name;
+    this.emit({
+      t: "banner",
+      title: this.floor === 10 ? "The Warden falls" : `${name} falls`,
+      sub: this.floor === 10 ? "The first gate stands open" : `Floor ${this.floor} · Checkpoint reached · The way down is open`,
+    });
+    this.phase = "cleared";
+    this.exitOpen = true;
     this.addChest(true);
   }
 
@@ -998,15 +1361,76 @@ export class DungeonSim {
       }
     }
 
+    if (this.phase === "fight") this.springSpikes();
+
     for (const m of [...this.monsters.values()]) this.updateMonster(m, dt);
     this.separateMonsters();
     this.updateShots(dt);
     this.updateTraps(dt);
+    this.runPending();
+    this.updateHazards(dt);
     for (const k of [...this.marks.values()]) {
       k.left -= dt;
       if (k.left <= -0.05) this.marks.delete(k.id);
     }
     this.openChests();
+  }
+
+  /** Telegraphed attacks whose time has come. */
+  private runPending() {
+    if (!this.pending.length) return;
+    const due = this.pending.filter((x) => x.at <= this.time);
+    if (!due.length) return;
+    this.pending = this.pending.filter((x) => x.at > this.time);
+    for (const x of due) {
+      for (const id of x.markIds) this.marks.delete(id);
+      x.run();
+    }
+  }
+
+  private updateHazards(dt: number) {
+    for (const h of [...this.hazards.values()]) {
+      const mk = this.marks.get(h.markId);
+      const anchor = h.anchorId ? this.monsters.get(h.anchorId) : null;
+      if (!mk || this.time >= h.until || (h.anchorId && (!anchor || anchor.anim === "dead"))) {
+        this.hazards.delete(h.markId);
+        this.marks.delete(h.markId);
+        continue;
+      }
+      if (anchor) {
+        mk.x = anchor.x;
+        mk.z = anchor.z;
+      }
+      mk.angle += h.turn * dt;
+      for (const p of this.playersIn(mk)) {
+        // A tick every half second, however many zones a Legend stands in.
+        if ((this.hazardTickAt.get(p.id) ?? -1) + 0.5 > this.time) continue;
+        this.hazardTickAt.set(p.id, this.time);
+        this.hurtPlayer(p, h.dps * 0.5, h.by);
+      }
+    }
+  }
+
+  /** Spike tiles (Rare floors and deeper) spring on a timer, telegraphed. */
+  private springSpikes() {
+    if (this.time < this.trapsAt || !this.arena.spikes.length) return;
+    this.trapsAt = this.time + this.plan.traps.every;
+    const marks = this.arena.spikes.map((c) => ({
+      shape: "circle" as const,
+      x: c.x,
+      z: c.z,
+      r: c.r,
+      len: 0,
+      width: 0,
+      angle: 0,
+      duration: 0.9,
+      heavy: false,
+    }));
+    this.telegraph(marks, 0.9, () => {
+      const hit = new Set<SimPlayer>();
+      for (const mk of marks) for (const p of this.playersIn({ ...mk, arc: 0, inner: 0 })) hit.add(p);
+      for (const p of hit) this.hurtPlayer(p, 10 * this.plan.damageScale, "trap:spikes");
+    });
   }
 
   private clearFloor() {
@@ -1035,8 +1459,8 @@ export class DungeonSim {
         const min = a.radius + b.radius;
         if (d < min && d > 1e-4) {
           const push = (min - d) / 2;
-          const wa = a.kind === "warden" ? 0 : 1;
-          const wb = b.kind === "warden" ? 0 : 1;
+          const wa = this.immovable(a) ? 0 : 1;
+          const wb = this.immovable(b) ? 0 : 1;
           a.x -= (dx / d) * push * wa;
           a.z -= (dz / d) * push * wa;
           b.x += (dx / d) * push * wb;
@@ -1044,6 +1468,11 @@ export class DungeonSim {
         }
       }
     }
+  }
+
+  private immovable(m: SimMonster) {
+    const ai = monsterDef(m.kind).ai;
+    return ai === "boss" || ai === "anchor";
   }
 
   private updateShots(dt: number) {
@@ -1093,7 +1522,7 @@ export class DungeonSim {
         if (m.anim === "dead" || m.spawnLeft > 0 || m.y > 0.5) continue;
         if (Math.hypot(m.x - t.x, m.z - t.z) < t.r + m.radius) {
           const owner = this.players.get(t.ownerId);
-          m.rootedUntil = this.time + (m.kind === "warden" ? t.root * 0.4 : t.root);
+          m.rootedUntil = this.time + (monsterDef(m.kind).ai === "boss" ? t.root * 0.4 : t.root);
           if (owner) this.hurtMonster(m, t.damage * damageMultiplier(owner.classId, owner.stats), false, owner, 0);
           this.traps.delete(t.id);
           break;

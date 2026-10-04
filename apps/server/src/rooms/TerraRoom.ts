@@ -10,6 +10,8 @@
 // - Canon: dying forfeits the run's uncollected rewards. They are banked when
 //   the Legend leaves through the exit (floor cleared) or arrives on a
 //   checkpoint floor (every 10th), which is also saved as their checkpoint.
+// - Floors 1–100: a boss guards every tenth floor up to 90; floor 100 is the
+//   Architect's sealed door (canon), which never opens here.
 // - Getting here costs the Portal Gate fee (waived if the Legend can't pay).
 
 import { CloseCode, Room, type AuthContext, type Client } from "@colyseus/core";
@@ -83,6 +85,8 @@ export const DungeonMonster = schema(
     maxHp: t.float32(),
     anim: t.string(),
     rooted: t.boolean(),
+    /** Can't be hurt right now (a boss behind its phylacteries' ward). */
+    shielded: t.boolean(),
   },
   "DungeonMonster",
 );
@@ -102,9 +106,10 @@ export const DungeonShot = schema(
 );
 export type DungeonShot = SchemaType<typeof DungeonShot>;
 
-/** A telegraph: where an enemy attack is about to land. */
+/** A telegraph (where an enemy attack is about to land) or a lasting hazard (sim.ts SimMark). */
 export const DungeonMark = schema(
   {
+    /** circle | line | cone | ring | safe | room */
     shape: t.string(),
     x: t.float32(),
     z: t.float32(),
@@ -115,6 +120,9 @@ export const DungeonMark = schema(
     duration: t.float32(),
     left: t.float32(),
     heavy: t.boolean(),
+    arc: t.float32(),
+    inner: t.float32(),
+    hazard: t.boolean(),
   },
   "DungeonMark",
 );
@@ -129,7 +137,7 @@ export type DungeonChest = SchemaType<typeof DungeonChest>;
 export const TerraState = schema(
   {
     floor: t.uint8(),
-    /** "intro" | "fight" | "cleared" | "victory" */
+    /** "intro" | "fight" | "cleared" | "sealed" (floor 100) */
     phase: t.string(),
     wave: t.uint8(),
     waves: t.uint8(),
@@ -387,6 +395,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       o.maxHp = m.maxHp;
       o.anim = m.anim;
       o.rooted = sim.time < m.rootedUntil;
+      o.shielded = m.shielded;
     });
     sync(st.shots, sim.shots, DungeonShot, (o, s) => {
       o.kind = s.kind;
@@ -408,6 +417,9 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       o.duration = k.duration;
       o.left = Math.max(0, k.left);
       o.heavy = k.heavy;
+      o.arc = k.arc;
+      o.inner = k.inner;
+      o.hazard = k.hazard;
     });
     sync(st.traps, sim.traps, DungeonTrap, (o, tr) => {
       o.x = tr.x;
@@ -480,6 +492,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   private handleDescend(client: Client): DescendResponse {
     const me = this.player(client);
     if (!me || !me.p.alive) return { ok: false, error: "Can't go down now." };
+    if (this.sim.phase === "sealed") return { ok: false, error: "The door is sealed." };
     if (!this.sim.canDescend()) return { ok: false, error: "Clear the floor first." };
     if (this.sim.floor >= BUILT_FLOORS) return { ok: false, error: "The way down isn't open yet." };
     if (!atExit(this.sim.arena, me.p.x, me.p.z)) return { ok: false, error: "Walk to the open doorway." };

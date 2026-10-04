@@ -24,7 +24,8 @@ import { acquireRecolored, releaseRecolored, type TintGroup } from "./recolor";
 
 // A Legend built from the KayKit Adventurers pack: parts picked by the
 // appearance recipe are bound to one shared skeleton (from legend-anims.glb),
-// recoloured, and animated with the pack's clips.
+// recoloured, and animated with the pack's clips. Terra's monsters use the
+// same rig and clips with KayKit Skeletons parts (legendParts monsterLayout).
 
 /** The pack's characters are ~2.4 units tall; this brings them to the scenes' ~1.6. */
 export const LEGEND_SCALE = 0.68;
@@ -76,6 +77,13 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
   const rig = bones.get("Rig_Medium") ?? root;
   const textureKeys: string[] = [];
   const materials: THREE.MeshLambertMaterial[] = [];
+  /** Flat glowing materials (skeleton eyes): not tinted or flashed. */
+  const glows: THREE.MeshBasicMaterial[] = [];
+  const glowMaterial = () => {
+    const m = new THREE.MeshBasicMaterial({ color: layout.colors.dye, toneMapped: false });
+    glows.push(m);
+    return m;
+  };
 
   const materialFor = (map: THREE.Texture | null, key: string, groups: TintGroup[]) => {
     const tex = map ? acquireRecolored(map, key, groups) : null;
@@ -92,11 +100,20 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
     const groups = tintGroups(part.role, part, layout);
     src.traverse((o) => {
       const sm = o as THREE.SkinnedMesh;
-      if (!sm.isSkinnedMesh) return;
       const srcMat = sm.material as THREE.MeshStandardMaterial;
       // Same bundle + role + tints → same recoloured texture (the hood's dye group changes the tint list).
       const key = `${part.bundle}|${part.role}|${JSON.stringify(groups.map((g) => g.color))}`;
-      const mesh = new THREE.SkinnedMesh(sm.geometry, materialFor(srcMat.map, key, groups));
+      const material = () => (part.role === "glow" ? glowMaterial() : materialFor(srcMat.map, key, groups));
+      if (!sm.isSkinnedMesh) {
+        // A rigid piece riding on a bone (a skeleton's helmet): copy it onto the same bone.
+        const parentBone = o.parent && bones.get(o.parent.name);
+        if (!(o as THREE.Mesh).isMesh || !parentBone) return;
+        const piece = (o as THREE.Mesh).clone();
+        piece.material = material();
+        parentBone.add(piece);
+        return;
+      }
+      const mesh = new THREE.SkinnedMesh(sm.geometry, material());
       mesh.name = sm.name;
       mesh.position.copy(sm.position);
       mesh.quaternion.copy(sm.quaternion);
@@ -170,6 +187,7 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
       mixer.stopAllAction();
       mixer.uncacheRoot(root);
       materials.forEach((m) => m.dispose());
+      glows.forEach((m) => m.dispose());
       textureKeys.forEach(releaseRecolored);
     },
   };
@@ -178,6 +196,8 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
 export interface LegendAvatarProps {
   recipe: AppearanceRecipe;
   classId: ClassId;
+  /** Use these parts instead of the recipe's (monsters); keep the same object while the look is unchanged. */
+  layout?: LegendLayout;
   animation?: AnimationName;
   position?: [number, number, number];
   rotationY?: number;
@@ -199,6 +219,7 @@ const glowColor = new THREE.Color();
 export function LegendAvatar({
   recipe,
   classId,
+  layout: layoutOverride,
   animation = "idle",
   position,
   rotationY = 0,
@@ -210,7 +231,8 @@ export function LegendAvatar({
 }: LegendAvatarProps) {
   // Rebuild only when the look actually changes, not when a new recipe object with the same values arrives.
   const lookKey = `${classId}|${JSON.stringify(recipe)}`;
-  const layout = useMemo(() => layoutFor(recipe, classId), [lookKey]);
+  const recipeLayout = useMemo(() => layoutFor(recipe, classId), [lookKey]);
+  const layout = layoutOverride ?? recipeLayout;
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
   const assets = useLegendAssets(layout.bundles);

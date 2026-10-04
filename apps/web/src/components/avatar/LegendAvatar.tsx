@@ -17,6 +17,7 @@ import {
   type ClipName,
   type LegendLayout,
   type MeshPart,
+  type OneShotName,
   type PartRole,
 } from "./legendParts";
 import { acquireRecolored, releaseRecolored, type TintGroup } from "./recolor";
@@ -34,7 +35,16 @@ interface BuiltLegend {
   root: THREE.Object3D;
   mixer: THREE.AnimationMixer;
   actions: Partial<Record<ClipName, THREE.AnimationAction>>;
+  /** This Legend's own materials (tints and hit flashes change them). */
+  materials: THREE.MeshLambertMaterial[];
   dispose: () => void;
+}
+
+/** A monster's look on top of the Legend parts: body tint, glow, see-through spirits. */
+export interface AvatarTint {
+  color: string;
+  glow: string;
+  opacity: number;
 }
 
 function tintGroups(role: PartRole, part: MeshPart, layout: LegendLayout): TintGroup[] {
@@ -65,7 +75,7 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
   root.traverse((o) => bones.set(o.name, o));
   const rig = bones.get("Rig_Medium") ?? root;
   const textureKeys: string[] = [];
-  const materials: THREE.Material[] = [];
+  const materials: THREE.MeshLambertMaterial[] = [];
 
   const materialFor = (map: THREE.Texture | null, key: string, groups: TintGroup[]) => {
     const tex = map ? acquireRecolored(map, key, groups) : null;
@@ -114,11 +124,15 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
     const clip = assets.anims.animations.find((a) => a.name === clipName);
     if (clip) actions[name] = mixer.clipAction(clip);
   }
-  // One-shot jump phases hold their last pose until the next clip takes over.
-  for (const once of ["jumpStart", "jumpLand"] as const) {
+  // One-shot clips hold their last pose until the next clip takes over.
+  for (const once of ["jumpStart", "jumpLand", "attack", "cast", "hit", "dead", "spawn"] as const) {
     actions[once]?.setLoop(THREE.LoopOnce, 1);
     if (actions[once]) actions[once].clampWhenFinished = true;
   }
+  // Combat moves play quicker than the pack's relaxed timing.
+  actions.attack?.setEffectiveTimeScale(1.8);
+  actions.cast?.setEffectiveTimeScale(1.6);
+  actions.hit?.setEffectiveTimeScale(1.4);
 
   // Weapons: pose the rig in its idle stance once, then attach each weapon so it
   // sits as described by `pose`; the attachment then follows the hand.
@@ -151,6 +165,7 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
     root,
     mixer,
     actions,
+    materials,
     dispose: () => {
       mixer.stopAllAction();
       mixer.uncacheRoot(root);
@@ -170,9 +185,29 @@ export interface LegendAvatarProps {
   liftRef?: RefObject<number>;
   /** Called once the models are loaded and the Legend is on screen. */
   onReady?: () => void;
+  /** A combat move to play once; a new `key` plays it again. */
+  oneShot?: { name: OneShotName; key: number } | null;
+  /** Monster look: tint, glow and opacity over the parts' colours. */
+  tint?: AvatarTint;
+  /** performance.now() of the last hit taken, for a quick white flash. */
+  flashAt?: RefObject<number>;
 }
 
-export function LegendAvatar({ recipe, classId, animation = "idle", position, rotationY = 0, liftRef, onReady }: LegendAvatarProps) {
+const WHITE = new THREE.Color("#FFFFFF");
+const glowColor = new THREE.Color();
+
+export function LegendAvatar({
+  recipe,
+  classId,
+  animation = "idle",
+  position,
+  rotationY = 0,
+  liftRef,
+  onReady,
+  oneShot,
+  tint,
+  flashAt,
+}: LegendAvatarProps) {
   // Rebuild only when the look actually changes, not when a new recipe object with the same values arrives.
   const lookKey = `${classId}|${JSON.stringify(recipe)}`;
   const layout = useMemo(() => layoutFor(recipe, classId), [lookKey]);
@@ -206,6 +241,10 @@ export function LegendAvatar({ recipe, classId, animation = "idle", position, ro
   // loops Jump_Idle; landing into "idle" plays Jump_Land first.
   const current = useRef<THREE.AnimationAction | null>(null);
   const wasAir = useRef(false);
+  /** The looping clip to return to after a one-shot. */
+  const baseRef = useRef<THREE.AnimationAction | null>(null);
+  const animationRef = useRef(animation);
+  animationRef.current = animation;
   useEffect(() => {
     if (!shown) return;
     const { actions, mixer } = shown;
@@ -219,8 +258,11 @@ export function LegendAvatar({ recipe, classId, animation = "idle", position, ro
     };
     const ground = actions[animation === "air" ? "idle" : animation] ?? actions.idle;
     let onFinished: ((e: { action: THREE.AnimationAction }) => void) | null = null;
+    baseRef.current = ground ?? null;
 
-    if (animation === "air") {
+    if (animation === "dead" || animation === "spawn") {
+      fadeTo(actions[animation], 0.1);
+    } else if (animation === "air") {
       fadeTo(actions.jumpStart ?? actions.jumpAir, 0.08);
       onFinished = (e) => {
         if (e.action === actions.jumpStart) fadeTo(actions.jumpAir, 0.1);
@@ -240,10 +282,59 @@ export function LegendAvatar({ recipe, classId, animation = "idle", position, ro
     };
   }, [shown, animation]);
 
+  // One-shot combat moves: play over the current state, then ease back into it.
+  useEffect(() => {
+    if (!shown || !oneShot) return;
+    if (animationRef.current === "dead" || animationRef.current === "spawn") return;
+    const { actions, mixer } = shown;
+    const action = actions[oneShot.name];
+    if (!action) return;
+    const prev = current.current;
+    action.reset().play();
+    if (prev && prev !== action) action.crossFadeFrom(prev, 0.06, false);
+    current.current = action;
+    const onFinished = (e: { action: THREE.AnimationAction }) => {
+      if (e.action !== action || current.current !== action) return;
+      const back = baseRef.current ?? actions.idle;
+      if (!back) return;
+      back.reset().play();
+      back.crossFadeFrom(action, 0.15, false);
+      current.current = back;
+    };
+    mixer.addEventListener("finished", onFinished);
+    return () => mixer.removeEventListener("finished", onFinished);
+  }, [shown, oneShot?.key, oneShot?.name]);
+
+  // Monster tint: multiply the parts' colours, glow a little, and fade spirits.
+  useEffect(() => {
+    if (!shown || !tint) return;
+    for (const m of shown.materials) {
+      m.color.set(tint.color);
+      m.emissive.set(tint.glow);
+      m.emissiveIntensity = 0.5;
+      m.transparent = tint.opacity < 1;
+      m.opacity = tint.opacity;
+      m.depthWrite = tint.opacity >= 1;
+      m.needsUpdate = true;
+    }
+  }, [shown, tint?.color, tint?.glow, tint?.opacity]);
+
   const body = useRef<THREE.Group>(null);
   const shadow = useRef<THREE.Mesh>(null);
+  const flashing = useRef(false);
   useFrame((_, delta) => {
     shown?.mixer.update(Math.min(delta, 0.1));
+    if (shown && flashAt) {
+      const k = Math.max(0, 1 - (performance.now() - (flashAt.current ?? 0)) / 140);
+      if (k > 0 || flashing.current) {
+        flashing.current = k > 0;
+        glowColor.set(tint?.glow ?? "#000000").lerp(WHITE, k);
+        for (const m of shown.materials) {
+          m.emissive.copy(glowColor);
+          m.emissiveIntensity = tint ? 0.5 + k * 0.9 : k * 0.9;
+        }
+      }
+    }
     if (liftRef && body.current) {
       const y = liftRef.current ?? 0;
       body.current.position.y = y;

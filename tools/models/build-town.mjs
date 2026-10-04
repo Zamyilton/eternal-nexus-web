@@ -41,7 +41,7 @@ const MODELS = {
   "buildings/yellow": ["building_castle_yellow", "building_church_yellow", "building_windmill_yellow"],
   "buildings/red": ["building_market_red", "building_tower_B_red", "building_blacksmith_red"],
   "buildings/green": ["building_archeryrange_green"],
-  "buildings/neutral": ["building_stage_A", "fence_wood_straight", "fence_wood_straight_gate"],
+  "buildings/neutral": ["building_stage_A", "fence_wood_straight", "fence_wood_straight_gate", "wall_straight_gate"],
   "decoration/nature": [
     "tree_single_A",
     "tree_single_B",

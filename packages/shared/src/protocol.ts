@@ -7,6 +7,11 @@ import type { ProgressDoc } from "./legend";
 
 export const AETHERIA_ROOM = "aetheria";
 
+/** Join options for the hub: Legends coming back from Terra arrive at the Portal Gate. */
+export interface HubJoinOptions {
+  arrive?: "portal";
+}
+
 /** Walking speed, metres per second. */
 export const WALK_SPEED = 2.6;
 /** Sprinting speed (Shift held, or the Sprint toggle on phones). The server refuses anything faster. */

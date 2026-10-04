@@ -9,13 +9,13 @@ manuscript (canon wins).
 | Path | What it is |
 | --- | --- |
 | `apps/web` | Next.js (App Router): marketing site, sign-in, character creator, game client. Deployed on Vercel with `apps/web` as the root directory. |
-| `apps/server` | Colyseus game server (authoritative): the Aetheria hub room, starting Nexium, training and the market. Deployed on Render (`render.yaml`). |
+| `apps/server` | Colyseus game server (authoritative): the Aetheria hub room (starting Nexium, training, the market, chat) and the Terra dungeon rooms (combat, rewards, checkpoints). Deployed on Render (`render.yaml`). |
 | `packages/shared` | Typed canon data and shared types: classes, subclasses, stats, ranks, races, appearance recipe, Firestore document shapes, the town map, the hub economy and the client↔server messages. |
 | `firestore.rules` | Firestore security rules — paste into the Firebase console. |
 | `docs/` | Canon, decisions log (canon adaptations), owner setup guide. |
 | `legacy/` | The original single-file site and the 2D combat prototype (reference only). |
 | `tools/rules-test/` | Tests `firestore.rules` (and the server's Firestore code) in the Firebase emulator (not a workspace). |
-| `tools/models/` | Offline build step that compresses the KayKit character and town packs into `apps/web/public/models` (not a workspace; never installed by Vercel). |
+| `tools/models/` | Offline build step that compresses the KayKit character, town and dungeon packs (sources in `tools/models/source`) into `apps/web/public/models` (not a workspace; never installed by Vercel). |
 
 ## Owner setup
 
@@ -104,6 +104,35 @@ Chat goes only through the game server (`apps/server/src/chat/`): `filter.ts`
 refuses links, masks emails and phone numbers and stars out words from
 **`wordlist.ts`** (edit that one file to change the list); `limits.ts` sets the
 rate limits. Reports are saved to Firestore `reports`.
+
+## Terra dungeon (Phase 3a: floors 1–10)
+
+Legends reach Terra through the **Portal Gate** west of Aetheria's plaza (or
+"Places" → Portal Gate) and play at `/play/terra?start=1` (or `10`, once they
+have the checkpoint).
+
+- **Data** (`packages/shared/src/dungeon/`): `monsters.ts` (monster types,
+  stats, looks), `floors.ts` (tiers, waves, rewards, checkpoint rules),
+  `arenas.ts` (each floor's hall from the KayKit Dungeon pack, plus collision),
+  `combat.ts` (class attacks, skills, stat formulas), `protocol.ts` (messages),
+  `bot.ts` (a scripted player for tests). All numbers are placeholders; see
+  `docs/decisions.md`.
+- **Server** (`apps/server/src/dungeon/sim.ts`, `rooms/TerraRoom.ts`): the
+  whole fight runs on the server at 30 ticks a second (hits, AI, the Warden,
+  drops, deaths). Uncollected Nexium is banked in a Firestore transaction when
+  the Legend leaves a cleared floor or reaches floor 10 (which also saves the
+  checkpoint); a fall or an abandoned run forfeits it. One room per run, with a
+  member list ready for Phase 4 parties.
+- **Client** (`apps/web/src/components/terra/`): `DungeonWorld.tsx` (3D),
+  `Dungeon2D.tsx` (top-down fallback for devices without 3D), `TerraView.tsx`
+  and `TerraHud.tsx` (HUD, action bar, panels), `lib/terra.ts` (connection).
+  `autopilot.ts` is for automated browser tests only and is compiled in only
+  when `NEXT_PUBLIC_E2E=1` (never set it on Vercel).
+- **Models**: `npm run build:dungeon` in `tools/models` rebuilds
+  `public/models/dungeon.glb` from `tools/models/source/KayKit_Dungeon`.
+- **Tests**: `npm test -w @eternal-nexus/server` includes a simulated run from
+  floor 1 to the Warden and WebSocket tests of the Portal Gate fee, potions,
+  banking, the checkpoint and the Warden fight.
 
 ## Store, legal and contact pages
 

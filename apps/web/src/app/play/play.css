@@ -1273,3 +1273,454 @@
     height: 72px;
   }
 }
+
+/* ---------- Terra: the dungeon ---------- */
+.terra {
+  background: var(--abyss);
+}
+.terra-uncollected {
+  color: var(--gold);
+}
+.terra-hint {
+  top: auto;
+  bottom: calc(84px + var(--safe-b));
+}
+.terra-2d {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+/* No jumping in the 2D view. */
+.terra.is-2d .touch-jump {
+  display: none;
+}
+.terra-connecting {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  transform: translate(-50%, -50%);
+  padding: 10px 18px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 999px;
+  color: var(--ink-dim);
+}
+
+/* Floating numbers over the scene. */
+.float-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.float-num {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-family: var(--display);
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--ink);
+  text-shadow:
+    0 2px 0 rgba(14, 11, 26, 0.9),
+    0 0 6px rgba(14, 11, 26, 0.8);
+  white-space: nowrap;
+  will-change: transform, opacity;
+}
+.float-crit {
+  color: var(--ember);
+  font-size: 1.75rem;
+}
+.float-hurt {
+  color: var(--blood);
+}
+.float-loot {
+  color: var(--gold);
+  font-size: 1.15rem;
+}
+.float-heal {
+  color: var(--heal);
+  font-size: 1.1rem;
+}
+
+/* A red edge when the Legend is hit. */
+.hurt-edge {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 90px 10px rgba(229, 72, 77, 0.55);
+  animation: hurt-fade 0.45s ease-out forwards;
+}
+@keyframes hurt-fade {
+  to {
+    opacity: 0;
+  }
+}
+
+/* The boss's health. */
+.boss-bar {
+  position: absolute;
+  left: 50%;
+  top: calc(16px + var(--safe-t));
+  transform: translateX(-50%);
+  width: min(520px, calc(100% - 32px));
+  text-align: center;
+  pointer-events: none;
+}
+.boss-name {
+  font-family: var(--display);
+  font-size: 1.35rem;
+  color: var(--gold);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
+}
+.boss-track {
+  position: relative;
+  height: 14px;
+  margin-top: 4px;
+  background: rgba(14, 11, 26, 0.85);
+  border: 1px solid var(--panel-line);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.boss-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #9c2a2e, var(--blood));
+  transition: width 0.15s linear;
+}
+@media (max-width: 640px) {
+  /* Phones: under the Legend's plate, not over it. */
+  .boss-bar {
+    top: calc(132px + var(--safe-t));
+  }
+  .boss-name {
+    font-size: 1.1rem;
+  }
+}
+.boss-half {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(237, 230, 214, 0.5);
+}
+
+/* Big floor banners. */
+.terra-banner {
+  position: absolute;
+  left: 50%;
+  top: 26%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  pointer-events: none;
+  animation: banner-in 2.6s ease both;
+  width: calc(100% - 32px);
+}
+.terra-banner-title {
+  font-family: var(--display);
+  font-size: clamp(2rem, 6vw, 3.4rem);
+  color: var(--gold);
+  text-shadow:
+    0 3px 0 rgba(14, 11, 26, 0.9),
+    0 0 24px rgba(232, 196, 106, 0.35);
+  line-height: 1.05;
+}
+.terra-banner-sub {
+  margin-top: 6px;
+  color: var(--ink);
+  font-size: 1.05rem;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.8);
+}
+@keyframes banner-in {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -40%) scale(0.96);
+  }
+  12%,
+  80% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -54%);
+  }
+}
+
+.terra-toast {
+  position: absolute;
+  left: 50%;
+  top: calc(96px + var(--safe-t));
+  transform: translateX(-50%);
+  max-width: min(480px, calc(100% - 32px));
+  padding: 8px 16px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 10px;
+  color: var(--ink);
+  text-align: center;
+  z-index: 5;
+  animation: rise 0.3s ease both;
+}
+
+/* Panels: floor cleared, victory, fell, abandon. */
+.terra-panel {
+  position: absolute;
+  left: 50%;
+  bottom: calc(118px + var(--safe-b));
+  transform: translateX(-50%);
+  width: min(500px, calc(100% - 32px));
+  padding: 14px 18px 16px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 4px 18px 4px 4px;
+  text-align: center;
+  z-index: 6;
+  animation: rise 0.4s ease both;
+}
+/* Desktop: the floor-cleared panel sits to the side, out of the fight's way. */
+.terra:not(.is-touch) .terra-cleared {
+  left: auto;
+  right: 14px;
+  top: calc(64px + var(--safe-t));
+  bottom: auto;
+  transform: none;
+  width: min(380px, calc(100% - 340px));
+}
+.play-center .terra-panel {
+  position: static;
+  transform: none;
+}
+.terra-panel h2 {
+  margin: 2px 0 6px;
+  color: var(--gold);
+}
+.terra-panel p {
+  margin: 0 0 10px;
+}
+.terra-fell {
+  top: 50%;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  border-color: rgba(229, 72, 77, 0.6);
+}
+.terra-fell h2 {
+  color: var(--blood);
+}
+.terra-confirm {
+  top: 50%;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+}
+.terra-confirm-buttons {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}
+.btn-danger {
+  border-color: var(--blood);
+  color: #ffd6d7;
+}
+
+/* Action bar: skills and potions (desktop), round buttons with Attack (touch). */
+.action-bar {
+  position: absolute;
+  left: 50%;
+  bottom: calc(14px + var(--safe-b));
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  z-index: 4;
+}
+.action-slot {
+  all: unset;
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  width: 92px;
+  height: 58px;
+  padding: 2px 4px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 8px;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: center;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+.action-slot:hover:not(:disabled) {
+  border-color: var(--gold);
+}
+.action-slot:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.action-slot.is-locked {
+  opacity: 0.4;
+  border-style: dashed;
+}
+.action-potion .action-name {
+  color: var(--heal);
+}
+.action-name {
+  font-weight: 700;
+  font-size: 0.85rem;
+  line-height: 1.1;
+}
+.action-detail {
+  font-size: 0.72rem;
+  color: var(--ink-dim);
+}
+.action-key {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  font-size: 0.65rem;
+  color: var(--gold);
+}
+.action-cd {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(14, 11, 26, 0.72);
+  color: var(--ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Touch: a big Attack button with skills and potions in an arc above it. */
+.action-bar.is-touch {
+  left: auto;
+  right: calc(14px + env(safe-area-inset-right, 0px));
+  bottom: calc(18px + var(--safe-b));
+  transform: none;
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  grid-template-areas:
+    "s1 s2 ."
+    "p1 attack attack"
+    "p2 attack attack";
+  gap: 10px;
+  align-items: center;
+  justify-items: center;
+}
+.action-bar.is-touch .action-slot {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  padding: 0;
+}
+.action-bar.is-touch .action-detail {
+  font-size: 0.62rem;
+}
+.action-bar.is-touch .action-slot:nth-of-type(2) {
+  grid-area: s1;
+}
+.action-bar.is-touch .action-slot:nth-of-type(3) {
+  grid-area: s2;
+}
+.action-bar.is-touch .action-slot:nth-of-type(4) {
+  grid-area: p1;
+}
+.action-bar.is-touch .action-slot:nth-of-type(5) {
+  grid-area: p2;
+}
+.action-attack {
+  all: unset;
+  grid-area: attack;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.85rem;
+  line-height: 1.1;
+  padding: 6px;
+  box-sizing: border-box;
+  background: rgba(229, 72, 77, 0.88);
+  border: 2px solid #ffb3b5;
+  color: var(--ink);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.action-attack:active {
+  transform: scale(0.94);
+}
+/* In a fight, Jump and Sprint sit in a row above the combat buttons (the left thumb keeps the joystick). */
+.touch-controls.is-combat .touch-buttons {
+  bottom: calc(232px + var(--safe-b));
+  grid-template-areas:
+    "talk talk"
+    "sprint jump";
+}
+.touch-controls.is-combat .touch-jump {
+  width: 68px;
+  height: 68px;
+}
+.touch-controls.is-combat .touch-sprint {
+  width: 54px;
+  height: 54px;
+}
+.touch-controls.is-combat .touch-stick-zone {
+  width: 45%;
+}
+.terra.is-touch .hud-plate {
+  max-width: 230px;
+}
+.terra.is-touch .terra-panel:not(.terra-fell):not(.terra-confirm) {
+  bottom: auto;
+  top: calc(200px + var(--safe-t));
+}
+@media (max-height: 500px) {
+  .action-bar.is-touch {
+    grid-template-areas:
+      "s1 s2 attack attack"
+      "p1 p2 attack attack";
+    grid-template-columns: repeat(4, auto);
+  }
+  .action-attack {
+    width: 82px;
+    height: 82px;
+  }
+  .touch-controls.is-combat .touch-buttons {
+    bottom: calc(172px + var(--safe-b));
+  }
+  .terra.is-touch .terra-panel:not(.terra-fell):not(.terra-confirm) {
+    top: calc(10px + var(--safe-t));
+    left: auto;
+    right: 14px;
+    transform: none;
+    width: min(380px, 50%);
+  }
+}
+@media (max-width: 640px) {
+  .action-slot {
+    width: 74px;
+  }
+}
+
+/* The Portal Gate panel. */
+.portal-rules {
+  margin: 0 0 10px;
+  padding-left: 1.1em;
+  color: var(--ink-dim);
+}
+.portal-rules li {
+  margin: 2px 0;
+}
+.portal-starts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}

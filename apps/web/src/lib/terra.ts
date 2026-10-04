@@ -1,0 +1,283 @@
+"use client";
+
+// Connection to a Terra dungeon run on the game server (apps/server TerraRoom).
+// The server runs the fight; this sends where the Legend is and what they
+// used, and exposes the room's live state for the scene to read every frame.
+// React hears only about status, the welcome and combat events.
+
+import type { Room } from "@colyseus/sdk";
+import type { User } from "firebase/auth";
+import {
+  DUNGEON_MESSAGES,
+  MOVE_SEND_RATE,
+  MOVE_SEND_RATE_AIR,
+  TERRA_ROOM,
+  type CombatEvent,
+  type CooldownMessage,
+  type DescendResponse,
+  type DungeonWelcome,
+  type LeaveResponse,
+  type MoveMessage,
+  type PotionResponse,
+  type SkillResponse,
+  type SnapMessage,
+  type TerraJoinOptions,
+} from "@eternal-nexus/shared";
+import { GAME_SERVER_URL } from "./hub";
+
+/* What the server's TerraState looks like once decoded (apps/server/src/rooms/TerraRoom.ts). */
+export interface LegendState {
+  name: string;
+  classId: string;
+  appearance: string;
+  x: number;
+  z: number;
+  y: number;
+  rotY: number;
+  gait: number;
+  air: boolean;
+  hp: number;
+  maxHp: number;
+  mana: number;
+  maxMana: number;
+  alive: boolean;
+  uncollected: number;
+  guarding: boolean;
+  warded: boolean;
+}
+export interface MonsterState {
+  kind: string;
+  x: number;
+  z: number;
+  y: number;
+  rotY: number;
+  hp: number;
+  maxHp: number;
+  anim: string;
+  rooted: boolean;
+}
+export interface ShotState {
+  kind: string;
+  hostile: boolean;
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  radius: number;
+}
+export interface MarkState {
+  shape: string;
+  x: number;
+  z: number;
+  r: number;
+  len: number;
+  width: number;
+  angle: number;
+  duration: number;
+  left: number;
+  heavy: boolean;
+}
+export interface TrapState {
+  x: number;
+  z: number;
+  r: number;
+}
+export interface ChestState {
+  x: number;
+  z: number;
+  gold: boolean;
+  opened: boolean;
+}
+interface ReadMap<T> {
+  get(key: string): T | undefined;
+  forEach(cb: (value: T, key: string) => void): void;
+  readonly size: number;
+}
+export interface TerraStateView {
+  floor: number;
+  phase: string;
+  wave: number;
+  waves: number;
+  exitOpen: boolean;
+  bossId: string;
+  legends: ReadMap<LegendState>;
+  monsters: ReadMap<MonsterState>;
+  shots: ReadMap<ShotState>;
+  marks: ReadMap<MarkState>;
+  traps: ReadMap<TrapState>;
+  chests: ReadMap<ChestState>;
+}
+
+export type TerraStatus =
+  | { kind: "unconfigured" }
+  | { kind: "connecting"; slow: boolean }
+  | { kind: "online" }
+  | { kind: "reconnecting" }
+  | { kind: "ended"; reason: string }
+  | { kind: "error"; message: string };
+
+type Listener = () => void;
+
+export class TerraConnection {
+  status: TerraStatus = GAME_SERVER_URL ? { kind: "connecting", slow: false } : { kind: "unconfigured" };
+  welcome: DungeonWelcome | null = null;
+  /** When each cooldown (skill id, basic attack id, "potion") is ready again, performance.now() ms. */
+  readonly readyAt = new Map<string, number>();
+  /** Combat events, for the scene (hit feedback) and the HUD (banners, loot). */
+  readonly fxListeners = new Set<(events: CombatEvent[]) => void>();
+  /** The server put the Legend somewhere (new floor, refused step, reconnect). */
+  onTeleport: ((spot: { x: number; z: number }) => void) | null = null;
+
+  private room: Room | null = null;
+  private listeners = new Set<Listener>();
+  private closed = false;
+  private lastSent: MoveMessage | null = null;
+  private lastSentAt = 0;
+
+  constructor(
+    private user: User,
+    private start: number,
+  ) {}
+
+  subscribe(fn: Listener) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+  private emit() {
+    this.listeners.forEach((fn) => fn());
+  }
+  private setStatus(status: TerraStatus) {
+    this.status = status;
+    this.emit();
+  }
+
+  /** The room's live state (null until joined). Read it every frame; don't keep references to entries. */
+  get state(): TerraStateView | null {
+    return (this.room?.state as unknown as TerraStateView | undefined) ?? null;
+  }
+  get me(): LegendState | undefined {
+    return this.welcome ? this.state?.legends.get(this.welcome.playerId) : undefined;
+  }
+  get online() {
+    return this.status.kind === "online" && this.room !== null;
+  }
+
+  /** Opens the run: pays the Portal Gate fee on the server. Call `ready()` once the floor has loaded. */
+  async connect() {
+    if (!GAME_SERVER_URL || this.closed) return;
+    this.setStatus({ kind: "connecting", slow: false });
+    const slowTimer = setTimeout(() => {
+      if (this.status.kind === "connecting") this.setStatus({ kind: "connecting", slow: true });
+    }, 5000);
+    try {
+      const { Client } = await import("@colyseus/sdk");
+      const client = new Client(GAME_SERVER_URL);
+      client.auth.token = await this.user.getIdToken();
+      const room = await client.create(TERRA_ROOM, { start: this.start } satisfies TerraJoinOptions);
+      if (this.closed) {
+        void room.leave();
+        return;
+      }
+      this.room = room;
+      room.onMessage(DUNGEON_MESSAGES.fx, (events: CombatEvent[]) => this.fxListeners.forEach((fn) => fn(events)));
+      room.onMessage(DUNGEON_MESSAGES.cooldown, (m: CooldownMessage) => this.readyAt.set(m.id, performance.now() + m.seconds * 1000));
+      room.onMessage(DUNGEON_MESSAGES.snap, (m: SnapMessage) => {
+        this.lastSent = null;
+        this.onTeleport?.(m);
+      });
+      room.onDrop(() => this.setStatus({ kind: "reconnecting" }));
+      room.onReconnect(() => this.setStatus({ kind: "online" }));
+      room.onLeave((_code, reason) => {
+        this.room = null;
+        if (this.closed) return;
+        this.setStatus({
+          kind: "ended",
+          reason: reason?.includes("another tab") ? reason : "The connection to Terra was lost. Your run's uncollected Nexium is forfeit.",
+        });
+      });
+      this.setStatus({ kind: "online" });
+      this.emit();
+    } catch (e) {
+      if (this.closed) return;
+      const message = e instanceof Error ? e.message : String(e);
+      console.warn("Terra server:", message);
+      this.setStatus({ kind: "error", message: friendlyError(message) });
+    } finally {
+      clearTimeout(slowTimer);
+    }
+  }
+
+  /** Says hello: the fight starts once the client has the floor on screen. */
+  async ready(): Promise<DungeonWelcome | null> {
+    if (!this.room) return null;
+    if (this.welcome) return this.welcome;
+    this.welcome = (await this.room.request(DUNGEON_MESSAGES.hello)) as DungeonWelcome | null;
+    this.emit();
+    return this.welcome;
+  }
+
+  close() {
+    this.closed = true;
+    void this.room?.leave();
+    this.room = null;
+  }
+
+  sendMove(m: MoveMessage) {
+    if (!this.online || !this.welcome) return;
+    const now = performance.now();
+    const last = this.lastSent;
+    const stateChanged = !last || last.gait !== m.gait || last.air !== m.air;
+    const changed =
+      stateChanged ||
+      Math.abs(last.x - m.x) > 0.02 ||
+      Math.abs(last.z - m.z) > 0.02 ||
+      Math.abs(last.y - m.y) > 0.02 ||
+      Math.abs(last.rotY - m.rotY) > 0.05;
+    // A little faster than the hub: dodging needs the server to know where you are.
+    const rate = (m.air ? MOVE_SEND_RATE_AIR : MOVE_SEND_RATE) * 1.5;
+    const minGap = stateChanged ? 40 : 1000 / rate;
+    if (!changed || now - this.lastSentAt < minGap) return;
+    this.lastSent = { ...m };
+    this.lastSentAt = now;
+    this.room!.send(DUNGEON_MESSAGES.move, m);
+  }
+
+  isReady(id: string) {
+    return (this.readyAt.get(id) ?? 0) <= performance.now();
+  }
+
+  /** Basic attack (the server decides if it hits). */
+  attack(aim: number) {
+    if (!this.online) return;
+    this.room!.send(DUNGEON_MESSAGES.attack, { aim });
+  }
+
+  async skill(skillId: string, aim: number): Promise<SkillResponse> {
+    return this.ask(DUNGEON_MESSAGES.skill, { skillId, aim });
+  }
+  async potion(itemId: string): Promise<PotionResponse> {
+    return this.ask(DUNGEON_MESSAGES.potion, { itemId });
+  }
+  async descend(): Promise<DescendResponse> {
+    return this.ask(DUNGEON_MESSAGES.descend, {});
+  }
+  async leave(): Promise<LeaveResponse> {
+    return this.ask(DUNGEON_MESSAGES.leave, {});
+  }
+
+  private async ask<T extends { ok: boolean }>(type: string, payload: unknown): Promise<T | { ok: false; error: string }> {
+    if (!this.room || !this.online) return { ok: false, error: "Not connected to Terra." };
+    try {
+      return (await this.room.request(type, payload)) as T;
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : "The server didn't answer." };
+    }
+  }
+}
+
+function friendlyError(message: string): string {
+  if (/another floor|start on that floor/i.test(message)) return "You can't start on that floor yet.";
+  if (/No Legend/i.test(message)) return "The server couldn't find your Legend yet.";
+  if (/fetch|network|ECONN|Failed/i.test(message)) return "Can't reach the game server.";
+  return message;
+}

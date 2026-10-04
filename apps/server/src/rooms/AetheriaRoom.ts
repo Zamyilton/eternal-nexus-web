@@ -20,12 +20,9 @@ import {
   HUB_MESSAGES,
   INTERACT_RADIUS,
   ITEMS,
-  JUMP_AIR_TIME,
-  JUMP_HEIGHT,
   NPCS,
   REQUEST_ID_PATTERN,
   SKILLS,
-  SPRINT_SPEED,
   aetheriaTown,
   isWalkable,
   visitSpot,
@@ -35,6 +32,7 @@ import {
   type ChatSendRequest,
   type ClassId,
   type EquipRequest,
+  type HubJoinOptions,
   type HubResponse,
   type LearnSkillRequest,
   type MoveMessage,
@@ -49,6 +47,7 @@ import {
 import { filterChat } from "../chat/filter";
 import { CHAT_LIMITS, RateLimiter } from "../chat/limits";
 import { buyItem, equip, grantStartingNexium, learnSkill } from "../economy/rules";
+import { checkMove, MOVE_BUDGET_CAP, resetMoveTracker } from "../movement";
 import { getServices, type LegendIdentity, type MutationResult } from "../services";
 
 export const LegendPresence = schema(
@@ -109,17 +108,9 @@ interface Session {
 }
 
 export const MAX_LEGENDS = 60;
-/** Fastest allowed speed (sprinting), with headroom for timing jitter. */
-const MAX_SPEED = SPRINT_SPEED * 1.25;
-/** Highest a Legend can be off the ground: one jump, plus a little slack. */
-const MAX_HEIGHT = JUMP_HEIGHT + 0.25;
-/** Longest a Legend can stay off the ground: one jump, plus network slack. Longer is flying. */
-const MAX_AIR_MS = JUMP_AIR_TIME * 1000 + 450;
 /** Chat lines kept for reports, and how many a newcomer sees. */
 const CHAT_KEEP = 200;
 const CHAT_ON_ARRIVAL = 20;
-/** Most distance that can be "saved up", so bunched-up packets still pass. */
-const MOVE_BUDGET_CAP = 2.5;
 /** The server's collision radius is a little smaller than the client's, so honest moves never fail. */
 const SERVER_WALK_RADIUS = 0.25;
 const TRAVEL_COOLDOWN_MS = 2000;
@@ -188,13 +179,14 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     return { uid, legend, progress: granted.progress };
   }
 
-  override onJoin(client: Client, _options: unknown, auth: AuthData) {
+  override onJoin(client: Client, options: HubJoinOptions | undefined, auth: AuthData) {
     // One body per Legend: a second tab replaces the first.
     for (const [sessionId, other] of this.sessions) {
       if (other.uid === auth.uid) this.clients.getById(sessionId)?.leave(CloseCode.CONSENTED, "Signed in from another tab");
     }
 
-    const spot = spawnSpot();
+    // Back from Terra: arrive at the Portal Gate. Otherwise at the plaza.
+    const spot = options?.arrive === "portal" ? portalSpot() : spawnSpot();
     const presence = new LegendPresence();
     presence.name = auth.legend.name;
     presence.classId = auth.legend.classId;
@@ -238,35 +230,25 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   private handleMove(client: Client, m: MoveMessage) {
     const s = this.sessions.get(client.sessionId);
     const p = this.state.legends.get(client.sessionId);
-    if (!s || !p || !m || ![m.x, m.z, m.y, m.rotY].every(Number.isFinite)) return;
+    if (!s || !p) return;
     const now = Date.now();
-    s.moveBudget = Math.min(MOVE_BUDGET_CAP, s.moveBudget + (MAX_SPEED * (now - s.lastMoveAt)) / 1000);
-    s.lastMoveAt = now;
-
-    // Off the ground: never higher than a jump, never longer than a jump lasts.
-    const airborne = m.y > 0.05;
-    if (airborne) s.airSince ??= now;
-    const flying = m.y < -0.05 || m.y > MAX_HEIGHT || (airborne && now - (s.airSince ?? now) > MAX_AIR_MS);
-    const dist = Math.hypot(m.x - p.x, m.z - p.z);
-    if (flying || dist > s.moveBudget || !isWalkable(town, m.x, m.z, SERVER_WALK_RADIUS)) {
+    const verdict = checkMove(s, p, m, (x, z) => isWalkable(town, x, z, SERVER_WALK_RADIUS), now);
+    if (!verdict.ok) {
       // Too fast, flying, or through a wall: back to the last good spot, on the ground.
       p.y = 0;
       p.air = false;
-      s.airSince = null;
       if (now - s.lastSnapAt > 500) {
         s.lastSnapAt = now;
         client.send(HUB_MESSAGES.snap, { x: p.x, z: p.z } satisfies SnapMessage);
       }
       return;
     }
-    if (!airborne) s.airSince = null;
-    s.moveBudget -= dist;
     p.x = m.x;
     p.z = m.z;
-    p.y = Math.max(0, m.y);
+    p.y = verdict.y;
     p.rotY = m.rotY;
-    p.gait = m.gait === 1 || m.gait === 2 ? m.gait : 0;
-    p.air = Boolean(m.air) || airborne;
+    p.gait = verdict.gait;
+    p.air = verdict.air;
   }
 
   /** Walk-free trip to a Denizen (used by the 2D view and the "Places" list). */
@@ -288,9 +270,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     p.y = 0;
     p.gait = 0;
     p.air = false;
-    s.airSince = null;
-    s.moveBudget = MOVE_BUDGET_CAP;
-    s.lastMoveAt = now;
+    resetMoveTracker(s, now);
     return { ok: true, x, z, rotY: p.rotY };
   }
 
@@ -392,6 +372,17 @@ function toPublic({ id, kind, sessionId, name, text, at }: LoggedLine): ChatLine
 
 function validRequestId(id: unknown): id is string {
   return typeof id === "string" && REQUEST_ID_PATTERN.test(id);
+}
+
+/** A free spot in front of the Portal Gate. */
+function portalSpot() {
+  const { stand } = town.portal;
+  for (let i = 0; i < 12; i++) {
+    const x = stand.x + (Math.random() - 0.5) * 2;
+    const z = stand.z + (Math.random() - 0.5) * 2;
+    if (isWalkable(town, x, z, 0.4)) return { x, z, rotY: stand.rotY };
+  }
+  return { ...stand };
 }
 
 /** A free spot near the plaza spawn, so arriving Legends don't stand inside each other. */

@@ -1,0 +1,350 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { MONSTERS, SPRINT_SPEED, WALK_SPEED, arenaFor, arenaWalkable, type ClassId, type CombatEvent } from "@eternal-nexus/shared";
+import type { TerraConnection } from "@/lib/terra";
+import type { Controls } from "../play/controls";
+import { isActive, runCombatFrame, type CombatInput } from "./combatInput";
+
+// Terra for devices that can't run the 3D scene: the same fight, seen from
+// above on a 2D canvas. Same server, same rules, same controls (keys or the
+// joystick to move, click/tap or the Attack button to fight). North is up.
+// No jumping here, so orbs have to be walked around.
+
+const KEYS: Record<string, [number, number]> = {
+  KeyW: [0, -1],
+  ArrowUp: [0, -1],
+  KeyS: [0, 1],
+  ArrowDown: [0, 1],
+  KeyA: [-1, 0],
+  ArrowLeft: [-1, 0],
+  KeyD: [1, 0],
+  ArrowRight: [1, 0],
+};
+
+const MONSTER_COLORS: Record<string, string> = { shade: "#8E6BFF", sentinel: "#7FA7C9", brute: "#A08A70", warden: "#C9A15A" };
+const SHOT_COLORS: Record<string, string> = { orb: "#E5484D", ring: "#B07CFF", spiral: "#FF5FA2" };
+
+interface Float {
+  text: string;
+  x: number;
+  z: number;
+  born: number;
+  color: string;
+}
+
+export function Dungeon2D({
+  conn,
+  classId,
+  controls,
+  input,
+  onLoaded,
+  onSkillError,
+  onHurt,
+}: {
+  conn: TerraConnection;
+  classId: ClassId;
+  controls: Controls;
+  input: CombatInput;
+  onLoaded: () => void;
+  onSkillError: (message: string) => void;
+  onHurt: () => void;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    // North is up the screen, as if the camera looked straight down from the south.
+    controls.camera.yaw = 0;
+    onLoaded();
+  }, [onLoaded, controls]);
+
+  useEffect(() => {
+    const cv = canvas.current;
+    if (!cv) return;
+    const ctx = cv.getContext("2d");
+    if (!ctx) return;
+    const pressed = new Set<string>();
+    let shift = false;
+    const pos = { x: 0, z: 0, rotY: Math.PI };
+    let placedFloor = 0;
+    let view = { ppm: 20, ox: 0, oy: 0 };
+    const floats: Float[] = [];
+    const lastDescendAt = { current: 0 };
+    let shake = 0;
+    let hurtAt = -Infinity;
+    let raf = 0;
+    let last = performance.now();
+
+    conn.onTeleport = (spot) => {
+      pos.x = spot.x;
+      pos.z = spot.z;
+    };
+    const onFx = (events: CombatEvent[]) => {
+      const mine = conn.welcome?.playerId;
+      for (const e of events) {
+        if (e.t === "dmg") {
+          floats.push({
+            text: e.crit ? `${e.amount}!` : String(e.amount),
+            x: e.x,
+            z: e.z,
+            born: performance.now(),
+            color: e.player ? "#E5484D" : e.crit ? "#FF8A3D" : "#EDE6D6",
+          });
+          if (e.id === mine) {
+            hurtAt = performance.now();
+            onHurt();
+          }
+        } else if (e.t === "loot" && e.id === mine)
+          floats.push({ text: `+${e.amount} ◈`, x: e.x, z: e.z, born: performance.now(), color: "#E8C46A" });
+        else if (e.t === "shake") shake = Math.min(20, shake + e.amount);
+      }
+      if (floats.length > 40) floats.splice(0, floats.length - 40);
+    };
+    conn.fxListeners.add(onFx);
+
+    const down = (e: KeyboardEvent) => {
+      if (controls.typing) return;
+      if (e.code === "ShiftLeft" || e.code === "ShiftRight") shift = true;
+      if (KEYS[e.code]) {
+        pressed.add(e.code);
+        e.preventDefault();
+      }
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code === "ShiftLeft" || e.code === "ShiftRight") shift = false;
+      pressed.delete(e.code);
+    };
+    const blur = () => {
+      pressed.clear();
+      shift = false;
+    };
+    const click = (e: PointerEvent) => {
+      const r = cv.getBoundingClientRect();
+      const x = (e.clientX - r.left - view.ox) / view.ppm;
+      const z = (e.clientY - r.top - view.oy) / view.ppm;
+      input.clickAim = { x, z, at: performance.now() };
+      input.attackQueuedAt = performance.now();
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
+    cv.addEventListener("pointerdown", click);
+
+    const frame = () => {
+      raf = requestAnimationFrame(frame);
+      const now = performance.now();
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      const st = conn.state;
+      const me = conn.me;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = cv.clientWidth;
+      const h = cv.clientHeight;
+      if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+        cv.width = Math.round(w * dpr);
+        cv.height = Math.round(h * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = "#0E0B1A";
+      ctx.fillRect(0, 0, w, h);
+      if (!st || !me || !st.floor) return;
+      const arena = arenaFor(st.floor);
+      if (placedFloor !== st.floor) {
+        placedFloor = st.floor;
+        pos.x = me.x;
+        pos.z = me.z;
+      }
+
+      /* Move (north is up the screen). */
+      if (me.alive && !controls.typing) {
+        let ix = 0;
+        let iz = 0;
+        pressed.forEach((c) => {
+          ix += KEYS[c]![0];
+          iz += KEYS[c]![1];
+        });
+        let amount = ix || iz ? 1 : 0;
+        if (!amount) {
+          ix = controls.stick.x;
+          iz = -controls.stick.y;
+          amount = Math.min(1, Math.hypot(ix, iz));
+        }
+        if (amount > 0.05) {
+          const len = Math.hypot(ix, iz);
+          const sprint = shift || controls.sprintToggle;
+          const step = (sprint ? SPRINT_SPEED : WALK_SPEED) * amount * dt;
+          const nx = pos.x + (ix / len) * step;
+          const nz = pos.z + (iz / len) * step;
+          if (arenaWalkable(arena, nx, nz, 0.4)) {
+            pos.x = nx;
+            pos.z = nz;
+          } else if (arenaWalkable(arena, nx, pos.z, 0.4)) pos.x = nx;
+          else if (arenaWalkable(arena, pos.x, nz, 0.4)) pos.z = nz;
+          pos.rotY = Math.atan2(ix, iz);
+          conn.sendMove({ x: pos.x, z: pos.z, y: 0, rotY: pos.rotY, gait: sprint ? 2 : 1, air: false });
+        } else conn.sendMove({ x: pos.x, z: pos.z, y: 0, rotY: pos.rotY, gait: 0, air: false });
+      }
+      runCombatFrame({
+        conn,
+        classId,
+        input,
+        pos,
+        face: (aim) => (pos.rotY = aim),
+        onAction: () => {},
+        onSkillError,
+        lastDescendAt,
+      });
+
+      /* Fit the hall to the screen. */
+      const margin = 1.2;
+      const ppm = Math.min(w / (arena.halfW * 2 + margin * 2), h / (arena.halfD * 2 + margin * 2));
+      shake *= Math.exp(-dt * 8);
+      const jx = shake > 0.3 ? (Math.random() - 0.5) * shake * 0.6 : 0;
+      const jy = shake > 0.3 ? (Math.random() - 0.5) * shake * 0.6 : 0;
+      // Portrait phones: a little above centre, clear of the thumb buttons.
+      view = { ppm, ox: w / 2 + jx, oy: (h < w ? h / 2 : Math.max(h * 0.4, (arena.halfD + margin) * ppm + 120)) + jy };
+      const X = (x: number) => view.ox + x * ppm;
+      const Y = (z: number) => view.oy + z * ppm;
+
+      // Floor and walls.
+      ctx.fillStyle = "#211A35";
+      ctx.fillRect(X(-arena.halfW), Y(-arena.halfD), arena.halfW * 2 * ppm, arena.halfD * 2 * ppm);
+      ctx.strokeStyle = "rgba(237,230,214,0.06)";
+      ctx.lineWidth = 1;
+      for (const t of arena.tiles) ctx.strokeRect(X(t.x - 1.36), Y(t.z - 1.36), 2.72 * ppm, 2.72 * ppm);
+      ctx.strokeStyle = "#4A3D70";
+      ctx.lineWidth = Math.max(4, ppm * 0.6);
+      ctx.strokeRect(X(-arena.halfW), Y(-arena.halfD), arena.halfW * 2 * ppm, arena.halfD * 2 * ppm);
+      // The door north.
+      ctx.fillStyle = st.exitOpen ? "#E8C46A" : "#3A2A66";
+      ctx.fillRect(X(arena.exit.x - 0.9), Y(arena.exit.z) - ppm * 0.45, 1.8 * ppm, ppm * 0.6);
+      // Pillars and clutter.
+      ctx.fillStyle = "#3B3152";
+      for (const s of arena.solids) {
+        ctx.beginPath();
+        ctx.arc(X(s.x), Y(s.z), s.r * ppm, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Telegraphs.
+      st.marks.forEach((k) => {
+        const p = 1 - k.left / Math.max(0.05, k.duration);
+        const col = k.heavy ? "229,72,77" : "255,138,61";
+        if (k.shape === "circle") {
+          ctx.fillStyle = `rgba(${col},${0.12 + p * 0.25})`;
+          ctx.beginPath();
+          ctx.arc(X(k.x), Y(k.z), k.r * ppm, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = `rgba(${col},0.9)`;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        } else {
+          ctx.save();
+          ctx.translate(X(k.x), Y(k.z));
+          ctx.rotate(-k.angle);
+          ctx.fillStyle = `rgba(${col},${0.15 + p * 0.25})`;
+          ctx.fillRect((-k.width / 2) * ppm, 0, k.width * ppm, k.len * ppm);
+          ctx.restore();
+        }
+      });
+      // Traps.
+      st.traps.forEach((t) => {
+        ctx.strokeStyle = "#7CF2B0";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(X(t.x), Y(t.z), t.r * ppm, 0, Math.PI * 2);
+        ctx.stroke();
+      });
+      // Chests.
+      st.chests.forEach((c) => {
+        ctx.fillStyle = c.opened ? "#6B5A2E" : c.gold ? "#FFD86B" : "#C9963A";
+        ctx.fillRect(X(c.x) - ppm * 0.45, Y(c.z) - ppm * 0.32, ppm * 0.9, ppm * 0.64);
+      });
+      // Monsters.
+      st.monsters.forEach((m) => {
+        const def = MONSTERS[m.kind as keyof typeof MONSTERS];
+        const r = (def?.radius ?? 0.5) * ppm;
+        ctx.globalAlpha = m.anim === "dead" ? 0.3 : isActive(m) ? 1 : 0.55;
+        ctx.fillStyle = MONSTER_COLORS[m.kind] ?? "#999";
+        ctx.beginPath();
+        ctx.arc(X(m.x), Y(m.z), r * (1 + m.y * 0.15), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#0E0B1A";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(X(m.x), Y(m.z));
+        ctx.lineTo(X(m.x + Math.sin(m.rotY) * (def?.radius ?? 0.5)), Y(m.z + Math.cos(m.rotY) * (def?.radius ?? 0.5)));
+        ctx.stroke();
+        if (m.hp < m.maxHp && m.anim !== "dead") {
+          ctx.fillStyle = "#0E0B1A";
+          ctx.fillRect(X(m.x) - r, Y(m.z) - r - 7, r * 2, 4);
+          ctx.fillStyle = "#E5484D";
+          ctx.fillRect(X(m.x) - r, Y(m.z) - r - 7, r * 2 * Math.max(0, m.hp / m.maxHp), 4);
+        }
+        ctx.globalAlpha = 1;
+      });
+      // Party Legends.
+      st.legends.forEach((l, id) => {
+        if (id === conn.welcome?.playerId) return;
+        ctx.fillStyle = l.alive ? "#7CF2B0" : "#555";
+        ctx.beginPath();
+        ctx.arc(X(l.x), Y(l.z), 0.45 * ppm, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      // Me.
+      const hurt = now - hurtAt < 150;
+      ctx.fillStyle = !me.alive ? "#555" : hurt ? "#FFFFFF" : "#E8C46A";
+      ctx.beginPath();
+      ctx.arc(X(pos.x), Y(pos.z), 0.45 * ppm, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#0E0B1A";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(X(pos.x), Y(pos.z));
+      ctx.lineTo(X(pos.x + Math.sin(pos.rotY) * 0.6), Y(pos.z + Math.cos(pos.rotY) * 0.6));
+      ctx.stroke();
+      if (me.guarding || me.warded) {
+        ctx.strokeStyle = me.warded ? "#A98BFF" : "#E8C46A";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(X(pos.x), Y(pos.z), 0.75 * ppm, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      // Shots.
+      st.shots.forEach((s) => {
+        ctx.fillStyle = s.hostile ? (SHOT_COLORS[s.kind] ?? "#E5484D") : "#F2E3B0";
+        ctx.beginPath();
+        ctx.arc(X(s.x), Y(s.z), Math.max(2.5, s.radius * ppm), 0, Math.PI * 2);
+        ctx.fill();
+      });
+      // Floating numbers.
+      ctx.font = "bold 15px Grenze, serif";
+      ctx.textAlign = "center";
+      for (let i = floats.length - 1; i >= 0; i--) {
+        const f = floats[i]!;
+        const t = (now - f.born) / 1000;
+        if (t > 0.9) {
+          floats.splice(i, 1);
+          continue;
+        }
+        ctx.globalAlpha = t > 0.55 ? 1 - (t - 0.55) / 0.35 : 1;
+        ctx.fillStyle = f.color;
+        ctx.fillText(f.text, X(f.x), Y(f.z) - 14 - t * 30);
+      }
+      ctx.globalAlpha = 1;
+    };
+    raf = requestAnimationFrame(frame);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      conn.fxListeners.delete(onFx);
+      conn.onTeleport = null;
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", blur);
+      cv.removeEventListener("pointerdown", click);
+    };
+  }, [conn, classId, controls, input, onSkillError, onHurt]);
+
+  return <canvas ref={canvas} className="terra-2d" aria-label="The dungeon floor, seen from above" />;
+}

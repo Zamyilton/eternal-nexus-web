@@ -21,6 +21,7 @@ import {
   type ClassId,
   type Gait,
   type EquipRequest,
+  type HubJoinOptions,
   type HubResponse,
   type LearnSkillRequest,
   type MoveMessage,
@@ -108,7 +109,11 @@ export class HubConnection {
   private lastSent: MoveMessage | null = null;
   private lastSentAt = 0;
 
-  constructor(private user: User) {}
+  /** Back from Terra: the first join puts the Legend at the Portal Gate. */
+  constructor(
+    private user: User,
+    private arrive?: HubJoinOptions["arrive"],
+  ) {}
 
   subscribe(fn: Listener) {
     this.listeners.add(fn);
@@ -139,7 +144,8 @@ export class HubConnection {
       const { Client, Callbacks } = await import("@colyseus/sdk");
       const client = new Client(GAME_SERVER_URL);
       client.auth.token = await this.user.getIdToken();
-      const room = await client.joinOrCreate(AETHERIA_ROOM);
+      const room = await client.joinOrCreate(AETHERIA_ROOM, (this.arrive ? { arrive: this.arrive } : {}) satisfies HubJoinOptions);
+      this.arrive = undefined;
       if (this.closed) {
         void room.leave();
         return;

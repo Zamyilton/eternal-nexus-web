@@ -80,8 +80,8 @@ export interface ProgressDoc {
 
 /** One entry of progress/{uid}/ledger: every Nexium credit or charge, written by the server. */
 export interface LedgerEntry {
-  kind: "grant" | "skill" | "item";
-  /** Grant name, skill id or item id. */
+  kind: "grant" | "skill" | "item" | "portal" | "run";
+  /** Grant name, skill id, item id, portal route or run id. */
   ref: string;
   quantity: number;
   /** Positive for credits, negative for charges. */

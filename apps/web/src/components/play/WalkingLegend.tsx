@@ -15,7 +15,7 @@ import {
   type MoveMessage,
 } from "@eternal-nexus/shared";
 import { LegendAvatar } from "../avatar/LegendAvatar";
-import type { AnimationName } from "../avatar/legendParts";
+import type { AnimationName, OneShotName } from "../avatar/legendParts";
 import { SpeechBubble } from "../three/SpeechBubble";
 import type { Controls } from "./controls";
 import { Follow, TAG_Y } from "./HubPeople";
@@ -92,6 +92,10 @@ export function WalkingLegend({
   onMove,
   teleportRef,
   bubble,
+  onGroundClick,
+  oneShot,
+  dead = false,
+  flashAt,
 }: {
   recipe: AppearanceRecipe;
   classId: ClassId;
@@ -108,6 +112,14 @@ export function WalkingLegend({
   teleportRef?: RefObject<Teleport | null>;
   /** This Legend's latest chat line, for their own speech bubble. */
   bubble?: () => ChatLine | undefined;
+  /** Replaces click-to-walk (the dungeon uses a click to attack toward that point). */
+  onGroundClick?: (point: THREE.Vector3) => void;
+  /** Combat: a move to play once (attack, cast, hit). */
+  oneShot?: { name: OneShotName; key: number } | null;
+  /** Combat: fallen. No more moving; plays the fall. */
+  dead?: boolean;
+  /** Combat: performance.now() of the last hit taken (flash). */
+  flashAt?: RefObject<number>;
 }) {
   const destination = useRef<THREE.Vector3 | null>(null);
   const marker = useRef<THREE.Mesh>(null);
@@ -169,8 +181,8 @@ export function WalkingLegend({
     const body = bodyRef.current;
     if (!body) return;
     const dt = Math.min(rawDelta, 0.1);
-    // Typing in chat: the keys are for the message, not the Legend.
-    if (controls.typing) {
+    // Typing in chat (or fallen): the keys aren't for moving.
+    if (controls.typing || dead) {
       pressed.current.clear();
       shiftHeld.current = false;
     }
@@ -183,11 +195,12 @@ export function WalkingLegend({
       iy += KEYS[code]![1];
     });
     let amount = ix || iy ? 1 : 0;
-    if (!amount) {
+    if (!amount && !dead) {
       ix = controls.stick.x;
       iy = controls.stick.y;
       amount = Math.min(1, Math.hypot(ix, iy));
     }
+    if (dead) destination.current = null;
     const sprinting = shiftHeld.current || controls.sprintToggle;
     const speed = sprinting ? SPRINT_SPEED : WALK_SPEED;
 
@@ -223,7 +236,7 @@ export function WalkingLegend({
 
     // Jumping: a simple arc with gravity. Landing is always on the ground (the town is flat).
     const grounded = lift.current <= 0 && vy.current <= 0;
-    if (grounded && performance.now() - controls.jumpQueuedAt < JUMP_BUFFER_MS) {
+    if (grounded && !dead && performance.now() - controls.jumpQueuedAt < JUMP_BUFFER_MS) {
       vy.current = JUMP_VELOCITY;
       controls.jumpQueuedAt = -Infinity;
     }
@@ -244,18 +257,19 @@ export function WalkingLegend({
       marker.current.visible = destination.current !== null;
       if (destination.current) marker.current.position.set(destination.current.x, 0.03, destination.current.z);
     }
-    const anim: AnimationName = air ? "air" : gait === 2 ? "run" : gait === 1 ? "walk" : "idle";
+    const anim: AnimationName = dead ? "dead" : air ? "air" : gait === 2 ? "run" : gait === 1 ? "walk" : "idle";
     if (anim !== animRef.current) {
       animRef.current = anim;
       setAnimation(anim);
     }
-    onMove?.({ x: body.position.x, z: body.position.z, y: lift.current, rotY: body.rotation.y, gait, air });
+    if (!dead) onMove?.({ x: body.position.x, z: body.position.z, y: lift.current, rotY: body.rotation.y, gait, air });
   });
 
   const onGround = (e: ThreeEvent<MouseEvent>) => {
     if (e.delta > 6) return; // a drag that turned the camera, not a tap
     if (e.nativeEvent.button !== 0) return; // only a left click (or a tap) walks
-    destination.current = e.point.clone().setY(0);
+    if (onGroundClick) onGroundClick(e.point.clone().setY(0));
+    else destination.current = e.point.clone().setY(0);
   };
 
   return (
@@ -269,7 +283,7 @@ export function WalkingLegend({
         <meshBasicMaterial color="#E8C46A" transparent opacity={0.85} depthWrite={false} />
       </mesh>
       <group ref={bodyRef} position={[spawn.x, 0, spawn.z]} rotation={[0, spawn.rotY, 0]}>
-        <LegendAvatar recipe={recipe} classId={classId} animation={animation} liftRef={lift} />
+        <LegendAvatar recipe={recipe} classId={classId} animation={animation} liftRef={lift} oneShot={oneShot} flashAt={flashAt} />
         {bubble && (
           <Follow lift={lift}>
             <SpeechBubble getLine={bubble} y={TAG_Y - 0.05} />

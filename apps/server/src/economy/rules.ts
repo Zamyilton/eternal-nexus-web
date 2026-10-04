@@ -95,3 +95,50 @@ export function equip(current: ProgressDoc, request: { itemId: string } | { slot
   p.equipped[item.slot] = item.id;
   return { ok: true, progress: p, changed: true };
 }
+
+/* ---------- Terra dungeon ---------- */
+
+/** Portal Gate fee to Terra (canon: portals charge Nexium). Waived when the Legend can't pay, so nobody is stranded. */
+export function chargePortal(current: ProgressDoc, route: string, fee: number): Outcome & { charged?: number } {
+  if (fee <= 0 || current.nexium < fee) return { ok: true, progress: current, changed: false, charged: 0 };
+  const p = clone(current);
+  p.nexium -= fee;
+  return {
+    ok: true,
+    progress: p,
+    changed: true,
+    charged: fee,
+    entry: { kind: "portal", ref: route, quantity: 1, nexium: -fee, balanceAfter: p.nexium },
+  };
+}
+
+/** Banks a run's uncollected Nexium (leaving Terra, or reaching a checkpoint floor, which is also saved). */
+export function bankRun(current: ProgressDoc, runRef: string, amount: number, checkpointFloor = 0): Outcome {
+  if (!Number.isInteger(amount) || amount < 0) return refuse("Bad amount.");
+  const newCheckpoint = Math.max(current.checkpointFloor, checkpointFloor);
+  if (amount === 0 && newCheckpoint === current.checkpointFloor) return { ok: true, progress: current, changed: false };
+  const p = clone(current);
+  p.nexium += amount;
+  p.checkpointFloor = newCheckpoint;
+  return {
+    ok: true,
+    progress: p,
+    changed: true,
+    ...(amount > 0 ? { entry: { kind: "run" as const, ref: runRef, quantity: 1, nexium: amount, balanceAfter: p.nexium } } : {}),
+  };
+}
+
+/** Drinks one potion from the bag. */
+export function consumePotion(current: ProgressDoc, itemId: string): Outcome {
+  const item = ITEMS[itemId];
+  if (item?.kind !== "potion") return refuse("That isn't a potion.");
+  const owned = current.inventory[itemId] ?? 0;
+  if (owned < 1) return refuse(`No ${item.name}s left.`);
+  const p = clone(current);
+  if (owned === 1) delete p.inventory[itemId];
+  else p.inventory[itemId] = owned - 1;
+  return { ok: true, progress: p, changed: true };
+}
+
+/** Reads progress without changing it. */
+export const readOnly = (current: ProgressDoc): Outcome => ({ ok: true, progress: current, changed: false });

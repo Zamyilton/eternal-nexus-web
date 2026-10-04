@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
 import {
   aetheriaTown,
+  clearDistance,
   HEX_W,
   INTERACT_RADIUS,
   isWalkable,
@@ -18,7 +19,7 @@ import type { HubConnection } from "@/lib/hub";
 import { ContextLossWatcher } from "../three/ContextLossWatcher";
 import { AetheriaTown } from "../town/AetheriaTown";
 import type { Controls } from "./controls";
-import { FollowCamera } from "./FollowCamera";
+import { FollowCamera, type Clearance } from "./FollowCamera";
 import { Denizens, OtherLegends } from "./HubPeople";
 import { WalkingLegend, type Teleport } from "./WalkingLegend";
 
@@ -51,6 +52,58 @@ function SkyDome() {
   );
 }
 
+/** The Portal Gate's shimmering veil and the rune circle in front of it. */
+function PortalVeil({ layout }: { layout: TownLayout }) {
+  const { portal } = layout;
+  const veil = useRef<THREE.MeshBasicMaterial>(null);
+  const ring = useRef<THREE.Mesh>(null);
+  const texture = useMemo(() => {
+    const c = document.createElement("canvas");
+    c.width = 64;
+    c.height = 128;
+    const g = c.getContext("2d")!;
+    const grad = g.createLinearGradient(0, 0, 0, 128);
+    grad.addColorStop(0, "rgba(169,139,255,0.15)");
+    grad.addColorStop(0.5, "rgba(169,139,255,0.9)");
+    grad.addColorStop(1, "rgba(232,196,106,0.5)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 128);
+    for (let i = 0; i < 40; i++) {
+      g.fillStyle = `rgba(255,255,255,${0.2 + Math.random() * 0.5})`;
+      g.fillRect(Math.random() * 64, Math.random() * 128, 2, 6 + Math.random() * 10);
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    return t;
+  }, []);
+  useFrame(({ clock }, dt) => {
+    texture.offset.y -= dt * 0.25;
+    if (veil.current) veil.current.opacity = 0.62 + Math.sin(clock.elapsedTime * 2.2) * 0.12;
+    if (ring.current) ring.current.rotation.z += dt * 0.4;
+  });
+  // The gate is 2 pack units wide; its doorway is the middle 0.9, about 0.8 high.
+  const S = 4.5;
+  return (
+    <group position={[portal.x, 0, portal.z]} rotation={[0, portal.rotY, 0]}>
+      <mesh position={[0, 0.42 * S, 0.12 * S]}>
+        <planeGeometry args={[0.86 * S, 0.8 * S]} />
+        <meshBasicMaterial
+          ref={veil}
+          map={texture}
+          transparent
+          depthWrite={false}
+          side={THREE.DoubleSide}
+          blending={THREE.AdditiveBlending}
+        />
+      </mesh>
+      <mesh ref={ring} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.06, 0.95 * S]}>
+        <ringGeometry args={[1.6, 1.85, 6]} />
+        <meshBasicMaterial color="#A98BFF" transparent opacity={0.7} depthWrite={false} />
+      </mesh>
+    </group>
+  );
+}
+
 /**
  * Lets the server place the Legend: on arrival, after a refused step, and
  * after travelling to a Denizen (then the camera swings round behind them).
@@ -74,20 +127,29 @@ function ServerPlacement({ hub, teleport, controls }: { hub: HubConnection; tele
   return null;
 }
 
-/** Tells the page which Denizen (if any) the Legend is standing next to. */
+/** Tells the page which Denizen (if any) the Legend is standing next to, and whether they're at the Portal Gate. */
 function NpcProximity({
   layout,
   body,
   onNearNpc,
+  onNearPortal,
 }: {
   layout: TownLayout;
   body: RefObject<THREE.Group | null>;
   onNearNpc: (id: NpcId | null) => void;
+  onNearPortal: (near: boolean) => void;
 }) {
   const current = useRef<NpcId | null>(null);
+  const atPortal = useRef(false);
   useFrame(() => {
     const b = body.current;
     if (!b) return;
+    const { stand } = layout.portal;
+    const nearPortal = Math.hypot(stand.x - b.position.x, stand.z - b.position.z) < 3.2;
+    if (nearPortal !== atPortal.current) {
+      atPortal.current = nearPortal;
+      onNearPortal(nearPortal);
+    }
     let near: NpcId | null = null;
     let best = INTERACT_RADIUS - 0.5; // a little inside the server's limit
     for (const n of layout.npcs) {
@@ -112,6 +174,7 @@ export default function AetheriaWorld({
   controls,
   muted,
   onNearNpc,
+  onNearPortal,
 }: {
   recipe: AppearanceRecipe;
   classId: ClassId;
@@ -120,11 +183,13 @@ export default function AetheriaWorld({
   /** Lower-case names of Legends this player muted (no bubbles from them). */
   muted: ReadonlySet<string>;
   onNearNpc: (id: NpcId | null) => void;
+  onNearPortal: (near: boolean) => void;
 }) {
   const body = useRef<THREE.Group>(null);
   const teleport = useRef<Teleport | null>(null);
   const layout = aetheriaTown();
   const walkable = useMemo(() => (x: number, z: number) => isWalkable(layout, x, z), [layout]);
+  const clear = useMemo<Clearance>(() => (from, dir, max) => clearDistance(layout, from, dir, max), [layout]);
   const { spawn } = layout;
 
   return (
@@ -155,9 +220,10 @@ export default function AetheriaWorld({
       <Denizens layout={layout} />
       {hub && <OtherLegends hub={hub} muted={muted} />}
       {hub && <ServerPlacement hub={hub} teleport={teleport} controls={controls} />}
-      <NpcProximity layout={layout} body={body} onNearNpc={onNearNpc} />
+      <NpcProximity layout={layout} body={body} onNearNpc={onNearNpc} onNearPortal={onNearPortal} />
+      <PortalVeil layout={layout} />
 
-      <FollowCamera body={body} layout={layout} controls={controls} />
+      <FollowCamera body={body} clear={clear} controls={controls} />
     </Canvas>
   );
 }

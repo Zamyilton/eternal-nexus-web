@@ -15,8 +15,8 @@ import { NamePlate } from "../three/NamePlate";
 
 export const TOWN_URL = "/models/town.glb";
 
-/** Instanced meshes for every placement, grouped by model. */
-function buildInstances(gltf: GLTF, placements: Placement[], material: THREE.Material): THREE.Group {
+/** Instanced meshes for every placement, grouped by model (also used for the Terra dungeon). */
+export function buildInstances(gltf: GLTF, placements: Placement[], material: THREE.Material, baseScale = TOWN_SCALE): THREE.Group {
   const group = new THREE.Group();
   const byModel = new Map<string, Placement[]>();
   for (const p of placements) {
@@ -34,7 +34,7 @@ function buildInstances(gltf: GLTF, placements: Placement[], material: THREE.Mat
   for (const [model, list] of byModel) {
     const root = gltf.scene.getObjectByName(model);
     if (!root) {
-      console.warn(`town.glb has no model named ${model}`);
+      console.warn(`No model named ${model}`);
       continue;
     }
     root.traverse((o) => {
@@ -46,7 +46,7 @@ function buildInstances(gltf: GLTF, placements: Placement[], material: THREE.Mat
       mesh.name = `${model}:${src.name}`;
       list.forEach((p, i) => {
         q.setFromAxisAngle(up, p.rotY);
-        scale.setScalar(TOWN_SCALE * (p.scale ?? 1));
+        scale.setScalar(baseScale * (p.scale ?? 1));
         pos.set(p.x, p.y ?? 0, p.z);
         place.compose(pos, q, scale).multiply(local);
         mesh.setMatrixAt(i, place);

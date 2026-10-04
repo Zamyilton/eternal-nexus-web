@@ -1,0 +1,1127 @@
+// The Terra dungeon fight, as a plain simulation: no networking, no database.
+// TerraRoom feeds it player input and mirrors its state to clients; tests can
+// run it directly (see dungeon.test.ts).
+//
+// Everything that decides an outcome happens here, on the server: hits,
+// damage, deaths, drops, floor clears. Built for several Legends in one floor
+// (Phase 4 parties): monsters chase the nearest Legend, drops go to every
+// Legend still standing, and a boss's killing blow earns a bonus.
+
+import {
+  BASIC_ATTACKS,
+  CLEAR_HEAL,
+  KILLING_BLOW_BONUS,
+  MONSTERS,
+  PLAYER_COMBAT,
+  SKILL_COMBAT,
+  SKILLS,
+  arenaFor,
+  arenaWalkable,
+  blocksShot,
+  clampToArena,
+  critChance,
+  damageMultiplier,
+  damageTakenMultiplier,
+  floorPlan,
+  isCheckpointFloor,
+  type AppearanceRecipe,
+  type Arena,
+  type AttackDef,
+  type ClassId,
+  type CombatEvent,
+  type FloorPlan,
+  type MonsterKind,
+  type StatBlock,
+} from "@eternal-nexus/shared";
+
+const TAU = Math.PI * 2;
+/** The Warden's leap: telegraph time (seconds) and the circle it lands in (metres). */
+const SLAM_TIME = 1.3;
+const SLAM_RADIUS = 2.8;
+
+export interface SimPlayer {
+  id: string;
+  name: string;
+  classId: ClassId;
+  appearance: AppearanceRecipe;
+  stats: StatBlock;
+  skills: Set<string>;
+  x: number;
+  z: number;
+  y: number;
+  rotY: number;
+  gait: 0 | 1 | 2;
+  air: boolean;
+  hp: number;
+  maxHp: number;
+  mana: number;
+  maxMana: number;
+  alive: boolean;
+  /** Nexium earned this run, not yet banked. Lost on death. */
+  uncollected: number;
+  invulnerableUntil: number;
+  guardUntil: number;
+  guardReduction: number;
+  wardUntil: number;
+  wardLeft: number;
+  readyAt: Map<string, number>;
+}
+
+export type MonsterAnim = "spawn" | "idle" | "walk" | "run" | "attack" | "dead";
+
+interface BossBrain {
+  phase: 1 | 2;
+  act: "idle" | "ring" | "spiral" | "summon" | "slam";
+  actT: number;
+  sub: number;
+  n: number;
+  spin: number;
+  ox: number;
+  oz: number;
+  tx: number;
+  tz: number;
+}
+
+export interface SimMonster {
+  id: string;
+  kind: MonsterKind;
+  x: number;
+  z: number;
+  y: number;
+  rotY: number;
+  hp: number;
+  maxHp: number;
+  damage: number;
+  radius: number;
+  speed: number;
+  anim: MonsterAnim;
+  /** Seconds left rising from the floor (can't act or be hurt). */
+  spawnLeft: number;
+  /** Seconds left in the death animation before removal. */
+  deadLeft: number;
+  rootedUntil: number;
+  /** Knockback velocity. */
+  kx: number;
+  kz: number;
+  t: number;
+  cd: number;
+  state: "move" | "wind" | "charge" | "slam" | "aim" | "rest";
+  stateT: number;
+  dir: number;
+  contactReadyAt: number;
+  chargeHit: Set<string>;
+  markId: string | null;
+  boss: BossBrain | null;
+  /** Legend who last hit it (for the killing blow bonus). */
+  lastHitBy: string | null;
+}
+
+export interface SimShot {
+  id: string;
+  from: "player" | "monster";
+  ownerId: string;
+  /** Monster kind that fired it ("legend" for Legends' shots). */
+  ownerKind: string;
+  kind: string;
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  radius: number;
+  damage: number;
+  crit: boolean;
+  rangeLeft: number;
+  pierce: boolean;
+  knockback: number;
+  hit: Set<string>;
+}
+
+/** A telegraph: where an enemy attack is about to land. */
+export interface SimMark {
+  id: string;
+  shape: "circle" | "line";
+  x: number;
+  z: number;
+  r: number;
+  len: number;
+  width: number;
+  angle: number;
+  duration: number;
+  left: number;
+  /** Boss attacks are drawn bigger and redder. */
+  heavy: boolean;
+}
+
+export interface SimTrap {
+  id: string;
+  ownerId: string;
+  x: number;
+  z: number;
+  r: number;
+  damage: number;
+  root: number;
+  left: number;
+}
+
+export interface SimChest {
+  id: string;
+  x: number;
+  z: number;
+  gold: boolean;
+  nexium: number;
+  opened: boolean;
+}
+
+export type Phase = "intro" | "fight" | "cleared" | "victory";
+
+export interface SimHooks {
+  /** A Legend fell; their uncollected rewards are already zeroed. */
+  onFell?(player: SimPlayer, lost: number): void;
+  /** The party arrived on a checkpoint floor (bank and save). */
+  onCheckpoint?(floor: number): void;
+  /** Private message for one Legend (cooldowns). */
+  onCooldown?(playerId: string, id: string, seconds: number): void;
+}
+
+function rng(seed: number) {
+  let s = seed >>> 0 || 1;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+const angleTo = (fromX: number, fromZ: number, toX: number, toZ: number) => Math.atan2(toX - fromX, toZ - fromZ);
+const dirX = (a: number) => Math.sin(a);
+const dirZ = (a: number) => Math.cos(a);
+const angleDiff = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+
+export class DungeonSim {
+  floor = 0;
+  plan!: FloorPlan;
+  arena!: Arena;
+  phase: Phase = "intro";
+  phaseT = 0;
+  wave = 0;
+  exitOpen = false;
+  bossId: string | null = null;
+  time = 0;
+  readonly players = new Map<string, SimPlayer>();
+  readonly monsters = new Map<string, SimMonster>();
+  readonly shots = new Map<string, SimShot>();
+  readonly marks = new Map<string, SimMark>();
+  readonly traps = new Map<string, SimTrap>();
+  readonly chests = new Map<string, SimChest>();
+  events: CombatEvent[] = [];
+  private seq = 0;
+  private waveDelay = 0;
+  private rand: () => number;
+
+  constructor(
+    private hooks: SimHooks = {},
+    seed = Date.now(),
+  ) {
+    this.rand = rng(seed);
+  }
+
+  private id(prefix: string) {
+    return `${prefix}${++this.seq}`;
+  }
+
+  /* ---------- Floors ---------- */
+
+  startFloor(floor: number) {
+    this.floor = floor;
+    this.plan = floorPlan(floor);
+    this.arena = arenaFor(floor);
+    this.phase = "intro";
+    this.phaseT = this.plan.boss ? 2.4 : 1.6;
+    this.wave = 0;
+    this.exitOpen = false;
+    this.bossId = null;
+    this.waveDelay = 0;
+    this.monsters.clear();
+    this.shots.clear();
+    this.marks.clear();
+    this.traps.clear();
+    this.chests.clear();
+    let i = 0;
+    for (const p of this.players.values()) this.placeAtStart(p, i++);
+    this.emit({
+      t: "banner",
+      title: this.plan.boss ? MONSTERS[this.plan.boss].name : `Floor ${floor}`,
+      sub: this.plan.boss ? `Floor ${floor} · Checkpoint` : `${this.plan.tier} · ${this.plan.intro}`,
+    });
+    if (isCheckpointFloor(floor)) this.hooks.onCheckpoint?.(floor);
+  }
+
+  private placeAtStart(p: SimPlayer, index: number) {
+    const s = this.arena.start;
+    p.x = s.x + ((index % 3) - 1) * 1.2;
+    p.z = s.z - Math.floor(index / 3) * 1.2;
+    p.y = 0;
+    p.rotY = s.rotY;
+    p.air = false;
+    p.gait = 0;
+  }
+
+  canDescend() {
+    return this.phase === "cleared";
+  }
+
+  /** Leaving (and banking) is allowed only when the floor has no living monsters. */
+  canLeave() {
+    return this.phase === "cleared" || this.phase === "victory";
+  }
+
+  /* ---------- Players ---------- */
+
+  addPlayer(
+    input: Omit<
+      SimPlayer,
+      | "x"
+      | "z"
+      | "y"
+      | "rotY"
+      | "gait"
+      | "air"
+      | "alive"
+      | "uncollected"
+      | "invulnerableUntil"
+      | "guardUntil"
+      | "guardReduction"
+      | "wardUntil"
+      | "wardLeft"
+      | "readyAt"
+    >,
+  ) {
+    const p: SimPlayer = {
+      ...input,
+      x: 0,
+      z: 0,
+      y: 0,
+      rotY: Math.PI,
+      gait: 0,
+      air: false,
+      alive: true,
+      uncollected: 0,
+      invulnerableUntil: 0,
+      guardUntil: 0,
+      guardReduction: 0,
+      wardUntil: 0,
+      wardLeft: 0,
+      readyAt: new Map(),
+    };
+    this.players.set(p.id, p);
+    if (this.arena) this.placeAtStart(p, this.players.size - 1);
+    return p;
+  }
+
+  removePlayer(id: string) {
+    this.players.delete(id);
+  }
+
+  walkable(x: number, z: number, radius = PLAYER_COMBAT.radius - 0.15) {
+    return arenaWalkable(this.arena, x, z, radius);
+  }
+
+  private alivePlayers() {
+    return [...this.players.values()].filter((p) => p.alive);
+  }
+
+  private nearestPlayer(x: number, z: number) {
+    let best: SimPlayer | null = null;
+    let bestD = Infinity;
+    for (const p of this.players.values()) {
+      if (!p.alive) continue;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+    return best ? { p: best, d: bestD } : null;
+  }
+
+  private ready(p: SimPlayer, key: string) {
+    return (p.readyAt.get(key) ?? 0) <= this.time;
+  }
+
+  private startCooldown(p: SimPlayer, key: string, seconds: number) {
+    p.readyAt.set(key, this.time + seconds);
+    this.hooks.onCooldown?.(p.id, key, seconds);
+  }
+
+  /** Basic attack. Returns an error message, or null if it happened. */
+  attack(playerId: string, aim: number): string | null {
+    const p = this.players.get(playerId);
+    if (!p || !p.alive || !Number.isFinite(aim)) return "Can't attack now.";
+    const atk = BASIC_ATTACKS[p.classId];
+    if (!this.ready(p, atk.id)) return null; // still recovering: ignore quietly
+    this.startCooldown(p, atk.id, atk.cooldown);
+    p.rotY = aim;
+    this.performAttack(p, atk, aim);
+    return null;
+  }
+
+  skill(playerId: string, skillId: string, aim: number): string | null {
+    const p = this.players.get(playerId);
+    const def = SKILL_COMBAT[skillId];
+    const info = SKILLS[skillId];
+    if (!p || !p.alive || !def || !info || !Number.isFinite(aim)) return "Can't use that now.";
+    if (info.classId !== p.classId) return "That skill belongs to another class.";
+    if (!p.skills.has(skillId)) return "You haven't learned that skill.";
+    if (!this.ready(p, skillId)) return "Still recovering.";
+    if (p.mana < info.manaCost) return "Not enough mana.";
+    p.mana -= info.manaCost;
+    this.startCooldown(p, skillId, def.cooldown);
+    const e = def.effect;
+    switch (e.kind) {
+      case "attack":
+        p.rotY = aim;
+        this.performAttack(p, e.attack, aim);
+        break;
+      case "guard":
+        p.guardUntil = this.time + e.duration;
+        p.guardReduction = e.reduction;
+        this.emit({ t: "swing", id: p.id, attack: skillId });
+        break;
+      case "ward":
+        p.wardUntil = this.time + e.duration;
+        p.wardLeft = e.absorb;
+        this.emit({ t: "swing", id: p.id, attack: skillId });
+        break;
+      case "trap": {
+        const id = this.id("t");
+        this.traps.set(id, { id, ownerId: p.id, x: p.x, z: p.z, r: e.radius, damage: e.damage, root: e.rootSeconds, left: e.lifetime });
+        this.emit({ t: "swing", id: p.id, attack: skillId });
+        break;
+      }
+    }
+    return null;
+  }
+
+  private performAttack(p: SimPlayer, atk: AttackDef, aim: number) {
+    this.emit({ t: "swing", id: p.id, attack: atk.id });
+    const mult = damageMultiplier(p.classId, p.stats);
+    if (atk.shape.kind === "melee") {
+      const { range, arc } = atk.shape;
+      for (const m of this.monsters.values()) {
+        if (m.anim === "dead" || m.spawnLeft > 0) continue;
+        const d = Math.hypot(m.x - p.x, m.z - p.z);
+        if (d > range + m.radius) continue;
+        if (d > m.radius && angleDiff(angleTo(p.x, p.z, m.x, m.z), aim) > arc / 2) continue;
+        const crit = this.rand() < critChance(p.stats, atk.critBonus);
+        this.hurtMonster(m, atk.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit, p, atk.knockback);
+      }
+    } else {
+      const s = atk.shape;
+      const id = this.id("s");
+      const crit = this.rand() < critChance(p.stats, atk.critBonus);
+      this.shots.set(id, {
+        id,
+        from: "player",
+        ownerId: p.id,
+        ownerKind: "legend",
+        kind: atk.id,
+        x: p.x + dirX(aim) * 0.5,
+        z: p.z + dirZ(aim) * 0.5,
+        vx: dirX(aim) * s.speed,
+        vz: dirZ(aim) * s.speed,
+        radius: s.radius,
+        damage: atk.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1),
+        crit,
+        rangeLeft: s.range,
+        pierce: s.pierce,
+        knockback: atk.knockback,
+        hit: new Set(),
+      });
+    }
+  }
+
+  /** Potion effects (the room checks and spends the potion first). */
+  heal(playerId: string, hp: number, mana: number) {
+    const p = this.players.get(playerId);
+    if (!p || !p.alive) return;
+    const before = p.hp;
+    p.hp = Math.min(p.maxHp, p.hp + hp);
+    p.mana = Math.min(p.maxMana, p.mana + mana);
+    if (p.hp > before) this.emit({ t: "heal", id: p.id, amount: Math.round(p.hp - before) });
+  }
+
+  /** Bank the run for one Legend (the room saves it first): their uncollected count goes back to zero. */
+  takeUncollected(playerId: string): number {
+    const p = this.players.get(playerId);
+    if (!p) return 0;
+    const n = p.uncollected;
+    p.uncollected = 0;
+    return n;
+  }
+
+  /* ---------- Damage ---------- */
+
+  private hurtMonster(m: SimMonster, raw: number, crit: boolean, by: SimPlayer, knockback: number) {
+    if (m.anim === "dead" || m.spawnLeft > 0) return;
+    const amount = Math.max(1, Math.round(raw));
+    m.hp -= amount;
+    m.lastHitBy = by.id;
+    this.emit({ t: "dmg", id: m.id, amount, crit, x: m.x, z: m.z, player: false });
+    if (knockback > 0 && m.kind !== "warden") {
+      const a = angleTo(by.x, by.z, m.x, m.z);
+      const k = m.kind === "brute" ? 0.35 : 1;
+      m.kx += dirX(a) * knockback * 9 * k;
+      m.kz += dirZ(a) * knockback * 9 * k;
+    }
+    if (m.hp <= 0) this.killMonster(m);
+  }
+
+  private killMonster(m: SimMonster, silent = false) {
+    if (m.anim === "dead") return;
+    m.hp = 0;
+    m.anim = "dead";
+    m.deadLeft = 1.4;
+    if (m.markId) this.marks.delete(m.markId);
+    m.markId = null;
+    this.emit({ t: "death", id: m.id, x: m.x, z: m.z });
+    if (silent) return;
+    const def = MONSTERS[m.kind];
+    // Drops go to every Legend still standing (party-friendly).
+    for (const p of this.alivePlayers()) {
+      p.uncollected += def.nexium;
+      this.emit({ t: "loot", amount: def.nexium, x: m.x, z: m.z, id: p.id });
+    }
+    if (m.kind === "warden") this.bossDefeated(m);
+    else this.emit({ t: "shake", amount: m.kind === "brute" ? 6 : 2 });
+  }
+
+  private hurtPlayer(p: SimPlayer, raw: number, by: string) {
+    if (!p.alive || this.time < p.invulnerableUntil || this.phase === "victory") return;
+    let amount = raw * damageTakenMultiplier(p.stats);
+    if (this.time < p.guardUntil) amount *= 1 - p.guardReduction;
+    if (this.time < p.wardUntil && p.wardLeft > 0) {
+      const soak = Math.min(p.wardLeft, amount);
+      p.wardLeft -= soak;
+      amount -= soak;
+      this.emit({ t: "block", id: p.id, x: p.x, z: p.z });
+    }
+    p.invulnerableUntil = this.time + PLAYER_COMBAT.invulnerableAfterHit;
+    amount = Math.round(amount);
+    if (amount <= 0) return;
+    p.hp -= amount;
+    this.emit({ t: "dmg", id: p.id, amount, crit: false, x: p.x, z: p.z, player: true });
+    if (p.hp <= 0) {
+      p.hp = 0;
+      p.alive = false;
+      const lost = p.uncollected;
+      p.uncollected = 0;
+      this.emit({ t: "fell", id: p.id, lost, by: MONSTERS[by.split(":")[0] as MonsterKind]?.name ?? "the dungeon" });
+      this.hooks.onFell?.(p, lost);
+    }
+  }
+
+  /* ---------- Monsters ---------- */
+
+  private spawn(kind: MonsterKind, x: number, z: number, spawnLeft = 0.9): SimMonster {
+    const def = MONSTERS[kind];
+    // Bosses have their own HP (more for a bigger party); other monsters toughen with depth.
+    const scale = def.role === "boss" ? 1 + 0.6 * Math.max(0, this.players.size - 1) : this.plan.hpScale;
+    const hp = Math.round(def.hp * scale);
+    const m: SimMonster = {
+      id: this.id("m"),
+      kind,
+      x,
+      z,
+      y: 0,
+      rotY: 0,
+      hp,
+      maxHp: hp,
+      damage: def.damage * this.plan.damageScale,
+      radius: def.radius,
+      speed: def.speed,
+      anim: "spawn",
+      spawnLeft,
+      deadLeft: 0,
+      rootedUntil: 0,
+      kx: 0,
+      kz: 0,
+      t: this.rand() * 10,
+      cd: 1 + this.rand() * 1.5,
+      state: "move",
+      stateT: 0,
+      dir: 0,
+      contactReadyAt: 0,
+      chargeHit: new Set(),
+      markId: null,
+      boss: null,
+      lastHitBy: null,
+    };
+    const near = this.nearestPlayer(x, z);
+    if (near) m.rotY = angleTo(x, z, near.p.x, near.p.z);
+    this.monsters.set(m.id, m);
+    return m;
+  }
+
+  private spawnWave(index: number) {
+    const mix = this.plan.waves[index] ?? {};
+    const kinds: MonsterKind[] = [];
+    for (const [kind, n] of Object.entries(mix) as Array<[MonsterKind, number]>) for (let i = 0; i < n; i++) kinds.push(kind);
+    // Spawn points away from the Legends, shuffled.
+    const pts = this.arena.spawns
+      .filter((s) => this.alivePlayers().every((p) => Math.hypot(p.x - s.x, p.z - s.z) > 6))
+      .sort(() => this.rand() - 0.5);
+    kinds.forEach((kind, i) => {
+      const pt = pts[i % Math.max(1, pts.length)] ?? this.arena.spawns[i % this.arena.spawns.length]!;
+      this.spawn(kind, pt.x, pt.z, 0.8 + i * 0.12);
+    });
+    if (index > 0) this.emit({ t: "banner", title: `Wave ${index + 1} of ${this.plan.waves.length}`, sub: "More are coming" });
+  }
+
+  private spawnBoss() {
+    const m = this.spawn("warden", 0, -this.arena.halfD * 0.4, 1.6);
+    m.boss = { phase: 1, act: "idle", actT: 2.2, sub: 0, n: 0, spin: 0, ox: 0, oz: 0, tx: 0, tz: 0 };
+    this.bossId = m.id;
+    this.emit({ t: "shake", amount: 10 });
+  }
+
+  private addMark(mark: Omit<SimMark, "id" | "left">): string {
+    const id = this.id("k");
+    this.marks.set(id, { ...mark, id, left: mark.duration });
+    return id;
+  }
+
+  private fireOrb(from: SimMonster, angle: number, speed: number, damage: number, radius = 0.3, kind = "orb") {
+    const id = this.id("s");
+    this.shots.set(id, {
+      id,
+      from: "monster",
+      ownerId: from.id,
+      ownerKind: from.kind,
+      kind,
+      x: from.x + dirX(angle) * (from.radius * 0.8),
+      z: from.z + dirZ(angle) * (from.radius * 0.8),
+      vx: dirX(angle) * speed,
+      vz: dirZ(angle) * speed,
+      radius,
+      damage,
+      crit: false,
+      rangeLeft: 40,
+      pierce: false,
+      knockback: 0,
+      hit: new Set(),
+    });
+  }
+
+  private moveMonster(m: SimMonster, angle: number, speed: number, dt: number) {
+    if (this.time < m.rootedUntil) return;
+    m.x += dirX(angle) * speed * dt;
+    m.z += dirZ(angle) * speed * dt;
+  }
+
+  private updateMonster(m: SimMonster, dt: number) {
+    m.t += dt;
+    if (m.anim === "dead") {
+      m.deadLeft -= dt;
+      if (m.deadLeft <= 0) this.monsters.delete(m.id);
+      return;
+    }
+    if (m.spawnLeft > 0) {
+      m.spawnLeft -= dt;
+      if (m.spawnLeft <= 0) m.anim = "idle";
+      return;
+    }
+    // Knockback slides, then fades.
+    m.x += m.kx * dt;
+    m.z += m.kz * dt;
+    const fade = Math.max(0, 1 - 9 * dt);
+    m.kx *= fade;
+    m.kz *= fade;
+
+    const target = this.nearestPlayer(m.x, m.z);
+    if (m.boss) this.updateBoss(m, target, dt);
+    else if (target) {
+      const a = angleTo(m.x, m.z, target.p.x, target.p.z);
+      if (m.kind === "shade") this.updateShade(m, target.p, target.d, a, dt);
+      else if (m.kind === "sentinel") this.updateSentinel(m, target.p, target.d, a, dt);
+      else if (m.kind === "brute") this.updateBrute(m, target.p, target.d, a, dt);
+    } else {
+      m.anim = "idle";
+    }
+    clampToArena(this.arena, m, m.radius);
+
+    // Touching a Legend hurts (not while a boss is in the air).
+    if (m.y < 0.6) {
+      for (const p of this.alivePlayers()) {
+        const d = Math.hypot(p.x - m.x, p.z - m.z);
+        if (d < m.radius + PLAYER_COMBAT.radius - 0.05) {
+          if (m.state === "charge" && !m.chargeHit.has(p.id)) {
+            m.chargeHit.add(p.id);
+            this.hurtPlayer(p, m.damage * 1.2, `${m.kind}:charge`);
+            this.emit({ t: "shake", amount: 8 });
+          } else if (this.time >= m.contactReadyAt && (m.kind === "shade" || m.kind === "warden")) {
+            m.contactReadyAt = this.time + 0.9;
+            this.emit({ t: "mattack", id: m.id });
+            this.hurtPlayer(p, m.damage, `${m.kind}:touch`);
+          }
+        }
+      }
+    }
+  }
+
+  private updateShade(m: SimMonster, _p: SimPlayer, d: number, a: number, dt: number) {
+    // Weaves as it closes in, so it's harder to line up.
+    const wobble = a + Math.sin(m.t * 3) * 0.45;
+    if (d > m.radius + PLAYER_COMBAT.radius - 0.1) this.moveMonster(m, wobble, m.speed, dt);
+    m.rotY = a;
+    m.anim = d > 1 ? "run" : "attack";
+  }
+
+  private updateSentinel(m: SimMonster, p: SimPlayer, d: number, a: number, dt: number) {
+    m.rotY = a;
+    if (m.state === "aim") {
+      m.stateT -= dt;
+      m.anim = "attack";
+      if (m.stateT <= 0) {
+        // Fires along the line it telegraphed: step out of it to dodge.
+        this.fireOrb(m, m.dir, 7.5, m.damage);
+        this.emit({ t: "mattack", id: m.id });
+        if (m.markId) this.marks.delete(m.markId);
+        m.markId = null;
+        m.state = "move";
+        m.cd = 2.1 + this.rand() * 0.8;
+      }
+      return;
+    }
+    // Keep a comfortable distance, strafing.
+    let toward = 0;
+    if (d > 8.5) toward = 1;
+    else if (d < 5) toward = -1;
+    const strafe = a + Math.PI / 2;
+    const s = Math.sin(m.t * 0.9) * 0.6;
+    const vx = dirX(a) * toward + dirX(strafe) * s;
+    const vz = dirZ(a) * toward + dirZ(strafe) * s;
+    const len = Math.hypot(vx, vz);
+    if (len > 0.05) this.moveMonster(m, Math.atan2(vx, vz), m.speed, dt);
+    m.anim = len > 0.05 ? "walk" : "idle";
+    m.cd -= dt;
+    if (m.cd <= 0 && d < 13) {
+      m.state = "aim";
+      m.stateT = 0.55;
+      m.dir = angleTo(m.x, m.z, p.x, p.z);
+      m.markId = this.addMark({
+        shape: "line",
+        x: m.x,
+        z: m.z,
+        r: 0,
+        len: Math.min(14, d + 3),
+        width: 0.45,
+        angle: m.dir,
+        duration: 0.55,
+        heavy: false,
+      });
+    }
+  }
+
+  private updateBrute(m: SimMonster, p: SimPlayer, d: number, a: number, dt: number) {
+    switch (m.state) {
+      case "move":
+        m.rotY = a;
+        this.moveMonster(m, a, m.speed, dt);
+        m.anim = "walk";
+        m.cd -= dt;
+        if (m.cd <= 0 && d < 7) {
+          m.dir = a;
+          if (d < 2.6 || this.rand() < 0.4) {
+            m.state = "slam";
+            m.stateT = 0.9;
+            m.markId = this.addMark({ shape: "circle", x: m.x, z: m.z, r: 2.6, len: 0, width: 0, angle: 0, duration: 0.9, heavy: true });
+          } else {
+            m.state = "wind";
+            m.stateT = 0.8;
+            m.markId = this.addMark({
+              shape: "line",
+              x: m.x,
+              z: m.z,
+              r: 0,
+              len: 8.5,
+              width: m.radius * 2.2,
+              angle: a,
+              duration: 0.8,
+              heavy: true,
+            });
+          }
+          m.anim = "attack";
+        }
+        break;
+      case "wind":
+        m.stateT -= dt;
+        if (m.stateT <= 0) {
+          m.state = "charge";
+          m.stateT = 0.75;
+          m.chargeHit.clear();
+          if (m.markId) this.marks.delete(m.markId);
+          m.markId = null;
+        }
+        break;
+      case "charge": {
+        m.anim = "run";
+        const before = { x: m.x, z: m.z };
+        m.x += dirX(m.dir) * 11 * dt;
+        m.z += dirZ(m.dir) * 11 * dt;
+        clampToArena(this.arena, m, m.radius);
+        m.stateT -= dt;
+        const stuck = Math.hypot(m.x - before.x, m.z - before.z) < 11 * dt * 0.3;
+        if (m.stateT <= 0 || stuck) {
+          m.state = "rest";
+          m.stateT = 0.9;
+          if (stuck) this.emit({ t: "shake", amount: 5 });
+        }
+        break;
+      }
+      case "slam":
+        m.stateT -= dt;
+        if (m.stateT <= 0) {
+          if (m.markId) this.marks.delete(m.markId);
+          m.markId = null;
+          this.emit({ t: "mattack", id: m.id });
+          this.emit({ t: "shake", amount: 9 });
+          for (const pl of this.alivePlayers())
+            if (Math.hypot(pl.x - m.x, pl.z - m.z) < 2.6 + PLAYER_COMBAT.radius) this.hurtPlayer(pl, m.damage, `${m.kind}:slam`);
+          m.state = "rest";
+          m.stateT = 0.8;
+        }
+        break;
+      case "rest":
+        m.anim = "idle";
+        m.stateT -= dt;
+        if (m.stateT <= 0) {
+          m.state = "move";
+          m.cd = 2.2 + this.rand() * 1.2;
+        }
+        break;
+      default:
+        m.state = "move";
+    }
+    void p;
+  }
+
+  /* ---------- The Warden of the First Gate ---------- */
+
+  private updateBoss(m: SimMonster, target: { p: SimPlayer; d: number } | null, dt: number) {
+    const b = m.boss!;
+    b.spin += dt * (b.phase === 2 ? 1.5 : 0.8);
+    if (b.phase === 1 && m.hp < m.maxHp * 0.5) {
+      b.phase = 2;
+      this.emit({ t: "banner", title: "The Warden fractures", sub: "Its pattern quickens" });
+      this.emit({ t: "shake", amount: 16 });
+      this.summonAround(m, 3);
+      b.act = "idle";
+      b.actT = 1;
+    }
+    const fast = b.phase === 2 ? 1.35 : 1;
+    b.actT -= dt * fast;
+    if (!target) {
+      m.anim = "idle";
+      return;
+    }
+    const a = angleTo(m.x, m.z, target.p.x, target.p.z);
+    if (b.act !== "slam") m.rotY = a;
+    switch (b.act) {
+      case "idle": {
+        const toward = target.d > 7 ? 1 : target.d < 4 ? -0.6 : 0;
+        if (toward) this.moveMonster(m, a, m.speed * toward, dt);
+        m.anim = toward ? "walk" : "idle";
+        if (b.actT <= 0) {
+          const opts: BossBrain["act"][] = ["ring", "summon", "slam", "ring"];
+          if (b.phase === 2) opts.push("spiral", "spiral", "slam");
+          b.act = opts[Math.floor(this.rand() * opts.length)]!;
+          b.n = 0;
+          b.sub = 0;
+          if (b.act === "slam") {
+            const pad = 2.5;
+            b.tx = Math.max(-this.arena.halfW + pad, Math.min(this.arena.halfW - pad, target.p.x));
+            b.tz = Math.max(-this.arena.halfD + pad, Math.min(this.arena.halfD - pad, target.p.z));
+            b.ox = m.x;
+            b.oz = m.z;
+            b.actT = SLAM_TIME;
+            m.markId = this.addMark({
+              shape: "circle",
+              x: b.tx,
+              z: b.tz,
+              r: SLAM_RADIUS,
+              len: 0,
+              width: 0,
+              angle: 0,
+              duration: SLAM_TIME / fast,
+              heavy: true,
+            });
+          } else if (b.act === "ring") {
+            b.actT = 1.6;
+            b.sub = 0.5; // a short warning before the first volley
+            this.addMark({ shape: "circle", x: m.x, z: m.z, r: 2.2, len: 0, width: 0, angle: 0, duration: 0.5 / fast, heavy: false });
+          } else if (b.act === "spiral") b.actT = 2.4;
+          else b.actT = 0.9;
+          m.anim = "attack";
+          this.emit({ t: "mattack", id: m.id });
+        }
+        break;
+      }
+      case "ring": {
+        b.sub -= dt * fast;
+        // Rings with gaps a Legend can slip through (wider in phase 1); each volley turns half a gap.
+        if (b.sub <= 0 && b.n < (b.phase === 2 ? 3 : 2)) {
+          const count = b.phase === 2 ? 16 : 12;
+          const offset = (b.n * Math.PI) / count;
+          for (let i = 0; i < count; i++) this.fireOrb(m, offset + (i * TAU) / count, 5.2, 8 * this.plan.damageScale, 0.28, "ring");
+          b.n++;
+          b.sub = 0.42;
+          this.emit({ t: "shake", amount: 2 });
+        }
+        if (b.actT <= 0) this.bossIdle(b);
+        break;
+      }
+      case "spiral": {
+        b.sub -= dt;
+        if (b.sub <= 0) {
+          for (let k = 0; k < 3; k++) this.fireOrb(m, b.spin * 2.2 + (k * TAU) / 3, 4.8, 8 * this.plan.damageScale, 0.3, "spiral");
+          b.sub = 0.11;
+        }
+        if (b.actT <= 0) this.bossIdle(b);
+        break;
+      }
+      case "summon": {
+        if (b.n === 0) {
+          b.n = 1;
+          this.summonAround(m, b.phase === 2 ? 3 : 2);
+          if (b.phase === 2) {
+            const pt = this.arena.spawns[Math.floor(this.rand() * this.arena.spawns.length)]!;
+            this.spawn("sentinel", pt.x, pt.z, 0.8);
+          }
+        }
+        if (b.actT <= 0) this.bossIdle(b);
+        break;
+      }
+      case "slam": {
+        const k = 1 - Math.max(0, Math.min(1, b.actT / SLAM_TIME));
+        m.x = b.ox + (b.tx - b.ox) * k;
+        m.z = b.oz + (b.tz - b.oz) * k;
+        m.y = Math.sin(k * Math.PI) * 3.2;
+        m.anim = "run";
+        if (b.actT <= 0) {
+          m.y = 0;
+          m.x = b.tx;
+          m.z = b.tz;
+          if (m.markId) this.marks.delete(m.markId);
+          m.markId = null;
+          this.emit({ t: "shake", amount: 18 });
+          for (const p of this.alivePlayers())
+            if (Math.hypot(p.x - m.x, p.z - m.z) < SLAM_RADIUS + PLAYER_COMBAT.radius)
+              this.hurtPlayer(p, 24 * this.plan.damageScale, "warden:slam");
+          for (let i = 0; i < 12; i++) this.fireOrb(m, (i * TAU) / 12, 6, 9 * this.plan.damageScale, 0.3, "ring");
+          this.bossIdle(b);
+        }
+        break;
+      }
+    }
+  }
+
+  private bossIdle(b: BossBrain) {
+    b.act = "idle";
+    b.actT = 1.3 + this.rand() * 0.8;
+  }
+
+  private summonAround(m: SimMonster, count: number) {
+    const minions = [...this.monsters.values()].filter((o) => o.kind !== "warden" && o.anim !== "dead").length;
+    const room = Math.max(0, 8 - minions);
+    for (let i = 0; i < Math.min(count, room); i++) {
+      const a = (i * TAU) / count;
+      const p = { x: m.x + dirX(a) * 3, z: m.z + dirZ(a) * 3 };
+      clampToArena(this.arena, p, 0.5);
+      // Summoned shades are echoes: weaker than the floor's own.
+      const shade = this.spawn("shade", p.x, p.z, 0.7);
+      shade.hp = shade.maxHp = Math.round(shade.maxHp * 0.6);
+    }
+  }
+
+  private bossDefeated(m: SimMonster) {
+    for (const o of this.monsters.values()) if (o !== m && o.anim !== "dead") this.killMonster(o, true);
+    this.shots.clear();
+    this.marks.clear();
+    const killer = m.lastHitBy ? this.players.get(m.lastHitBy) : undefined;
+    if (killer?.alive) {
+      killer.uncollected += KILLING_BLOW_BONUS;
+      this.emit({ t: "loot", amount: KILLING_BLOW_BONUS, x: m.x, z: m.z, id: killer.id });
+    }
+    this.emit({ t: "shake", amount: 26 });
+    this.emit({ t: "banner", title: "The Warden falls", sub: "The first gate stands open" });
+    this.phase = "victory";
+    this.addChest(true);
+  }
+
+  private addChest(gold: boolean) {
+    const id = this.id("c");
+    this.chests.set(id, { id, x: this.arena.chest.x, z: this.arena.chest.z, gold, nexium: this.plan.chestNexium, opened: false });
+  }
+
+  /* ---------- Tick ---------- */
+
+  step(dt: number) {
+    this.time += dt;
+
+    // Players: mana comes back; buffs run out.
+    for (const p of this.players.values()) {
+      if (!p.alive) continue;
+      p.mana = Math.min(p.maxMana, p.mana + PLAYER_COMBAT.manaRegen * dt);
+      if (this.time >= p.wardUntil) p.wardLeft = 0;
+    }
+
+    // Phases.
+    if (this.phase === "intro") {
+      this.phaseT -= dt;
+      if (this.phaseT <= 0) {
+        this.phase = "fight";
+        if (this.plan.boss) this.spawnBoss();
+        else this.spawnWave(0);
+      }
+    } else if (this.phase === "fight" && !this.plan.boss) {
+      const living = [...this.monsters.values()].some((m) => m.anim !== "dead");
+      if (!living) {
+        if (this.wave + 1 < this.plan.waves.length) {
+          this.waveDelay += dt;
+          if (this.waveDelay > 1.1) {
+            this.waveDelay = 0;
+            this.wave++;
+            this.spawnWave(this.wave);
+          }
+        } else {
+          this.clearFloor();
+        }
+      }
+    }
+
+    for (const m of [...this.monsters.values()]) this.updateMonster(m, dt);
+    this.separateMonsters();
+    this.updateShots(dt);
+    this.updateTraps(dt);
+    for (const k of [...this.marks.values()]) {
+      k.left -= dt;
+      if (k.left <= -0.05) this.marks.delete(k.id);
+    }
+    this.openChests();
+  }
+
+  private clearFloor() {
+    this.phase = "cleared";
+    this.exitOpen = true;
+    for (const p of this.alivePlayers()) {
+      if (this.plan.clearNexium > 0) {
+        p.uncollected += this.plan.clearNexium;
+        this.emit({ t: "loot", amount: this.plan.clearNexium, x: p.x, z: p.z, id: p.id });
+      }
+      this.heal(p.id, p.maxHp * CLEAR_HEAL, 0);
+    }
+    this.addChest(false);
+    this.emit({ t: "banner", title: `Floor ${this.floor} cleared`, sub: "Open the chest, then go down, or return to bank your Nexium" });
+  }
+
+  private separateMonsters() {
+    const list = [...this.monsters.values()].filter((m) => m.anim !== "dead" && m.y < 0.5);
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const a = list[i]!;
+        const b = list[j]!;
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const d = Math.hypot(dx, dz);
+        const min = a.radius + b.radius;
+        if (d < min && d > 1e-4) {
+          const push = (min - d) / 2;
+          const wa = a.kind === "warden" ? 0 : 1;
+          const wb = b.kind === "warden" ? 0 : 1;
+          a.x -= (dx / d) * push * wa;
+          a.z -= (dz / d) * push * wa;
+          b.x += (dx / d) * push * wb;
+          b.z += (dz / d) * push * wb;
+        }
+      }
+    }
+  }
+
+  private updateShots(dt: number) {
+    for (const s of [...this.shots.values()]) {
+      const step = Math.hypot(s.vx, s.vz) * dt;
+      s.x += s.vx * dt;
+      s.z += s.vz * dt;
+      s.rangeLeft -= step;
+      if (s.rangeLeft <= 0 || blocksShot(this.arena, s.x, s.z, s.radius)) {
+        this.shots.delete(s.id);
+        continue;
+      }
+      if (s.from === "player") {
+        const owner = this.players.get(s.ownerId);
+        for (const m of this.monsters.values()) {
+          if (m.anim === "dead" || m.spawnLeft > 0 || s.hit.has(m.id) || m.y > 1.5) continue;
+          if (Math.hypot(m.x - s.x, m.z - s.z) < m.radius + s.radius) {
+            s.hit.add(m.id);
+            if (owner) this.hurtMonster(m, s.damage, s.crit, owner, s.knockback);
+            if (!s.pierce) {
+              this.shots.delete(s.id);
+              break;
+            }
+          }
+        }
+      } else {
+        for (const p of this.alivePlayers()) {
+          if (p.y > 0.9) continue; // a well-timed jump clears a low orb
+          if (Math.hypot(p.x - s.x, p.z - s.z) < PLAYER_COMBAT.radius + s.radius) {
+            this.hurtPlayer(p, s.damage, `${s.ownerKind}:${s.kind}`);
+            this.shots.delete(s.id);
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  private updateTraps(dt: number) {
+    for (const t of [...this.traps.values()]) {
+      t.left -= dt;
+      if (t.left <= 0) {
+        this.traps.delete(t.id);
+        continue;
+      }
+      for (const m of this.monsters.values()) {
+        if (m.anim === "dead" || m.spawnLeft > 0 || m.y > 0.5) continue;
+        if (Math.hypot(m.x - t.x, m.z - t.z) < t.r + m.radius) {
+          const owner = this.players.get(t.ownerId);
+          m.rootedUntil = this.time + (m.kind === "warden" ? t.root * 0.4 : t.root);
+          if (owner) this.hurtMonster(m, t.damage * damageMultiplier(owner.classId, owner.stats), false, owner, 0);
+          this.traps.delete(t.id);
+          break;
+        }
+      }
+    }
+  }
+
+  private openChests() {
+    for (const c of this.chests.values()) {
+      if (c.opened) continue;
+      const opener = this.alivePlayers().find((p) => Math.hypot(p.x - c.x, p.z - c.z) < 1.7);
+      if (!opener) continue;
+      c.opened = true;
+      for (const p of this.alivePlayers()) {
+        p.uncollected += c.nexium;
+        this.emit({ t: "loot", amount: c.nexium, x: c.x, z: c.z, id: p.id });
+      }
+    }
+  }
+
+  emit(e: CombatEvent) {
+    this.events.push(e);
+  }
+
+  drainEvents(): CombatEvent[] {
+    const out = this.events;
+    this.events = [];
+    return out;
+  }
+}

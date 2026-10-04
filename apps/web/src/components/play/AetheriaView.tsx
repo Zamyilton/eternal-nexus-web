@@ -11,13 +11,13 @@ import { Aetheria2D } from "./Aetheria2D";
 import { useAuth } from "./AuthProvider";
 import { ChatPanel, loadMuted, saveMuted } from "./ChatPanel";
 import { createControls, isTouchPrimary } from "./controls";
-import { BagPanel, Hud, NpcPanel, PlacesPanel } from "./HubUi";
+import { BagPanel, Hud, NpcPanel, PlacesPanel, PortalPanel } from "./HubUi";
 import { No3DNotice } from "./No3DNotice";
 import { FirebaseMissing, PlayLoading } from "./PlayStatus";
 import { TouchControls } from "./TouchControls";
 import { useHub } from "./useHub";
 
-type OpenPanel = { kind: "npc"; id: NpcId } | { kind: "bag" } | { kind: "places" } | null;
+type OpenPanel = { kind: "npc"; id: NpcId } | { kind: "bag" } | { kind: "places" } | { kind: "portal" } | null;
 
 const AetheriaWorld = dynamic(() => import("./AetheriaWorld"), {
   ssr: false,
@@ -30,6 +30,8 @@ export function AetheriaView() {
   const [progress, setProgress] = useState<ProgressDoc>(defaultProgress);
   const [bannerOpen, setBannerOpen] = useState(true);
   const [nearNpc, setNearNpc] = useState<NpcId | null>(null);
+  const [nearPortal, setNearPortal] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [panel, setPanel] = useState<OpenPanel>(null);
   const user = state.status === "signedIn" && state.legend && state.legend !== "loading" ? state.user : null;
   const uid = user?.uid ?? null;
@@ -106,19 +108,40 @@ export function AetheriaView() {
     setPanel((p) => (p?.kind === "npc" && p.id !== nearNpc ? null : p));
   }, [nearNpc]);
 
+  // Back from Terra: say what happened, then tidy the address bar.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (!q.has("arrive") && !q.has("from")) return;
+    setBannerOpen(false);
+    const banked = Number(q.get("banked"));
+    const lost = Number(q.get("lost"));
+    if (q.get("from") === "terra")
+      setNotice(
+        lost > 0 ? `You wake in the capital. ${lost.toLocaleString()} unbanked Nexium was lost to Terra.` : "You wake in the capital.",
+      );
+    else if (banked > 0) setNotice(`Back from Terra · ${banked.toLocaleString()} Nexium banked.`);
+    else setNotice("Back from Terra.");
+    window.history.replaceState(null, "", "/play/aetheria");
+    const id = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(id);
+  }, []);
+
   const talk = useCallback(() => {
     if (nearNpc) {
       setPanel({ kind: "npc", id: nearNpc });
       setBannerOpen(false);
+    } else if (nearPortal) {
+      setPanel({ kind: "portal" });
+      setBannerOpen(false);
     }
-  }, [nearNpc]);
+  }, [nearNpc, nearPortal]);
 
   // E talks to the Denizen you're standing next to; Enter or / opens chat; Escape closes things.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t?.tagName === "INPUT" || t?.tagName === "TEXTAREA" || controls.typing) return;
-      if (e.code === "KeyE" && nearNpc && !panel) talk();
+      if (e.code === "KeyE" && (nearNpc || nearPortal) && !panel) talk();
       if ((e.key === "Enter" || e.key === "/") && !e.repeat && t?.tagName !== "BUTTON" && t?.tagName !== "A") {
         e.preventDefault(); // don't type the "/" into the box
         openChat(true);
@@ -130,7 +153,7 @@ export function AetheriaView() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [nearNpc, panel, talk, openChat, controls]);
+  }, [nearNpc, nearPortal, panel, talk, openChat, controls]);
 
   if (state.status === "unconfigured") return <FirebaseMissing />;
   if (state.status !== "signedIn" || !state.legend || state.legend === "loading") return <PlayLoading label="Arriving on Aetheria…" />;
@@ -157,8 +180,9 @@ export function AetheriaView() {
           controls={controls}
           muted={muted}
           onNearNpc={setNearNpc}
+          onNearPortal={setNearPortal}
         />
-        {!touch && !bannerOpen && !panel && !nearNpc && !chatOpen && (
+        {!touch && !bannerOpen && !panel && !nearNpc && !nearPortal && !chatOpen && (
           <div className="walk-hint">
             <kbd>WASD</kbd> move · <kbd>Shift</kbd> sprint · <kbd>Space</kbd> jump · right-drag to look · scroll to zoom · click to walk
           </div>
@@ -166,7 +190,7 @@ export function AetheriaView() {
         {touch && !bannerOpen && !panel && (
           <TouchControls
             controls={controls}
-            talkLabel={nearNpc ? NPCS[nearNpc].name.split(" ").pop()! : null}
+            talkLabel={nearNpc ? `Talk to ${NPCS[nearNpc].name.split(" ").pop()!}` : nearPortal ? "Use the Portal Gate" : null}
             onTalk={talk}
             onChat={() => openChat(!chatOpen)}
             chatUnread={Boolean(chatUnread)}
@@ -180,6 +204,16 @@ export function AetheriaView() {
         <button type="button" className="btn btn-gold talk-prompt" onClick={talk}>
           Talk to {NPCS[nearNpc].name} <kbd>E</kbd>
         </button>
+      )}
+      {!touch && !nearNpc && nearPortal && !panel && (
+        <button type="button" className="btn btn-gold talk-prompt" onClick={talk}>
+          Use the Portal Gate <kbd>E</kbd>
+        </button>
+      )}
+      {notice && (
+        <div className="terra-toast" role="status">
+          {notice}
+        </div>
       )}
 
       <div className="hub-dock" hidden={bannerOpen || (touch && menuOpen)}>
@@ -195,8 +229,17 @@ export function AetheriaView() {
         <NpcPanel npcId={panel.id} classId={legend.classId} progress={progress} hub={hub} online={online} onClose={() => setPanel(null)} />
       )}
       {panel?.kind === "bag" && <BagPanel progress={progress} hub={hub} online={online} onClose={() => setPanel(null)} />}
+      {panel?.kind === "portal" && (
+        <PortalPanel
+          progress={progress}
+          online={online}
+          onClose={() => setPanel(null)}
+          onEnter={(start) => router.push(`/play/terra?start=${start}`)}
+        />
+      )}
       {panel?.kind === "places" && (
         <PlacesPanel
+          onPortal={() => setPanel({ kind: "portal" })}
           hub={hub}
           online={online}
           onClose={() => setPanel(null)}

@@ -16,14 +16,18 @@ export function TouchControls({
   talkLabel,
   onTalk,
   onChat,
-  chatUnread,
+  chatUnread = false,
+  combat = false,
 }: {
   controls: Controls;
-  /** Shown when standing next to a Denizen. */
+  /** Shown when standing next to a Denizen or the Portal Gate, e.g. "Talk to Kaelan". */
   talkLabel: string | null;
   onTalk: () => void;
-  onChat: () => void;
-  chatUnread: boolean;
+  /** Opens the chat (no chat button without it). */
+  onChat?: () => void;
+  chatUnread?: boolean;
+  /** In a fight: Jump and Sprint move aside for the combat buttons. */
+  combat?: boolean;
 }) {
   const zone = useRef<HTMLDivElement>(null);
   const [stick, setStick] = useState<{ x: number; y: number; dx: number; dy: number } | null>(null);
@@ -77,7 +81,7 @@ export function TouchControls({
   }, [controls]);
 
   return (
-    <div className="touch-controls">
+    <div className={`touch-controls${combat ? " is-combat" : ""}`}>
       <div ref={zone} className="touch-stick-zone" aria-label="Movement joystick" role="application">
         {stick ? (
           <div className="touch-stick" style={{ left: stick.x, top: stick.y }}>
@@ -93,13 +97,15 @@ export function TouchControls({
       <div className="touch-buttons">
         {talkLabel && (
           <button type="button" className="btn btn-gold touch-talk" onClick={onTalk}>
-            Talk to {talkLabel}
+            {talkLabel}
           </button>
         )}
-        <button type="button" className="touch-btn touch-chat" onClick={onChat} aria-label="Chat">
-          Chat
-          {chatUnread && <span className="touch-dot" aria-hidden="true" />}
-        </button>
+        {onChat && (
+          <button type="button" className="touch-btn touch-chat" onClick={onChat} aria-label="Chat">
+            Chat
+            {chatUnread && <span className="touch-dot" aria-hidden="true" />}
+          </button>
+        )}
         <button
           type="button"
           className={`touch-btn touch-sprint${sprint ? " is-on" : ""}`}

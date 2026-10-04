@@ -4,3 +4,6 @@ export * from "./ranks";
 export * from "./races";
 export * from "./appearance";
 export * from "./legend";
+export * from "./economy";
+export * from "./town/townLayout";
+export * from "./protocol";

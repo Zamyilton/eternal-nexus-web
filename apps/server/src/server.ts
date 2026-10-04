@@ -1,0 +1,53 @@
+// Builds the game server. index.ts starts it; tests start it with in-memory services.
+
+import { defineRoom, defineServer, matchMaker } from "@colyseus/core";
+import { WebSocketTransport } from "@colyseus/ws-transport";
+import { isFirebaseConfigured } from "./firebaseAdmin";
+import { AetheriaRoom } from "./rooms/AetheriaRoom";
+
+/**
+ * ALLOWED_ORIGINS: comma-separated web origins that may connect, e.g.
+ * "https://eternalnexus.com,https://eternal-nexus-web-*.vercel.app".
+ * A * matches any run of characters (for Vercel preview URLs). Empty = any
+ * origin (players still need a valid Firebase sign-in either way).
+ */
+export function parseOrigins(list: string): RegExp[] {
+  return list
+    .split(",")
+    .map((o) => o.trim().replace(/\/$/, ""))
+    .filter(Boolean)
+    .map((o) => new RegExp(`^${o.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*")}$`, "i"));
+}
+
+export const originPatterns = parseOrigins(process.env.ALLOWED_ORIGINS ?? "");
+
+export function originAllowed(origin: string | null | undefined, patterns = originPatterns): boolean {
+  if (patterns.length === 0) return true;
+  return Boolean(origin && patterns.some((p) => p.test(origin)));
+}
+
+export function makeServer() {
+  // Matchmaking requests (the HTTP step before the WebSocket) only get CORS
+  // approval for allowed origins, and WebSockets from other origins are refused.
+  matchMaker.controller.getCorsHeaders = (headers: Headers) => {
+    const origin = headers.get("origin");
+    return { "Access-Control-Allow-Origin": origin && originAllowed(origin) ? origin : "null", Vary: "Origin" };
+  };
+
+  return defineServer({
+    transport: new WebSocketTransport({
+      verifyClient: (info, next) => next(originAllowed(info.origin)),
+    }),
+    rooms: {
+      aetheria: defineRoom(AetheriaRoom),
+    },
+    express: (app) => {
+      app.get("/", (_req, res) => {
+        res.type("text/plain").send("Eternal Nexus: Echoes game server. Health check: /health");
+      });
+      app.get("/health", (_req, res) => {
+        res.json({ ok: true, firebase: isFirebaseConfigured() });
+      });
+    },
+  });
+}

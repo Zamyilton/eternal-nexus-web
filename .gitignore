@@ -13,3 +13,6 @@ next-env.d.ts
 
 .DS_Store
 npm-debug.log*
+!tools/rules-test/firebase.json
+firestore-debug.log
+firebase-debug.log

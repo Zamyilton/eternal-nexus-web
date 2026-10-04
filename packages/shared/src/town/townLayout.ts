@@ -1,0 +1,500 @@
+// Aetheria's capital laid out on the KayKit Medieval Hexagon grid.
+// Pure data (no three.js): the 3D town, collisions and labels all read this.
+//
+// Grid: pointy-top hexes in axial coordinates (q, r). North is -Z.
+// Edge/neighbour directions, counter-clockwise from east:
+//   0 E (1,0)   1 NE (1,-1)   2 NW (0,-1)   3 W (-1,0)   4 SW (-1,1)   5 SE (0,1)
+//
+// Canon placements (docs/canon.md → Notable Places on Aetheria):
+//   Central District  → Swordmaster's Guild (Zodiac Paragon Kaelan)
+//   Southern District → Archer's Lodge (Elemental Sovereign Seraphina)
+//   Eastern District  → Mage Tower (Astral Transmuter Thalorin)
+//   Northern District → Grand Library of Knowledge
+// Canon gives no location for the Church (High Priestess Lyanna), the Combat
+// Training Ground (Commander Rorik), the Transformation Sage or the market;
+// their spots here are layout choices (docs/decisions.md). The Red Room is
+// "not openly advertised", so it has no marker.
+
+import type { NpcId } from "../economy";
+import roadTiles from "./roadTiles.json";
+
+/** Pack units → metres. The pack is miniature; ×4.5 makes doors fit the Legends. */
+export const TOWN_SCALE = 4.5;
+/** Hex width across flat sides, in metres. */
+export const HEX_W = 2 * TOWN_SCALE;
+const ROW = HEX_W * (Math.sqrt(3) / 2);
+
+/** Hex rings: 0–5 is the walkable town, 6 is hills and woods, 7 is the mountain border. */
+export const TOWN_RADIUS = 7;
+export const WALK_RADIUS = 5;
+
+export type Axial = readonly [q: number, r: number];
+export const DIRS: readonly Axial[] = [
+  [1, 0],
+  [1, -1],
+  [0, -1],
+  [-1, 0],
+  [-1, 1],
+  [0, 1],
+];
+
+export const hexKey = ([q, r]: Axial) => `${q},${r}`;
+export const hexDistance = ([q, r]: Axial) => Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r));
+export const neighbour = ([q, r]: Axial, dir: number): Axial => [q + DIRS[dir]![0], r + DIRS[dir]![1]];
+
+export function hexToWorld([q, r]: Axial): [x: number, z: number] {
+  return [HEX_W * (q + r / 2), ROW * r];
+}
+
+export function worldToHex(x: number, z: number): Axial {
+  const r = z / ROW;
+  const q = x / HEX_W - r / 2;
+  // Cube rounding.
+  const s = -q - r;
+  let rq = Math.round(q);
+  let rr = Math.round(r);
+  const rs = Math.round(s);
+  const dq = Math.abs(rq - q);
+  const dr = Math.abs(rr - r);
+  const ds = Math.abs(rs - s);
+  if (dq > dr && dq > ds) rq = -rr - rs;
+  else if (dr > ds) rr = -rq - rs;
+  return [rq, rr];
+}
+
+function directionTo(from: Axial, to: Axial): number {
+  const dir = DIRS.findIndex(([dq, dr]) => from[0] + dq === to[0] && from[1] + dr === to[1]);
+  if (dir < 0) throw new Error(`${hexKey(from)} and ${hexKey(to)} are not neighbours`);
+  return dir;
+}
+
+/** Y rotation that turns a pack model (front = +Z) to face hex edge `dir`. */
+function faceEdge(dir: number): number {
+  const a = (dir * Math.PI) / 3;
+  return Math.atan2(Math.cos(a), -Math.sin(a));
+}
+
+function ring(radius: number): Axial[] {
+  if (radius === 0) return [[0, 0]];
+  const out: Axial[] = [];
+  let h: Axial = [DIRS[4]![0] * radius, DIRS[4]![1] * radius];
+  for (let side = 0; side < 6; side++) {
+    for (let step = 0; step < radius; step++) {
+      out.push(h);
+      h = neighbour(h, side);
+    }
+  }
+  return out;
+}
+
+/* ---------- Output types ---------- */
+
+export interface Placement {
+  /** Root node name in town.glb. */
+  model: string;
+  x: number;
+  z: number;
+  rotY: number;
+  y?: number;
+  /** Extra uniform scale on top of TOWN_SCALE. */
+  scale?: number;
+}
+
+export interface Landmark {
+  id: string;
+  name: string;
+  subtitle?: string;
+  x: number;
+  z: number;
+  /** Label height above the ground, metres. */
+  labelY: number;
+}
+
+export interface Blocker {
+  x: number;
+  z: number;
+  r: number;
+}
+
+/** Where a Denizen (economy.ts NPCS) stands, facing rotY. */
+export interface NpcStand {
+  id: NpcId;
+  x: number;
+  z: number;
+  rotY: number;
+}
+
+export interface TownLayout {
+  tiles: Placement[];
+  objects: Placement[];
+  landmarks: Landmark[];
+  blockers: Blocker[];
+  npcs: NpcStand[];
+  spawn: { x: number; z: number; rotY: number };
+}
+
+/* ---------- Roads ---------- */
+
+const ROAD_EDGES = Object.fromEntries(Object.entries(roadTiles).filter(([k]) => k.startsWith("hex_road_"))) as Record<string, number[]>;
+
+/** Picks the road tile + rotation (in 60° steps) whose edges match `mask` exactly. */
+export function roadTileFor(mask: ReadonlySet<number>): { model: string; steps: number } | null {
+  for (const [model, edges] of Object.entries(ROAD_EDGES)) {
+    if (edges.length !== mask.size) continue;
+    for (let k = 0; k < 6; k++) {
+      if (edges.every((e) => mask.has((e + k) % 6))) return { model, steps: k };
+    }
+  }
+  return null;
+}
+
+/* ---------- The capital ---------- */
+
+/** Seeded random so the town is the same for everyone. */
+function rng(seed: number) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+interface Site {
+  hex: Axial;
+  model: string;
+  /** Neighbour hex the front door faces (usually a road). */
+  faces: Axial;
+  /** Collision radius in pack units (scaled by TOWN_SCALE). */
+  footprint: number;
+  landmark?: Omit<Landmark, "x" | "z" | "labelY"> & { height: number };
+  /** Extra models around the building: [model, offset along front (pack units), offset sideways, turn]. */
+  dressing?: Array<[model: string, forward: number, side: number, turn?: number]>;
+  /** A Denizen standing in front of the door, `forward` pack units out. */
+  npc?: { id: NpcId; forward: number };
+}
+
+export function buildTown(): TownLayout {
+  const S = TOWN_SCALE;
+  const tiles: Placement[] = [];
+  const objects: Placement[] = [];
+  const landmarks: Landmark[] = [];
+  const blockers: Blocker[] = [];
+  const npcs: NpcStand[] = [];
+  const used = new Set<string>();
+  /** NPCs are solid, like a small post. */
+  const NPC_RADIUS = 0.4;
+
+  /* Roads: avenues from the plaza to each district, plus a ring road. */
+  const connections = new Map<string, Set<number>>();
+  const link = (a: Axial, b: Axial) => {
+    const d = directionTo(a, b);
+    if (!connections.has(hexKey(a))) connections.set(hexKey(a), new Set());
+    if (!connections.has(hexKey(b))) connections.set(hexKey(b), new Set());
+    connections.get(hexKey(a))!.add(d);
+    connections.get(hexKey(b))!.add((d + 3) % 6);
+  };
+  const path = (hexes: Axial[]) => hexes.slice(1).forEach((h, i) => link(hexes[i]!, h));
+
+  const PLAZA: Axial = [0, 0];
+  const NORTH: Axial = [2, -4]; // Grand Library
+  const EAST: Axial = [4, 0]; // Mage Tower
+  const SOUTH: Axial = [-2, 4]; // Archer's Lodge
+  const WEST: Axial = [-4, 0]; // Market
+  // Avenues run from the plaza and stop one hex short of each landmark, which sits at the road's end.
+  // North and south zigzag (NW/NE, SE/SW) because pointy-top hexes have no due-north edge.
+  path([PLAZA, [0, -1], [1, -2], [1, -3]]); // → Grand Library
+  path([PLAZA, [1, 0], [2, 0], [3, 0]]); // → Mage Tower
+  path([PLAZA, [0, 1], [-1, 2], [-1, 3]]); // → Archer's Lodge
+  path([PLAZA, [-1, 0], [-2, 0], [-3, 0]]); // → Market
+  const ringRoad = ring(2);
+  path([...ringRoad, ringRoad[0]!]);
+
+  const roadHexes = new Set(connections.keys());
+  const isFree = (h: Axial) => !roadHexes.has(hexKey(h)) && !used.has(hexKey(h)) && hexDistance(h) <= WALK_RADIUS;
+
+  /* Landmarks and buildings. Each faces the road beside it. */
+  const sites: Site[] = [
+    {
+      hex: NORTH,
+      model: "building_castle_yellow",
+      faces: [1, -3],
+      footprint: 1.0,
+      landmark: { id: "library", name: "Grand Library of Knowledge", subtitle: "Northern District", height: 4.3 },
+      dressing: [
+        ["flag_yellow", 1.05, 0.55],
+        ["flag_yellow", 1.05, -0.55],
+      ],
+    },
+    {
+      hex: EAST,
+      model: "building_tower_A_blue",
+      faces: [3, 0],
+      footprint: 0.55,
+      landmark: { id: "mage-tower", name: "The Mage Tower", subtitle: "Astral Transmuter Thalorin · Eastern District", height: 2.5 },
+      npc: { id: "thalorin", forward: 0.95 },
+      dressing: [
+        ["flag_blue", 0.7, 0.45],
+        ["crate_B_small", 0.55, -0.45, 0.4],
+      ],
+    },
+    {
+      hex: SOUTH,
+      model: "building_archeryrange_green",
+      faces: [-1, 3],
+      footprint: 0.85,
+      landmark: {
+        id: "archers-lodge",
+        name: "The Archer's Lodge",
+        subtitle: "Elemental Sovereign Seraphina · Southern District",
+        height: 2.1,
+      },
+      dressing: [
+        ["target", 0.95, 0.55, Math.PI],
+        ["target", 0.95, -0.55, Math.PI],
+        ["bucket_arrows", 0.85, 0],
+        ["flag_green", 0.75, 0.8],
+      ],
+    },
+    {
+      hex: WEST,
+      model: "building_market_red",
+      faces: [-3, 0],
+      footprint: 0.9,
+      landmark: { id: "market", name: "Market", subtitle: "Trade, potions & gear", height: 1.5 },
+      npc: { id: "market-trader", forward: 1.2 },
+      dressing: [
+        ["sack", 0.85, 0.5],
+        ["barrel", 0.85, -0.55],
+        ["crate_A_big", 0.95, -0.25, 0.3],
+        ["flag_red", 0.8, 0.85],
+      ],
+    },
+    {
+      hex: [1, -1],
+      model: "building_barracks_blue",
+      faces: [0, 0],
+      footprint: 0.75,
+      landmark: {
+        id: "swordmasters-guild",
+        name: "The Swordmaster's Guild",
+        subtitle: "Zodiac Paragon Kaelan · Central District",
+        height: 2.1,
+      },
+      npc: { id: "kaelan", forward: 1.05 },
+      dressing: [
+        ["weaponrack", 0.85, 0.45],
+        ["flag_blue", 0.75, -0.6],
+      ],
+    },
+    {
+      hex: [-1, 1],
+      model: "building_tavern_blue",
+      faces: [0, 0],
+      footprint: 0.65,
+      landmark: { id: "inn", name: "The Inn", subtitle: "Rest here to set your checkpoint", height: 1.8 },
+      dressing: [
+        ["barrel", 0.75, 0.5],
+        ["barrel", 0.8, 0.62],
+      ],
+    },
+    {
+      hex: [-1, -2],
+      model: "building_church_yellow",
+      faces: [-1, -1],
+      footprint: 0.6,
+      landmark: { id: "church", name: "The Church", subtitle: "High Priestess Lyanna", height: 2.1 },
+    },
+    {
+      hex: [4, -1],
+      model: "building_tower_B_red",
+      faces: [3, 0],
+      footprint: 0.6,
+      landmark: {
+        id: "transformation-sage",
+        name: "The Transformation Sage",
+        subtitle: "Race-switching, late in a Legend's path",
+        height: 2.8,
+      },
+    },
+    {
+      hex: [3, -2],
+      model: "building_blacksmith_red",
+      faces: [2, -1],
+      footprint: 0.65,
+      dressing: [
+        ["resource_lumber", 0.7, 0.55],
+        ["barrel", 0.7, -0.5],
+      ],
+    },
+    {
+      hex: [-3, 2],
+      model: "building_stage_A",
+      faces: [-2, 2],
+      footprint: 0.5,
+      dressing: [
+        ["flag_yellow", 0.4, 0.55],
+        ["flag_blue", 0.4, -0.55],
+      ],
+    },
+    { hex: [-5, 4], model: "building_windmill_yellow", faces: [-4, 4], footprint: 0.6 },
+    { hex: [0, -3], model: "building_home_A_blue", faces: [0, -2], footprint: 0.45, dressing: [["bucket_water", 0.5, 0.4]] },
+    { hex: [-2, -1], model: "building_home_B_blue", faces: [-2, 0], footprint: 0.5 },
+    { hex: [1, 2], model: "building_home_A_blue", faces: [1, 1], footprint: 0.45 },
+    { hex: [-3, 3], model: "building_home_B_blue", faces: [-2, 2], footprint: 0.5 },
+    { hex: [2, -3], model: "building_home_A_blue", faces: [1, -2], footprint: 0.45 },
+  ];
+
+  for (const site of sites) {
+    if (roadHexes.has(hexKey(site.hex))) throw new Error(`Building ${site.model} placed on a road at ${hexKey(site.hex)}`);
+    if (used.has(hexKey(site.hex))) throw new Error(`Two buildings on ${hexKey(site.hex)}`);
+    used.add(hexKey(site.hex));
+    const [x, z] = hexToWorld(site.hex);
+    const dir = directionTo(site.hex, site.faces);
+    const rotY = faceEdge(dir);
+    objects.push({ model: site.model, x, z, rotY });
+    blockers.push({ x, z, r: site.footprint * S });
+    // Front (+Z) and right (+X) of the building after rotation.
+    const fx = Math.sin(rotY);
+    const fz = Math.cos(rotY);
+    for (const [model, forward, side, turn = 0] of site.dressing ?? []) {
+      objects.push({ model, x: x + (fx * forward + fz * side) * S, z: z + (fz * forward - fx * side) * S, rotY: rotY + turn });
+    }
+    if (site.npc) {
+      const d = site.npc.forward * S;
+      npcs.push({ id: site.npc.id, x: x + fx * d, z: z + fz * d, rotY });
+      blockers.push({ x: x + fx * d, z: z + fz * d, r: NPC_RADIUS });
+    }
+    if (site.landmark) {
+      landmarks.push({
+        id: site.landmark.id,
+        name: site.landmark.name,
+        subtitle: site.landmark.subtitle,
+        x,
+        z,
+        labelY: site.landmark.height * S + 1.6,
+      });
+    }
+  }
+
+  /* Combat Training Ground (Commander Rorik): an open yard, walkable. */
+  {
+    const yard: Axial = [2, 1];
+    used.add(hexKey(yard));
+    const [x, z] = hexToWorld(yard);
+    const toRoad = directionTo(yard, [1, 1]);
+    // Fence the five edges away from the road; a gate faces the road.
+    for (let e = 0; e < 6; e++) {
+      const model = e === toRoad ? "fence_wood_straight_gate" : "fence_wood_straight";
+      // The fence model sits on the west edge (edge 3); rotate it onto edge e.
+      objects.push({ model, x, z, rotY: ((e - 3) * Math.PI) / 3 });
+    }
+    const rotY = faceEdge(toRoad);
+    objects.push({ model: "target", x: x - 0.35 * S * Math.sin(rotY), z: z - 0.35 * S * Math.cos(rotY), rotY });
+    objects.push({ model: "weaponrack", x: x + 0.4 * S, z: z + 0.15 * S, rotY: rotY + Math.PI / 2 });
+    objects.push({ model: "tent", x: x - 0.25 * S, z: z + 0.3 * S, rotY: rotY + 0.5 });
+    blockers.push({ x: x - 0.25 * S, z: z + 0.3 * S, r: 0.3 * S });
+    // Commander Rorik stands in the middle of the yard, facing the gate.
+    const rx = x + 0.12 * S * Math.sin(rotY);
+    const rz = z + 0.12 * S * Math.cos(rotY);
+    npcs.push({ id: "rorik", x: rx, z: rz, rotY });
+    blockers.push({ x: rx, z: rz, r: NPC_RADIUS });
+    landmarks.push({ id: "combat-training", name: "Combat Training Ground", subtitle: "Commander Rorik", x, z, labelY: 1.2 * S + 1.6 });
+  }
+
+  /* The plaza: the well at the heart of the capital, where Legends arrive. */
+  {
+    const [x, z] = hexToWorld(PLAZA);
+    objects.push({ model: "building_well_blue", x, z: z - 0.15 * S, rotY: Math.PI });
+    blockers.push({ x, z: z - 0.15 * S, r: 0.36 * S });
+  }
+
+  /* Ground tiles: roads where connected, grass elsewhere. */
+  for (let radius = 0; radius <= TOWN_RADIUS; radius++) {
+    for (const h of ring(radius)) {
+      const [x, z] = hexToWorld(h);
+      const mask = connections.get(hexKey(h));
+      if (mask) {
+        const tile = roadTileFor(mask);
+        if (!tile) throw new Error(`No road tile for edges ${[...mask]} at ${hexKey(h)}`);
+        tiles.push({ model: tile.model, x, z, rotY: (tile.steps * Math.PI) / 3 });
+      } else {
+        tiles.push({ model: "hex_grass", x, z, rotY: 0 });
+      }
+    }
+  }
+
+  /* Nature: trees inside the town, woods and hills beyond, mountains at the rim. */
+  const rand = rng(7);
+  const pick = <T>(list: readonly T[]) => list[Math.floor(rand() * list.length)]!;
+  const turn = () => Math.floor(rand() * 6) * (Math.PI / 3);
+  for (let radius = 1; radius <= TOWN_RADIUS; radius++) {
+    for (const h of ring(radius)) {
+      const key = hexKey(h);
+      if (roadHexes.has(key) || used.has(key)) continue;
+      const [x, z] = hexToWorld(h);
+      if (radius === TOWN_RADIUS) {
+        objects.push({ model: pick(["mountain_A_grass_trees", "mountain_B_grass_trees", "mountain_C_grass_trees"]), x, z, rotY: turn() });
+      } else if (radius === TOWN_RADIUS - 1) {
+        objects.push({
+          model: pick(["hills_A_trees", "hills_B_trees", "hills_C_trees", "trees_A_large", "trees_B_large"]),
+          x,
+          z,
+          rotY: turn(),
+        });
+      } else if (radius >= 4) {
+        // Outer town: copses, with clearings left walkable.
+        if (rand() < 0.7) {
+          objects.push({ model: pick(["trees_A_medium", "trees_B_medium", "trees_A_large", "trees_B_large"]), x, z, rotY: turn() });
+          blockers.push({ x, z, r: 0.8 * S });
+        } else if (rand() < 0.5) {
+          objects.push({ model: pick(["rock_single_A", "rock_single_C", "rock_single_E"]), x: x + 0.2 * S, z, rotY: turn() });
+        }
+      } else {
+        // Inner town: a few trees between buildings.
+        objects.push({ model: pick(["tree_single_A", "tree_single_B"]), x: x + 0.25 * S, z: z - 0.2 * S, rotY: turn() });
+        blockers.push({ x: x + 0.25 * S, z: z - 0.2 * S, r: 0.22 * S });
+        objects.push({ model: pick(["trees_A_small", "trees_B_small"]), x: x - 0.3 * S, z: z + 0.25 * S, rotY: turn() });
+        blockers.push({ x: x - 0.3 * S, z: z + 0.25 * S, r: 0.35 * S });
+      }
+    }
+  }
+
+  const [sx, sz] = hexToWorld(PLAZA);
+  return { tiles, objects, landmarks, blockers, npcs, spawn: { x: sx, z: sz + 0.45 * S, rotY: Math.PI } };
+}
+
+let shared: TownLayout | null = null;
+/** The capital, built once and shared (the layout is the same for everyone). */
+export function aetheriaTown(): TownLayout {
+  return (shared ??= buildTown());
+}
+
+/** True if a Legend can stand at (x, z): inside the walkable rings and clear of buildings and woods. */
+export function isWalkable(layout: TownLayout, x: number, z: number, radius = 0.35): boolean {
+  if (hexDistance(worldToHex(x, z)) > WALK_RADIUS) return false;
+  for (const b of layout.blockers) {
+    const dx = x - b.x;
+    const dz = z - b.z;
+    if (dx * dx + dz * dz < (b.r + radius) * (b.r + radius)) return false;
+  }
+  return true;
+}
+
+/**
+ * Where a Legend lands when they travel to a Denizen: a clear spot in front of
+ * them (or a little to either side), facing them. Null if none (a layout bug).
+ */
+export function visitSpot(layout: TownLayout, id: NpcId): { x: number; z: number; rotY: number } | null {
+  const stand = layout.npcs.find((n) => n.id === id);
+  if (!stand) return null;
+  for (const dist of [2, 2.6, 1.6, 3.2]) {
+    for (const turn of [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8]) {
+      const a = stand.rotY + turn;
+      const x = stand.x + Math.sin(a) * dist;
+      const z = stand.z + Math.cos(a) * dist;
+      // A little wider than a Legend, so they can walk off again in any direction.
+      if (isWalkable(layout, x, z, 0.45)) return { x, z, rotY: Math.atan2(stand.x - x, stand.z - z) };
+    }
+  }
+  return null;
+}

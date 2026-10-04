@@ -1,0 +1,210 @@
+// End-to-end test of the Aetheria hub room: a real Colyseus server and real
+// WebSocket clients, with the in-memory store standing in for Firestore.
+//   npm test -w @eternal-nexus/server
+
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { Client, type Room } from "@colyseus/sdk";
+import {
+  DEFAULT_APPEARANCE,
+  defaultProgress,
+  HUB_MESSAGES,
+  STARTING_NEXIUM,
+  INTERACT_RADIUS,
+  aetheriaTown,
+  isWalkable,
+  visitSpot,
+  type HubResponse,
+  type WelcomeMessage,
+} from "@eternal-nexus/shared";
+import { memoryServices } from "./memoryStore";
+import { makeServer } from "./server";
+import { setServices } from "./services";
+
+const PORT = 25670;
+const mem = memoryServices();
+setServices(mem);
+const server = makeServer();
+
+mem.legends.set("ava", { name: "Ava", classId: "swordsman", appearance: DEFAULT_APPEARANCE });
+mem.legends.set("bram", { name: "Bram", classId: "mage", appearance: DEFAULT_APPEARANCE });
+// An existing Legend from before the starting grant: has Nexium but no grant yet.
+mem.progress.set("cyr", { ...defaultProgress(), nexium: 40 });
+mem.legends.set("cyr", { name: "Cyr", classId: "merchant", appearance: DEFAULT_APPEARANCE });
+
+before(async () => {
+  await server.listen(PORT);
+});
+after(async () => {
+  await server.gracefullyShutdown(false);
+});
+
+const endpoint = `http://localhost:${PORT}`;
+let reqN = 0;
+const rid = () => `req-${Date.now()}-${++reqN}`;
+
+async function join(uid: string) {
+  const client = new Client(endpoint);
+  client.auth.token = `test:${uid}`;
+  const room = await client.joinOrCreate("aetheria");
+  const welcome = (await room.request(HUB_MESSAGES.hello)) as WelcomeMessage;
+  return { room, welcome };
+}
+
+async function waitFor(check: () => boolean, ms = 3000) {
+  const start = Date.now();
+  while (!check()) {
+    if (Date.now() - start > ms) throw new Error("timed out");
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+const legendCount = (room: Room) => (room.state as { legends: Map<string, unknown> }).legends.size;
+const presenceOf = (room: Room, sessionId: string) =>
+  (room.state as { legends: Map<string, { x: number; z: number; name: string }> }).legends.get(sessionId);
+
+test("Legends see each other, get the starting Nexium once, and walk", async () => {
+  const a = await join("ava");
+  const b = await join("bram");
+  assert.equal(a.welcome.progress.nexium, STARTING_NEXIUM);
+  assert.equal(b.welcome.progress.nexium, STARTING_NEXIUM);
+  await waitFor(() => legendCount(a.room) === 2 && legendCount(b.room) === 2);
+  assert.equal(presenceOf(b.room, a.room.sessionId)?.name, "Ava");
+
+  // A short step is accepted and seen by the other player.
+  const start = { x: a.welcome.x, z: a.welcome.z };
+  a.room.send(HUB_MESSAGES.move, { x: start.x + 0.2, z: start.z, rotY: 1, moving: true });
+  await waitFor(() => Math.abs((presenceOf(b.room, a.room.sessionId)?.x ?? 0) - (start.x + 0.2)) < 0.01);
+
+  // Teleporting across town is refused and the client is snapped back.
+  const snap = new Promise<{ x: number; z: number }>((resolve) => a.room.onMessage(HUB_MESSAGES.snap, resolve));
+  a.room.send(HUB_MESSAGES.move, { x: start.x + 25, z: start.z, rotY: 1, moving: true });
+  const back = await snap;
+  assert.ok(Math.abs(back.x - (start.x + 0.2)) < 0.01);
+
+  // Walking into the well (a wall) is refused too.
+  a.room.send(HUB_MESSAGES.move, { x: 0, z: -0.675, rotY: 1, moving: true });
+  await new Promise((r) => setTimeout(r, 150));
+  assert.ok(Math.abs((presenceOf(b.room, a.room.sessionId)?.x ?? 0) - (start.x + 0.2)) < 0.01);
+
+  await a.room.leave();
+  await waitFor(() => legendCount(b.room) === 1);
+
+  // Rejoining doesn't pay the grant again.
+  const again = await join("ava");
+  assert.equal(again.welcome.progress.nexium, STARTING_NEXIUM);
+  await again.room.leave();
+  await b.room.leave();
+});
+
+test("Existing Legends get the grant once, on top of what they had", async () => {
+  const c = await join("cyr");
+  assert.equal(c.welcome.progress.nexium, 40 + STARTING_NEXIUM);
+  await c.room.leave();
+  const c2 = await join("cyr");
+  assert.equal(c2.welcome.progress.nexium, 40 + STARTING_NEXIUM);
+  await c2.room.leave();
+});
+
+test("Trainers check class, distance and Nexium; purchases are idempotent", async () => {
+  const b = await join("bram"); // mage
+  const learn = (skillId: string, requestId = rid()) => b.room.request(HUB_MESSAGES.learn, { skillId, requestId }) as Promise<HubResponse>;
+
+  // Too far from Thalorin.
+  let r = await learn("mana-bolt");
+  assert.equal(r.ok, false);
+
+  // Travel to Thalorin, then learn.
+  const t = (await b.room.request(HUB_MESSAGES.travel, { npcId: "thalorin" })) as { ok: boolean };
+  assert.equal(t.ok, true);
+  await new Promise((res) => setTimeout(res, 50));
+  const id = rid();
+  r = await learn("mana-bolt", id);
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(r.progress.nexium, STARTING_NEXIUM - 120);
+  assert.deepEqual(r.progress.skills, ["mana-bolt"]);
+
+  // Same request id again: no second charge.
+  r = await learn("mana-bolt", id);
+  assert.ok(r.ok);
+  assert.equal(r.progress.nexium, STARTING_NEXIUM - 120);
+
+  // A new request for a known skill is refused.
+  r = await learn("mana-bolt");
+  assert.equal(r.ok, false);
+
+  // Class lock: a mage can't learn a sword skill (even standing at Kaelan).
+  await new Promise((res) => setTimeout(res, 2100)); // travel cooldown
+  await b.room.request(HUB_MESSAGES.travel, { npcId: "kaelan" });
+  r = await learn("rising-slash");
+  assert.equal(r.ok, false);
+  assert.match(r.ok ? "" : r.error, /another class/);
+  await b.room.leave();
+});
+
+test("The market sells potions and gear; gear can be equipped; Nexium can't go negative", async () => {
+  const a = await join("ava");
+  const buy = (itemId: string, quantity = 1, requestId = rid()) =>
+    a.room.request(HUB_MESSAGES.buy, { itemId, quantity, requestId }) as Promise<HubResponse>;
+
+  let r = await buy("health-potion");
+  assert.equal(r.ok, false, "too far from the market");
+
+  await a.room.request(HUB_MESSAGES.travel, { npcId: "market-trader" });
+  r = await buy("health-potion", 2);
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(r.progress.inventory["health-potion"], 2);
+  assert.equal(r.progress.nexium, STARTING_NEXIUM - 50);
+
+  r = await buy("health-potion", 11);
+  assert.equal(r.ok, false, "more than 10 at once");
+
+  r = await buy("leather-cap");
+  assert.ok(r.ok);
+  r = await buy("leather-cap");
+  assert.equal(r.ok, false, "gear is one of each");
+
+  // Equip needs ownership.
+  r = (await a.room.request(HUB_MESSAGES.equip, { itemId: "travellers-boots" })) as HubResponse;
+  assert.equal(r.ok, false);
+  r = (await a.room.request(HUB_MESSAGES.equip, { itemId: "leather-cap" })) as HubResponse;
+  assert.ok(r.ok);
+  assert.equal(r.progress.equipped.head, "leather-cap");
+
+  // Spend down: the balance never goes below zero.
+  for (const item of ["padded-jerkin", "travellers-boots", "copper-charm"]) await buy(item);
+  let last: HubResponse = { ok: true, progress: mem.progress.get("ava")! };
+  for (let i = 0; i < 20; i++) {
+    last = await buy("mana-potion");
+    if (!last.ok) break;
+  }
+  assert.equal(last.ok, false);
+  assert.ok(mem.progress.get("ava")!.nexium >= 0);
+  assert.ok(mem.progress.get("ava")!.nexium < 25);
+  await a.room.leave();
+});
+
+test("Joining needs a valid token and an existing Legend", async () => {
+  const anon = new Client(endpoint);
+  await assert.rejects(anon.joinOrCreate("aetheria"));
+  const stranger = new Client(endpoint);
+  stranger.auth.token = "test:nobody";
+  await assert.rejects(stranger.joinOrCreate("aetheria"));
+  const forged = new Client(endpoint);
+  forged.auth.token = "forged";
+  await assert.rejects(forged.joinOrCreate("aetheria"));
+});
+
+test("Every NPC stands where a Legend can reach and talk to them", () => {
+  const town = aetheriaTown();
+  assert.equal(town.npcs.length, 4);
+  for (const n of town.npcs) {
+    const spot = visitSpot(town, n.id);
+    assert.ok(spot, `${n.id}: has a clear spot to travel to`);
+    assert.ok(isWalkable(town, spot.x, spot.z, 0.35), `${n.id}: a Legend fits there`);
+    assert.ok(Math.hypot(spot.x - n.x, spot.z - n.z) < INTERACT_RADIUS - 0.5, `${n.id}: close enough to talk`);
+    // And they can walk away again: at least one step in some direction is clear.
+    const free = [0, 1, 2, 3, 4, 5, 6, 7].some((i) => isWalkable(town, spot.x + Math.cos(i) * 0.3, spot.z + Math.sin(i) * 0.3, 0.35));
+    assert.ok(free, `${n.id}: not boxed in`);
+  }
+});

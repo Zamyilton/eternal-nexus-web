@@ -11,7 +11,7 @@ Adaptations of canon for the web edition. One line each: what changed and why.
 - Legend names are unique, 3–16 characters, starting with a letter (canon is silent; needed so Legends can be invited by name in Phase 4).
 - Merchant's class weapon is a hand-held brass gadget (canon gives Merchants no weapon; matches the Inventor/Smuggler gadget-and-trap combat adaptation above).
 - Race stat bars and planet mana readouts on the marketing site are illustrative, carried over from the legacy site and labelled as such (canon gives no numeric race stats or mana values).
-- The Aetheria scene in Phase 1 is a generic placeholder plaza (fountain, lanterns, unnamed buildings); the canon districts and institutions arrive with the Phase 2 hub.
+- The Phase 1 Aetheria placeholder plaza has been replaced by the hex-grid capital below.
 - All site and game text uses Grenze, including the labels the legacy site set in a monospace font (CLAUDE.md fonts rule).
 - The avatar uses the KayKit Adventurers 2.0 (free) pack instead of procedural primitives (owner's request); the recipe keeps its shape but moves to version 2, and version 1 recipes are migrated on read (`packages/shared/src/appearance.ts`).
 - Face is merged into hair style: each pack head bakes in its own face, so `fc` has one option and the five procedural expressions were dropped (v1 faces all map to it).
@@ -21,4 +21,23 @@ Adaptations of canon for the web edition. One line each: what changed and why.
 - Skin tone, hair colour and outfit colour recolour the pack's texture swatches at runtime (skin, hair and each costume's "dye" swatch); the two darkest skin tones were lightened slightly so the pack's dark eyes stay visible.
 - Body build scales the chest bone (Slim, Standard, Sturdy).
 - Merchant's gadget is the pack's hand crossbow with a smoke bomb in the off hand (the closest gadget-like items in the pack).
-- Aetheria lets the Legend walk the placeholder plaza (tap/click or WASD), locally only, so the pack's walk animation is used before the Phase 2 server-authoritative hub exists.
+- Aetheria lets the Legend walk the capital (tap/click or WASD); the game server checks every step against walking speed and the town's walls and moves the Legend back if it fails.
+- Aetheria's capital is built from the KayKit Medieval Hexagon pack on a hex grid (owner's request), scaled ×4.5 so its doors fit the Adventurers Legends; walkable radius is 5 hexes, with forest, hills and mountains as the town's edge (canon gives no map, only districts).
+- Districts follow canon's compass points around a central plaza: Swordmaster's Guild in the Central District, Archer's Lodge south, Mage Tower east, Grand Library north (canon locations).
+- Canon gives no location for the Church, Combat Training Ground, Transformation Sage, Market or Inn; their places in the layout are a design choice (`packages/shared/src/town/townLayout.ts`).
+- Stand-in models where the pack has no exact building: the Grand Library uses the castle, the Archer's Lodge the archery range, the Swordmaster's Guild the barracks, the Mage Tower and Transformation Sage the blue and red towers, the Combat Training Ground a fenced yard with tent, target and weapon rack (pack has no library, guild hall or sage).
+- The Red Room is not marked on the map (canon: "not openly advertised"; access needs a referral or reputation).
+- The Inn's label says resting sets a checkpoint (canon's checkpoint rule); the checkpoint itself arrives with server saves.
+- The town is drawn flat-shaded with stored normals dropped (the pack is faceted low-poly, so it looks the same and downloads ~25% smaller); the pack's walls, water, rivers, coast and lumber-mill/extra home variants aren't used, to keep `town.glb` near 550 KB.
+- The 2D Aetheria fallback is a pre-rendered "postcard" of the real 3D town (`tools/models/postcard.mjs`) rather than a hand-drawn illustration, so the two always match.
+- Starting Nexium ("Initial Spawn") is 500, paid once by the game server the first time a Legend enters Aetheria; Legends created before this get it the same way, once (canon gives no amount; placeholder in `packages/shared/src/economy.ts`).
+- Starter skills are placeholders, two per class: Rising Slash and Guard Stance (Swordsman), Mana Bolt and Arcane Ward (Mage), Snare Trap and Lucky Shot (Merchant), at 120 and 180 Nexium (canon names no base-class skills; its named abilities belong to subclasses, which unlock with rank).
+- Merchants train with Commander Rorik at the Combat Training Ground (canon gives Merchants no instructor; Rorik teaches battlefield tactics, which fits the Merchant's trap-and-gadget fighting).
+- Seraphina (Archer's Lodge), Lyanna (Church) and Tyrian (Red Room) don't teach yet: archery and healing aren't classes here, and the Red Room stays hidden (canon: "not openly advertised"). Their buildings are on the map; their NPCs come later.
+- The market's seller is a generic "Market Trader" (canon names no market NPC). Market gear (Leather Cap, Padded Jerkin, Traveller's Boots, Copper Charm) and all prices are placeholders; gear isn't class-locked (canon is silent).
+- Health and Mana Potions restore 50 HP / 50 Mana (canon gives no amounts). They can be bought now and used once combat arrives in Phase 3.
+- Max HP and Mana are 10 × the HP and Mana stats, plus gear (canon gives no formula). Aetheria's capital is a Safe Zone, so both stay full there.
+- Market prices drop 1% per Charisma point above 10, up to 20% (CLAUDE.md: Merchants get better prices through Charisma; Merchants grow Charisma fastest). Nobody has extra Charisma until stat allocation ships, so it has no effect yet.
+- Training at an NPC is instant once paid (canon says training takes time and drills; drills arrive with combat).
+- "Places" lets a Legend go straight to a Denizen (canon is silent; needed so the 2D view, which can't walk, can still train and shop).
+- An Aetheria room holds 60 Legends; more Legends open another copy of the capital (performance on phones). One body per Legend: a second tab replaces the first.

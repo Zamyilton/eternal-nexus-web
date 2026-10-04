@@ -1,0 +1,35 @@
+"use client";
+
+import type { User } from "firebase/auth";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { HubConnection, type HubStatus } from "@/lib/hub";
+
+const UNCONFIGURED: HubStatus = { kind: "unconfigured" };
+
+/** Joins the Aetheria hub room while mounted. Returns the connection, its status and how many others are online. */
+export function useHub(user: User | null) {
+  const [hub, setHub] = useState<HubConnection | null>(null);
+
+  useEffect(() => {
+    if (!user) return;
+    const h = new HubConnection(user);
+    setHub(h);
+    void h.connect();
+    return () => {
+      h.close();
+      setHub(null);
+    };
+  }, [user]);
+
+  const status = useSyncExternalStore(
+    (fn) => hub?.subscribe(fn) ?? (() => {}),
+    () => hub?.status ?? UNCONFIGURED,
+    () => UNCONFIGURED,
+  );
+  const othersOnline = useSyncExternalStore(
+    (fn) => hub?.subscribe(fn) ?? (() => {}),
+    () => hub?.others.size ?? 0,
+    () => 0,
+  );
+  return { hub, status, othersOnline };
+}

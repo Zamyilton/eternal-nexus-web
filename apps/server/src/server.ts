@@ -4,6 +4,7 @@ import { defineRoom, defineServer, matchMaker } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { isFirebaseConfigured } from "./firebaseAdmin";
 import { AetheriaRoom } from "./rooms/AetheriaRoom";
+import { TerraRoom } from "./rooms/TerraRoom";
 
 /**
  * ALLOWED_ORIGINS: comma-separated web origins that may connect, e.g.
@@ -40,6 +41,7 @@ export function makeServer() {
     }),
     rooms: {
       aetheria: defineRoom(AetheriaRoom),
+      terra: defineRoom(TerraRoom),
     },
     express: (app) => {
       app.get("/", (_req, res) => {

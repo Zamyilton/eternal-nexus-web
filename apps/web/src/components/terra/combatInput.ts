@@ -1,0 +1,128 @@
+"use client";
+
+// Combat input shared by the keyboard, mouse, touch buttons and the scene
+// (3D or 2D). Plain mutable fields read every frame, like controls.ts.
+// Nothing here decides a hit: the scene sends the attack to the server.
+
+import { BASIC_ATTACKS, SKILL_COMBAT, arenaFor, atExit, type ClassId } from "@eternal-nexus/shared";
+import type { MonsterState, TerraConnection, TerraStateView } from "@/lib/terra";
+
+export interface CombatInput {
+  /** Attack button / mouse held: keep attacking whenever ready. */
+  attackHeld: boolean;
+  /** A single attack asked for (tap or key), performance.now(). */
+  attackQueuedAt: number;
+  /** Where the player clicked or tapped to aim, recently. */
+  clickAim: { x: number; z: number; at: number } | null;
+  /** A skill asked for, to be aimed and sent by the scene. */
+  skillQueued: string | null;
+}
+
+export function createCombatInput(): CombatInput {
+  return { attackHeld: false, attackQueuedAt: -Infinity, clickAim: null, skillQueued: null };
+}
+
+/** How far each class's basic attack reaches, for auto-aim. */
+export function reachOf(classId: ClassId): number {
+  const shape = BASIC_ATTACKS[classId].shape;
+  return shape.kind === "melee" ? shape.range + 1 : shape.range;
+}
+
+/** Skill reach (for attack skills); utility skills aim where the Legend faces. */
+export function skillReach(skillId: string): number {
+  const e = SKILL_COMBAT[skillId]?.effect;
+  if (e?.kind !== "attack") return 0;
+  return e.attack.shape.kind === "melee" ? e.attack.shape.range + 1 : e.attack.shape.range;
+}
+
+export const isActive = (m: MonsterState) => m.anim !== "dead" && m.anim !== "spawn" && m.y < 1.5;
+
+/**
+ * Where to aim (radians, 0 = +z): a recent click wins; otherwise the nearest
+ * monster in reach, preferring ones in front; otherwise straight ahead.
+ */
+export function chooseAim(
+  state: TerraStateView | null,
+  me: { x: number; z: number; rotY: number },
+  reach: number,
+  input: CombatInput,
+): number {
+  const now = performance.now();
+  if (input.clickAim && now - input.clickAim.at < 350) {
+    return Math.atan2(input.clickAim.x - me.x, input.clickAim.z - me.z);
+  }
+  let best: number | null = null;
+  let bestScore = Infinity;
+  state?.monsters.forEach((m) => {
+    if (!isActive(m)) return;
+    const d = Math.hypot(m.x - me.x, m.z - me.z);
+    if (d > reach + 2.5) return;
+    const a = Math.atan2(m.x - me.x, m.z - me.z);
+    const turn = Math.abs(Math.atan2(Math.sin(a - me.rotY), Math.cos(a - me.rotY)));
+    const score = d + turn * 1.5; // closer and more in front is better
+    if (score < bestScore) {
+      bestScore = score;
+      best = a;
+    }
+  });
+  return best ?? me.rotY;
+}
+
+/**
+ * One frame of the Legend's combat input, shared by the 3D and 2D views:
+ * sends the basic attack (held or tapped) and any queued skill, aimed by
+ * chooseAim, and walks through the open door. The server decides the rest.
+ */
+export function runCombatFrame(opts: {
+  conn: TerraConnection;
+  classId: ClassId;
+  input: CombatInput;
+  pos: { x: number; z: number; rotY: number };
+  /** Turn the Legend to face the aim. */
+  face: (aim: number) => void;
+  /** Play an attack/cast on the Legend; `melee` says where to draw the swing. */
+  onAction: (kind: "attack" | "cast", aim: number, melee: { range: number; arc: number } | null) => void;
+  onSkillError: (message: string) => void;
+  lastDescendAt: { current: number };
+}) {
+  const { conn, classId, input, pos, face, onAction, onSkillError, lastDescendAt } = opts;
+  const st = conn.state;
+  const me = conn.me;
+  if (!me?.alive || !conn.online) return;
+  const now = performance.now();
+
+  const basic = BASIC_ATTACKS[classId];
+  if ((input.attackHeld || now - input.attackQueuedAt < 250) && conn.isReady(basic.id)) {
+    input.attackQueuedAt = -Infinity;
+    const aim = chooseAim(st, pos, reachOf(classId), input);
+    conn.readyAt.set(basic.id, now + basic.cooldown * 1000);
+    conn.attack(aim);
+    face(aim);
+    onAction("attack", aim, basic.shape.kind === "melee" ? basic.shape : null);
+  }
+
+  const skillId = input.skillQueued;
+  if (skillId) {
+    input.skillQueued = null;
+    const def = SKILL_COMBAT[skillId];
+    if (def && conn.isReady(skillId)) {
+      const aim = chooseAim(st, pos, skillReach(skillId) || reachOf(classId), input);
+      if (def.effect.kind === "attack") face(aim);
+      void conn.skill(skillId, aim).then((r) => {
+        if (!r.ok) {
+          onSkillError(r.error);
+          return;
+        }
+        conn.readyAt.set(skillId, performance.now() + def.cooldown * 1000);
+        const shape = def.effect.kind === "attack" ? def.effect.attack.shape : null;
+        onAction(def.effect.kind === "attack" ? "attack" : "cast", aim, shape?.kind === "melee" ? shape : null);
+      });
+    }
+  }
+
+  // Walking into the open doorway takes the stairs down.
+  if (st?.exitOpen && st.phase === "cleared" && atExit(arenaFor(st.floor), pos.x, pos.z) && now - lastDescendAt.current > 1200) {
+    lastDescendAt.current = now;
+    void conn.descend();
+  }
+}

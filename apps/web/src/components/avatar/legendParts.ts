@@ -17,10 +17,15 @@ export const BUNDLE_URL: Record<BundleId, string> = {
 /** Skeleton + animation clips; every Legend is built on this rig. */
 export const ANIMS_URL = "/models/legend-anims.glb";
 
-/** What the Legend is doing; "air" plays the pack's jump start, air loop and landing. */
-export type AnimationName = "idle" | "walk" | "run" | "air";
+/**
+ * What the Legend is doing; "air" plays the pack's jump start, air loop and
+ * landing; "dead" falls and stays down; "spawn" rises from the ground (monsters).
+ */
+export type AnimationName = "idle" | "walk" | "run" | "air" | "dead" | "spawn";
+/** Short actions played over the current state, then back to it (combat). */
+export type OneShotName = "attack" | "cast" | "hit";
 /** Every clip the avatar uses, by internal name. */
-export type ClipName = "idle" | "walk" | "run" | "jumpStart" | "jumpAir" | "jumpLand";
+export type ClipName = "idle" | "walk" | "run" | "jumpStart" | "jumpAir" | "jumpLand" | "attack" | "cast" | "hit" | "dead" | "spawn";
 export const CLIP_NAMES: Record<ClipName, string> = {
   idle: "Idle_A",
   walk: "Walking_A",
@@ -28,6 +33,12 @@ export const CLIP_NAMES: Record<ClipName, string> = {
   jumpStart: "Jump_Start",
   jumpAir: "Jump_Idle",
   jumpLand: "Jump_Land",
+  // The free pack has no weapon swings: Throw reads as a strike or a shot, Use_Item as casting.
+  attack: "Throw",
+  cast: "Use_Item",
+  hit: "Hit_A",
+  dead: "Death_A",
+  spawn: "Spawn_Ground",
 };
 
 /**

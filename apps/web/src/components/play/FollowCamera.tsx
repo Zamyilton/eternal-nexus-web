@@ -3,7 +3,6 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef, type RefObject } from "react";
 import * as THREE from "three";
-import { clearDistance, type TownLayout } from "@eternal-nexus/shared";
 import { CAMERA_LIMITS, type Controls } from "./controls";
 
 // A Roblox-style third-person camera that follows the Legend:
@@ -20,7 +19,23 @@ const offset = new THREE.Vector3();
 const target = new THREE.Vector3();
 const dir = new THREE.Vector3();
 
-export function FollowCamera({ body, layout, controls }: { body: RefObject<THREE.Group | null>; layout: TownLayout; controls: Controls }) {
+/** How far the camera can sit from `from` along `dir` before something solid is in the way (`max` if clear). */
+export type Clearance = (from: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }, max: number) => number;
+
+export function FollowCamera({
+  body,
+  clear,
+  controls,
+  shake,
+  minPitch = CAMERA_LIMITS.minPitch,
+}: {
+  body: RefObject<THREE.Group | null>;
+  clear?: Clearance;
+  controls: Controls;
+  /** Screen shake strength (decays by itself); combat bumps it. */
+  shake?: RefObject<number>;
+  minPitch?: number;
+}) {
   const camera = useThree((s) => s.camera);
   const dom = useThree((s) => s.gl.domElement);
   const aspect = useThree((s) => s.size.width / s.size.height);
@@ -36,7 +51,7 @@ export function FollowCamera({ body, layout, controls }: { body: RefObject<THREE
   useEffect(() => {
     const cam = controls.camera;
     const clamp = () => {
-      cam.pitch = THREE.MathUtils.clamp(cam.pitch, CAMERA_LIMITS.minPitch, CAMERA_LIMITS.maxPitch);
+      cam.pitch = THREE.MathUtils.clamp(cam.pitch, minPitch, CAMERA_LIMITS.maxPitch);
       cam.distance = THREE.MathUtils.clamp(cam.distance, CAMERA_LIMITS.minDistance, CAMERA_LIMITS.maxDistance);
     };
 
@@ -104,7 +119,7 @@ export function FollowCamera({ body, layout, controls }: { body: RefObject<THREE
       dom.removeEventListener("wheel", wheel);
       dom.removeEventListener("contextmenu", noMenu);
     };
-  }, [dom, controls]);
+  }, [dom, controls, minPitch]);
 
   useFrame((_, rawDelta) => {
     const b = body.current;
@@ -118,14 +133,20 @@ export function FollowCamera({ body, layout, controls }: { body: RefObject<THREE
     dir.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
 
     // Stop in front of anything solid between the Legend and the camera.
-    const clear = clearDistance(layout, target, dir, distance + 0.4) - 0.4;
-    const wanted = Math.max(0.8, Math.min(distance, clear));
+    const room = clear ? clear(target, dir, distance + 0.4) - 0.4 : distance;
+    const wanted = Math.max(0.8, Math.min(distance, room));
     // Snap in at once (never show the inside of a wall); ease back out.
     shown.current = wanted < shown.current ? wanted : shown.current + (wanted - shown.current) * Math.min(1, dt * 4);
 
     offset.copy(dir).multiplyScalar(shown.current);
     camera.position.copy(target).add(offset);
     camera.lookAt(target);
+    if (shake?.current) {
+      const k = shake.current;
+      camera.position.x += (Math.random() - 0.5) * k * 0.04;
+      camera.position.y += (Math.random() - 0.5) * k * 0.03;
+      shake.current = k < 0.2 ? 0 : k * Math.exp(-dt * 9);
+    }
   });
 
   return null;

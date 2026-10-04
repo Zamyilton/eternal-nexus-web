@@ -49,7 +49,20 @@ const BUNDLES = {
   ranger: { source: "Ranger", meshes: ["Ranger_Head", ...OUTFIT_PARTS.map((p) => `Ranger_${p}`)], gear: [] },
   barbarian: { source: "Barbarian", meshes: ["Barbarian_Head", ...OUTFIT_PARTS.map((p) => `Barbarian_${p}`)], gear: [] },
 };
-const CLIPS = new Set(["Idle_A", "Walking_A", "Running_A", "Jump_Start", "Jump_Idle", "Jump_Land"]);
+const CLIPS = new Set([
+  "Idle_A",
+  "Walking_A",
+  "Running_A",
+  "Jump_Start",
+  "Jump_Idle",
+  "Jump_Land",
+  // Combat (Terra dungeon): attacks, being hit, falling, monsters rising.
+  "Throw",
+  "Use_Item",
+  "Hit_A",
+  "Death_A",
+  "Spawn_Ground",
+]);
 
 await MeshoptEncoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ "meshopt.encoder": MeshoptEncoder });

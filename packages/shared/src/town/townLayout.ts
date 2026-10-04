@@ -134,6 +134,17 @@ export interface TownLayout {
   blockers: Blocker[];
   npcs: NpcStand[];
   spawn: { x: number; z: number; rotY: number };
+  /** The Portal Gate to Planet Terra (canon: travel between planets is by Portal Gate). */
+  portal: PortalGate;
+}
+
+export interface PortalGate {
+  /** Centre of the gate, and the way its face points. */
+  x: number;
+  z: number;
+  rotY: number;
+  /** Where Legends stand to use it, and where they arrive back from Terra (facing away from the gate). */
+  stand: { x: number; z: number; rotY: number };
 }
 
 /* ---------- Roads ---------- */
@@ -201,6 +212,7 @@ export function buildTown(): TownLayout {
   const path = (hexes: Axial[]) => hexes.slice(1).forEach((h, i) => link(hexes[i]!, h));
 
   const PLAZA: Axial = [0, 0];
+  const PORTAL_HEX: Axial = [-3, 1];
   const NORTH: Axial = [2, -4]; // Grand Library
   const EAST: Axial = [4, 0]; // Mage Tower
   const SOUTH: Axial = [-2, 4]; // Archer's Lodge
@@ -343,6 +355,14 @@ export function buildTown(): TownLayout {
         ["flag_blue", 0.4, -0.55],
       ],
     },
+    {
+      // Canon: Legends travel between planets through Portal Gates. Terra's gate stands by the market road.
+      hex: PORTAL_HEX,
+      model: "wall_straight_gate",
+      faces: [-3, 0],
+      footprint: 0.55,
+      landmark: { id: "portal-gate", name: "Portal Gate", subtitle: "To Planet Terra", height: 1.5 },
+    },
     { hex: [-5, 4], model: "building_windmill_yellow", faces: [-4, 4], footprint: 0.6, height: 2.4 },
     { hex: [0, -3], model: "building_home_A_blue", faces: [0, -2], footprint: 0.45, dressing: [["bucket_water", 0.5, 0.4]] },
     { hex: [-2, -1], model: "building_home_B_blue", faces: [-2, 0], footprint: 0.5 },
@@ -468,8 +488,20 @@ export function buildTown(): TownLayout {
     }
   }
 
+  /* The Portal Gate: a stand in front of it, on the road side. */
+  const portal = (() => {
+    const [x, z] = hexToWorld(PORTAL_HEX);
+    const rotY = faceEdge(directionTo(PORTAL_HEX, [-3, 0]));
+    const d = 0.95 * S;
+    // The gate is two pack units wide: solid wings either side of the door.
+    for (const side of [-0.7, 0.7]) {
+      blockers.push({ x: x + Math.cos(rotY) * side * S, z: z - Math.sin(rotY) * side * S, r: 0.3 * S, h: 1.36 * S });
+    }
+    return { x, z, rotY, stand: { x: x + Math.sin(rotY) * d, z: z + Math.cos(rotY) * d, rotY } };
+  })();
+
   const [sx, sz] = hexToWorld(PLAZA);
-  return { tiles, objects, landmarks, blockers, npcs, spawn: { x: sx, z: sz + 0.45 * S, rotY: Math.PI } };
+  return { tiles, objects, landmarks, blockers, npcs, spawn: { x: sx, z: sz + 0.45 * S, rotY: Math.PI }, portal };
 }
 
 let shared: TownLayout | null = null;

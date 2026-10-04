@@ -182,6 +182,29 @@ lawyer before you rely on them.
 3. When the drafts are final, remove `<DraftNotice />` from each page.
 4. Bundle sizes and prices are in `packages/shared/src/store.ts`.
 
-## 6. Paystack (not needed yet)
+## 6. The Terra dungeon (Phase 3a)
+
+Nothing new to configure: Terra runs on the same game server (Render redeploys
+it when the PR is merged into `main`) and uses the same Firebase project. The
+Firestore rules did not change. To try it on a Vercel preview, open Aetheria,
+walk to the glowing stone gate west of the plaza (or **Places → Portal Gate**)
+and step through.
+
+**Optional: real monster models.** Monsters are stand-ins built from the
+Adventurers characters because the KayKit Skeletons pack wasn't in the repo.
+To use it:
+
+1. Download **KayKit Skeletons** (free) from kaylousberg.itch.io.
+2. On GitHub, open `tools/models/source/`, choose **Add file → Upload files**,
+   and upload the unzipped folder as `KayKit_Skeletons`.
+3. Ask Claude to "wire up the Skeletons pack for the Terra monsters". The
+   models are built by `tools/models`, and only the `look` of each monster in
+   `packages/shared/src/dungeon/monsters.ts` changes.
+
+**Tuning.** Monster health, damage, waves, rewards, the portal fee and the
+class attacks are placeholders in `packages/shared/src/dungeon/` (see
+`docs/decisions.md`). Edit them on GitHub like any other file.
+
+## 7. Paystack (not needed yet)
 
 Real-money Nexium arrives in Phase 5. Nothing to set up now.

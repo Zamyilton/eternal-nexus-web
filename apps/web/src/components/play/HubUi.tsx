@@ -3,13 +3,16 @@
 import { useState, type ReactNode } from "react";
 import {
   CLASSES,
+  DUNGEON_FLOORS,
   GEAR_SLOT_NAMES,
   GEAR_SLOTS,
   ITEMS,
   NPC_LIST,
   NPCS,
   SKILLS,
+  PORTAL_FEE_TERRA,
   STATS,
+  allowedStartFloors,
   effectiveStats,
   getMartialRank,
   itemsSoldBy,
@@ -449,11 +452,14 @@ export function PlacesPanel({
   online,
   onClose,
   onArrive,
+  onPortal,
 }: {
   hub: HubConnection | null;
   online: boolean;
   onClose: () => void;
   onArrive: (npcId: NpcId) => void;
+  /** Opens the Portal Gate (also how the 2D view reaches Terra). */
+  onPortal?: () => void;
 }) {
   const [busy, setBusy] = useState<NpcId | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -462,6 +468,17 @@ export function PlacesPanel({
       <p className="muted small">Walk there, or go straight to a Denizen.</p>
       {(!hub || !online) && <p className="hub-msg hub-msg-err">Not connected to the Aetheria server.</p>}
       <ul className="hub-list">
+        {onPortal && (
+          <li className="hub-row">
+            <div className="hub-row-main">
+              <div className="hub-row-name">Portal Gate</div>
+              <div className="hub-row-meta">To Planet Terra · the Architect&apos;s dungeon</div>
+            </div>
+            <button type="button" className="btn btn-small" onClick={onPortal}>
+              Open
+            </button>
+          </li>
+        )}
         {NPC_LIST.map((npc) => (
           <li key={npc.id} className="hub-row">
             <div className="hub-row-main">
@@ -487,6 +504,57 @@ export function PlacesPanel({
         ))}
       </ul>
       {error && <p className="hub-msg hub-msg-err">{error}</p>}
+    </Panel>
+  );
+}
+
+/* ---------- The Portal Gate ---------- */
+
+export function PortalPanel({
+  progress,
+  online,
+  onClose,
+  onEnter,
+}: {
+  progress: ProgressDoc;
+  online: boolean;
+  onClose: () => void;
+  onEnter: (start: number) => void;
+}) {
+  const starts = allowedStartFloors(progress.checkpointFloor);
+  const fee = PORTAL_FEE_TERRA;
+  const potions = (progress.inventory["health-potion"] ?? 0) + (progress.inventory["mana-potion"] ?? 0);
+  return (
+    <Panel title="Portal Gate" kicker="To Planet Terra" onClose={onClose}>
+      <p>
+        Beyond the veil lies Terra and the Architect&apos;s dungeon: {DUNGEON_FLOORS} floors, a guardian every ten. The crossing costs{" "}
+        <strong>{fee} Nexium</strong>
+        {progress.nexium < fee ? " (waived: you can't pay it yet)" : ""}.
+      </p>
+      <ul className="portal-rules">
+        <li>Nexium from monsters, chests and cleared floors is held as uncollected.</li>
+        <li>Fall, and you lose what you haven&apos;t banked.</li>
+        <li>Bank it by returning from a cleared floor, or by reaching the floor 10 checkpoint.</li>
+      </ul>
+      <p className="muted small">
+        {potions > 0
+          ? `You carry ${progress.inventory["health-potion"] ?? 0} health and ${progress.inventory["mana-potion"] ?? 0} mana potions.`
+          : "You carry no potions. The Market sells them."}
+      </p>
+      {!online && <p className="hub-msg hub-msg-err">Not connected to the game server.</p>}
+      <div className="portal-starts">
+        {starts.map((f) => (
+          <button
+            key={f}
+            type="button"
+            className={`btn ${f === starts.at(-1) ? "btn-gold" : ""}`}
+            disabled={!online}
+            onClick={() => onEnter(f)}
+          >
+            {f === 1 ? "Enter at floor 1" : `Resume at floor ${f} (checkpoint)`}
+          </button>
+        ))}
+      </div>
     </Panel>
   );
 }

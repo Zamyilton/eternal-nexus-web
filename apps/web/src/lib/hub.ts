@@ -11,17 +11,22 @@ import {
   AETHERIA_ROOM,
   HUB_MESSAGES,
   MOVE_SEND_RATE,
+  MOVE_SEND_RATE_AIR,
   parseAppearance,
   isClassId,
   type AppearanceRecipe,
   type BuyItemRequest,
+  type ChatLine,
+  type ChatResponse,
   type ClassId,
+  type Gait,
   type EquipRequest,
   type HubResponse,
   type LearnSkillRequest,
   type MoveMessage,
   type NpcId,
   type ProgressDoc,
+  type ReportResponse,
   type SnapMessage,
   type WelcomeMessage,
 } from "@eternal-nexus/shared";
@@ -44,8 +49,10 @@ export interface RemoteLegend {
   /** Live values, updated by the network. */
   x: number;
   z: number;
+  y: number;
   rotY: number;
-  moving: boolean;
+  gait: Gait;
+  air: boolean;
 }
 
 interface PresenceState {
@@ -54,9 +61,14 @@ interface PresenceState {
   appearance: string;
   x: number;
   z: number;
+  y: number;
   rotY: number;
-  moving: boolean;
+  gait: number;
+  air: boolean;
 }
+
+/** Most chat lines kept on screen. */
+const CHAT_KEEP = 80;
 
 /** The slice of Colyseus's state-callbacks API used here (the server owns the schema types). */
 interface PresenceCallbacks {
@@ -81,6 +93,13 @@ export class HubConnection {
   onTeleport: ((spot: { x: number; z: number; rotY?: number }, reason: "arrive" | "snap" | "travel") => void) | null = null;
   /** Called with fresh progress after every server answer. */
   onProgress: ((p: ProgressDoc) => void) | null = null;
+  /** Chat so far (oldest first) and the latest line per speaker, for speech bubbles. */
+  chat: ChatLine[] = [];
+  readonly bubbles = new Map<string, ChatLine>();
+  /** Bumped on every chat line, so the chat window can re-render. */
+  chatVersion = 0;
+  /** This player's own session (for their own speech bubble). */
+  sessionId: string | null = null;
 
   private room: Room | null = null;
   private listeners = new Set<Listener>();
@@ -140,15 +159,19 @@ export class HubConnection {
           appearance,
           x: p.x,
           z: p.z,
+          y: p.y,
           rotY: p.rotY,
-          moving: p.moving,
+          gait: (p.gait as Gait) ?? 0,
+          air: p.air,
         };
         this.others.set(sessionId, remote);
         callbacks.onChange(p, () => {
           remote.x = p.x;
           remote.z = p.z;
+          remote.y = p.y;
           remote.rotY = p.rotY;
-          remote.moving = p.moving;
+          remote.gait = (p.gait as Gait) ?? 0;
+          remote.air = p.air;
         });
         this.emit();
       });
@@ -157,6 +180,8 @@ export class HubConnection {
       });
 
       room.onMessage(HUB_MESSAGES.snap, (m: SnapMessage) => this.onTeleport?.(m, "snap"));
+      room.onMessage(HUB_MESSAGES.chatLine, (line: ChatLine) => this.addChat(line));
+      this.sessionId = room.sessionId;
       room.onDrop(() => this.setStatus({ kind: "reconnecting" }));
       room.onReconnect(() => this.setStatus({ kind: "online" }));
       room.onLeave((code, reason) => {
@@ -175,6 +200,8 @@ export class HubConnection {
 
       this.welcome = (await room.request(HUB_MESSAGES.hello)) as WelcomeMessage | null;
       if (this.welcome) {
+        this.chat = [];
+        for (const line of this.welcome.recentChat ?? []) this.addChat(line, false);
         this.onTeleport?.(this.welcome, "arrive");
         this.onProgress?.(this.welcome.progress);
       }
@@ -202,21 +229,55 @@ export class HubConnection {
     this.room = null;
   }
 
-  /** Called every frame by the walking Legend; sends at most MOVE_SEND_RATE times a second, only on change. */
+  /**
+   * Called every frame by the walking Legend. Sends only when something
+   * changed, at most MOVE_SEND_RATE times a second (faster mid-jump), and at
+   * once when the Legend takes off, lands, or starts/stops walking or sprinting.
+   */
   sendMove(m: MoveMessage) {
     if (!this.online) return;
     const now = performance.now();
     const last = this.lastSent;
+    const stateChanged = !last || last.gait !== m.gait || last.air !== m.air;
     const changed =
-      !last ||
-      last.moving !== m.moving ||
+      stateChanged ||
       Math.abs(last.x - m.x) > 0.02 ||
       Math.abs(last.z - m.z) > 0.02 ||
+      Math.abs(last.y - m.y) > 0.02 ||
       Math.abs(last.rotY - m.rotY) > 0.05;
-    if (!changed || now - this.lastSentAt < 1000 / MOVE_SEND_RATE) return;
+    const rate = m.air ? MOVE_SEND_RATE_AIR : MOVE_SEND_RATE;
+    const minGap = stateChanged ? 40 : 1000 / rate;
+    if (!changed || now - this.lastSentAt < minGap) return;
     this.lastSent = { ...m };
     this.lastSentAt = now;
     this.room!.send(HUB_MESSAGES.move, m);
+  }
+
+  private addChat(line: ChatLine, notify = true) {
+    this.chat.push(line);
+    if (this.chat.length > CHAT_KEEP) this.chat.splice(0, this.chat.length - CHAT_KEEP);
+    if (line.kind === "say" && line.sessionId && notify) this.bubbles.set(line.sessionId, line);
+    this.chatVersion++;
+    this.emit();
+  }
+
+  /** Sends a chat message; the server filters it and sends it to everyone (including us). */
+  async say(text: string): Promise<ChatResponse> {
+    if (!this.room || !this.online) return { ok: false, error: "Not connected to the Aetheria server." };
+    try {
+      return (await this.room.request(HUB_MESSAGES.chat, { text })) as ChatResponse;
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : "The server didn't answer." };
+    }
+  }
+
+  async report(messageId: string, reason?: string): Promise<ReportResponse> {
+    if (!this.room || !this.online) return { ok: false, error: "Not connected to the Aetheria server." };
+    try {
+      return (await this.room.request(HUB_MESSAGES.report, { messageId, reason })) as ReportResponse;
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : "The server didn't answer." };
+    }
   }
 
   private async ask(type: string, payload: unknown): Promise<HubResponse> {
@@ -249,7 +310,7 @@ export class HubConnection {
         | { ok: true; x: number; z: number; rotY: number }
         | { ok: false; error: string };
       if (res.ok) {
-        this.lastSent = { x: res.x, z: res.z, rotY: res.rotY, moving: false };
+        this.lastSent = { x: res.x, z: res.z, y: 0, rotY: res.rotY, gait: 0, air: false };
         this.onTeleport?.(res, "travel");
       }
       return res.ok ? { ok: true } : res;

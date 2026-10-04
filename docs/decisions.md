@@ -41,3 +41,12 @@ Adaptations of canon for the web edition. One line each: what changed and why.
 - Training at an NPC is instant once paid (canon says training takes time and drills; drills arrive with combat).
 - "Places" lets a Legend go straight to a Denizen (canon is silent; needed so the 2D view, which can't walk, can still train and shop).
 - An Aetheria room holds 60 Legends; more Legends open another copy of the capital (performance on phones). One body per Legend: a second tab replaces the first.
+- Sprinting and jumping aren't in canon. Walking is 2.6 m/s, sprinting 4.6 m/s, a jump about 1 m high and 0.65 s long (placeholders in `packages/shared/src/protocol.ts`). Canon's Stamina stat ("how long a Legend can maintain sustained physical effort") will drain while sprinting once combat stats are live; in the capital (a Safe Zone) sprinting is unlimited for now.
+- Legends can't jump over buildings, trees or fences, so jumping never opens a route walking doesn't (keeps the server's wall check simple).
+- Legends walk through each other (no player-to-player collision), so a crowded plaza or a griefer can't block anyone's path.
+- The camera treats buildings, trees and hills as upright cylinders when stopping short of walls (cheap enough for phones); it can graze a roof corner.
+- Chat isn't in canon. It follows Roblox conventions: a corner chat box, speech bubbles for 6 s, 150-character limit, at most 5 messages per 10 s (0.7 s apart, no exact repeats within 15 s).
+- Chat is per copy of the capital (up to 60 Legends), not galaxy-wide; whispers, party and guild chat come with Phase 4/5.
+- Chat safety (owner's rules): links are refused outright; emails and phone numbers (7+ digits, any spacing) are replaced with "[email hidden]" / "[number hidden]"; listed words become asterisks. The word list, including Nigerian English and Pidgin and off-platform contact words (WhatsApp, Telegram, "DM me"…), is `apps/server/src/chat/wordlist.ts`. Numbers written out in words aren't caught.
+- Muting is per player and kept in their browser (it hides that Legend's chat and bubbles for them only). Reports go to the Firestore `reports` collection with what everyone saw, what the sender typed (so moderators can spot filter dodging), both Legends and the time; there is no in-game moderator tool yet.
+- "X arrived in Aetheria" / "X left Aetheria" system lines are shown in chat.

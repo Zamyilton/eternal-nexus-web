@@ -1,18 +1,34 @@
 "use client";
 
-import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
+import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
-import { WALK_SPEED, type AppearanceRecipe, type ClassId, type MoveMessage } from "@eternal-nexus/shared";
+import {
+  GRAVITY,
+  JUMP_VELOCITY,
+  SPRINT_SPEED,
+  WALK_SPEED,
+  type AppearanceRecipe,
+  type ChatLine,
+  type ClassId,
+  type Gait,
+  type MoveMessage,
+} from "@eternal-nexus/shared";
 import { LegendAvatar } from "../avatar/LegendAvatar";
+import type { AnimationName } from "../avatar/legendParts";
+import { SpeechBubble } from "../three/SpeechBubble";
+import type { Controls } from "./controls";
+import { Follow, TAG_Y } from "./HubPeople";
 
-// Lets the player walk the capital: tap/click the ground to walk there, or
-// use WASD / arrow keys (relative to the camera). Buildings and woods block the
-// way and the Legend slides along them. The position is reported every frame
-// through onMove (the hub sends it to the server, which checks it and can
-// move the Legend back through `teleportRef`).
-
-const SPEED = WALK_SPEED; // metres per second
+// The player's Legend in the capital, Roblox-style:
+//  - WASD / arrow keys move relative to where the camera faces; the Legend
+//    turns to face the way they walk;
+//  - the on-screen joystick does the same on phones;
+//  - Left Shift held (or the Sprint toggle) sprints; Space (or Jump) jumps;
+//  - clicking or tapping the ground still walks there.
+// Buildings and woods block the way (even mid-jump) and the Legend slides
+// along them. The position goes to the server through onMove, which checks
+// it and can put the Legend back through `teleportRef`.
 
 const KEYS: Record<string, [number, number]> = {
   KeyW: [0, 1],
@@ -24,9 +40,9 @@ const KEYS: Record<string, [number, number]> = {
   KeyD: [1, 0],
   ArrowRight: [1, 0],
 };
+/** A jump pressed this long before landing still happens on landing. */
+const JUMP_BUFFER_MS = 150;
 
-const forward = new THREE.Vector3();
-const right = new THREE.Vector3();
 const step = new THREE.Vector3();
 
 // When the way ahead is blocked, try veering off at these angles (radians) so
@@ -60,6 +76,11 @@ function tryMove(pos: THREE.Vector3, step: THREE.Vector3, walkable: Walkable): b
 export type Walkable = (x: number, z: number) => boolean;
 export type Teleport = (spot: { x: number; z: number; rotY?: number }) => void;
 
+function isTypingTarget(e: KeyboardEvent) {
+  const t = e.target as HTMLElement | null;
+  return t?.tagName === "INPUT" || t?.tagName === "TEXTAREA" || Boolean(t?.isContentEditable);
+}
+
 export function WalkingLegend({
   recipe,
   classId,
@@ -67,28 +88,35 @@ export function WalkingLegend({
   walkable,
   spawn,
   groundRadius,
+  controls,
   onMove,
   teleportRef,
+  bubble,
 }: {
   recipe: AppearanceRecipe;
   classId: ClassId;
-  /** Receives the moving group, e.g. for the camera to follow. */
+  /** Receives the moving group (its userData.lift is the jump height), e.g. for the camera. */
   bodyRef: RefObject<THREE.Group | null>;
   walkable: Walkable;
   spawn: { x: number; z: number; rotY: number };
   /** Radius of the tappable ground, metres. */
   groundRadius: number;
+  controls: Controls;
   /** Called every frame with where the Legend is. */
   onMove?: (m: MoveMessage) => void;
   /** Filled with a function that moves the Legend instantly (server snaps, travel). */
   teleportRef?: RefObject<Teleport | null>;
+  /** This Legend's latest chat line, for their own speech bubble. */
+  bubble?: () => ChatLine | undefined;
 }) {
-  const camera = useThree((s) => s.camera);
   const destination = useRef<THREE.Vector3 | null>(null);
   const marker = useRef<THREE.Mesh>(null);
   const pressed = useRef(new Set<string>());
-  const movingRef = useRef(false);
-  const [moving, setMoving] = useState(false);
+  const shiftHeld = useRef(false);
+  const lift = useRef(0);
+  const vy = useRef(0);
+  const animRef = useRef<AnimationName>("idle");
+  const [animation, setAnimation] = useState<AnimationName>("idle");
 
   useEffect(() => {
     if (!teleportRef) return;
@@ -97,6 +125,8 @@ export function WalkingLegend({
       if (!body) return;
       body.position.set(x, 0, z);
       if (rotY !== undefined) body.rotation.y = rotY;
+      lift.current = 0;
+      vy.current = 0;
       destination.current = null;
     };
     return () => {
@@ -105,17 +135,26 @@ export function WalkingLegend({
   }, [teleportRef, bodyRef]);
 
   useEffect(() => {
-    const isTyping = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      return t?.tagName === "INPUT" || t?.tagName === "TEXTAREA" || t?.isContentEditable;
-    };
     const down = (e: KeyboardEvent) => {
-      if (!KEYS[e.code] || isTyping(e)) return;
+      if (controls.typing || isTypingTarget(e)) return;
+      if (e.code === "ShiftLeft" || e.code === "ShiftRight") shiftHeld.current = true;
+      if (e.code === "Space") {
+        e.preventDefault(); // no page scroll, no re-pressing a focused button
+        if (!e.repeat) controls.jumpQueuedAt = performance.now();
+        return;
+      }
+      if (!KEYS[e.code]) return;
       pressed.current.add(e.code);
       e.preventDefault();
     };
-    const up = (e: KeyboardEvent) => pressed.current.delete(e.code);
-    const clear = () => pressed.current.clear();
+    const up = (e: KeyboardEvent) => {
+      if (e.code === "ShiftLeft" || e.code === "ShiftRight") shiftHeld.current = false;
+      pressed.current.delete(e.code);
+    };
+    const clear = () => {
+      pressed.current.clear();
+      shiftHeld.current = false;
+    };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     window.addEventListener("blur", clear);
@@ -124,34 +163,48 @@ export function WalkingLegend({
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", clear);
     };
-  }, []);
+  }, [controls]);
 
   useFrame((_, rawDelta) => {
     const body = bodyRef.current;
     if (!body) return;
     const dt = Math.min(rawDelta, 0.1);
+    // Typing in chat: the keys are for the message, not the Legend.
+    if (controls.typing) {
+      pressed.current.clear();
+      shiftHeld.current = false;
+    }
 
-    // Keyboard direction, relative to where the camera looks.
-    let kx = 0;
-    let kz = 0;
+    // Direction from keys (full speed) or the joystick (how far it's pushed).
+    let ix = 0;
+    let iy = 0;
     pressed.current.forEach((code) => {
-      kx += KEYS[code]![0];
-      kz += KEYS[code]![1];
+      ix += KEYS[code]![0];
+      iy += KEYS[code]![1];
     });
+    let amount = ix || iy ? 1 : 0;
+    if (!amount) {
+      ix = controls.stick.x;
+      iy = controls.stick.y;
+      amount = Math.min(1, Math.hypot(ix, iy));
+    }
+    const sprinting = shiftHeld.current || controls.sprintToggle;
+    const speed = sprinting ? SPRINT_SPEED : WALK_SPEED;
+
     step.set(0, 0, 0);
-    if (kx || kz) {
+    if (amount > 0.05) {
       destination.current = null;
-      camera.getWorldDirection(forward).setY(0).normalize();
-      right.crossVectors(forward, THREE.Object3D.DEFAULT_UP);
-      step
-        .addScaledVector(forward, kz)
-        .addScaledVector(right, kx)
-        .setLength(SPEED * dt);
+      // Relative to the camera: forward is away from it, along the ground.
+      const { yaw } = controls.camera;
+      const fx = -Math.sin(yaw);
+      const fz = -Math.cos(yaw);
+      step.set(fx * iy + -fz * ix, 0, fz * iy + fx * ix);
+      step.setLength(speed * amount * dt);
     } else if (destination.current) {
       step.subVectors(destination.current, body.position).setY(0);
       const dist = step.length();
       if (dist < 0.05) destination.current = null;
-      else step.setLength(Math.min(dist, SPEED * dt));
+      else step.setLength(Math.min(dist, speed * dt));
     }
 
     let isMoving = step.lengthSq() > 0;
@@ -167,19 +220,41 @@ export function WalkingLegend({
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
       body.rotation.y += diff * Math.min(1, dt * 12);
     }
+
+    // Jumping: a simple arc with gravity. Landing is always on the ground (the town is flat).
+    const grounded = lift.current <= 0 && vy.current <= 0;
+    if (grounded && performance.now() - controls.jumpQueuedAt < JUMP_BUFFER_MS) {
+      vy.current = JUMP_VELOCITY;
+      controls.jumpQueuedAt = -Infinity;
+    }
+    if (!grounded || vy.current > 0) {
+      vy.current -= GRAVITY * dt;
+      lift.current += vy.current * dt;
+      if (lift.current <= 0) {
+        lift.current = 0;
+        vy.current = 0;
+      }
+    }
+    body.userData.lift = lift.current;
+    const air = lift.current > 0;
+    const moved = step.length() / Math.max(dt, 1e-4);
+    const gait: Gait = !isMoving ? 0 : moved > WALK_SPEED * 1.15 ? 2 : 1;
+
     if (marker.current) {
       marker.current.visible = destination.current !== null;
       if (destination.current) marker.current.position.set(destination.current.x, 0.03, destination.current.z);
     }
-    if (isMoving !== movingRef.current) {
-      movingRef.current = isMoving;
-      setMoving(isMoving);
+    const anim: AnimationName = air ? "air" : gait === 2 ? "run" : gait === 1 ? "walk" : "idle";
+    if (anim !== animRef.current) {
+      animRef.current = anim;
+      setAnimation(anim);
     }
-    onMove?.({ x: body.position.x, z: body.position.z, rotY: body.rotation.y, moving: isMoving });
+    onMove?.({ x: body.position.x, z: body.position.z, y: lift.current, rotY: body.rotation.y, gait, air });
   });
 
   const onGround = (e: ThreeEvent<MouseEvent>) => {
-    if (e.delta > 6) return; // a drag that rotated the camera, not a tap
+    if (e.delta > 6) return; // a drag that turned the camera, not a tap
+    if (e.nativeEvent.button !== 0) return; // only a left click (or a tap) walks
     destination.current = e.point.clone().setY(0);
   };
 
@@ -194,7 +269,12 @@ export function WalkingLegend({
         <meshBasicMaterial color="#E8C46A" transparent opacity={0.85} depthWrite={false} />
       </mesh>
       <group ref={bodyRef} position={[spawn.x, 0, spawn.z]} rotation={[0, spawn.rotY, 0]}>
-        <LegendAvatar recipe={recipe} classId={classId} animation={moving ? "walk" : "idle"} />
+        <LegendAvatar recipe={recipe} classId={classId} animation={animation} liftRef={lift} />
+        {bubble && (
+          <Follow lift={lift}>
+            <SpeechBubble getLine={bubble} y={TAG_Y - 0.05} />
+          </Follow>
+        )}
       </group>
     </>
   );

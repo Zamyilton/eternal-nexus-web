@@ -12,6 +12,7 @@ import {
   STARTING_NEXIUM,
   INTERACT_RADIUS,
   aetheriaTown,
+  clearDistance,
   isWalkable,
   visitSpot,
   type HubResponse,
@@ -73,17 +74,17 @@ test("Legends see each other, get the starting Nexium once, and walk", async () 
 
   // A short step is accepted and seen by the other player.
   const start = { x: a.welcome.x, z: a.welcome.z };
-  a.room.send(HUB_MESSAGES.move, { x: start.x + 0.2, z: start.z, rotY: 1, moving: true });
+  a.room.send(HUB_MESSAGES.move, { x: start.x + 0.2, z: start.z, y: 0, rotY: 1, gait: 1, air: false });
   await waitFor(() => Math.abs((presenceOf(b.room, a.room.sessionId)?.x ?? 0) - (start.x + 0.2)) < 0.01);
 
   // Teleporting across town is refused and the client is snapped back.
   const snap = new Promise<{ x: number; z: number }>((resolve) => a.room.onMessage(HUB_MESSAGES.snap, resolve));
-  a.room.send(HUB_MESSAGES.move, { x: start.x + 25, z: start.z, rotY: 1, moving: true });
+  a.room.send(HUB_MESSAGES.move, { x: start.x + 25, z: start.z, y: 0, rotY: 1, gait: 1, air: false });
   const back = await snap;
   assert.ok(Math.abs(back.x - (start.x + 0.2)) < 0.01);
 
   // Walking into the well (a wall) is refused too.
-  a.room.send(HUB_MESSAGES.move, { x: 0, z: -0.675, rotY: 1, moving: true });
+  a.room.send(HUB_MESSAGES.move, { x: 0, z: -0.675, y: 0, rotY: 1, gait: 1, air: false });
   await new Promise((r) => setTimeout(r, 150));
   assert.ok(Math.abs((presenceOf(b.room, a.room.sessionId)?.x ?? 0) - (start.x + 0.2)) < 0.01);
 
@@ -207,4 +208,17 @@ test("Every NPC stands where a Legend can reach and talk to them", () => {
     const free = [0, 1, 2, 3, 4, 5, 6, 7].some((i) => isWalkable(town, spot.x + Math.cos(i) * 0.3, spot.z + Math.sin(i) * 0.3, 0.35));
     assert.ok(free, `${n.id}: not boxed in`);
   }
+});
+
+test("The camera stops in front of buildings but sees over low things", () => {
+  const town = aetheriaTown();
+  // From the plaza, looking north-east straight at the Swordmaster's Guild (a tall building ~9 m away).
+  const guild = town.blockers.reduce((best, b) => (b.h > 5 && Math.hypot(b.x, b.z) < Math.hypot(best.x, best.z) ? b : best));
+  const from = { x: 0, y: 1.25, z: 3 };
+  const len = Math.hypot(guild.x - from.x, guild.z - from.z);
+  const flat = { x: (guild.x - from.x) / len, y: 0, z: (guild.z - from.z) / len };
+  const hit = clearDistance(town, from, flat, 30);
+  assert.ok(hit < len, `blocked before the guild's centre (${hit} < ${len})`);
+  // Looking steeply down from high above, nothing is in the way.
+  assert.equal(clearDistance(town, { x: 0, y: 40, z: 3 }, { x: 0.3, y: 0.95, z: 0 }, 18), 18);
 });

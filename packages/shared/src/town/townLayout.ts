@@ -110,10 +110,13 @@ export interface Landmark {
   labelY: number;
 }
 
+/** A solid circle on the ground: Legends can't walk (or jump) through it. */
 export interface Blocker {
   x: number;
   z: number;
   r: number;
+  /** Height in metres, for the camera (it stops short of anything taller than its line of sight). 0 = ignored by the camera. */
+  h: number;
 }
 
 /** Where a Denizen (economy.ts NPCS) stands, facing rotY. */
@@ -166,6 +169,8 @@ interface Site {
   faces: Axial;
   /** Collision radius in pack units (scaled by TOWN_SCALE). */
   footprint: number;
+  /** Roof height in pack units, for camera collision (landmarks use their label height). */
+  height?: number;
   landmark?: Omit<Landmark, "x" | "z" | "labelY"> & { height: number };
   /** Extra models around the building: [model, offset along front (pack units), offset sideways, turn]. */
   dressing?: Array<[model: string, forward: number, side: number, turn?: number]>;
@@ -321,6 +326,7 @@ export function buildTown(): TownLayout {
       model: "building_blacksmith_red",
       faces: [2, -1],
       footprint: 0.65,
+      height: 1.3,
       dressing: [
         ["resource_lumber", 0.7, 0.55],
         ["barrel", 0.7, -0.5],
@@ -331,12 +337,13 @@ export function buildTown(): TownLayout {
       model: "building_stage_A",
       faces: [-2, 2],
       footprint: 0.5,
+      height: 0.8,
       dressing: [
         ["flag_yellow", 0.4, 0.55],
         ["flag_blue", 0.4, -0.55],
       ],
     },
-    { hex: [-5, 4], model: "building_windmill_yellow", faces: [-4, 4], footprint: 0.6 },
+    { hex: [-5, 4], model: "building_windmill_yellow", faces: [-4, 4], footprint: 0.6, height: 2.4 },
     { hex: [0, -3], model: "building_home_A_blue", faces: [0, -2], footprint: 0.45, dressing: [["bucket_water", 0.5, 0.4]] },
     { hex: [-2, -1], model: "building_home_B_blue", faces: [-2, 0], footprint: 0.5 },
     { hex: [1, 2], model: "building_home_A_blue", faces: [1, 1], footprint: 0.45 },
@@ -352,7 +359,7 @@ export function buildTown(): TownLayout {
     const dir = directionTo(site.hex, site.faces);
     const rotY = faceEdge(dir);
     objects.push({ model: site.model, x, z, rotY });
-    blockers.push({ x, z, r: site.footprint * S });
+    blockers.push({ x, z, r: site.footprint * S, h: (site.height ?? site.landmark?.height ?? 1.4) * S });
     // Front (+Z) and right (+X) of the building after rotation.
     const fx = Math.sin(rotY);
     const fz = Math.cos(rotY);
@@ -362,7 +369,7 @@ export function buildTown(): TownLayout {
     if (site.npc) {
       const d = site.npc.forward * S;
       npcs.push({ id: site.npc.id, x: x + fx * d, z: z + fz * d, rotY });
-      blockers.push({ x: x + fx * d, z: z + fz * d, r: NPC_RADIUS });
+      blockers.push({ x: x + fx * d, z: z + fz * d, r: NPC_RADIUS, h: 0 });
     }
     if (site.landmark) {
       landmarks.push({
@@ -392,12 +399,12 @@ export function buildTown(): TownLayout {
     objects.push({ model: "target", x: x - 0.35 * S * Math.sin(rotY), z: z - 0.35 * S * Math.cos(rotY), rotY });
     objects.push({ model: "weaponrack", x: x + 0.4 * S, z: z + 0.15 * S, rotY: rotY + Math.PI / 2 });
     objects.push({ model: "tent", x: x - 0.25 * S, z: z + 0.3 * S, rotY: rotY + 0.5 });
-    blockers.push({ x: x - 0.25 * S, z: z + 0.3 * S, r: 0.3 * S });
+    blockers.push({ x: x - 0.25 * S, z: z + 0.3 * S, r: 0.3 * S, h: 0.55 * S });
     // Commander Rorik stands in the middle of the yard, facing the gate.
     const rx = x + 0.12 * S * Math.sin(rotY);
     const rz = z + 0.12 * S * Math.cos(rotY);
     npcs.push({ id: "rorik", x: rx, z: rz, rotY });
-    blockers.push({ x: rx, z: rz, r: NPC_RADIUS });
+    blockers.push({ x: rx, z: rz, r: NPC_RADIUS, h: 0 });
     landmarks.push({ id: "combat-training", name: "Combat Training Ground", subtitle: "Commander Rorik", x, z, labelY: 1.2 * S + 1.6 });
   }
 
@@ -405,7 +412,7 @@ export function buildTown(): TownLayout {
   {
     const [x, z] = hexToWorld(PLAZA);
     objects.push({ model: "building_well_blue", x, z: z - 0.15 * S, rotY: Math.PI });
-    blockers.push({ x, z: z - 0.15 * S, r: 0.36 * S });
+    blockers.push({ x, z: z - 0.15 * S, r: 0.36 * S, h: 0.75 * S });
   }
 
   /* Ground tiles: roads where connected, grass elsewhere. */
@@ -434,7 +441,9 @@ export function buildTown(): TownLayout {
       const [x, z] = hexToWorld(h);
       if (radius === TOWN_RADIUS) {
         objects.push({ model: pick(["mountain_A_grass_trees", "mountain_B_grass_trees", "mountain_C_grass_trees"]), x, z, rotY: turn() });
+        blockers.push({ x, z, r: 0.9 * S, h: 2.2 * S });
       } else if (radius === TOWN_RADIUS - 1) {
+        blockers.push({ x, z, r: 0.85 * S, h: 1.0 * S });
         objects.push({
           model: pick(["hills_A_trees", "hills_B_trees", "hills_C_trees", "trees_A_large", "trees_B_large"]),
           x,
@@ -445,16 +454,16 @@ export function buildTown(): TownLayout {
         // Outer town: copses, with clearings left walkable.
         if (rand() < 0.7) {
           objects.push({ model: pick(["trees_A_medium", "trees_B_medium", "trees_A_large", "trees_B_large"]), x, z, rotY: turn() });
-          blockers.push({ x, z, r: 0.8 * S });
+          blockers.push({ x, z, r: 0.8 * S, h: 1.3 * S });
         } else if (rand() < 0.5) {
           objects.push({ model: pick(["rock_single_A", "rock_single_C", "rock_single_E"]), x: x + 0.2 * S, z, rotY: turn() });
         }
       } else {
         // Inner town: a few trees between buildings.
         objects.push({ model: pick(["tree_single_A", "tree_single_B"]), x: x + 0.25 * S, z: z - 0.2 * S, rotY: turn() });
-        blockers.push({ x: x + 0.25 * S, z: z - 0.2 * S, r: 0.22 * S });
+        blockers.push({ x: x + 0.25 * S, z: z - 0.2 * S, r: 0.22 * S, h: 1.0 * S });
         objects.push({ model: pick(["trees_A_small", "trees_B_small"]), x: x - 0.3 * S, z: z + 0.25 * S, rotY: turn() });
-        blockers.push({ x: x - 0.3 * S, z: z + 0.25 * S, r: 0.35 * S });
+        blockers.push({ x: x - 0.3 * S, z: z + 0.25 * S, r: 0.35 * S, h: 0.7 * S });
       }
     }
   }
@@ -497,4 +506,35 @@ export function visitSpot(layout: TownLayout, id: NpcId): { x: number; z: number
     }
   }
   return null;
+}
+
+/**
+ * How far the camera can sit from `from` along the unit direction `dir`
+ * before something solid (a building, tree or hill, treated as an upright
+ * cylinder of its height) is in the way. Returns `max` when the view is clear.
+ */
+export function clearDistance(
+  layout: TownLayout,
+  from: { x: number; y: number; z: number },
+  dir: { x: number; y: number; z: number },
+  max: number,
+): number {
+  let best = max;
+  const a = dir.x * dir.x + dir.z * dir.z;
+  if (a < 1e-9) return max;
+  for (const b of layout.blockers) {
+    if (b.h <= 0) continue;
+    // Solve |(from + t·dir) - centre|² = r² in the ground plane.
+    const ox = from.x - b.x;
+    const oz = from.z - b.z;
+    const bq = 2 * (ox * dir.x + oz * dir.z);
+    const c = ox * ox + oz * oz - b.r * b.r;
+    const disc = bq * bq - 4 * a * c;
+    if (disc < 0) continue;
+    const t = (-bq - Math.sqrt(disc)) / (2 * a);
+    if (t <= 0 || t >= best) continue;
+    // Only a hit if the line of sight is still below the top at that point.
+    if (from.y + dir.y * t < b.h) best = t;
+  }
+  return best;
 }

@@ -25,6 +25,8 @@ export const COLLECTIONS = {
   names: "names",
   /** Subcollection of progress/{uid}. */
   ledger: "ledger",
+  /** Chat reports, written by the game server for moderators. */
+  reports: "reports",
 } as const;
 
 /** 3–16 characters, starts with a letter, then letters, digits, _ or -. Mirrored in firestore.rules. */

@@ -17,8 +17,18 @@ export const BUNDLE_URL: Record<BundleId, string> = {
 /** Skeleton + animation clips; every Legend is built on this rig. */
 export const ANIMS_URL = "/models/legend-anims.glb";
 
-export type AnimationName = "idle" | "walk";
-export const CLIP_NAMES: Record<AnimationName, string> = { idle: "Idle_A", walk: "Walking_A" };
+/** What the Legend is doing; "air" plays the pack's jump start, air loop and landing. */
+export type AnimationName = "idle" | "walk" | "run" | "air";
+/** Every clip the avatar uses, by internal name. */
+export type ClipName = "idle" | "walk" | "run" | "jumpStart" | "jumpAir" | "jumpLand";
+export const CLIP_NAMES: Record<ClipName, string> = {
+  idle: "Idle_A",
+  walk: "Walking_A",
+  run: "Running_A",
+  jumpStart: "Jump_Start",
+  jumpAir: "Jump_Idle",
+  jumpLand: "Jump_Land",
+};
 
 /**
  * How a part's texture is recoloured:

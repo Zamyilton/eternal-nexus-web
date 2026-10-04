@@ -49,7 +49,7 @@ const BUNDLES = {
   ranger: { source: "Ranger", meshes: ["Ranger_Head", ...OUTFIT_PARTS.map((p) => `Ranger_${p}`)], gear: [] },
   barbarian: { source: "Barbarian", meshes: ["Barbarian_Head", ...OUTFIT_PARTS.map((p) => `Barbarian_${p}`)], gear: [] },
 };
-const CLIPS = new Set(["Idle_A", "Walking_A"]);
+const CLIPS = new Set(["Idle_A", "Walking_A", "Running_A", "Jump_Start", "Jump_Idle", "Jump_Land"]);
 
 await MeshoptEncoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ "meshopt.encoder": MeshoptEncoder });

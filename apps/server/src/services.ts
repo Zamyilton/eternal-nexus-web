@@ -13,6 +13,23 @@ export interface LegendIdentity {
 
 export type MutationResult = { ok: true; progress: ProgressDoc } | { ok: false; error: string; progress: ProgressDoc };
 
+/** A reported chat message, saved for moderators (Firestore `reports`, closed to clients). */
+export interface ChatReport {
+  messageId: string;
+  /** What everyone saw (after the filter). */
+  text: string;
+  /** What the sender actually typed, for moderators judging filter evasion. */
+  original: string;
+  senderUid: string;
+  senderName: string;
+  reporterUid: string;
+  reporterName: string;
+  reason: string;
+  /** When the message was sent, epoch ms. */
+  sentAt: number;
+  roomId: string;
+}
+
 export interface LegendStore {
   /** The Legend's name, class and look, or null if they haven't created one. */
   loadLegend(uid: string): Promise<LegendIdentity | null>;
@@ -22,6 +39,8 @@ export interface LegendStore {
    * repeated opId is a no-op that returns the current progress.
    */
   mutate(uid: string, opId: string | null, rule: (current: ProgressDoc) => Outcome): Promise<MutationResult>;
+  /** Saves a chat report with the server's timestamp. */
+  saveReport(report: ChatReport): Promise<void>;
 }
 
 export interface Services {

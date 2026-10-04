@@ -5,7 +5,7 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { COLLECTIONS, isClassId, normalizeProgress, parseAppearance } from "@eternal-nexus/shared";
 import { adminAuth, adminDb } from "./firebaseAdmin";
-import type { LegendStore, MutationResult, Services } from "./services";
+import type { ChatReport, LegendStore, MutationResult, Services } from "./services";
 
 export function firebaseServices(): Services {
   return {
@@ -25,6 +25,12 @@ function firestoreStore(): LegendStore {
       const appearance = parseAppearance(data?.appearance);
       if (!data || typeof data.name !== "string" || !isClassId(data.classId) || !appearance) return null;
       return { name: data.name, classId: data.classId, appearance };
+    },
+
+    async saveReport(report: ChatReport) {
+      await db
+        .collection(COLLECTIONS.reports)
+        .add({ ...report, sentAt: new Date(report.sentAt), reportedAt: FieldValue.serverTimestamp() });
     },
 
     async mutate(uid, opId, rule): Promise<MutationResult> {

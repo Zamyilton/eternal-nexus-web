@@ -13,6 +13,7 @@ import {
   PORTAL_FEE_TERRA,
   STATS,
   allowedStartFloors,
+  tierOf,
   effectiveStats,
   getMartialRank,
   itemsSoldBy,
@@ -522,6 +523,8 @@ export function PortalPanel({
   onEnter: (start: number) => void;
 }) {
   const starts = allowedStartFloors(progress.checkpointFloor);
+  const deepest = starts.at(-1)!;
+  const others = starts.filter((f) => f !== 1 && f !== deepest);
   const fee = PORTAL_FEE_TERRA;
   const potions = (progress.inventory["health-potion"] ?? 0) + (progress.inventory["mana-potion"] ?? 0);
   return (
@@ -534,7 +537,7 @@ export function PortalPanel({
       <ul className="portal-rules">
         <li>Nexium from monsters, chests and cleared floors is held as uncollected.</li>
         <li>Fall, and you lose what you haven&apos;t banked.</li>
-        <li>Bank it by returning from a cleared floor, or by reaching the floor 10 checkpoint.</li>
+        <li>Bank it by returning from a cleared floor, or by reaching a checkpoint: every tenth floor, each guarded by a boss.</li>
       </ul>
       <p className="muted small">
         {potions > 0
@@ -543,18 +546,22 @@ export function PortalPanel({
       </p>
       {!online && <p className="hub-msg hub-msg-err">Not connected to the game server.</p>}
       <div className="portal-starts">
-        {starts.map((f) => (
-          <button
-            key={f}
-            type="button"
-            className={`btn ${f === starts.at(-1) ? "btn-gold" : ""}`}
-            disabled={!online}
-            onClick={() => onEnter(f)}
-          >
-            {f === 1 ? "Enter at floor 1" : `Resume at floor ${f} (checkpoint)`}
+        {[deepest, ...(deepest === 1 ? [] : [1])].map((f) => (
+          <button key={f} type="button" className={`btn ${f === deepest ? "btn-gold" : ""}`} disabled={!online} onClick={() => onEnter(f)}>
+            {f === 1 ? "Enter at floor 1" : `Resume at floor ${f} (checkpoint · ${tierOf(f)})`}
           </button>
         ))}
       </div>
+      {others.length > 0 && (
+        <div className="portal-others">
+          <span className="muted small">Or start at an earlier checkpoint:</span>
+          {others.map((f) => (
+            <button key={f} type="button" className="btn btn-small" disabled={!online} onClick={() => onEnter(f)}>
+              Floor {f}
+            </button>
+          ))}
+        </div>
+      )}
     </Panel>
   );
 }

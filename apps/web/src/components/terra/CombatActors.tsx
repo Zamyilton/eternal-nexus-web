@@ -7,17 +7,20 @@ import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
   BASIC_ATTACKS,
   CLASSES,
+  DEFAULT_APPEARANCE,
   DUNGEON_SCALE,
+  arenaFor,
+  bandOf,
   GRAVITY,
   JUMP_VELOCITY,
-  MONSTERS,
   isClassId,
+  monsterDef,
   parseAppearance,
-  type MonsterKind,
+  type MonsterLook,
 } from "@eternal-nexus/shared";
 import type { LegendState, TerraConnection } from "@/lib/terra";
 import { LegendAvatar, type AvatarTint } from "../avatar/LegendAvatar";
-import type { AnimationName, OneShotName } from "../avatar/legendParts";
+import { monsterLayout, type AnimationName, type LegendLayout, type OneShotName } from "../avatar/legendParts";
 import { NamePlate } from "../three/NamePlate";
 import { TAG_Y } from "../play/HubPeople";
 
@@ -78,11 +81,21 @@ export function Monsters({ conn, fx }: { conn: TerraConnection; fx: FxRegistry }
 
 const MONSTER_ANIM: Record<string, AnimationName> = { spawn: "spawn", idle: "idle", walk: "walk", run: "run", attack: "run", dead: "dead" };
 
+/** One layout per monster kind, shared by every monster of that kind. */
+const layouts = new Map<string, LegendLayout>();
+function layoutOfKind(kind: string): LegendLayout {
+  let l = layouts.get(kind);
+  if (!l) layouts.set(kind, (l = monsterLayout(monsterDef(kind).look)));
+  return l;
+}
+
 function Monster({ id, conn, fx }: { id: string; conn: TerraConnection; fx: FxRegistry }) {
   const first = conn.state?.monsters.get(id);
-  const kind = (first?.kind ?? "shade") as MonsterKind;
-  const def = MONSTERS[kind] ?? MONSTERS.shade;
+  const kind = first?.kind ?? "shade";
+  const def = monsterDef(kind);
+  const isBoss = def.ai === "boss";
   const group = useRef<THREE.Group>(null);
+  const ward = useRef<THREE.Mesh>(null);
   const lift = useRef(0);
   const bar = useRef<THREE.Group>(null);
   const barFill = useRef<THREE.Mesh>(null);
@@ -116,9 +129,14 @@ function Monster({ id, conn, fx }: { id: string; conn: TerraConnection; fx: FxRe
       animRef.current = a;
       setAnim(a);
     }
-    // A small health bar once it's been hurt (the Warden's is in the HUD).
+    // A boss behind its ward shimmers.
+    if (ward.current) {
+      ward.current.visible = m.shielded && m.anim !== "dead";
+      if (ward.current.visible) ward.current.rotation.y += dt * 0.8;
+    }
+    // A small health bar once it's been hurt (a boss's is in the HUD).
     if (bar.current && barFill.current) {
-      const hurt = m.hp < m.maxHp && m.anim !== "dead" && def.role !== "boss";
+      const hurt = m.hp < m.maxHp && m.anim !== "dead" && !isBoss;
       bar.current.visible = hurt;
       if (hurt) {
         bar.current.quaternion.copy(camera.quaternion);
@@ -133,16 +151,34 @@ function Monster({ id, conn, fx }: { id: string; conn: TerraConnection; fx: FxRe
   return (
     <group ref={group} position={[first.x, 0, first.z]} rotation={[0, first.rotY, 0]}>
       <group scale={def.look.scale}>
-        <LegendAvatar
-          recipe={def.look.appearance}
-          classId={def.look.weaponClass}
-          animation={anim}
-          liftRef={lift}
-          oneShot={oneShot}
-          tint={tint}
-          flashAt={handle.flashAt}
-        />
+        {def.look.body === "crystal" ? (
+          <Crystal look={def.look} dead={anim === "dead"} flashAt={handle.flashAt} />
+        ) : (
+          <LegendAvatar
+            recipe={DEFAULT_APPEARANCE}
+            classId="swordsman"
+            layout={layoutOfKind(kind)}
+            animation={anim}
+            liftRef={lift}
+            oneShot={oneShot}
+            tint={tint}
+            flashAt={handle.flashAt}
+          />
+        )}
       </group>
+      {isBoss && (
+        <mesh ref={ward} position={[0, def.radius * 1.1, 0]} visible={false}>
+          <icosahedronGeometry args={[def.radius * 1.7, 1]} />
+          <meshBasicMaterial
+            color={def.look.glow}
+            transparent
+            opacity={0.22}
+            wireframe
+            depthWrite={false}
+            blending={THREE.AdditiveBlending}
+          />
+        </mesh>
+      )}
       <group ref={bar} position={[0, TAG_Y * def.look.scale * 0.92, 0]} visible={false}>
         <mesh>
           <planeGeometry args={[0.84, 0.11]} />
@@ -153,6 +189,38 @@ function Monster({ id, conn, fx }: { id: string; conn: TerraConnection; fx: FxRe
           <meshBasicMaterial color="#E5484D" depthWrite={false} />
         </mesh>
       </group>
+    </group>
+  );
+}
+
+/** A boss's anchor: a glowing crystal floating over a rune circle. */
+function Crystal({ look, dead, flashAt }: { look: MonsterLook; dead: boolean; flashAt: RefObject<number> }) {
+  const gem = useRef<THREE.Mesh>(null);
+  const mat = useRef<THREE.MeshLambertMaterial>(null);
+  const born = useRef(performance.now());
+  useFrame(({ clock }, dt) => {
+    const g = gem.current;
+    if (!g) return;
+    const t = clock.elapsedTime;
+    const rise = Math.min(1, (performance.now() - born.current) / 900);
+    g.rotation.y += dt * 1.4;
+    g.position.y = dead ? Math.max(0.2, g.position.y - dt * 2) : 0.6 + rise * 0.5 + Math.sin(t * 2) * 0.12;
+    g.scale.setScalar(dead ? Math.max(0.01, g.scale.x - dt * 1.5) : rise);
+    if (mat.current) {
+      const k = Math.max(0, 1 - (performance.now() - (flashAt.current ?? 0)) / 140);
+      mat.current.emissiveIntensity = 0.9 + k * 1.2 + Math.sin(t * 5) * 0.15;
+    }
+  });
+  return (
+    <group>
+      <mesh ref={gem}>
+        <octahedronGeometry args={[0.55, 0]} />
+        <meshLambertMaterial ref={mat} color={look.tint} emissive={look.glow} transparent opacity={look.opacity} flatShading />
+      </mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.04, 0]}>
+        <ringGeometry args={[0.7, 0.85, 6]} />
+        <meshBasicMaterial color={look.glow} transparent opacity={0.6} depthWrite={false} />
+      </mesh>
     </group>
   );
 }
@@ -248,6 +316,9 @@ const SHOT_COLORS: Record<string, string> = {
   orb: "#E5484D",
   ring: "#B07CFF",
   spiral: "#FF5FA2",
+  bolt: "#FFD27A",
+  pulse: "#C9B8FF",
+  quake: "#C8A070",
 };
 const MAX_SHOTS = 240;
 
@@ -324,47 +395,159 @@ export function Marks({ conn }: { conn: TerraConnection }) {
   );
 }
 
+const HEAVY = "#E5484D";
+const LIGHT = "#FF8A3D";
+const SAFE = "#7CF2B0";
+
+/**
+ * One telegraph or hazard. Warnings fill up as the attack approaches; hazards
+ * (pools, beams) glow steadily in the floor's torch colour and follow the
+ * server (a beam turns with its boss). Every shape matches sim.ts playersIn.
+ */
 function Mark({ id, conn }: { id: string; conn: TerraConnection }) {
   const first = conn.state?.marks.get(id);
   const born = useRef(performance.now() - (first ? (first.duration - first.left) * 1000 : 0));
+  const group = useRef<THREE.Group>(null);
   const fill = useRef<THREE.Mesh>(null);
+  const fillMat = useRef<THREE.MeshBasicMaterial>(null);
   const edge = useRef<THREE.MeshBasicMaterial>(null);
+  const floor = conn.state?.floor ?? 1;
+  const hazardColor = useMemo(() => bandOf(floor).theme.torch, [floor]);
+  const arena = useMemo(() => arenaFor(floor), [floor]);
   useFrame(() => {
-    if (!first || !fill.current) return;
-    const k = Math.min(1, (performance.now() - born.current) / 1000 / Math.max(0.05, first.duration));
-    if (first.shape === "circle") fill.current.scale.setScalar(Math.max(0.001, k));
-    else {
-      fill.current.scale.y = Math.max(0.001, k);
-      fill.current.position.z = (first.len * k) / 2;
+    const live = conn.state?.marks.get(id);
+    if (!first || !group.current) return;
+    const now = performance.now();
+    const k = Math.min(1, (now - born.current) / 1000 / Math.max(0.05, first.duration));
+    const pulse = Math.sin(now / 60);
+    if (live && first.hazard) {
+      group.current.position.set(live.x, group.current.position.y, live.z);
+      if (first.shape === "line") group.current.rotation.y = live.angle;
     }
-    if (edge.current) edge.current.opacity = 0.55 + Math.sin(performance.now() / 60) * 0.25;
+    if (first.hazard) {
+      if (fillMat.current) fillMat.current.opacity = (first.shape === "line" ? 0.55 : 0.3) + Math.sin(now / 180) * 0.08;
+      if (edge.current) edge.current.opacity = 0.6 + Math.sin(now / 140) * 0.2;
+      return;
+    }
+    switch (first.shape) {
+      case "circle":
+      case "cone":
+        fill.current?.scale.setScalar(Math.max(0.001, k));
+        break;
+      case "line":
+        if (fill.current) {
+          fill.current.scale.y = Math.max(0.001, k);
+          fill.current.position.z = (first.len * k) / 2;
+        }
+        break;
+      case "ring":
+      case "room":
+        if (fillMat.current) fillMat.current.opacity = (first.shape === "room" ? 0.05 : 0.08) + k * 0.25;
+        break;
+      case "safe":
+        if (fillMat.current) fillMat.current.opacity = 0.18 + Math.sin(now / 200) * 0.08;
+        break;
+    }
+    if (edge.current) edge.current.opacity = 0.55 + pulse * 0.25;
   });
   if (!first) return null;
-  const color = first.heavy ? "#E5484D" : "#FF8A3D";
-  if (first.shape === "circle") {
+  const color = first.hazard ? hazardColor : first.heavy ? HEAVY : LIGHT;
+  const flat: [number, number, number] = [-Math.PI / 2, 0, 0];
+
+  if (first.shape === "line") {
+    // A strip along the attack's line, filling from the attacker outward (a beam: solid and glowing).
     return (
-      <group position={[first.x, 0.04, first.z]} rotation={[-Math.PI / 2, 0, 0]}>
+      <group ref={group} position={[first.x, first.hazard ? 0.07 : 0.04, first.z]} rotation={[0, first.angle, 0]}>
+        <mesh position={[0, 0, first.len / 2]} rotation={flat}>
+          <planeGeometry args={[first.width, first.len]} />
+          <meshBasicMaterial ref={edge} color={color} transparent opacity={0.3} depthWrite={false} />
+        </mesh>
+        {first.hazard ? (
+          <mesh position={[0, 0.5, first.len / 2]} rotation={flat}>
+            <planeGeometry args={[first.width * 0.45, first.len]} />
+            <meshBasicMaterial
+              ref={fillMat}
+              color="#FFF3D6"
+              transparent
+              opacity={0.5}
+              depthWrite={false}
+              blending={THREE.AdditiveBlending}
+            />
+          </mesh>
+        ) : (
+          <mesh ref={fill} rotation={flat}>
+            <planeGeometry args={[first.width, first.len]} />
+            <meshBasicMaterial color={color} transparent opacity={0.3} depthWrite={false} />
+          </mesh>
+        )}
+      </group>
+    );
+  }
+  if (first.shape === "cone") {
+    // circleGeometry's angle runs from +X towards -Z once laid flat; the sim's 0 points along +Z.
+    const start = first.angle - Math.PI / 2 - first.arc / 2;
+    return (
+      <group ref={group} position={[first.x, 0.045, first.z]} rotation={flat}>
         <mesh>
-          <ringGeometry args={[first.r - 0.09, first.r, 48]} />
-          <meshBasicMaterial ref={edge} color={color} transparent opacity={0.8} depthWrite={false} />
+          <circleGeometry args={[first.r, 40, start, first.arc]} />
+          <meshBasicMaterial ref={edge} color={color} transparent opacity={0.35} depthWrite={false} />
         </mesh>
         <mesh ref={fill}>
-          <circleGeometry args={[first.r, 48]} />
-          <meshBasicMaterial color={color} transparent opacity={0.28} depthWrite={false} />
+          <circleGeometry args={[first.r, 40, start, first.arc]} />
+          <meshBasicMaterial color={color} transparent opacity={0.3} depthWrite={false} />
         </mesh>
       </group>
     );
   }
-  // A strip along the attack's line, filling from the attacker outward.
+  if (first.shape === "ring") {
+    return (
+      <group ref={group} position={[first.x, 0.045, first.z]} rotation={flat}>
+        <mesh>
+          <ringGeometry args={[first.inner - 0.09, first.inner, 56]} />
+          <meshBasicMaterial ref={edge} color={color} transparent opacity={0.8} depthWrite={false} />
+        </mesh>
+        <mesh>
+          <ringGeometry args={[first.inner, first.r, 56]} />
+          <meshBasicMaterial ref={fillMat} color={color} transparent opacity={0.1} depthWrite={false} />
+        </mesh>
+      </group>
+    );
+  }
+  if (first.shape === "room") {
+    // The whole floor is about to be hit (only the safe circles are spared).
+    return (
+      <group ref={group} position={[0, 0.03, 0]} rotation={flat}>
+        <mesh>
+          <planeGeometry args={[arena.halfW * 2 + 1, arena.halfD * 2 + 1]} />
+          <meshBasicMaterial ref={fillMat} color={HEAVY} transparent opacity={0.08} depthWrite={false} />
+        </mesh>
+      </group>
+    );
+  }
+  if (first.shape === "safe") {
+    return (
+      <group ref={group} position={[first.x, 0.06, first.z]} rotation={flat}>
+        <mesh>
+          <ringGeometry args={[first.r - 0.14, first.r, 48]} />
+          <meshBasicMaterial ref={edge} color={SAFE} transparent opacity={0.9} depthWrite={false} />
+        </mesh>
+        <mesh>
+          <circleGeometry args={[first.r - 0.14, 48]} />
+          <meshBasicMaterial ref={fillMat} color={SAFE} transparent opacity={0.2} depthWrite={false} blending={THREE.AdditiveBlending} />
+        </mesh>
+      </group>
+    );
+  }
+  // Circle: a warning that fills up, or a pool that lingers.
   return (
-    <group position={[first.x, 0.04, first.z]} rotation={[0, first.angle, 0]}>
-      <mesh position={[0, 0, first.len / 2]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[first.width, first.len]} />
-        <meshBasicMaterial ref={edge} color={color} transparent opacity={0.3} depthWrite={false} />
+    <group ref={group} position={[first.x, first.hazard ? 0.035 : 0.04, first.z]} rotation={flat}>
+      <mesh>
+        <ringGeometry args={[first.r - 0.09, first.r, 48]} />
+        <meshBasicMaterial ref={edge} color={color} transparent opacity={0.8} depthWrite={false} />
       </mesh>
-      <mesh ref={fill} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[first.width, first.len]} />
-        <meshBasicMaterial color={color} transparent opacity={0.3} depthWrite={false} />
+      <mesh ref={fill}>
+        <circleGeometry args={[first.r, 48]} />
+        <meshBasicMaterial ref={fillMat} color={color} transparent opacity={0.28} depthWrite={false} />
       </mesh>
     </group>
   );

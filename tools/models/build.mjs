@@ -8,6 +8,8 @@
 //                           share one pack texture (knight, mage, rogue, ranger,
 //                           barbarian); every skinned part uses the identical
 //                           Rig_Medium skeleton, so parts can be mixed
+//   legend-skeleton.glb     the KayKit Skeletons pack bodies and weapons (Terra
+//                           monsters), on the same Rig_Medium skeleton
 //   legend-anims.glb        the skeleton and animation clips only (no meshes);
 //                           the game builds each Legend on this skeleton
 //
@@ -152,6 +154,71 @@ async function buildBundle(id, { source, meshes, extraHeads = [], gear }) {
   return file;
 }
 
+/**
+ * The KayKit Skeletons pack (Terra monsters): the four skeleton bodies and
+ * their weapons in one file. They use the same Rig_Medium skeleton as the
+ * Adventurers, so they play the same animation clips (legend-anims.glb).
+ */
+const SKELETONS = path.join(here, "source/KayKit_Skeletons");
+const SKELETON_BODIES = ["Skeleton_Warrior", "Skeleton_Mage", "Skeleton_Minion", "Skeleton_Rogue"];
+const SKELETON_GEAR = [
+  "Skeleton_Axe",
+  "Skeleton_Blade",
+  "Skeleton_Crossbow",
+  "Skeleton_Staff",
+  "Skeleton_Shield_Large_A",
+  "Skeleton_Shield_Large_B",
+  "Skeleton_Shield_Small_A",
+  "Skeleton_Shield_Small_B",
+];
+
+async function buildSkeletons() {
+  const [first, ...rest] = SKELETON_BODIES;
+  const base = await io.read(path.join(SKELETONS, `characters/gltf/${first}.glb`));
+  const root = base.getRoot();
+  const scene = root.getDefaultScene() ?? root.listScenes()[0];
+  const rig = root.listNodes().find((n) => n.getName() === "Rig_Medium");
+  const skin = root.listSkins()[0];
+  for (const body of rest) {
+    const other = await io.read(path.join(SKELETONS, `characters/gltf/${body}.glb`));
+    const map = mergeDocuments(base, other);
+    const otherRoot = other.getRoot();
+    const otherSkin = map.get(otherRoot.listSkins()[0]);
+    const meshes = otherRoot
+      .listNodes()
+      .filter((n) => n.getMesh())
+      .map((n) => map.get(n));
+    // Skinned parts join the base skin; rigid ones (hats, hoods, a cape) ride on the same-named bone of the base rig.
+    rebindToSkeleton(
+      rig,
+      skin,
+      otherSkin,
+      meshes.filter((n) => n.getSkin()),
+    );
+    const bones = new Map(skin.listJoints().map((j) => [j.getName(), j]));
+    for (const n of meshes.filter((m) => !m.getSkin())) {
+      const bone = bones.get(n.getParentNode()?.getName() ?? "");
+      if (!bone) throw new Error(`No bone for ${n.getName()}`);
+      bone.addChild(n);
+    }
+    disposeTree(map.get(otherRoot.listNodes().find((n) => n.getName() === "Rig_Medium")));
+    otherSkin.dispose();
+    for (const sc of otherRoot.listScenes()) map.get(sc).dispose();
+  }
+  for (const name of SKELETON_GEAR) {
+    const doc = await io.read(path.join(SKELETONS, `assets/gltf/${name}.gltf`));
+    const map = mergeDocuments(base, doc);
+    for (const sc of doc.getRoot().listScenes()) {
+      for (const n of sc.listChildren()) scene.addChild(map.get(n));
+      map.get(sc).dispose();
+    }
+  }
+  root.listAnimations().forEach(disposeAnimation);
+  await base.transform(...compress);
+  await io.write(path.join(OUT, "legend-skeleton.glb"), base);
+  return "legend-skeleton.glb";
+}
+
 async function buildAnims() {
   const base = await io.read(path.join(PACK, "Animations/gltf/Rig_Medium/Rig_Medium_General.glb"));
   const root = base.getRoot();
@@ -204,6 +271,7 @@ async function buildAnims() {
 await mkdir(OUT, { recursive: true });
 const files = [];
 for (const [id, bundle] of Object.entries(BUNDLES)) files.push(await buildBundle(id, bundle));
+files.push(await buildSkeletons());
 await buildAnims();
 files.push("legend-anims.glb");
 for (const f of files) {

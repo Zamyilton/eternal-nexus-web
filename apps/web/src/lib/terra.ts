@@ -55,6 +55,8 @@ export interface MonsterState {
   maxHp: number;
   anim: string;
   rooted: boolean;
+  /** A boss behind its anchors' ward: can't be hurt. */
+  shielded: boolean;
 }
 export interface ShotState {
   kind: string;
@@ -76,6 +78,11 @@ export interface MarkState {
   duration: number;
   left: number;
   heavy: boolean;
+  /** Cone width (radians) and ring inner radius. */
+  arc: number;
+  inner: number;
+  /** A lasting zone that hurts (pools, spinning beams) rather than a warning. */
+  hazard: boolean;
 }
 export interface TrapState {
   x: number;

@@ -1385,15 +1385,34 @@
   border-radius: 3px;
   overflow: hidden;
 }
+.boss-ward {
+  color: #a98bff;
+  font-family: Grenze, serif;
+  font-size: 0.8em;
+}
+.boss-track.is-warded {
+  box-shadow: 0 0 0 2px rgba(169, 139, 255, 0.75);
+}
+.boss-track.is-warded .boss-fill {
+  filter: saturate(0.3) brightness(0.8);
+}
 .boss-fill {
   height: 100%;
   background: linear-gradient(90deg, #9c2a2e, var(--blood));
   transition: width 0.15s linear;
 }
 @media (max-width: 640px) {
-  /* Phones: under the Legend's plate, not over it. */
+  /* Phones: under the Legend's plate, not over it (the band name is left off to keep the plate short). */
   .boss-bar {
     top: calc(132px + var(--safe-t));
+  }
+  .terra-band {
+    display: none;
+  }
+  .terra-plate .hud-line {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .boss-name {
     font-size: 1.1rem;
@@ -1480,6 +1499,24 @@
   text-align: center;
   z-index: 6;
   animation: rise 0.4s ease both;
+}
+.terra-sealed {
+  max-width: 460px;
+  text-align: center;
+}
+.terra-inscription {
+  margin: 12px 0;
+  padding: 10px 14px;
+  border-top: 1px solid rgba(232, 196, 106, 0.5);
+  border-bottom: 1px solid rgba(232, 196, 106, 0.5);
+  color: #e8c46a;
+  font-family: "Grenze Gotisch", serif;
+  font-size: 1.35rem;
+  line-height: 1.3;
+}
+.terra-band {
+  color: rgba(237, 230, 214, 0.7);
+  font-style: italic;
 }
 /* Desktop: the floor-cleared panel sits to the side, out of the fight's way. */
 .terra:not(.is-touch) .terra-cleared {
@@ -1724,6 +1761,13 @@
   flex-wrap: wrap;
   gap: 10px;
 }
+.portal-others {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
 
 /* ---------- 18+ age check ---------- */
 .age-badge {
@@ -1807,4 +1851,16 @@
   flex-wrap: wrap;
   gap: 10px;
   justify-content: flex-end;
+}
+@media (max-width: 640px) {
+  /* The sealed door's panel, smaller on phones (after the base rules so it wins). */
+  .terra-sealed p {
+    font-size: 0.9rem;
+    line-height: 1.35;
+  }
+  .terra-inscription {
+    margin: 8px 0;
+    padding: 6px 10px;
+    font-size: 1.1rem;
+  }
 }

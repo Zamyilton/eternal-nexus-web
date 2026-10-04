@@ -5,7 +5,7 @@
 // skill buttons and potions. It never touches game state; the server still
 // decides everything. Driven by the same scripted bot as the server tests.
 
-import { DungeonBot, MONSTERS, arenaFor, type ClassId } from "@eternal-nexus/shared";
+import { DungeonBot, arenaFor, monsterDef, type BotView, type ClassId } from "@eternal-nexus/shared";
 import type { TerraConnection } from "@/lib/terra";
 import type { Controls } from "../play/controls";
 import type { CombatInput } from "./combatInput";
@@ -29,17 +29,18 @@ export function startAutopilot(opts: {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     if (!st || !me || !st.floor) return;
-    const monsters: Array<{ x: number; z: number; radius: number; kind: string; active: boolean }> = [];
+    const monsters: BotView["monsters"] = [];
     st.monsters.forEach((m) =>
       monsters.push({
         x: m.x,
         z: m.z,
-        radius: MONSTERS[m.kind as keyof typeof MONSTERS]?.radius ?? 0.5,
+        radius: monsterDef(m.kind).radius,
         kind: m.kind,
         active: m.anim !== "dead" && m.anim !== "spawn" && m.y < 1.5,
+        shielded: m.shielded,
       }),
     );
-    const marks: Array<{ shape: string; x: number; z: number; r: number; len: number; width: number; angle: number }> = [];
+    const marks: BotView["marks"] = [];
     st.marks.forEach((k) => marks.push(k));
     const shots: Array<{ hostile: boolean; x: number; z: number; vx: number; vz: number }> = [];
     st.shots.forEach((s) => shots.push(s));

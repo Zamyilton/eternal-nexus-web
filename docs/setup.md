@@ -23,7 +23,9 @@ any tools on your Mac — it's all done in web dashboards.
    it can't be changed later) → start in **production mode** → **Create**.
 6. **Install the security rules:** in Firestore open the **Rules** tab, delete
    what's there, paste the whole contents of `firestore.rules` from this repo,
-   then **Publish**. Repeat this whenever that file changes in a future PR.
+   then **Publish**. Repeat this whenever that file changes in a future PR —
+   the pull request will say so. (It changed in the KayKit character update:
+   saving a look fails until the new rules are published.)
 7. **Authorized domains (for Google sign-in):** **Authentication → Settings →
    Authorized domains → Add domain**. Add:
    - your production domain, e.g. `eternal-nexus-web.vercel.app` (and your own

@@ -41,7 +41,8 @@ const STEPS: { id: Step; label: string }[] = [
   { id: "name", label: "Name" },
 ];
 
-const SHAPE_PARTS: AppearancePart[] = ["hd", "fc", "hs", "bd", "of"];
+// Parts with a single option (the face, which comes with each pack head) aren't shown.
+const SHAPE_PARTS = (["hd", "fc", "hs", "bd", "of"] as AppearancePart[]).filter((p) => APPEARANCE_OPTIONS[p].length > 1);
 const COLOR_PARTS: { part: AppearancePart; list: readonly ColorOption[] }[] = [
   { part: "sk", list: SKIN_TONES },
   { part: "hc", list: HAIR_COLORS },

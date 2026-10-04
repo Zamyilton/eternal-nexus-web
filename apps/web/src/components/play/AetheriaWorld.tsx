@@ -4,11 +4,11 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { AppearanceRecipe, ClassId } from "@eternal-nexus/shared";
-import { Avatar } from "../avatar/Avatar";
 import { Orbit } from "../three/Orbit";
 import { ContextLossWatcher } from "../three/ContextLossWatcher";
 import { toon } from "../three/toon";
 import { useSceneTime } from "../three/useSceneTime";
+import { WalkingLegend } from "./WalkingLegend";
 
 // Placeholder Aetheria: a plaza in the capital with the Legend standing in it.
 // The walkable hub with the canon districts and institutions is Phase 2.
@@ -189,6 +189,7 @@ function CameraFit() {
 }
 
 export default function AetheriaWorld({ recipe, classId }: { recipe: AppearanceRecipe; classId: ClassId }) {
+  const body = useRef<THREE.Group>(null);
   return (
     <Canvas dpr={[1, 1.75]} camera={{ position: [0, 2.4, 7.2], fov: 40 }} gl={{ antialias: true, powerPreference: "high-performance" }}>
       <SkyDome />
@@ -200,9 +201,9 @@ export default function AetheriaWorld({ recipe, classId }: { recipe: AppearanceR
       <ContextLossWatcher />
       <CameraFit />
       <Plaza />
-      <Avatar recipe={recipe} classId={classId} />
+      <WalkingLegend recipe={recipe} classId={classId} bodyRef={body} />
 
-      <Orbit target={[0, 1.1, 0]} minDistance={2.5} maxDistance={12} minPolar={0.5} maxPolar={1.42} />
+      <Orbit target={[0, 1.1, 0]} minDistance={2.5} maxDistance={12} minPolar={0.5} maxPolar={1.42} follow={body} />
     </Canvas>
   );
 }

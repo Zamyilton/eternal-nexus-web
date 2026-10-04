@@ -37,18 +37,6 @@ export function toon(color: string, emissive?: string, emissiveIntensity = 1, do
   return mat;
 }
 
-const basicCache = new Map<string, THREE.MeshBasicMaterial>();
-
-/** Unlit material for eyes, mouths and glows. */
-export function flat(color: string): THREE.MeshBasicMaterial {
-  let mat = basicCache.get(color);
-  if (!mat) {
-    mat = new THREE.MeshBasicMaterial({ color });
-    basicCache.set(color, mat);
-  }
-  return mat;
-}
-
 let blobTexture: THREE.CanvasTexture | null = null;
 
 /** Soft round shadow texture — far cheaper than real shadow maps on phones. */
@@ -65,20 +53,4 @@ export function blobShadowTexture(): THREE.CanvasTexture {
   ctx.fillRect(0, 0, size, size);
   blobTexture = new THREE.CanvasTexture(canvas);
   return blobTexture;
-}
-
-/** Box geometry pushed part-way toward a sphere: a "soft square" head. */
-export function softBoxGeometry(size: number, roundness: number, segments = 10): THREE.BufferGeometry {
-  const geo = new THREE.BoxGeometry(size, size, size, segments, segments, segments);
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  const v = new THREE.Vector3();
-  const radius = size / 2;
-  for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i);
-    const sphere = v.clone().normalize().multiplyScalar(radius);
-    v.lerp(sphere, roundness);
-    pos.setXYZ(i, v.x, v.y, v.z);
-  }
-  geo.computeVertexNormals();
-  return geo;
 }

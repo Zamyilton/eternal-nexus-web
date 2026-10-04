@@ -249,7 +249,7 @@ export const CLASSES: Record<ClassId, ClassDefinition> = {
     affinities: ["luck", "charisma", "perception"],
     affinityNote: "Built for social dominance and opportunism.",
     weapon: "gadget",
-    weaponName: "Gadget",
+    weaponName: "Gadget crossbow",
     combatStyle:
       "Gadgets, traps and luck-driven crits. The real edge is economic: bonus Nexium per floor and better prices through Charisma.",
     subclasses: [

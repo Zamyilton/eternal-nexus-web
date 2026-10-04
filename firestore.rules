@@ -30,14 +30,14 @@ service cloud.firestore {
       return a is map
         && a.keys().hasOnly(keys)
         && a.keys().hasAll(keys)
-        && a.v == 1
-        && inRange(a.hd, 4)
-        && inRange(a.fc, 5)
+        && a.v == 2
+        && inRange(a.hd, 3)
+        && inRange(a.fc, 1)
         && inRange(a.hs, 8)
         && inRange(a.hc, 8)
         && inRange(a.sk, 8)
         && inRange(a.bd, 3)
-        && inRange(a.of, 4)
+        && inRange(a.of, 5)
         && inRange(a.oc, 8);
     }
 

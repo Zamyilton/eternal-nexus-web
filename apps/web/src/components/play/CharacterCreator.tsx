@@ -23,7 +23,10 @@ import {
   type ColorOption,
 } from "@eternal-nexus/shared";
 import { createLegend, isNameAvailable, updateAppearance } from "@/lib/legends";
+import { Avatar2D } from "../avatar/Avatar2D";
+import { Scene3D } from "../three/Scene3D";
 import { useAuth } from "./AuthProvider";
+import { No3DNotice } from "./No3DNotice";
 import { FirebaseMissing, PlayLoading } from "./PlayStatus";
 
 const CreatorStage = dynamic(() => import("./CreatorStage"), {
@@ -127,18 +130,34 @@ export function CharacterCreator({ edit }: { edit: boolean }) {
 
   const cls = CLASSES[classId];
   const stepIndex = STEPS.findIndex((s) => s.id === step);
+  const stageTag = (
+    <div className="stage-tag">
+      <b>{edit && existing ? existing.name : name.trim() || "Unnamed Legend"}</b>
+      <span>
+        Human · {cls.name} · {cls.weaponName}
+      </span>
+    </div>
+  );
 
   return (
     <div className="creator">
       <div className="creator-stage">
-        <CreatorStage recipe={recipe} classId={classId} />
-        <div className="stage-tag">
-          <b>{edit && existing ? existing.name : name.trim() || "Unnamed Legend"}</b>
-          <span>
-            Human · {cls.name} · {cls.weaponName}
-          </span>
-        </div>
-        <div className="stage-hint">Drag to turn · pinch or scroll to zoom</div>
+        <Scene3D
+          checking={<div className="stage-loading">Summoning…</div>}
+          fallback={(reason, retry) => (
+            <div className="stage-2d">
+              <No3DNotice reason={reason} onRetry={retry} compact />
+              <div className="stage-2d-figure">
+                {stageTag}
+                <Avatar2D recipe={recipe} classId={classId} className="stage-2d-avatar" />
+              </div>
+            </div>
+          )}
+        >
+          <CreatorStage recipe={recipe} classId={classId} />
+          {stageTag}
+          <div className="stage-hint">Drag to turn · pinch or scroll to zoom</div>
+        </Scene3D>
       </div>
 
       <aside className="creator-panel">

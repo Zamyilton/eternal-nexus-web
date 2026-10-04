@@ -33,7 +33,8 @@ export function FirebaseMissing() {
   return (
     <PlayMessage title="The gate is not connected yet">
       <p>
-        Sign-in needs Firebase. Add the <code>NEXT_PUBLIC_FIREBASE_*</code> environment variables in Vercel (see <code>docs/setup.md</code>), then redeploy.
+        Sign-in needs Firebase. Add the <code>NEXT_PUBLIC_FIREBASE_*</code> environment variables in Vercel (see <code>docs/setup.md</code>
+        ), then redeploy.
       </p>
     </PlayMessage>
   );

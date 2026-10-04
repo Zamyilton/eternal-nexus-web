@@ -6,7 +6,9 @@ import * as THREE from "three";
 import type { AppearanceRecipe, ClassId } from "@eternal-nexus/shared";
 import { Avatar } from "../avatar/Avatar";
 import { Orbit } from "../three/Orbit";
+import { ContextLossWatcher } from "../three/ContextLossWatcher";
 import { toon } from "../three/toon";
+import { useSceneTime } from "../three/useSceneTime";
 
 // Placeholder Aetheria: a plaza in the capital with the Legend standing in it.
 // The walkable hub with the canon districts and institutions is Phase 2.
@@ -104,8 +106,9 @@ function Lantern({ position }: { position: [number, number, number] }) {
 
 function Fountain() {
   const water = useRef<THREE.Mesh>(null);
-  useFrame(({ clock }) => {
-    if (water.current) water.current.position.y = 0.42 + Math.sin(clock.elapsedTime * 2) * 0.015;
+  const time = useSceneTime();
+  useFrame(() => {
+    if (water.current) water.current.position.y = 0.42 + Math.sin(time.current * 2) * 0.015;
   });
   return (
     <group position={[0, 0, -4.6]}>
@@ -194,6 +197,7 @@ export default function AetheriaWorld({ recipe, classId }: { recipe: AppearanceR
       <directionalLight position={[-6, 8, 4]} intensity={1.8} color="#FFE2B8" />
       <directionalLight position={[5, 3, -6]} intensity={0.5} color="#A98BFF" />
 
+      <ContextLossWatcher />
       <CameraFit />
       <Plaza />
       <Avatar recipe={recipe} classId={classId} />

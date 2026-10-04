@@ -37,6 +37,10 @@ npm run build          # all workspaces
 `/play/create` (look → class → name) → `/play/aetheria` placeholder scene.
 `/play/create?edit=1` changes the look of an existing Legend.
 
+Every 3D scene is mounted through `Scene3D` (`apps/web/src/components/three/Scene3D.tsx`): it checks that a
+WebGL 2 context can be created first, wraps the scene in an error boundary, and falls back to a 2D SVG
+view (`Avatar2D`, `Aetheria2D`) with an in-game explanation if 3D isn't available or fails.
+
 ## Data and authority
 
 - `legends/{uid}` — name, class, race, appearance recipe. Client may create it

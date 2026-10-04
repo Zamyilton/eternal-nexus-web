@@ -6,7 +6,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CLASSES, defaultProgress, getMartialRank, type ProgressDoc } from "@eternal-nexus/shared";
 import { fetchProgress } from "@/lib/legends";
+import { Scene3D } from "../three/Scene3D";
+import { Aetheria2D } from "./Aetheria2D";
 import { useAuth } from "./AuthProvider";
+import { No3DNotice } from "./No3DNotice";
 import { FirebaseMissing, PlayLoading } from "./PlayStatus";
 
 const AetheriaWorld = dynamic(() => import("./AetheriaWorld"), {
@@ -47,7 +50,19 @@ export function AetheriaView() {
 
   return (
     <div className="aetheria">
-      <AetheriaWorld recipe={legend.appearance} classId={legend.classId} />
+      <Scene3D
+        checking={<div className="stage-loading">Arriving on Aetheria…</div>}
+        fallback={(reason, retry) => (
+          <>
+            <Aetheria2D recipe={legend.appearance} classId={legend.classId} />
+            <div className="no3d-dock">
+              <No3DNotice reason={reason} onRetry={retry} compact />
+            </div>
+          </>
+        )}
+      >
+        <AetheriaWorld recipe={legend.appearance} classId={legend.classId} />
+      </Scene3D>
 
       <div className="hud-plate">
         <div className="hud-name">{legend.name}</div>

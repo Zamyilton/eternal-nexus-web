@@ -8,7 +8,7 @@ import {
   type ClassId,
   type WeaponKind,
 } from "@eternal-nexus/shared";
-import { shade } from "../three/toon";
+import { shade } from "@/lib/color";
 
 // Chibi proportions. Units are metres-ish; the origin is between the feet and
 // the Legend faces +Z. Total height ≈ 1.6 with a head about 45% of that.
@@ -85,4 +85,21 @@ export function buildOf(recipe: AppearanceRecipe) {
 
 export function weaponFor(classId: ClassId): WeaponKind {
   return CLASSES[classId].weapon;
+}
+
+/** Per head shape: overall scale applied to head, face and hair together. */
+export const HEAD_SCALES: ReadonlyArray<[number, number, number]> = [
+  [1, 1, 1], // Round
+  [1.02, 0.97, 1], // Soft square
+  [0.92, 1.1, 0.95], // Tall oval
+  [1.12, 0.92, 1.0], // Wide
+];
+
+export function headScale(shape: number): [number, number, number] {
+  return HEAD_SCALES[shape] ?? HEAD_SCALES[0]!;
+}
+
+/** Extra hair scale so hair clears the corners of the soft-square head. */
+export function hairScale(shape: number): number {
+  return shape === 1 ? 1.12 : 1;
 }

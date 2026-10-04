@@ -530,3 +530,124 @@
   from { opacity: 0; transform: translate(-50%, 12px); }
   to { opacity: 1; transform: translate(-50%, 0); }
 }
+
+/* ---------- No-3D fallbacks ---------- */
+.no3d {
+  padding: 14px 16px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-left: 3px solid var(--ember);
+  border-radius: 4px 14px 4px 4px;
+  text-align: left;
+}
+.no3d-title {
+  font-family: var(--display);
+  font-size: 1.35rem;
+  color: var(--gold);
+  line-height: 1.15;
+}
+.no3d p {
+  margin: 6px 0 8px;
+  color: var(--ink-dim);
+  font-size: 0.95rem;
+}
+.no3d details {
+  font-size: 0.95rem;
+}
+.no3d summary {
+  cursor: pointer;
+  color: var(--void);
+  font-weight: 600;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+.no3d ul {
+  margin: 6px 0 4px;
+  padding-left: 18px;
+  color: var(--ink-dim);
+}
+.no3d li {
+  margin-bottom: 6px;
+}
+.no3d li b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.no3d .btn {
+  margin-top: 6px;
+}
+.no3d-compact {
+  padding: 10px 12px;
+}
+.no3d-compact .no3d-title {
+  font-size: 1.15rem;
+}
+.no3d-compact p {
+  font-size: 0.9rem;
+  margin: 4px 0 4px;
+}
+
+.stage-2d {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  padding: calc(12px + var(--safe-t)) 12px 12px;
+  background: radial-gradient(ellipse 60% 55% at 50% 70%, rgba(169, 139, 255, 0.16), transparent 70%);
+}
+.stage-2d-figure {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+}
+.stage-2d-figure .stage-tag {
+  left: 0;
+  top: 0;
+}
+.stage-2d-avatar {
+  height: 100%;
+  max-width: 100%;
+}
+
+.aetheria-2d {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #5e9a5a;
+}
+.aetheria-2d-scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.aetheria-2d-legend {
+  position: absolute;
+  left: 50%;
+  bottom: 33%;
+  height: min(38vh, 340px);
+  transform: translateX(-50%);
+}
+.no3d-dock {
+  position: absolute;
+  left: 50%;
+  top: calc(150px + var(--safe-t));
+  transform: translateX(-50%);
+  width: min(520px, calc(100% - 28px));
+}
+@media (min-width: 900px) {
+  .no3d-dock {
+    top: calc(14px + var(--safe-t));
+    width: min(440px, calc(100% - 640px));
+  }
+}
+
+.error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}

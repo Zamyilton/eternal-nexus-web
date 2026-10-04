@@ -5,12 +5,13 @@ import { useMemo, useRef, type ComponentType } from "react";
 import type * as THREE from "three";
 import type { AppearanceRecipe, ClassId, WeaponKind } from "@eternal-nexus/shared";
 import { blobShadowTexture } from "../three/toon";
+import { useSceneTime } from "../three/useSceneTime";
 import { FacePart } from "./parts/Face";
 import { HairPart } from "./parts/Hair";
-import { HeadPart, hairScale, headScale } from "./parts/Head";
+import { HeadPart } from "./parts/Head";
 import { ArmPart, LegsPart, TorsoPart } from "./parts/Outfit";
 import { WeaponPart } from "./parts/Weapon";
-import { buildOf, resolvePalette, RIG, weaponFor, type PartProps, type WeaponPartProps } from "./rig";
+import { buildOf, hairScale, headScale, resolvePalette, RIG, weaponFor, type PartProps, type WeaponPartProps } from "./rig";
 
 /**
  * Part registry. Every slot is a plain component, so a procedural part can be
@@ -75,9 +76,10 @@ export function Avatar({ recipe, classId, animate = true, position, rotationY = 
   const rightArmRef = useRef<THREE.Group>(null);
   const phase = useMemo(() => Math.random() * Math.PI * 2, []);
 
-  useFrame(({ clock }) => {
+  const time = useSceneTime();
+  useFrame(() => {
     if (!animate) return;
-    const t = clock.elapsedTime + phase;
+    const t = time.current + phase;
     const breathe = Math.sin(t * 2.1);
     if (bodyRef.current) bodyRef.current.position.y = breathe * 0.012;
     if (headRef.current) {

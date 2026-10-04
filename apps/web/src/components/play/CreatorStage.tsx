@@ -4,6 +4,7 @@ import { Canvas } from "@react-three/fiber";
 import type { AppearanceRecipe, ClassId } from "@eternal-nexus/shared";
 import { Avatar } from "../avatar/Avatar";
 import { Orbit } from "../three/Orbit";
+import { ContextLossWatcher } from "../three/ContextLossWatcher";
 import { toon } from "../three/toon";
 
 const CLASS_GLOW: Record<ClassId, string> = {
@@ -22,6 +23,7 @@ export default function CreatorStage({ recipe, classId }: { recipe: AppearanceRe
       <directionalLight position={[2.5, 4, 3]} intensity={1.6} />
       <directionalLight position={[-3, 2, -2]} intensity={0.6} color={glow} />
 
+      <ContextLossWatcher />
       <Avatar recipe={recipe} classId={classId} />
 
       {/* Rune pedestal */}

@@ -49,15 +49,6 @@ export function flat(color: string): THREE.MeshBasicMaterial {
   return mat;
 }
 
-/** Shade a hex colour: amount < 0 darkens, > 0 lightens. */
-export function shade(hex: string, amount: number): string {
-  const c = new THREE.Color(hex);
-  const hsl = { h: 0, s: 0, l: 0 };
-  c.getHSL(hsl);
-  c.setHSL(hsl.h, hsl.s, Math.min(1, Math.max(0, hsl.l + amount)));
-  return `#${c.getHexString()}`;
-}
-
 let blobTexture: THREE.CanvasTexture | null = null;
 
 /** Soft round shadow texture — far cheaper than real shadow maps on phones. */

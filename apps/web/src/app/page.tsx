@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ALCHEMY_RANKS, MARTIAL_RANKS } from "@eternal-nexus/shared";
 import { BuildALegend } from "@/components/site/BuildALegend";
 import { RaceSwitch } from "@/components/site/RaceSwitch";
+import { SiteFooter } from "@/components/site/SiteFooter";
 import { SiteShell } from "@/components/site/SiteShell";
 import { StarMap } from "@/components/site/StarMap";
 import "./site.css";
@@ -469,10 +470,7 @@ export default function Home() {
         </div>
       </section>
 
-      <footer>
-        <Image src="/images/emblem-640.png" alt="Eternal Nexus emblem" width={38} height={38} />
-        <div className="note">A Console Villa production — in development</div>
-      </footer>
+      <SiteFooter />
     </SiteShell>
   );
 }

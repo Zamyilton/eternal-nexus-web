@@ -165,6 +165,23 @@ it again into Firestore → **Rules** → **Publish**, as in step 1.6.
   Only you (in the console) and the game server can see them.
 - Republish `firestore.rules` (step 1.6) whenever a PR changes it.
 
-## 5. Paystack (not needed yet)
+## 5. Legal pages, contact details and the store
+
+The site footer links to `/store`, `/terms`, `/privacy`, `/refunds` and
+`/contact`. The legal pages are **drafts**: have them reviewed by a Nigerian
+lawyer before you rely on them.
+
+1. Open `apps/web/src/lib/siteInfo.ts` on GitHub (✏️ edit) and replace every
+   value in `[square brackets]`: registered business name, CAC RC/BN number,
+   address, contact email, data protection email, the court location for
+   disputes and the "last updated" date. Unfilled values show highlighted in
+   orange on the site.
+2. Search the three legal pages for "Owner to decide" (purple boxes) and the
+   remaining orange `[brackets]` (time limits, minimum age) and settle each.
+   The pages are in `apps/web/src/app/(info)/`.
+3. When the drafts are final, remove `<DraftNotice />` from each page.
+4. Bundle sizes and prices are in `packages/shared/src/store.ts`.
+
+## 6. Paystack (not needed yet)
 
 Real-money Nexium arrives in Phase 5. Nothing to set up now.

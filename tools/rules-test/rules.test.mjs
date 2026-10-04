@@ -1,0 +1,97 @@
+// Proves firestore.rules keeps Nexium, skills, inventory and all progress
+// server-only. Run with `npm test` (starts the Firestore emulator; needs Java).
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { after, before, beforeEach, test } from "node:test";
+import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
+import { doc, getDoc, serverTimestamp, setDoc, updateDoc, writeBatch, deleteDoc } from "firebase/firestore";
+
+let env;
+const appearance = { v: 2, hd: 0, fc: 0, hs: 0, hc: 1, sk: 2, bd: 1, of: 0, oc: 0 };
+
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId: "demo-eternal-nexus",
+    firestore: { rules: readFileSync(new URL("../../firestore.rules", import.meta.url), "utf8"), host: "127.0.0.1", port: 8085 },
+  });
+});
+after(() => env.cleanup());
+beforeEach(async () => {
+  await env.clearFirestore();
+  // What the game server would have written.
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, "progress/ava"), {
+      level: 1,
+      nexium: 500,
+      skills: [],
+      inventory: {},
+      equipped: {},
+      grants: { initialSpawn: true },
+    });
+    await setDoc(doc(db, "progress/ava/ledger/initial-spawn"), { kind: "grant", nexium: 500 });
+    await setDoc(doc(db, "legends/ava"), { uid: "ava", name: "Ava", classId: "swordsman", race: "human", appearance });
+    await setDoc(doc(db, "names/ava"), { uid: "ava" });
+  });
+});
+
+const as = (uid) => env.authenticatedContext(uid).firestore();
+
+test("a Legend can read their own progress, not someone else's", async () => {
+  await assertSucceeds(getDoc(doc(as("ava"), "progress/ava")));
+  await assertFails(getDoc(doc(as("bram"), "progress/ava")));
+  await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), "progress/ava")));
+});
+
+test("clients can never write Nexium, skills, inventory or any progress", async () => {
+  const db = as("ava");
+  await assertFails(updateDoc(doc(db, "progress/ava"), { nexium: 999999 }));
+  await assertFails(updateDoc(doc(db, "progress/ava"), { skills: ["rising-slash"] }));
+  await assertFails(updateDoc(doc(db, "progress/ava"), { inventory: { "health-potion": 20 } }));
+  await assertFails(updateDoc(doc(db, "progress/ava"), { equipped: { head: "leather-cap" } }));
+  await assertFails(updateDoc(doc(db, "progress/ava"), { "grants.initialSpawn": false }));
+  await assertFails(setDoc(doc(db, "progress/ava"), { nexium: 1 }));
+  await assertFails(deleteDoc(doc(db, "progress/ava")));
+  await assertFails(setDoc(doc(as("bram"), "progress/bram"), { level: 1, nexium: 500 }));
+});
+
+test("the purchase ledger is closed to clients", async () => {
+  const db = as("ava");
+  await assertFails(getDoc(doc(db, "progress/ava/ledger/initial-spawn")));
+  await assertFails(setDoc(doc(db, "progress/ava/ledger/fake"), { kind: "grant", nexium: 100000 }));
+});
+
+test("Nexium, skills or inventory can't be smuggled into the Legend record", async () => {
+  const db = as("ava");
+  await assertFails(updateDoc(doc(db, "legends/ava"), { nexium: 999999, updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db, "legends/ava"), { skills: ["mana-bolt"], updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db, "legends/ava"), { inventory: { "health-potion": 5 }, updatedAt: serverTimestamp() }));
+  // Changing the look is still allowed.
+  await assertSucceeds(updateDoc(doc(db, "legends/ava"), { appearance: { ...appearance, hc: 3 }, updatedAt: serverTimestamp() }));
+
+  // A brand-new Legend can't be created with Nexium either.
+  const bram = as("bram");
+  const make = (extra) => {
+    const batch = writeBatch(bram);
+    batch.set(doc(bram, "names/bram"), { uid: "bram" });
+    batch.set(doc(bram, "legends/bram"), {
+      uid: "bram",
+      name: "Bram",
+      classId: "mage",
+      race: "human",
+      appearance,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      ...extra,
+    });
+    return batch.commit();
+  };
+  await assertFails(make({ nexium: 5000 }));
+  await assertSucceeds(make({}));
+});
+
+test("the rules file mentions every server-only field", () => {
+  const rules = readFileSync(new URL("../../firestore.rules", import.meta.url), "utf8");
+  for (const word of ["Nexium", "skills", "inventory"]) assert.ok(rules.includes(word), word);
+});

@@ -1,5 +1,5 @@
 // Builds apps/web/public/models/town.glb from the KayKit Medieval Hexagon pack
-// in ./source, plus apps/web/src/components/town/roadTiles.json (which hex
+// in ./source, plus packages/shared/src/town/roadTiles.json (which hex
 // edges each road tile connects, detected from the geometry).
 //
 //   npm ci && npm run build      (runs this after build.mjs)
@@ -22,11 +22,11 @@ import sharp from "sharp";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PACK = path.join(here, "source/KayKit_Medieval_Hexagon/Assets/gltf");
 const OUT_DIR = path.join(here, "../../apps/web/public/models");
-const ROADS_OUT = path.join(here, "../../apps/web/src/components/town/roadTiles.json");
+const ROADS_OUT = path.join(here, "../../packages/shared/src/town/roadTiles.json");
 
 const ROAD_TILES = "ABCDEFGHIJKLM".split("").map((l) => `hex_road_${l}`);
 
-// Must cover every model named in apps/web/src/components/town/townLayout.ts.
+// Must cover every model named in packages/shared/src/town/townLayout.ts.
 const MODELS = {
   "tiles/base": ["hex_grass"],
   "tiles/roads": ROAD_TILES,

@@ -3,15 +3,16 @@
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
-import type { AppearanceRecipe, ClassId } from "@eternal-nexus/shared";
+import { WALK_SPEED, type AppearanceRecipe, type ClassId, type MoveMessage } from "@eternal-nexus/shared";
 import { LegendAvatar } from "../avatar/LegendAvatar";
 
 // Lets the player walk the capital: tap/click the ground to walk there, or
 // use WASD / arrow keys (relative to the camera). Buildings and woods block the
-// way and the Legend slides along them. Movement is local only for now; the
-// server-authoritative hub arrives in Phase 2.
+// way and the Legend slides along them. The position is reported every frame
+// through onMove (the hub sends it to the server, which checks it and can
+// move the Legend back through `teleportRef`).
 
-const SPEED = 2.6; // metres per second
+const SPEED = WALK_SPEED; // metres per second
 
 const KEYS: Record<string, [number, number]> = {
   KeyW: [0, 1],
@@ -34,7 +35,8 @@ const VEER = [0.45, -0.45, 0.9, -0.9, 1.35, -1.35];
 
 /** Moves `pos` by `step` if the way is clear, sliding around obstacles; returns false if fully blocked. */
 function tryMove(pos: THREE.Vector3, step: THREE.Vector3, walkable: Walkable): boolean {
-  if (walkable(pos.x + step.x, pos.z + step.z)) {
+  // Never trap a Legend who somehow ended up inside an obstacle: let them walk out.
+  if (walkable(pos.x + step.x, pos.z + step.z) || !walkable(pos.x, pos.z)) {
     pos.x += step.x;
     pos.z += step.z;
     return true;
@@ -56,6 +58,7 @@ function tryMove(pos: THREE.Vector3, step: THREE.Vector3, walkable: Walkable): b
 }
 
 export type Walkable = (x: number, z: number) => boolean;
+export type Teleport = (spot: { x: number; z: number; rotY?: number }) => void;
 
 export function WalkingLegend({
   recipe,
@@ -64,6 +67,8 @@ export function WalkingLegend({
   walkable,
   spawn,
   groundRadius,
+  onMove,
+  teleportRef,
 }: {
   recipe: AppearanceRecipe;
   classId: ClassId;
@@ -73,6 +78,10 @@ export function WalkingLegend({
   spawn: { x: number; z: number; rotY: number };
   /** Radius of the tappable ground, metres. */
   groundRadius: number;
+  /** Called every frame with where the Legend is. */
+  onMove?: (m: MoveMessage) => void;
+  /** Filled with a function that moves the Legend instantly (server snaps, travel). */
+  teleportRef?: RefObject<Teleport | null>;
 }) {
   const camera = useThree((s) => s.camera);
   const destination = useRef<THREE.Vector3 | null>(null);
@@ -80,6 +89,20 @@ export function WalkingLegend({
   const pressed = useRef(new Set<string>());
   const movingRef = useRef(false);
   const [moving, setMoving] = useState(false);
+
+  useEffect(() => {
+    if (!teleportRef) return;
+    teleportRef.current = ({ x, z, rotY }) => {
+      const body = bodyRef.current;
+      if (!body) return;
+      body.position.set(x, 0, z);
+      if (rotY !== undefined) body.rotation.y = rotY;
+      destination.current = null;
+    };
+    return () => {
+      teleportRef.current = null;
+    };
+  }, [teleportRef, bodyRef]);
 
   useEffect(() => {
     const isTyping = (e: KeyboardEvent) => {
@@ -152,6 +175,7 @@ export function WalkingLegend({
       movingRef.current = isMoving;
       setMoving(isMoving);
     }
+    onMove?.({ x: body.position.x, z: body.position.z, rotY: body.rotation.y, moving: isMoving });
   });
 
   const onGround = (e: ThreeEvent<MouseEvent>) => {

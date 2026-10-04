@@ -66,13 +66,92 @@ any tools on your Mac — it's all done in web dashboards.
    PR. If you added the variables after the first deploy, redeploy
    (**Deployments → ⋯ → Redeploy**) so the preview picks them up.
 
-## 3. Game server (not needed yet)
+## 3. Game server on Render (multiplayer, Nexium, shops)
 
-`apps/server` (Colyseus) is set up but isn't used until Phase 2, when other
-Legends become visible in Aetheria. Nothing to do now. When it's time you'll
-create a service on Render, Railway or Fly and set the variables listed in
-`apps/server/.env.example` (including a Firebase **service account** key, which
-*is* a secret and must only go in the host's dashboard, never in the repo).
+The game server (`apps/server`) is what makes other Legends visible in
+Aetheria, pays the starting Nexium, and handles training and the market. It's
+the only thing allowed to change Nexium, skills and inventory. Without it the
+town still loads, but the HUD says "Offline" and the shops are closed.
+
+### 3a. Make a Firebase service account key (the server's password)
+
+1. Firebase console → your project → the **⚙ gear** next to "Project
+   Overview" → **Project settings** → **Service accounts** tab.
+2. Under "Firebase Admin SDK", click **Generate new private key** →
+   **Generate key**. A `.json` file downloads.
+3. Treat this file like a password: never email it, never put it in the repo.
+   You'll paste its contents into Render in 3b, then delete the download. You
+   can always generate a fresh one; old ones are deleted in Google Cloud
+   console → IAM & Admin → Service accounts → the `firebase-adminsdk` account →
+   **Keys**.
+
+   If Firebase says key creation is disabled by an organisation policy, your
+   Google account belongs to a Google Workspace organisation that blocks keys;
+   ask its admin to turn off the `iam.disableServiceAccountKeyCreation`
+   policy for this project, or use a project under a personal Google account.
+
+### 3b. Create the server on Render
+
+1. Go to https://dashboard.render.com and sign up / sign in **with GitHub**.
+2. **New → Blueprint**. Connect GitHub if asked and pick
+   `Zamyilton/eternal-nexus-web`. Choose the branch: `main` once this pull
+   request is merged (or this PR's branch to try it first). Render reads
+   `render.yaml` from the repo and shows one service,
+   `eternal-nexus-server` (free plan).
+3. It asks for two values:
+   - **`FIREBASE_SERVICE_ACCOUNT`**: open the downloaded `.json` file in
+     TextEdit (right-click → Open With → TextEdit), select everything
+     (⌘A), copy (⌘C), and paste it as the value. It starts with `{` and ends
+     with `}`.
+   - **`ALLOWED_ORIGINS`**: the web addresses allowed to connect, separated by
+     commas. Use your Vercel production address plus a pattern for previews:
+
+     `https://eternal-nexus-web.vercel.app,https://eternal-nexus-web-*.vercel.app`
+
+     (Use your real production address from Vercel → your project →
+     Domains. Add your own domain later, e.g. `,https://yourdomain.com`.)
+4. Click **Apply** (or **Deploy Blueprint**). The first build takes a few
+   minutes. Render runs these for you, and you don't need to type them:
+   - build: `npm ci --include=dev --workspace=@eternal-nexus/server && npm run build --workspace=@eternal-nexus/server`
+   - start: `npm run start --workspace=@eternal-nexus/server`
+   - health check: `/health`
+   - `NODE_VERSION=22`
+   - `PORT` is set by Render automatically.
+5. When it says **Live**, copy the address at the top of the service page,
+   e.g. `https://eternal-nexus-server.onrender.com`. Open
+   `<that address>/health` in your browser. It should show
+   `{"ok":true,"firebase":true}`. If it says `"firebase":false`, the
+   `FIREBASE_SERVICE_ACCOUNT` value is missing. Fix it under the service's
+   **Environment** tab (saving redeploys).
+
+If you'd rather not use the Blueprint: **New → Web Service** → pick the repo →
+Root Directory empty, Runtime **Node**, Build Command and Start Command as in
+step 4, Instance Type **Free**, add the two environment variables plus
+`NODE_VERSION` = `22`, and under **Advanced** set Health Check Path to `/health`.
+
+**About the free plan:** Render's free servers go to sleep after about 15
+minutes without visitors and take up to a minute to wake. The game shows
+"Waking the Aetheria server…" meanwhile. A paid instance type on Render stays
+awake.
+
+### 3c. Connect the website to the server
+
+1. Vercel → your project → **Settings → Environment Variables** → add:
+
+   | Name | Value | Environments |
+   | --- | --- | --- |
+   | `NEXT_PUBLIC_GAME_SERVER_URL` | the Render address from 3b.5, e.g. `https://eternal-nexus-server.onrender.com` (no `/` at the end) | Production, Preview, Development |
+
+2. **Redeploy** (Deployments → ⋯ → Redeploy). This value is built into the
+   site, so it only takes effect after a new build.
+3. Check: open the preview, Play → Aetheria. The HUD should say **Online**
+   and show **500 Nexium**. Sign in with a second account in another browser
+   (or a private window) and you'll see each other walking, with name tags.
+
+### 3d. Republish the Firestore rules
+
+`firestore.rules` changed in this update (purchases ledger, comments). Paste
+it again into Firestore → **Rules** → **Publish**, as in step 1.6.
 
 ## 4. Paystack (not needed yet)
 

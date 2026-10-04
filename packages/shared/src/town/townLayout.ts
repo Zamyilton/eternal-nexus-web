@@ -15,6 +15,7 @@
 // their spots here are layout choices (docs/decisions.md). The Red Room is
 // "not openly advertised", so it has no marker.
 
+import type { NpcId } from "../economy";
 import roadTiles from "./roadTiles.json";
 
 /** Pack units → metres. The pack is miniature; ×4.5 makes doors fit the Legends. */
@@ -115,11 +116,20 @@ export interface Blocker {
   r: number;
 }
 
+/** Where a Denizen (economy.ts NPCS) stands, facing rotY. */
+export interface NpcStand {
+  id: NpcId;
+  x: number;
+  z: number;
+  rotY: number;
+}
+
 export interface TownLayout {
   tiles: Placement[];
   objects: Placement[];
   landmarks: Landmark[];
   blockers: Blocker[];
+  npcs: NpcStand[];
   spawn: { x: number; z: number; rotY: number };
 }
 
@@ -159,6 +169,8 @@ interface Site {
   landmark?: Omit<Landmark, "x" | "z" | "labelY"> & { height: number };
   /** Extra models around the building: [model, offset along front (pack units), offset sideways, turn]. */
   dressing?: Array<[model: string, forward: number, side: number, turn?: number]>;
+  /** A Denizen standing in front of the door, `forward` pack units out. */
+  npc?: { id: NpcId; forward: number };
 }
 
 export function buildTown(): TownLayout {
@@ -167,7 +179,10 @@ export function buildTown(): TownLayout {
   const objects: Placement[] = [];
   const landmarks: Landmark[] = [];
   const blockers: Blocker[] = [];
+  const npcs: NpcStand[] = [];
   const used = new Set<string>();
+  /** NPCs are solid, like a small post. */
+  const NPC_RADIUS = 0.4;
 
   /* Roads: avenues from the plaza to each district, plus a ring road. */
   const connections = new Map<string, Set<number>>();
@@ -216,6 +231,7 @@ export function buildTown(): TownLayout {
       faces: [3, 0],
       footprint: 0.55,
       landmark: { id: "mage-tower", name: "The Mage Tower", subtitle: "Astral Transmuter Thalorin · Eastern District", height: 2.5 },
+      npc: { id: "thalorin", forward: 0.95 },
       dressing: [
         ["flag_blue", 0.7, 0.45],
         ["crate_B_small", 0.55, -0.45, 0.4],
@@ -245,6 +261,7 @@ export function buildTown(): TownLayout {
       faces: [-3, 0],
       footprint: 0.9,
       landmark: { id: "market", name: "Market", subtitle: "Trade, potions & gear", height: 1.5 },
+      npc: { id: "market-trader", forward: 1.2 },
       dressing: [
         ["sack", 0.85, 0.5],
         ["barrel", 0.85, -0.55],
@@ -263,6 +280,7 @@ export function buildTown(): TownLayout {
         subtitle: "Zodiac Paragon Kaelan · Central District",
         height: 2.1,
       },
+      npc: { id: "kaelan", forward: 1.05 },
       dressing: [
         ["weaponrack", 0.85, 0.45],
         ["flag_blue", 0.75, -0.6],
@@ -341,6 +359,11 @@ export function buildTown(): TownLayout {
     for (const [model, forward, side, turn = 0] of site.dressing ?? []) {
       objects.push({ model, x: x + (fx * forward + fz * side) * S, z: z + (fz * forward - fx * side) * S, rotY: rotY + turn });
     }
+    if (site.npc) {
+      const d = site.npc.forward * S;
+      npcs.push({ id: site.npc.id, x: x + fx * d, z: z + fz * d, rotY });
+      blockers.push({ x: x + fx * d, z: z + fz * d, r: NPC_RADIUS });
+    }
     if (site.landmark) {
       landmarks.push({
         id: site.landmark.id,
@@ -370,6 +393,11 @@ export function buildTown(): TownLayout {
     objects.push({ model: "weaponrack", x: x + 0.4 * S, z: z + 0.15 * S, rotY: rotY + Math.PI / 2 });
     objects.push({ model: "tent", x: x - 0.25 * S, z: z + 0.3 * S, rotY: rotY + 0.5 });
     blockers.push({ x: x - 0.25 * S, z: z + 0.3 * S, r: 0.3 * S });
+    // Commander Rorik stands in the middle of the yard, facing the gate.
+    const rx = x + 0.12 * S * Math.sin(rotY);
+    const rz = z + 0.12 * S * Math.cos(rotY);
+    npcs.push({ id: "rorik", x: rx, z: rz, rotY });
+    blockers.push({ x: rx, z: rz, r: NPC_RADIUS });
     landmarks.push({ id: "combat-training", name: "Combat Training Ground", subtitle: "Commander Rorik", x, z, labelY: 1.2 * S + 1.6 });
   }
 
@@ -432,7 +460,13 @@ export function buildTown(): TownLayout {
   }
 
   const [sx, sz] = hexToWorld(PLAZA);
-  return { tiles, objects, landmarks, blockers, spawn: { x: sx, z: sz + 0.45 * S, rotY: Math.PI } };
+  return { tiles, objects, landmarks, blockers, npcs, spawn: { x: sx, z: sz + 0.45 * S, rotY: Math.PI } };
+}
+
+let shared: TownLayout | null = null;
+/** The capital, built once and shared (the layout is the same for everyone). */
+export function aetheriaTown(): TownLayout {
+  return (shared ??= buildTown());
 }
 
 /** True if a Legend can stand at (x, z): inside the walkable rings and clear of buildings and woods. */
@@ -444,4 +478,23 @@ export function isWalkable(layout: TownLayout, x: number, z: number, radius = 0.
     if (dx * dx + dz * dz < (b.r + radius) * (b.r + radius)) return false;
   }
   return true;
+}
+
+/**
+ * Where a Legend lands when they travel to a Denizen: a clear spot in front of
+ * them (or a little to either side), facing them. Null if none (a layout bug).
+ */
+export function visitSpot(layout: TownLayout, id: NpcId): { x: number; z: number; rotY: number } | null {
+  const stand = layout.npcs.find((n) => n.id === id);
+  if (!stand) return null;
+  for (const dist of [2, 2.6, 1.6, 3.2]) {
+    for (const turn of [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8]) {
+      const a = stand.rotY + turn;
+      const x = stand.x + Math.sin(a) * dist;
+      const z = stand.z + Math.cos(a) * dist;
+      // A little wider than a Legend, so they can walk off again in any direction.
+      if (isWalkable(layout, x, z, 0.45)) return { x, z, rotY: Math.atan2(stand.x - x, stand.z - z) };
+    }
+  }
+  return null;
 }

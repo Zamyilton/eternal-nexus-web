@@ -1,11 +1,12 @@
 "use client";
 
-import { doc, getDoc, serverTimestamp, updateDoc, writeBatch } from "firebase/firestore";
+import { doc, getDoc, onSnapshot, serverTimestamp, updateDoc, writeBatch } from "firebase/firestore";
 import {
   COLLECTIONS,
   defaultProgress,
   isClassId,
   nameKey,
+  normalizeProgress,
   parseAppearance,
   type AppearanceRecipe,
   type ClassId,
@@ -30,15 +31,21 @@ export async function fetchLegend(uid: string): Promise<Legend | null> {
   return { uid, name: data.name, classId: data.classId, appearance };
 }
 
-/** Progress is written only by the game server; until it exists, a new Legend's defaults apply. */
-export async function fetchProgress(uid: string): Promise<ProgressDoc> {
-  try {
-    const snap = await getDoc(doc(firestore(), COLLECTIONS.progress, uid));
-    if (snap.exists()) return { ...defaultProgress(), ...(snap.data() as Partial<ProgressDoc>) };
-  } catch {
-    // Fall through to defaults (e.g. rules not deployed yet).
-  }
-  return defaultProgress();
+/**
+ * Live progress (level, rank, Nexium, skills, inventory). Only the game server
+ * writes it; until it exists, a new Legend's defaults apply. Returns an unsubscribe.
+ */
+export function watchProgress(uid: string, onChange: (p: ProgressDoc) => void): () => void {
+  return onSnapshot(
+    doc(firestore(), COLLECTIONS.progress, uid),
+    (snap) => {
+      // "Not in the offline cache" isn't an answer; wait for the server's.
+      if (!snap.exists() && snap.metadata.fromCache) return;
+      onChange(snap.exists() ? normalizeProgress(snap.data()) : defaultProgress());
+    },
+    // e.g. rules not deployed yet: keep showing what the game server sent.
+    (err) => console.warn("Couldn't read progress from Firestore:", err.message),
+  );
 }
 
 export async function isNameAvailable(name: string): Promise<boolean> {

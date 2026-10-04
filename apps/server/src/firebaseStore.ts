@@ -1,0 +1,48 @@
+// Firestore-backed LegendStore. Every change to progress runs in a Firestore
+// transaction through the Admin SDK (which is exempt from security rules; the
+// rules block clients from these documents entirely).
+
+import { FieldValue } from "firebase-admin/firestore";
+import { COLLECTIONS, isClassId, normalizeProgress, parseAppearance } from "@eternal-nexus/shared";
+import { adminAuth, adminDb } from "./firebaseAdmin";
+import type { LegendStore, MutationResult, Services } from "./services";
+
+export function firebaseServices(): Services {
+  return {
+    async verifyToken(token) {
+      const decoded = await adminAuth().verifyIdToken(token);
+      return decoded.uid;
+    },
+    store: firestoreStore(),
+  };
+}
+
+function firestoreStore(): LegendStore {
+  const db = adminDb();
+  return {
+    async loadLegend(uid) {
+      const data = (await db.collection(COLLECTIONS.legends).doc(uid).get()).data();
+      const appearance = parseAppearance(data?.appearance);
+      if (!data || typeof data.name !== "string" || !isClassId(data.classId) || !appearance) return null;
+      return { name: data.name, classId: data.classId, appearance };
+    },
+
+    async mutate(uid, opId, rule): Promise<MutationResult> {
+      const ref = db.collection(COLLECTIONS.progress).doc(uid);
+      const ledgerRef = opId ? ref.collection(COLLECTIONS.ledger).doc(opId) : null;
+      return db.runTransaction(async (tx) => {
+        const [snap, done] = await Promise.all([tx.get(ref), ledgerRef ? tx.get(ledgerRef) : Promise.resolve(null)]);
+        const current = normalizeProgress(snap.data());
+        if (done?.exists) return { ok: true, progress: current };
+        const out = rule(current);
+        if (!out.ok) return { ok: false, error: out.error, progress: current };
+        if (out.changed) {
+          // A full overwrite: normalizeProgress carries every known field.
+          tx.set(ref, { ...out.progress, updatedAt: FieldValue.serverTimestamp() });
+          if (ledgerRef && out.entry) tx.create(ledgerRef, { ...out.entry, at: FieldValue.serverTimestamp() });
+        }
+        return { ok: true, progress: out.progress };
+      });
+    },
+  };
+}

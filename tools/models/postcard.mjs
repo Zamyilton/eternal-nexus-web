@@ -1,5 +1,5 @@
 // Renders a "postcard" of the 3D town for the 2D fallback (devices without
-// WebGL). Uses the real layout (apps/web/src/components/town/townLayout.ts)
+// WebGL). Uses the real layout (packages/shared/src/town/townLayout.ts)
 // and the real town.glb, rendered in headless Chromium, so the 2D view always
 // matches the 3D town. Re-run after changing the layout or town models:
 //
@@ -27,7 +27,7 @@ const entry = `
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
-import { buildTown, TOWN_SCALE } from "${path.join(repo, "apps/web/src/components/town/townLayout.ts")}";
+import { buildTown, TOWN_SCALE } from "${path.join(repo, "packages/shared/src/town/townLayout.ts")}";
 const p = new URLSearchParams(location.search);
 const W = +p.get("w"), H = +p.get("h");
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });

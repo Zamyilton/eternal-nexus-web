@@ -1,0 +1,21 @@
+# Render Blueprint for the game server (apps/server). In Render:
+# New → Blueprint → pick this repo. docs/setup.md walks through it.
+services:
+  - type: web
+    name: eternal-nexus-server
+    runtime: node
+    plan: free
+    # Installs only the server workspace (not the Next.js app).
+    buildCommand: npm ci --include=dev --workspace=@eternal-nexus/server && npm run build --workspace=@eternal-nexus/server
+    startCommand: npm run start --workspace=@eternal-nexus/server
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # The whole Firebase service-account JSON file, pasted in the dashboard.
+      - key: FIREBASE_SERVICE_ACCOUNT
+        sync: false
+      # Comma-separated web origins allowed to connect (see docs/setup.md).
+      - key: ALLOWED_ORIGINS
+        sync: false

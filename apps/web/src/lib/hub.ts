@@ -1,0 +1,274 @@
+"use client";
+
+// Connection to the Aetheria hub room on the game server (apps/server).
+// Other Legends' positions live in plain objects updated by the network, so the
+// 3D scene can read them every frame without React re-renders; React only hears
+// about joins, leaves, status changes and progress.
+
+import type { Room } from "@colyseus/sdk";
+import type { User } from "firebase/auth";
+import {
+  AETHERIA_ROOM,
+  HUB_MESSAGES,
+  MOVE_SEND_RATE,
+  parseAppearance,
+  isClassId,
+  type AppearanceRecipe,
+  type BuyItemRequest,
+  type ClassId,
+  type EquipRequest,
+  type HubResponse,
+  type LearnSkillRequest,
+  type MoveMessage,
+  type NpcId,
+  type ProgressDoc,
+  type SnapMessage,
+  type WelcomeMessage,
+} from "@eternal-nexus/shared";
+
+/** Set on Vercel to the game server's address, e.g. https://eternal-nexus-server.onrender.com */
+export const GAME_SERVER_URL = process.env.NEXT_PUBLIC_GAME_SERVER_URL?.trim() || "";
+
+export type HubStatus =
+  | { kind: "unconfigured" }
+  | { kind: "connecting"; slow: boolean }
+  | { kind: "online" }
+  | { kind: "reconnecting" }
+  | { kind: "error"; message: string };
+
+export interface RemoteLegend {
+  sessionId: string;
+  name: string;
+  classId: ClassId;
+  appearance: AppearanceRecipe;
+  /** Live values, updated by the network. */
+  x: number;
+  z: number;
+  rotY: number;
+  moving: boolean;
+}
+
+interface PresenceState {
+  name: string;
+  classId: string;
+  appearance: string;
+  x: number;
+  z: number;
+  rotY: number;
+  moving: boolean;
+}
+
+/** The slice of Colyseus's state-callbacks API used here (the server owns the schema types). */
+interface PresenceCallbacks {
+  onAdd(property: "legends", handler: (p: PresenceState, sessionId: string) => void): () => void;
+  onRemove(property: "legends", handler: (p: PresenceState, sessionId: string) => void): () => void;
+  onChange(instance: PresenceState, handler: () => void): () => void;
+}
+
+type Listener = () => void;
+
+function newRequestId(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
+  return `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+}
+
+export class HubConnection {
+  status: HubStatus = GAME_SERVER_URL ? { kind: "connecting", slow: false } : { kind: "unconfigured" };
+  /** Everyone else in the room, by session id. */
+  readonly others = new Map<string, RemoteLegend>();
+  welcome: WelcomeMessage | null = null;
+  /** Called when the server places this Legend: on arrival, after a refused step, or after travel. */
+  onTeleport: ((spot: { x: number; z: number; rotY?: number }, reason: "arrive" | "snap" | "travel") => void) | null = null;
+  /** Called with fresh progress after every server answer. */
+  onProgress: ((p: ProgressDoc) => void) | null = null;
+
+  private room: Room | null = null;
+  private listeners = new Set<Listener>();
+  private closed = false;
+  private retryMs = 2000;
+  private lastSent: MoveMessage | null = null;
+  private lastSentAt = 0;
+
+  constructor(private user: User) {}
+
+  subscribe(fn: Listener) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  private emit() {
+    this.listeners.forEach((fn) => fn());
+  }
+
+  private setStatus(status: HubStatus) {
+    this.status = status;
+    this.emit();
+  }
+
+  get online() {
+    return this.status.kind === "online" && this.room !== null;
+  }
+
+  async connect() {
+    if (!GAME_SERVER_URL || this.closed) return;
+    this.setStatus({ kind: "connecting", slow: false });
+    // Free hosting tiers sleep when idle; say so if waking takes a while.
+    const slowTimer = setTimeout(() => {
+      if (this.status.kind === "connecting") this.setStatus({ kind: "connecting", slow: true });
+    }, 5000);
+    try {
+      const { Client, Callbacks } = await import("@colyseus/sdk");
+      const client = new Client(GAME_SERVER_URL);
+      client.auth.token = await this.user.getIdToken();
+      const room = await client.joinOrCreate(AETHERIA_ROOM);
+      if (this.closed) {
+        void room.leave();
+        return;
+      }
+      this.room = room;
+      this.retryMs = 2000;
+
+      const callbacks = Callbacks.get(room as never) as unknown as PresenceCallbacks;
+      callbacks.onAdd("legends", (p, sessionId) => {
+        if (sessionId === room.sessionId) return;
+        const appearance = parseAppearance(safeJson(p.appearance));
+        if (!appearance || !isClassId(p.classId)) return;
+        const remote: RemoteLegend = {
+          sessionId,
+          name: p.name,
+          classId: p.classId,
+          appearance,
+          x: p.x,
+          z: p.z,
+          rotY: p.rotY,
+          moving: p.moving,
+        };
+        this.others.set(sessionId, remote);
+        callbacks.onChange(p, () => {
+          remote.x = p.x;
+          remote.z = p.z;
+          remote.rotY = p.rotY;
+          remote.moving = p.moving;
+        });
+        this.emit();
+      });
+      callbacks.onRemove("legends", (_p, sessionId) => {
+        if (this.others.delete(sessionId)) this.emit();
+      });
+
+      room.onMessage(HUB_MESSAGES.snap, (m: SnapMessage) => this.onTeleport?.(m, "snap"));
+      room.onDrop(() => this.setStatus({ kind: "reconnecting" }));
+      room.onReconnect(() => this.setStatus({ kind: "online" }));
+      room.onLeave((code, reason) => {
+        this.room = null;
+        this.others.clear();
+        if (this.closed) return;
+        if (reason?.includes("another tab")) {
+          this.closed = true;
+          this.setStatus({ kind: "error", message: "You opened Aetheria in another tab." });
+          return;
+        }
+        this.setStatus({ kind: "reconnecting" });
+        this.retryLater();
+        void code;
+      });
+
+      this.welcome = (await room.request(HUB_MESSAGES.hello)) as WelcomeMessage | null;
+      if (this.welcome) {
+        this.onTeleport?.(this.welcome, "arrive");
+        this.onProgress?.(this.welcome.progress);
+      }
+      this.setStatus({ kind: "online" });
+    } catch (e) {
+      if (this.closed) return;
+      const message = e instanceof Error ? e.message : String(e);
+      console.warn("Aetheria server:", message);
+      this.setStatus({ kind: "error", message: friendlyError(message) });
+      this.retryLater();
+    } finally {
+      clearTimeout(slowTimer);
+    }
+  }
+
+  private retryLater() {
+    if (this.closed) return;
+    setTimeout(() => void this.connect(), this.retryMs);
+    this.retryMs = Math.min(this.retryMs * 2, 30000);
+  }
+
+  close() {
+    this.closed = true;
+    void this.room?.leave();
+    this.room = null;
+  }
+
+  /** Called every frame by the walking Legend; sends at most MOVE_SEND_RATE times a second, only on change. */
+  sendMove(m: MoveMessage) {
+    if (!this.online) return;
+    const now = performance.now();
+    const last = this.lastSent;
+    const changed =
+      !last ||
+      last.moving !== m.moving ||
+      Math.abs(last.x - m.x) > 0.02 ||
+      Math.abs(last.z - m.z) > 0.02 ||
+      Math.abs(last.rotY - m.rotY) > 0.05;
+    if (!changed || now - this.lastSentAt < 1000 / MOVE_SEND_RATE) return;
+    this.lastSent = { ...m };
+    this.lastSentAt = now;
+    this.room!.send(HUB_MESSAGES.move, m);
+  }
+
+  private async ask(type: string, payload: unknown): Promise<HubResponse> {
+    if (!this.room || !this.online) return { ok: false, error: "Not connected to the Aetheria server." };
+    try {
+      const res = (await this.room.request(type, payload)) as HubResponse;
+      if (res.progress) this.onProgress?.(res.progress);
+      return res;
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : "The server didn't answer." };
+    }
+  }
+
+  learn(skillId: string) {
+    return this.ask(HUB_MESSAGES.learn, { skillId, requestId: newRequestId() } satisfies LearnSkillRequest);
+  }
+
+  buy(itemId: string, quantity: number) {
+    return this.ask(HUB_MESSAGES.buy, { itemId, quantity, requestId: newRequestId() } satisfies BuyItemRequest);
+  }
+
+  equip(request: EquipRequest) {
+    return this.ask(HUB_MESSAGES.equip, request);
+  }
+
+  async travel(npcId: NpcId): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (!this.room || !this.online) return { ok: false, error: "Not connected to the Aetheria server." };
+    try {
+      const res = (await this.room.request(HUB_MESSAGES.travel, { npcId })) as
+        | { ok: true; x: number; z: number; rotY: number }
+        | { ok: false; error: string };
+      if (res.ok) {
+        this.lastSent = { x: res.x, z: res.z, rotY: res.rotY, moving: false };
+        this.onTeleport?.(res, "travel");
+      }
+      return res.ok ? { ok: true } : res;
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : "The server didn't answer." };
+    }
+  }
+}
+
+function safeJson(s: string): unknown {
+  try {
+    return JSON.parse(s);
+  } catch {
+    return null;
+  }
+}
+
+function friendlyError(message: string): string {
+  if (/No Legend/i.test(message)) return "The server couldn't find your Legend yet.";
+  if (/fetch|network|ECONN|Failed/i.test(message)) return "Can't reach the Aetheria server. Retrying…";
+  return message;
+}

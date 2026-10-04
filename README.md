@@ -9,16 +9,17 @@ manuscript (canon wins).
 | Path | What it is |
 | --- | --- |
 | `apps/web` | Next.js (App Router): marketing site, sign-in, character creator, game client. Deployed on Vercel with `apps/web` as the root directory. |
-| `apps/server` | Colyseus game server (authoritative). Skeleton only in Phase 1. |
-| `packages/shared` | Typed canon data and shared types: classes, subclasses, stats, ranks, races, appearance recipe, Firestore document shapes. |
+| `apps/server` | Colyseus game server (authoritative): the Aetheria hub room, starting Nexium, training and the market. Deployed on Render (`render.yaml`). |
+| `packages/shared` | Typed canon data and shared types: classes, subclasses, stats, ranks, races, appearance recipe, Firestore document shapes, the town map, the hub economy and the client↔server messages. |
 | `firestore.rules` | Firestore security rules — paste into the Firebase console. |
 | `docs/` | Canon, decisions log (canon adaptations), owner setup guide. |
 | `legacy/` | The original single-file site and the 2D combat prototype (reference only). |
+| `tools/rules-test/` | Tests `firestore.rules` (and the server's Firestore code) in the Firebase emulator (not a workspace). |
 | `tools/models/` | Offline build step that compresses the KayKit character and town packs into `apps/web/public/models` (not a workspace; never installed by Vercel). |
 
 ## Owner setup
 
-Step-by-step dashboard setup (Firebase, Vercel): **`docs/setup.md`**.
+Step-by-step dashboard setup (Firebase, Vercel, Render): **`docs/setup.md`**.
 
 ## Developing
 
@@ -27,7 +28,9 @@ Node 22, npm workspaces.
 ```bash
 npm install
 npm run dev:web        # http://localhost:3000 (needs apps/web/.env.local, see apps/web/.env.example)
-npm run dev:server     # ws://localhost:2567
+npm run dev:server     # http://localhost:2567 (needs Firebase Admin credentials, see apps/server/.env.example)
+npm test -w @eternal-nexus/server   # hub room end-to-end test (in-memory store, real WebSockets)
+cd tools/rules-test && npm ci && npm test   # Firestore rules in the emulator (needs Java)
 npm run typecheck      # all workspaces, TypeScript strict
 npm run build          # all workspaces
 ```
@@ -47,8 +50,19 @@ view (`Avatar2D`, `Aetheria2D`) with an in-game explanation if 3D isn't availabl
 - `legends/{uid}` — name, class, race, appearance recipe. Client may create it
   once; afterwards only `appearance` can change.
 - `names/{lowercase name}` — unique name reservation, written in the same batch.
-- `progress/{uid}` — level, XP, rank, stats, Nexium, checkpoint. **Server-only
+- `progress/{uid}` — level, XP, rank, stats, Nexium, learned skills,
+  inventory, equipped gear, one-time grants, checkpoint. **Server-only
   writes**; clients can read their own.
+- `progress/{uid}/ledger/{id}` — every Nexium credit and charge, written by the
+  server; the id is the client's request id, so a repeated request never
+  charges twice. Closed to clients.
+
+The game server (`apps/server/src/rooms/AetheriaRoom.ts`) verifies the Firebase
+ID token, checks each request (class lock, standing next to the right
+Denizen, enough Nexium) and saves it in a Firestore transaction
+(`firebaseStore.ts`). The rules in `economy/rules.ts` are pure functions over
+the progress document; the catalog (skills, items, NPCs, prices) is
+`packages/shared/src/economy.ts`.
 
 The avatar recipe is a compact set of indices (`{"v":2,"hd":0,"fc":0,…}`) into
 the option lists in `packages/shared/src/appearance.ts`.
@@ -66,8 +80,13 @@ character files its recipe uses, plus a 31 KB skeleton/animation file).
 ## Aetheria
 
 The capital is built from the KayKit Medieval Hexagon pack on a hex grid.
-`components/town/townLayout.ts` is the map (pure data, no three.js): districts,
+`packages/shared/src/town/townLayout.ts` is the map (pure data, no three.js): districts,
 roads, buildings, nature, labels, collision and the spawn point.
 `AetheriaTown.tsx` instances every piece from `public/models/town.glb` (one
 material, a few dozen draw calls). Change the map there, then re-render the 2D
 fallback postcard with `npm run postcard` in `tools/models`.
+
+Other Legends in the capital come from the hub room's shared state
+(`lib/hub.ts`, `play/HubPeople.tsx`): each is drawn from their saved
+appearance recipe with a name tag, gliding between the ~10 position updates a
+second. Without `NEXT_PUBLIC_GAME_SERVER_URL` the town runs offline.

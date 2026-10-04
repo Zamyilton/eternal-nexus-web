@@ -1,33 +1,13 @@
-import { defineRoom, defineServer } from "@colyseus/core";
-import { WebSocketTransport } from "@colyseus/ws-transport";
+import { firebaseServices } from "./firebaseStore";
 import { isFirebaseConfigured } from "./firebaseAdmin";
-import { AetheriaRoom } from "./rooms/AetheriaRoom";
+import { makeServer, originPatterns } from "./server";
+import { setServicesFactory } from "./services";
 
 const port = Number(process.env.PORT ?? 2567);
-const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? "")
-  .split(",")
-  .map((o) => o.trim())
-  .filter(Boolean);
 
-const server = defineServer({
-  transport: new WebSocketTransport(),
-  rooms: {
-    aetheria: defineRoom(AetheriaRoom),
-  },
-  express: (app) => {
-    app.use((req, res, next) => {
-      const origin = req.headers.origin;
-      if (origin && allowedOrigins.includes(origin)) {
-        res.setHeader("Access-Control-Allow-Origin", origin);
-        res.setHeader("Vary", "Origin");
-      }
-      next();
-    });
-    app.get("/health", (_req, res) => {
-      res.json({ ok: true, firebase: isFirebaseConfigured() });
-    });
-  },
-});
-
+setServicesFactory(firebaseServices);
+const server = makeServer();
 await server.listen(port);
 console.log(`Eternal Nexus game server listening on :${port}`);
+if (!isFirebaseConfigured()) console.warn("Firebase Admin is not configured: players can't join until FIREBASE_SERVICE_ACCOUNT is set.");
+if (originPatterns.length === 0) console.warn("ALLOWED_ORIGINS is empty: any website may connect (sign-in is still required).");

@@ -4,9 +4,10 @@ rules_version = '2';
 // Paste into Firebase console → Firestore Database → Rules, then Publish.
 //
 // Principle: the client may only write a Legend's identity and look.
-// Anything authoritative (level, stats, rank, Nexium, inventory, floor progress,
-// purchases) is written by the game server through the Admin SDK, which
-// bypasses these rules. Clients can never write those fields.
+// Anything authoritative (level, stats, rank, Nexium, skills, inventory,
+// equipped gear, floor progress, purchases) is written by the game server
+// through the Admin SDK, which bypasses these rules. Clients can never write
+// those fields. Tested in tools/rules-test.
 //
 // Keep the ranges in validAppearance() in sync with packages/shared/src/appearance.ts.
 
@@ -87,11 +88,18 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Authoritative progress: level, XP, rank, stats, Nexium, checkpoint floor.
-    // Server-only writes.
+    // Authoritative progress: level, XP, rank, stats, Nexium, learned skills,
+    // inventory, equipped gear, one-time grants, checkpoint floor.
+    // Only the game server writes it (Admin SDK). A Legend may read their own.
     match /progress/{uid} {
       allow read: if isUser(uid);
-      allow write: if false;
+      allow create, update, delete: if false;
+
+      // Server-written record of every Nexium credit and charge. Not readable
+      // or writable by clients.
+      match /ledger/{entry} {
+        allow read, write: if false;
+      }
     }
 
     // Everything else is closed by default.

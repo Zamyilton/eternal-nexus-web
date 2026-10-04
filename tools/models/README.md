@@ -26,7 +26,7 @@ texture (one material). Stored normals are dropped (the game renders the town
 flat-shaded, which looks identical for this faceted pack), then the file is
 welded, meshopt-compressed with 12-bit positions, and the texture made a
 512 px WebP. About 550 KB. The script also writes
-`apps/web/src/components/town/roadTiles.json`: which hex edges each road tile
+`packages/shared/src/town/roadTiles.json`: which hex edges each road tile
 connects, read from the tile geometry, so the layout can pick and rotate road
 tiles automatically. To use another pack model, add it to `MODELS` in
 `build-town.mjs` and rebuild.

@@ -336,6 +336,7 @@ function safeJson(s: string): unknown {
 
 function friendlyError(message: string): string {
   if (/No Legend/i.test(message)) return "The server couldn't find your Legend yet.";
+  if (/Confirm your age/i.test(message)) return "Confirm your age to play: reload the page.";
   if (/fetch|network|ECONN|Failed/i.test(message)) return "Can't reach the Aetheria server. Retrying…";
   return message;
 }

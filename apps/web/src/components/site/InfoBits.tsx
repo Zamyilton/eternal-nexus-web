@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { MINIMUM_AGE } from "@eternal-nexus/shared";
 import { isPlaceholder } from "@/lib/siteInfo";
 
 // Small building blocks for the store, legal and contact pages.
@@ -22,6 +23,21 @@ export function NexiumNotice({ compact = false }: { compact?: boolean }) {
         <li>The game contains no gambling and no paid random rewards: you always know exactly what you get before you pay.</li>
       </ul>
     </aside>
+  );
+}
+
+/** The 18+ mark: a small badge, or with `text`, a line saying who the game is for. */
+export function AdultsOnly({ text = false }: { text?: boolean }) {
+  const badge = (
+    <span className="age-18" title={`For adults aged ${MINIMUM_AGE} and over`} aria-label={`${MINIMUM_AGE} plus: adults only`}>
+      {MINIMUM_AGE}+
+    </span>
+  );
+  if (!text) return badge;
+  return (
+    <p className="adults-only">
+      {badge} Eternal Nexus: Echoes is for adults aged {MINIMUM_AGE} and over.
+    </p>
   );
 }
 

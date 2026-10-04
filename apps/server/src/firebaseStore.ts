@@ -3,17 +3,20 @@
 // rules block clients from these documents entirely).
 
 import { FieldValue } from "firebase-admin/firestore";
-import { COLLECTIONS, isClassId, normalizeProgress, parseAppearance } from "@eternal-nexus/shared";
+import { ADULT_CLAIM, COLLECTIONS, isClassId, normalizeProgress, parseAppearance } from "@eternal-nexus/shared";
+import { firestoreAccounts } from "./firebaseAccounts";
 import { adminAuth, adminDb } from "./firebaseAdmin";
 import type { ChatReport, LegendStore, MutationResult, Services } from "./services";
 
 export function firebaseServices(): Services {
   return {
     async verifyToken(token) {
-      const decoded = await adminAuth().verifyIdToken(token);
-      return decoded.uid;
+      // checkRevoked: a closed account's tokens stop working at once.
+      const decoded = await adminAuth().verifyIdToken(token, true);
+      return { uid: decoded.uid, email: decoded.email ?? null, adult: decoded[ADULT_CLAIM] === true };
     },
     store: firestoreStore(),
+    accounts: firestoreAccounts(),
   };
 }
 
@@ -36,9 +39,16 @@ function firestoreStore(): LegendStore {
     async mutate(uid, opId, rule): Promise<MutationResult> {
       const ref = db.collection(COLLECTIONS.progress).doc(uid);
       const ledgerRef = opId ? ref.collection(COLLECTIONS.ledger).doc(opId) : null;
+      const legendRef = db.collection(COLLECTIONS.legends).doc(uid);
       return db.runTransaction(async (tx) => {
-        const [snap, done] = await Promise.all([tx.get(ref), ledgerRef ? tx.get(ledgerRef) : Promise.resolve(null)]);
+        const [snap, done, legend] = await Promise.all([
+          tx.get(ref),
+          ledgerRef ? tx.get(ledgerRef) : Promise.resolve(null),
+          tx.get(legendRef),
+        ]);
         const current = normalizeProgress(snap.data());
+        // A closed account (no Legend any more) never gets progress written back.
+        if (!legend.exists) return { ok: false, error: "This account has been closed.", progress: current };
         if (done?.exists) return { ok: true, progress: current };
         const out = rule(current);
         if (!out.ok) return { ok: false, error: out.error, progress: current };

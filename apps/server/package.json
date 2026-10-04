@@ -8,7 +8,8 @@
     "build": "node build.mjs",
     "start": "node --enable-source-maps dist/index.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "tsx --test src/*.test.ts"
+    "test": "tsx --test src/*.test.ts",
+    "close-account": "tsx src/admin/close-account.ts"
   },
   "dependencies": {
     "@colyseus/core": "^0.18.18",

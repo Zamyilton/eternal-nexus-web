@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ALCHEMY_RANKS, MARTIAL_RANKS } from "@eternal-nexus/shared";
 import { BuildALegend } from "@/components/site/BuildALegend";
+import { AdultsOnly } from "@/components/site/InfoBits";
 import { RaceSwitch } from "@/components/site/RaceSwitch";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { SiteShell } from "@/components/site/SiteShell";
@@ -71,7 +72,7 @@ export default function Home() {
           </p>
           <div className="hero-cta">
             <Link href="/play" className="btn btn-gold btn-play">
-              Play Echoes in your browser
+              Play Echoes in your browser <AdultsOnly />
             </Link>
             <div className="status">
               <i />
@@ -134,7 +135,7 @@ export default function Home() {
           </ol>
           <div>
             <Link href="/play" className="btn btn-gold btn-play">
-              Create your Legend
+              Create your Legend <AdultsOnly />
             </Link>
           </div>
         </div>
@@ -465,7 +466,7 @@ export default function Home() {
           <h2>The Nexus is calling.</h2>
           <p>Start human on Aetheria tonight, right here in your browser.</p>
           <Link href="/play" className="btn btn-gold btn-play">
-            Play Echoes
+            Play Echoes <AdultsOnly />
           </Link>
         </div>
       </section>

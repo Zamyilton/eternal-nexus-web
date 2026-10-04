@@ -2,7 +2,7 @@
 // and reading/writing their Legend. Production uses Firebase (firebaseStore.ts);
 // tests swap in the in-memory version with setServices().
 
-import type { AppearanceRecipe, ClassId, ProgressDoc } from "@eternal-nexus/shared";
+import type { AgeDeclarationMethod, AppearanceRecipe, ClassId, ProgressDoc } from "@eternal-nexus/shared";
 import type { Outcome } from "./economy/rules";
 
 export interface LegendIdentity {
@@ -43,10 +43,42 @@ export interface LegendStore {
   saveReport(report: ChatReport): Promise<void>;
 }
 
+/** Who a valid ID token belongs to. */
+export interface VerifiedUser {
+  uid: string;
+  email: string | null;
+  /** The account declared a date of birth showing they're 18 or over (the `adult` claim). */
+  adult: boolean;
+}
+
+/** What closing an account removed (for the admin script's report). */
+export interface CloseSummary {
+  uid: string;
+  legendName: string | null;
+  reportsDeleted: number;
+  authUserDeleted: boolean;
+}
+
+/** The 18+ age check and account closure (accounts/{uid}, ageBlocks, the `adult` claim). */
+export interface AccountStore {
+  /** The stored declaration, or null if the account hasn't declared yet. */
+  getDeclaration(uid: string): Promise<{ dateOfBirth: string } | null>;
+  /** Saves the date of birth with the server's time and sets the `adult` claim. */
+  recordAdult(uid: string, dateOfBirth: string, method: AgeDeclarationMethod): Promise<void>;
+  /** Re-applies the `adult` claim for an account that already declared (no change to the stored date). */
+  confirmAdultClaim(uid: string): Promise<void>;
+  /** True if this (hashed) email declared under 18 recently. Expired blocks are removed. */
+  isEmailBlocked(emailHash: string): Promise<boolean>;
+  blockEmail(emailHash: string, until: Date): Promise<void>;
+  /** Deletes the sign-in account and every document tied to it. */
+  closeAccount(uid: string): Promise<CloseSummary>;
+}
+
 export interface Services {
-  /** Returns the uid for a valid ID token; throws otherwise. */
-  verifyToken(token: string): Promise<string>;
+  /** Checks an ID token; throws if it isn't valid. */
+  verifyToken(token: string): Promise<VerifiedUser>;
   store: LegendStore;
+  accounts: AccountStore;
 }
 
 let services: Services | null = null;

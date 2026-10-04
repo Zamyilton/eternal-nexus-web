@@ -14,3 +14,4 @@ export * from "./dungeon/arenas";
 export * from "./dungeon/combat";
 export * from "./dungeon/protocol";
 export * from "./dungeon/bot";
+export * from "./age";

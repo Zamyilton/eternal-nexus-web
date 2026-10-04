@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { AdultsOnly } from "./InfoBits";
 
 // Ported from legacy/eternal-nexus-site.html: starfield, warp drive, entry gate,
 // counters, title scramble, parallax, cursor glow and scroll reveals.
@@ -508,6 +509,7 @@ export function SiteShell({ children }: { children: ReactNode }) {
             <Link href="/play" className="btn btn-gold gate-play" onClick={(ev) => ev.stopPropagation()}>
               Play now
             </Link>
+            <AdultsOnly />
           </div>
           <div className="hint">Click or press enter</div>
         </div>
@@ -533,7 +535,7 @@ export function SiteShell({ children }: { children: ReactNode }) {
             <a href="#ranks">Ranks</a>
           </nav>
           <Link href="/play" className="btn btn-gold play-btn">
-            Play
+            Play <AdultsOnly />
           </Link>
         </header>
 

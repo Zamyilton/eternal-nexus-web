@@ -36,7 +36,10 @@ beforeEach(async () => {
   });
 });
 
-const as = (uid) => env.authenticatedContext(uid).firestore();
+/** A signed-in Legend who has confirmed they're 18 or over (the `adult` claim). */
+const as = (uid) => env.authenticatedContext(uid, { adult: true }).firestore();
+/** Signed in, but hasn't confirmed their age yet. */
+const unconfirmed = (uid) => env.authenticatedContext(uid).firestore();
 
 test("a Legend can read their own progress, not someone else's", async () => {
   await assertSucceeds(getDoc(doc(as("ava"), "progress/ava")));
@@ -102,4 +105,41 @@ test("Nexium, skills or inventory can't be smuggled into the Legend record", asy
 test("the rules file mentions every server-only field", () => {
   const rules = readFileSync(new URL("../../firestore.rules", import.meta.url), "utf8");
   for (const word of ["Nexium", "skills", "inventory"]) assert.ok(rules.includes(word), word);
+});
+
+test("18+: nothing is readable or writable until the account confirms its age", async () => {
+  const db = unconfirmed("ava");
+  await assertFails(getDoc(doc(db, "progress/ava")));
+  await assertFails(getDoc(doc(db, "legends/ava")));
+  await assertFails(getDoc(doc(db, "names/ava")));
+  await assertFails(updateDoc(doc(db, "legends/ava"), { appearance: { ...appearance, hc: 3 }, updatedAt: serverTimestamp() }));
+
+  const cal = unconfirmed("cal");
+  const batch = writeBatch(cal);
+  batch.set(doc(cal, "names/cal"), { uid: "cal" });
+  batch.set(doc(cal, "legends/cal"), {
+    uid: "cal",
+    name: "Cal",
+    classId: "mage",
+    race: "human",
+    appearance,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  await assertFails(batch.commit());
+  // A claim can't be faked as a string.
+  await assertFails(getDoc(doc(env.authenticatedContext("ava", { adult: "true" }).firestore(), "legends/ava")));
+});
+
+test("dates of birth and age blocks are closed to clients, even their owner", async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), "accounts/ava"), { dateOfBirth: "1990-01-01", method: "signup" });
+    await setDoc(doc(ctx.firestore(), "ageBlocks/abc"), { until: new Date() });
+  });
+  const db = as("ava");
+  await assertFails(getDoc(doc(db, "accounts/ava")));
+  await assertFails(setDoc(doc(db, "accounts/ava"), { dateOfBirth: "1980-01-01" }));
+  await assertFails(setDoc(doc(as("bram"), "accounts/bram"), { dateOfBirth: "1980-01-01", method: "signup" }));
+  await assertFails(getDoc(doc(db, "ageBlocks/abc")));
+  await assertFails(deleteDoc(doc(db, "ageBlocks/abc")));
 });

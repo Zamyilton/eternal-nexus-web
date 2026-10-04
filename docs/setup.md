@@ -185,8 +185,7 @@ lawyer before you rely on them.
 ## 6. The Terra dungeon (Phase 3a)
 
 Nothing new to configure: Terra runs on the same game server (Render redeploys
-it when the PR is merged into `main`) and uses the same Firebase project. The
-Firestore rules did not change. To try it on a Vercel preview, open Aetheria,
+it when the PR is merged into `main`) and uses the same Firebase project. To try it on a Vercel preview, open Aetheria,
 walk to the glowing stone gate west of the plaza (or **Places → Portal Gate**)
 and step through.
 
@@ -205,6 +204,84 @@ To use it:
 class attacks are placeholders in `packages/shared/src/dungeon/` (see
 `docs/decisions.md`). Edit them on GitHub like any other file.
 
-## 7. Paystack (not needed yet)
+## 7. The 18+ age check
+
+The game is for adults only. Every account gives a date of birth once (at
+signup, right after a first Google sign-in, or on its next visit for accounts
+made before the check). The game server stores it in Firestore `accounts`
+(closed to everyone else) and marks adults with an `adult` sign-in flag that
+the Firestore rules and game rooms require. Under-18s are stopped and their
+account (if one exists) is closed and deleted.
+
+### 7a. Turn it on (in this order)
+
+1. **Merge the pull request.** Render redeploys the game server and Vercel the
+   site. Wait until Render says **Live**, and check `<server address>/health`
+   still shows `{"ok":true,"firebase":true}`.
+2. **Then republish the Firestore rules** (`firestore.rules` changed): copy the
+   whole file into Firebase console → Firestore Database → **Rules** →
+   **Publish**, as in step 1.6. Publish *after* the server is live: the new
+   rules lock the game until an account has confirmed its age, which needs
+   the new server.
+3. No new accounts, keys or environment variables are needed. The site talks
+   to the server's new `/account/age` address using the same
+   `NEXT_PUBLIC_GAME_SERVER_URL` and `ALLOWED_ORIGINS` as before.
+4. Try it on the preview: sign out, then sign in again. You'll be asked for
+   your date of birth once.
+
+### 7b. Close an account when you learn a player is under 18
+
+**The easy way: from GitHub (recommended).** It deletes everything in one go
+and stops the same email signing straight back up for 30 days.
+
+One-time setup:
+1. GitHub → the repository → **Settings → Secrets and variables → Actions →
+   New repository secret**.
+2. Name: `FIREBASE_SERVICE_ACCOUNT`. Value: the same service-account JSON you
+   pasted into Render in step 3b (open the downloaded key file, select all,
+   copy, paste). **Add secret**. (If you deleted the file, make a new key as in
+   step 3a; the old one keeps working on Render.)
+
+Each time:
+1. Firebase console → **Authentication → Users** → search for the player's
+   email → copy their **User UID** (the column of random letters and digits).
+   If you only know their Legend name: Firestore Database → `names` → the
+   document named after the Legend in lower case → its `uid` field.
+2. GitHub → the repository → **Actions** → **Close an account** (left side) →
+   **Run workflow**.
+3. Paste the UID. Leave "confirm" empty and click **Run workflow** first: this
+   is a dry run that shows what would be deleted (whether there's a Legend, an
+   age declaration and an email). Nothing changes.
+4. Run it again with `DELETE` typed in "confirm". The log ends with
+   "Closed. Legend deleted: yes; …".
+
+This repository is **public**, so anyone can read these Actions logs. That's
+why the workflow only accepts the UID (a random ID that names nobody) and
+never prints email addresses or Legend names. Never paste an email address
+into it. (Making the repository private also hides the logs and the code;
+Vercel and Render keep working.)
+
+**By hand in the Firebase console (no GitHub needed).** Do these in order:
+1. **Authentication → Users** → search the email → copy the **User UID**.
+2. **Firestore Database → Data**:
+   - `legends` → the document whose ID is the UID → note its `name` → ⋮ →
+     **Delete document**.
+   - `names` → the document named after that name in lower case → ⋮ →
+     **Delete document**.
+   - `progress` → the UID document → ⋮ → **Delete document**. If its
+     `ledger` subcollection is still listed afterwards, open it → ⋮ →
+     **Delete collection**.
+   - `accounts` → the UID document → ⋮ → **Delete document**.
+   - `reports` → filter (the funnel icon) `senderUid` == the UID, delete each
+     result; then the same for `reporterUid`.
+3. **Authentication → Users** → that user → ⋮ → **Delete account**.
+
+The console route can't add the 30-day block on the email (the GitHub route
+does). Either way, a player who happens to be online keeps their open page
+until it next connects or their sign-in refreshes (within an hour); the game
+server won't save progress for a closed account in the meantime. If you want
+to be thorough, run the GitHub workflow once more an hour later.
+
+## 8. Paystack (not needed yet)
 
 Real-money Nexium arrives in Phase 5. Nothing to set up now.

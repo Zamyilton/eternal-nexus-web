@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { NexiumNotice } from "./InfoBits";
+import { AdultsOnly, NexiumNotice } from "./InfoBits";
 
 // Site-wide footer: the Console Villa note, the Nexium promise and the links
 // to the store, legal pages and contact page.
@@ -24,6 +24,7 @@ export function SiteFooter() {
           </Link>
         ))}
       </nav>
+      <AdultsOnly text />
       <NexiumNotice compact />
       <div className="note">A Console Villa production — in development</div>
     </footer>

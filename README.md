@@ -104,3 +104,11 @@ Chat goes only through the game server (`apps/server/src/chat/`): `filter.ts`
 refuses links, masks emails and phone numbers and stars out words from
 **`wordlist.ts`** (edit that one file to change the list); `limits.ts` sets the
 rate limits. Reports are saved to Firestore `reports`.
+
+## Store, legal and contact pages
+
+`apps/web/src/app/(info)/` holds `/store` (Nexium bundles from
+`packages/shared/src/store.ts`, "Coming soon", no payment code), `/terms`,
+`/privacy`, `/refunds` and `/contact`, all linked from the site footer
+(`components/site/SiteFooter.tsx`). Business details are placeholders in
+`apps/web/src/lib/siteInfo.ts`. The legal text is a draft for review.

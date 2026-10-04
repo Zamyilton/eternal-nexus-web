@@ -337,3 +337,50 @@
 .site .hero{ padding-left:16px; padding-right:16px; }
 .site .btn-play{ max-width:100%; text-align:center; }
 @media(max-width:480px){ .site .btn-play{ font-size:1rem; letter-spacing:.06em; padding:12px 20px; } }
+
+/* Footer with links to the store, legal and contact pages */
+.site .site-footer {
+  padding: 40px clamp(18px, 5vw, 40px) calc(60px + var(--safe-b));
+  text-align: center;
+  position: relative;
+  z-index: 1;
+}
+.site .site-footer img {
+  width: 38px;
+  margin: 0 auto 14px;
+  opacity: 0.85;
+}
+.site .footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 22px;
+  margin: 4px 0 6px;
+}
+.site .footer-links a {
+  color: var(--ink-dim);
+  text-decoration: none;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+.site .footer-links a:hover {
+  color: var(--gold);
+  text-decoration: underline;
+}
+.site .site-footer .note {
+  color: var(--gold-dim);
+  font-size: 0.8rem;
+  margin-top: 8px;
+}
+
+/* One-line Nexium promise in the footer */
+.site .nexium-notice.compact {
+  max-width: 62ch;
+  margin: 14px auto 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-dim);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}

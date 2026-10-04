@@ -1,0 +1,252 @@
+/* Store, legal and contact pages (inside .site, sharing site.css). */
+.site.info-page main {
+  padding: calc(96px + var(--safe-t)) 0 40px;
+}
+.site .doc {
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 0 clamp(18px, 5vw, 40px);
+}
+.site .doc h1 {
+  font-family: var(--display);
+  font-size: clamp(2.2rem, 6vw, 3.2rem);
+  line-height: 1.05;
+  color: var(--ink);
+  margin: 0 0 10px;
+}
+.site .doc .lede {
+  color: var(--ink-dim);
+  font-size: 1.1rem;
+  margin: 0 0 22px;
+}
+.site .doc h2 {
+  font-family: var(--display);
+  font-size: clamp(1.45rem, 3.6vw, 1.9rem);
+  color: var(--gold);
+  margin: 36px 0 10px;
+  scroll-margin-top: 90px;
+}
+.site .doc h3 {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--ink);
+  margin: 22px 0 6px;
+}
+.site .doc p,
+.site .doc li {
+  color: var(--ink);
+  line-height: 1.6;
+  font-size: 1.02rem;
+}
+.site .doc p {
+  margin: 0 0 12px;
+}
+.site .doc ul,
+.site .doc ol {
+  margin: 0 0 14px;
+  padding-left: 1.3em;
+}
+.site .doc li + li {
+  margin-top: 4px;
+}
+.site .doc a {
+  color: var(--gold);
+}
+.site .doc .meta {
+  color: var(--ink-dim);
+  font-size: 0.9rem;
+  margin-bottom: 18px;
+}
+.site .doc .toc {
+  margin: 18px 0 8px;
+  padding: 14px 18px;
+  border: 1px solid var(--rule);
+  background: rgba(24, 18, 42, 0.55);
+  border-radius: 2px;
+}
+.site .doc .toc ol {
+  margin: 0;
+  columns: 2 220px;
+}
+.site .doc table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8px 0 16px;
+  font-size: 0.97rem;
+}
+.site .doc th,
+.site .doc td {
+  text-align: left;
+  vertical-align: top;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--rule);
+}
+.site .doc th {
+  color: var(--gold);
+  font-weight: 600;
+}
+.site .doc .table-scroll {
+  overflow-x: auto;
+}
+
+/* Draft banner, placeholders and owner notes */
+.site .draft-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 22px;
+  padding: 14px 18px;
+  border: 1px solid rgba(255, 138, 61, 0.55);
+  border-left: 4px solid var(--ember);
+  background: rgba(255, 138, 61, 0.1);
+  border-radius: 2px;
+}
+.site .draft-notice strong {
+  color: var(--ember);
+  font-family: var(--display);
+  font-size: 1.3rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+.site .draft-notice span {
+  color: var(--ink);
+}
+.site mark.placeholder {
+  background: rgba(255, 138, 61, 0.22);
+  color: #ffc49b;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px dashed rgba(255, 138, 61, 0.6);
+}
+.site .owner-note {
+  display: inline-block;
+  margin: 2px 0;
+  padding: 2px 8px;
+  border-radius: 3px;
+  background: rgba(169, 139, 255, 0.14);
+  border: 1px dashed rgba(169, 139, 255, 0.55);
+  color: #d6c9ff;
+  font-size: 0.92rem;
+}
+
+/* The Nexium promise */
+.site .nexium-notice {
+  margin: 22px 0;
+  padding: 16px 18px;
+  border: 1px solid var(--rule);
+  border-top: 2px solid var(--gold);
+  background: rgba(24, 18, 42, 0.62);
+  border-radius: 2px;
+}
+.site .nexium-notice strong {
+  display: block;
+  font-family: var(--display);
+  font-weight: 500;
+  font-size: 1.25rem;
+  color: var(--gold);
+  margin-bottom: 6px;
+}
+.site .nexium-notice ul {
+  margin: 0;
+  padding-left: 1.2em;
+}
+.site .nexium-notice li {
+  color: var(--ink);
+}
+
+/* Store */
+.site .coming-soon {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--gold);
+  color: var(--gold);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+}
+.site .doc .bundles {
+  list-style: none;
+  padding: 0;
+  margin: 26px 0 8px;
+  row-gap: 26px;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+.site .bundle {
+  position: relative;
+  margin: 0;
+  padding: 26px 14px 16px;
+  border: 1px solid var(--rule);
+  border-top: 2px solid var(--gold);
+  background: rgba(24, 18, 42, 0.62);
+  border-radius: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: center;
+}
+.site .bundle-name {
+  font-family: var(--display);
+  font-size: 1.3rem;
+  color: var(--ink);
+}
+.site .bundle-unit {
+  margin-top: -6px;
+  color: var(--gold);
+  font-size: 0.85rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.site .bundle-amount {
+  font-size: 1.9rem;
+  line-height: 1.1;
+  font-weight: 700;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.site .bundle-bonus {
+  color: var(--heal);
+  font-size: 0.9rem;
+  min-height: 1.3em;
+}
+.site .bundle-price {
+  margin-bottom: 8px;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.site .bundle .btn {
+  margin-top: auto;
+  justify-content: center;
+}
+.site .bundle .badge {
+  position: absolute;
+  white-space: nowrap;
+  font-size: 0.7rem;
+  padding: 3px 10px;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--abyss);
+}
+
+/* Contact */
+.site .contact-card {
+  margin: 18px 0;
+  padding: 20px 22px;
+  border: 1px solid var(--rule);
+  border-top: 2px solid var(--gold);
+  background: rgba(24, 18, 42, 0.62);
+  border-radius: 2px;
+}
+.site .contact-email {
+  font-size: clamp(1.2rem, 4vw, 1.5rem);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.site .doc .bundles > li {
+  margin-top: 0;
+}

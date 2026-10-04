@@ -7,3 +7,4 @@ export * from "./legend";
 export * from "./economy";
 export * from "./town/townLayout";
 export * from "./protocol";
+export * from "./store";

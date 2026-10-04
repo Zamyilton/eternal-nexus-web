@@ -1,0 +1,340 @@
+"use client";
+
+import { FirebaseError } from "firebase/app";
+import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, type FormEvent } from "react";
+import {
+  APPEARANCE_OPTIONS,
+  APPEARANCE_PART_LABELS,
+  CLASS_LIST,
+  CLASSES,
+  DEFAULT_APPEARANCE,
+  HAIR_COLORS,
+  isValidLegendName,
+  LEGEND_NAME_HINT,
+  OUTFIT_COLORS,
+  randomAppearance,
+  SKIN_TONES,
+  STATS,
+  type AppearancePart,
+  type AppearanceRecipe,
+  type ClassId,
+  type ColorOption,
+} from "@eternal-nexus/shared";
+import { createLegend, isNameAvailable, updateAppearance } from "@/lib/legends";
+import { useAuth } from "./AuthProvider";
+import { FirebaseMissing, PlayLoading } from "./PlayStatus";
+
+const CreatorStage = dynamic(() => import("./CreatorStage"), {
+  ssr: false,
+  loading: () => <div className="stage-loading">Summoning…</div>,
+});
+
+type Step = "look" | "class" | "name";
+const STEPS: { id: Step; label: string }[] = [
+  { id: "look", label: "Look" },
+  { id: "class", label: "Class" },
+  { id: "name", label: "Name" },
+];
+
+const SHAPE_PARTS: AppearancePart[] = ["hd", "fc", "hs", "bd", "of"];
+const COLOR_PARTS: { part: AppearancePart; list: readonly ColorOption[] }[] = [
+  { part: "sk", list: SKIN_TONES },
+  { part: "hc", list: HAIR_COLORS },
+  { part: "oc", list: OUTFIT_COLORS },
+];
+
+export function CharacterCreator({ edit }: { edit: boolean }) {
+  const { state, setLegend } = useAuth();
+  const router = useRouter();
+  const existing = state.status === "signedIn" && state.legend !== "loading" ? state.legend : null;
+
+  const [step, setStep] = useState<Step>("look");
+  const [recipe, setRecipe] = useState<AppearanceRecipe>(DEFAULT_APPEARANCE);
+  const [classId, setClassId] = useState<ClassId>("swordsman");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [seeded, setSeeded] = useState(false);
+
+  // Route guard + seed the editor with the saved look when editing.
+  useEffect(() => {
+    if (state.status === "signedOut" || (state.status === "signedIn" && state.legendError)) router.replace("/play");
+    if (state.status !== "signedIn" || state.legend === "loading") return;
+    if (state.legend && !edit) router.replace("/play/aetheria");
+    if (!state.legend && edit) router.replace("/play/create");
+    if (state.legend && edit && !seeded) {
+      setRecipe(state.legend.appearance);
+      setClassId(state.legend.classId);
+      setSeeded(true);
+    }
+  }, [state, edit, router, seeded]);
+
+  if (state.status === "unconfigured") return <FirebaseMissing />;
+  if (state.status !== "signedIn" || state.legend === "loading" || (edit && !seeded) || (!edit && existing)) {
+    return <PlayLoading />;
+  }
+  const uid = state.user.uid;
+
+  const set = (part: AppearancePart, value: number) => setRecipe((r) => ({ ...r, [part]: value }));
+  const cycle = (part: AppearancePart, dir: 1 | -1) => {
+    const n = APPEARANCE_OPTIONS[part].length;
+    setRecipe((r) => ({ ...r, [part]: (r[part] + dir + n) % n }));
+  };
+
+  async function onSaveLook() {
+    if (!existing) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await updateAppearance(uid, recipe);
+      setLegend({ ...existing, appearance: recipe });
+      router.push("/play/aetheria");
+    } catch {
+      setError("Couldn't save your look. Check your connection and try again.");
+      setBusy(false);
+    }
+  }
+
+  async function onCreate(e: FormEvent) {
+    e.preventDefault();
+    const trimmed = name.trim();
+    if (!isValidLegendName(trimmed)) {
+      setError(LEGEND_NAME_HINT);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      if (!(await isNameAvailable(trimmed))) {
+        setError(`“${trimmed}” is already taken. Try another name.`);
+        setBusy(false);
+        return;
+      }
+      await createLegend(uid, trimmed, classId, recipe);
+      setLegend({ uid, name: trimmed, classId, appearance: recipe });
+      router.replace("/play/aetheria");
+    } catch (err) {
+      setError(
+        err instanceof FirebaseError && err.code === "permission-denied"
+          ? "That name was just claimed, or the Legend couldn't be saved. Try another name."
+          : "Couldn't create your Legend. Check your connection and try again.",
+      );
+      setBusy(false);
+    }
+  }
+
+  const cls = CLASSES[classId];
+  const stepIndex = STEPS.findIndex((s) => s.id === step);
+
+  return (
+    <div className="creator">
+      <div className="creator-stage">
+        <CreatorStage recipe={recipe} classId={classId} />
+        <div className="stage-tag">
+          <b>{edit && existing ? existing.name : name.trim() || "Unnamed Legend"}</b>
+          <span>
+            Human · {cls.name} · {cls.weaponName}
+          </span>
+        </div>
+        <div className="stage-hint">Drag to turn · pinch or scroll to zoom</div>
+      </div>
+
+      <aside className="creator-panel">
+        <header className="creator-head">
+          <div className="kicker">{edit ? "CHANGE YOUR LOOK" : "SHAPE YOUR LEGEND"}</div>
+          {!edit && (
+            <ol className="steps-nav">
+              {STEPS.map((s, i) => (
+                <li key={s.id}>
+                  <button type="button" className={s.id === step ? "on" : i < stepIndex ? "done" : ""} onClick={() => setStep(s.id)}>
+                    <span>{i + 1}</span>
+                    {s.label}
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+        </header>
+
+        <div className="creator-body">
+          {step === "look" && (
+            <section>
+              <div className="section-row">
+                <h2>Appearance</h2>
+                <button type="button" className="btn btn-small" onClick={() => setRecipe(randomAppearance())}>
+                  Randomise
+                </button>
+              </div>
+              <p className="muted">Every Legend arrives in the Nexus as a human. Race can change only much later, and only once.</p>
+              <div className="pickers">
+                {SHAPE_PARTS.map((part) => (
+                  <div className="picker" key={part}>
+                    <span className="picker-label">{APPEARANCE_PART_LABELS[part]}</span>
+                    <div className="cycler">
+                      <button type="button" aria-label={`Previous ${APPEARANCE_PART_LABELS[part]}`} onClick={() => cycle(part, -1)}>
+                        ‹
+                      </button>
+                      <span>{APPEARANCE_OPTIONS[part][recipe[part]]?.name}</span>
+                      <button type="button" aria-label={`Next ${APPEARANCE_PART_LABELS[part]}`} onClick={() => cycle(part, 1)}>
+                        ›
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                {COLOR_PARTS.map(({ part, list }) => (
+                  <div className="picker picker-colors" key={part}>
+                    <span className="picker-label">
+                      {APPEARANCE_PART_LABELS[part]} <em>{list[recipe[part]]?.name}</em>
+                    </span>
+                    <div className="swatches" role="radiogroup" aria-label={APPEARANCE_PART_LABELS[part]}>
+                      {list.map((c, i) => (
+                        <button
+                          key={c.name}
+                          type="button"
+                          role="radio"
+                          aria-checked={recipe[part] === i}
+                          aria-label={c.name}
+                          className={recipe[part] === i ? "on" : ""}
+                          style={{ background: c.hex }}
+                          onClick={() => set(part, i)}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {step === "class" && (
+            <section>
+              <h2>Choose your class</h2>
+              <p className="muted">
+                Your class defines your combat identity and which skills your mana circuit accepts. It's set once you arrive.
+              </p>
+              <div className="class-cards" role="radiogroup" aria-label="Class">
+                {CLASS_LIST.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={classId === c.id}
+                    className={`class-card class-${c.id} ${classId === c.id ? "on" : ""}`}
+                    onClick={() => setClassId(c.id)}
+                  >
+                    <span className="class-name">{c.name}</span>
+                    <span className="class-tag">
+                      {c.tagline} · {c.weaponName}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <div className={`class-detail class-${cls.id}`}>
+                <p className="class-desc">{cls.description}</p>
+                <dl>
+                  <dt>Affinities</dt>
+                  <dd>
+                    {cls.affinities.map((a) => STATS[a].name).join(", ")} — {cls.affinityNote}
+                  </dd>
+                  <dt>In combat</dt>
+                  <dd>{cls.combatStyle}</dd>
+                  <dt>Paths that open with rank</dt>
+                  <dd>
+                    <ul className="subclass-list">
+                      {cls.subclasses.map((s) => (
+                        <li key={s.id}>
+                          <b>{s.name}</b> — {s.branches.map((b) => b.name).join(", ")}
+                        </li>
+                      ))}
+                    </ul>
+                  </dd>
+                </dl>
+              </div>
+            </section>
+          )}
+
+          {step === "name" && (
+            <form id="create-form" onSubmit={onCreate}>
+              <h2>Name your Legend</h2>
+              <p className="muted">This is the name other Legends will see. It's yours alone and can't be changed here later.</p>
+              <label className="name-field">
+                <span>Legend name</span>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  maxLength={16}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="e.g. Ashveil"
+                  aria-describedby="name-hint"
+                />
+              </label>
+              <p id="name-hint" className="muted small">
+                {LEGEND_NAME_HINT}
+              </p>
+              <div className="summary">
+                <div>
+                  <span>Race</span>
+                  <b>Human</b>
+                </div>
+                <div>
+                  <span>Class</span>
+                  <b>{cls.name}</b>
+                </div>
+                <div>
+                  <span>Rank</span>
+                  <b>Novice Channeler</b>
+                </div>
+                <div>
+                  <span>Arrival</span>
+                  <b>Planet Aetheria</b>
+                </div>
+              </div>
+            </form>
+          )}
+
+          {error && (
+            <p className="auth-error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+
+        <footer className="creator-foot">
+          {edit ? (
+            <>
+              <button type="button" className="btn btn-ghost" onClick={() => router.push("/play/aetheria")} disabled={busy}>
+                Cancel
+              </button>
+              <button type="button" className="btn btn-gold" onClick={onSaveLook} disabled={busy}>
+                {busy ? "Saving…" : "Save look"}
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setStep(STEPS[Math.max(0, stepIndex - 1)]!.id)}
+                disabled={busy || stepIndex === 0}
+              >
+                Back
+              </button>
+              {step !== "name" ? (
+                <button type="button" className="btn btn-gold" onClick={() => setStep(STEPS[stepIndex + 1]!.id)}>
+                  Next: {STEPS[stepIndex + 1]!.label}
+                </button>
+              ) : (
+                <button type="submit" form="create-form" className="btn btn-gold" disabled={busy}>
+                  {busy ? "Arriving…" : "Enter Aetheria"}
+                </button>
+              )}
+            </>
+          )}
+        </footer>
+      </aside>
+    </div>
+  );
+}

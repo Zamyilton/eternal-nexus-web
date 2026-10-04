@@ -227,7 +227,9 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   override async onAuth(_client: Client, options: TerraJoinOptions, context: AuthContext): Promise<AuthData> {
     if (!context.token) throw new Error("Missing auth token");
     const { verifyToken, store } = getServices();
-    const uid = await verifyToken(context.token);
+    const { uid, adult } = await verifyToken(context.token);
+    // 18+ only: accounts that haven't confirmed their age can't play.
+    if (!adult) throw new Error("Confirm your age first");
     if (this.members.size > 0 && !this.members.has(uid)) throw new Error("This run belongs to another Legend.");
     const legend = await store.loadLegend(uid);
     if (!legend) throw new Error("No Legend for this account yet");

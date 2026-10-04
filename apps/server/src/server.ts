@@ -2,6 +2,7 @@
 
 import { defineRoom, defineServer, matchMaker } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
+import { registerAccountRoutes } from "./account/age";
 import { isFirebaseConfigured } from "./firebaseAdmin";
 import { AetheriaRoom } from "./rooms/AetheriaRoom";
 import { TerraRoom } from "./rooms/TerraRoom";
@@ -50,6 +51,8 @@ export function makeServer() {
       app.get("/health", (_req, res) => {
         res.json({ ok: true, firebase: isFirebaseConfigured() });
       });
+      // 18+ age check (sign-up, first Google sign-in, existing accounts once).
+      registerAccountRoutes(app, (origin) => originAllowed(origin));
     },
   });
 }

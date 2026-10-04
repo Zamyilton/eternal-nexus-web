@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { NEXIUM_BUNDLES, STORE_OPEN, formatNaira } from "@eternal-nexus/shared";
-import { NexiumNotice } from "@/components/site/InfoBits";
+import { AdultsOnly, NexiumNotice } from "@/components/site/InfoBits";
 
 export const metadata: Metadata = {
   title: "Nexium store — Eternal Nexus",
@@ -15,7 +15,10 @@ export default function StorePage() {
   return (
     <article className="doc">
       <div className="kicker">NEXIUM STORE</div>
-      <h1>Nexium bundles</h1>
+      <h1>
+        Nexium bundles <AdultsOnly />
+      </h1>
+      <AdultsOnly text />
       <p className="lede">
         Nexium is the universal currency of the Nexus. Earn it in the game by clearing floors, defeating bosses and finishing quests, or top
         up here to train and gear up faster.

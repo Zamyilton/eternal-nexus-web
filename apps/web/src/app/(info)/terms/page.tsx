@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 const SECTIONS = [
   ["agreement", "This agreement"],
-  ["who", "Who can play"],
+  ["who", "Who can play: adults 18 and over"],
   ["account", "Your account"],
   ["nexium", "Nexium"],
   ["purchases", "Buying Nexium"],
@@ -55,18 +55,28 @@ export default function TermsPage() {
         <Link href="/refunds">refund policy</Link>.
       </p>
 
-      <h2 id="who">2. Who can play</h2>
+      <h2 id="who">2. Who can play: adults 18 and over</h2>
       <ul>
         <li>
-          If you are under 18, you may play only with the permission of a parent or legal guardian, who agrees to these terms for you and is
-          responsible for your use of the game and for any purchases.
+          <b>The game is for adults only.</b> You must be 18 or older to create an account, play or buy Nexium. If you are under 18, you may
+          not use the game, even with a parent or guardian&apos;s permission.
         </li>
         <li>
-          You must be at least <mark className="placeholder">[minimum age]</mark> years old to create an account.
+          <b>Your age is self-declared.</b> When you sign up (or, for accounts made before this rule, the next time you sign in) we ask for
+          your date of birth. By giving it, you confirm it is true. We do not ask for identity documents.
+        </li>
+        <li>Giving a false date of birth breaks these terms.</li>
+        <li>
+          <b>Accounts of under-18s are closed.</b> If someone declares they are under 18, we do not create their account (or we close it at
+          once). If we learn, or have good reason to believe, that an account belongs to someone under 18, we will close it and delete its
+          data, as described in section 12 and our <Link href="/privacy#age">privacy policy</Link>.
         </li>
       </ul>
       <p>
-        <OwnerNote>the minimum age, and how sign-up will confirm age and parental consent.</OwnerNote>
+        <OwnerNote>
+          whether to add stronger age checks later (for example for buying Nexium), and how to handle money already spent by an account
+          later found to belong to someone under 18 (for example, refunding the payer).
+        </OwnerNote>
       </p>
 
       <h2 id="account">3. Your account</h2>
@@ -119,7 +129,7 @@ export default function TermsPage() {
           Purchases are final once the Nexium has been added, except as set out in our <Link href="/refunds">refund policy</Link> and as
           required by Nigerian consumer protection law.
         </li>
-        <li>Players under 18 must have a parent or guardian&apos;s permission before buying.</li>
+        <li>Only adults (18 and over) may buy Nexium.</li>
       </ul>
       <p>
         <OwnerNote>confirm with your accountant whether VAT applies and how it is shown.</OwnerNote>
@@ -186,6 +196,10 @@ export default function TermsPage() {
         You can stop playing at any time, and ask us to delete your account through our <Link href="/contact">contact page</Link>. When an
         account is closed, any Nexium and items in it are lost and cannot be refunded or paid out, except as our refund policy or the law
         requires.
+      </p>
+      <p>
+        We will close an account, and delete its data, if it belongs to someone under 18. We may do this without notice, and the
+        account&apos;s Legend, progress, Nexium and items are deleted with it.
       </p>
 
       <h2 id="law">13. Law and disputes</h2>

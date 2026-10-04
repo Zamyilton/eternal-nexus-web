@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "firebase emulators:exec --only firestore --project demo-eternal-nexus \"node --test rules.test.mjs\"",
-    "test:store": "firebase emulators:exec --only firestore --project demo-eternal-nexus \"cd ../../apps/server && npx tsx --test src/firebaseStore.emulator.test.ts\""
+    "test:store": "firebase emulators:exec --only firestore,auth --project demo-eternal-nexus \"cd ../../apps/server && npx tsx --test src/firebaseStore.emulator.test.ts\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.0",

@@ -9,6 +9,11 @@ rules_version = '2';
 // through the Admin SDK, which bypasses these rules. Clients can never write
 // those fields. Tested in tools/rules-test.
 //
+// 18+ only: every client read and write needs the `adult` sign-in claim, which
+// the game server sets once a Legend declares a date of birth showing they're
+// 18 or over (packages/shared/src/age.ts). The date of birth itself is in
+// accounts/{uid}, closed to clients.
+//
 // Keep the ranges in validAppearance() in sync with packages/shared/src/appearance.ts.
 
 service cloud.firestore {
@@ -18,8 +23,13 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // Signed in and confirmed 18 or over.
+    function adult() {
+      return signedIn() && request.auth.token.adult == true;
+    }
+
     function isUser(uid) {
-      return signedIn() && request.auth.uid == uid;
+      return adult() && request.auth.uid == uid;
     }
 
     function inRange(v, count) {
@@ -53,7 +63,7 @@ service cloud.firestore {
     // Name reservations keep Legend names unique (case-insensitive).
     // A name can only be claimed in the same batch that creates the Legend.
     match /names/{key} {
-      allow read: if signedIn();
+      allow read: if adult();
       allow create: if isUser(request.resource.data.uid)
         && request.resource.data.keys().hasOnly(['uid'])
         && !exists(legendPath(request.auth.uid))
@@ -65,7 +75,7 @@ service cloud.firestore {
     // looks are visible in-game). Created once by its owner; afterwards only
     // the appearance can change. Class, name and race are fixed client-side.
     match /legends/{uid} {
-      allow read: if signedIn();
+      allow read: if adult();
 
       allow create: if isUser(uid)
         && request.resource.data.keys().hasOnly(['uid', 'name', 'classId', 'race', 'appearance', 'createdAt', 'updatedAt'])
@@ -105,6 +115,16 @@ service cloud.firestore {
     // Chat reports: written by the game server (with the reported message,
     // sender and time) for moderators. Clients can neither read nor write them.
     match /reports/{report} {
+      allow read, write: if false;
+    }
+
+    // Self-declared dates of birth (and when they were declared), and the
+    // short-lived hashed-email blocks that stop an under-18 signing straight
+    // back up. Game server only.
+    match /accounts/{uid} {
+      allow read, write: if false;
+    }
+    match /ageBlocks/{id} {
       allow read, write: if false;
     }
 

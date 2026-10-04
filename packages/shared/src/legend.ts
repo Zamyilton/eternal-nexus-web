@@ -9,6 +9,7 @@
 //   progress/{uid}/ledger/{id} — server-written record of every Nexium credit
 //                     and charge (also makes purchases idempotent).
 //   names/{lower}   — name reservation so Legend names are unique.
+//   accounts/{uid}  — self-declared date of birth (18+ only). Server only.
 // firestore.rules enforces all of this.
 
 import type { AppearanceRecipe } from "./appearance";
@@ -27,6 +28,10 @@ export const COLLECTIONS = {
   ledger: "ledger",
   /** Chat reports, written by the game server for moderators. */
   reports: "reports",
+  /** accounts/{uid}: the self-declared date of birth and when it was declared (server only, age.ts). */
+  accounts: "accounts",
+  /** ageBlocks/{sha256 of email}: stops an under-18 signing straight back up (server only, expires). */
+  ageBlocks: "ageBlocks",
 } as const;
 
 /** 3–16 characters, starts with a letter, then letters, digits, _ or -. Mirrored in firestore.rules. */

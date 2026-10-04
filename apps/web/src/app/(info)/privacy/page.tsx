@@ -15,7 +15,7 @@ const SECTIONS = [
   ["who", "Who we are"],
   ["collect", "What we collect"],
   ["why", "Why we use it, and our lawful bases"],
-  ["children", "Children and young players"],
+  ["age", "Adults only (18+)"],
   ["share", "Who we share it with"],
   ["transfers", "Data stored outside Nigeria"],
   ["keep", "How long we keep it"],
@@ -85,6 +85,14 @@ export default function PrivacyPage() {
               </td>
             </tr>
             <tr>
+              <td>Date of birth</td>
+              <td>You, when you sign up (or the first time you sign in after we started asking)</td>
+              <td>
+                The date of birth you declare, and the date and time you declared it. Kept on our server only (your browser can&apos;t read
+                it back), and used only to confirm you&apos;re 18 or over.
+              </td>
+            </tr>
+            <tr>
               <td>Your Legend</td>
               <td>You, in the character creator</td>
               <td>Legend name, class, race and appearance choices</td>
@@ -150,27 +158,45 @@ export default function PrivacyPage() {
           <b>To reply when you contact us</b>: our legitimate interest in helping you, or performing our agreement with you.
         </li>
         <li>
-          <b>Where we rely on consent</b> (for example, a parent or guardian&apos;s consent for a child): you can withdraw it at any time by
-          contacting us.
+          <b>To keep the game for adults</b> (your date of birth, and the short-term records that stop an under-18 signing straight back
+          up): our legitimate interest in, and legal responsibility for, not processing children&apos;s data without the safeguards the NDPA
+          requires.
+        </li>
+        <li>
+          <b>Where we rely on consent</b>: you can withdraw it at any time by contacting us.
         </li>
       </ul>
 
-      <h2 id="children">4. Children and young players</h2>
+      <h2 id="age">4. Adults only (18+)</h2>
       <p>
-        Under the NDPA, a child is anyone under 18. We process a child&apos;s personal data only with the consent of a parent or legal
-        guardian, and we take reasonable steps to check that consent. A parent or guardian can contact us at any time to review or delete
-        their child&apos;s data.
+        Eternal Nexus: Echoes is for adults aged 18 and over. Under the NDPA a child is anyone under 18, and we do not knowingly collect or
+        keep children&apos;s personal data.
       </p>
-      <p>
-        To protect younger players, chat automatically blocks links and hides email addresses and phone numbers, and players can mute and
-        report others.
-      </p>
-      <p>
-        <OwnerNote>
-          the minimum age to play, and how sign-up will collect age and parental consent (the game does not ask yet). Until then, this
-          section describes the intended process, not what happens today.
-        </OwnerNote>
-      </p>
+      <ul>
+        <li>
+          <b>Age is self-declared.</b> We ask for your date of birth when you sign up (or once, the next time you sign in, if your account
+          is older than this rule). We store it on our server with the date and time you declared it, and use it only to confirm you&apos;re
+          18 or over. We don&apos;t ask for identity documents.
+        </li>
+        <li>
+          <b>If you declare you&apos;re under 18</b>, we don&apos;t create an account for you. If an account already exists (for example
+          after signing in with Google), we close it straight away and delete its data, including the date of birth you entered. To stop an
+          immediate re-signup, we keep only:
+          <ul>
+            <li>
+              a one-way scrambled code (a &quot;hash&quot;) made from the email address, for 30 days, which can&apos;t be turned back into
+              the address; and
+            </li>
+            <li>a note in that browser, for 24 hours.</li>
+          </ul>
+        </li>
+        <li>
+          <b>If we learn an account belongs to someone under 18</b>, we close it and delete its data: the sign-in account, the date of
+          birth, the Legend, game progress and Nexium, and chat reports they sent or that quote them. A parent or guardian who believes
+          their child has an account can tell us through the <Link href="/contact">contact page</Link>, and we will act on it.
+        </li>
+      </ul>
+      <p>Chat also blocks links and hides email addresses and phone numbers, and players can mute and report others.</p>
 
       <h2 id="share">5. Who we share it with</h2>
       <p>We share personal data only with service providers that help us run the game, under contracts that protect it:</p>
@@ -206,8 +232,12 @@ export default function PrivacyPage() {
       <h2 id="keep">7. How long we keep it</h2>
       <ul>
         <li>
-          Account, Legend and progress data: while your account is open. If you ask us to delete your account, we delete it within{" "}
-          <mark className="placeholder">[30 days]</mark>.
+          Account, Legend and progress data, and your declared date of birth: while your account is open. If you ask us to delete your
+          account, we delete it within <mark className="placeholder">[30 days]</mark>.
+        </li>
+        <li>
+          Accounts of under-18s: closed and deleted as soon as we know. The scrambled email code that stops an immediate re-signup is
+          deleted after 30 days.
         </li>
         <li>
           Chat: not stored, except reported messages, which we keep for up to <mark className="placeholder">[12 months]</mark> to handle the
@@ -243,7 +273,7 @@ export default function PrivacyPage() {
           Your Nexium, items and progress can only be changed by our game server; database security rules stop anyone else, including your
           own browser, from changing them.
         </li>
-        <li>Chat reports and purchase records can only be read by Console Villa.</li>
+        <li>Chat reports, purchase records and dates of birth can only be read by Console Villa.</li>
         <li>Secret keys are kept out of our code, in our hosting providers&apos; protected settings.</li>
       </ul>
       <p>
@@ -256,7 +286,8 @@ export default function PrivacyPage() {
       <ul>
         <li>Firebase sign-in data, so you stay signed in;</li>
         <li>whether you&apos;ve already seen the opening gate in this visit;</li>
-        <li>the list of players you&apos;ve muted in chat.</li>
+        <li>the list of players you&apos;ve muted in chat;</li>
+        <li>for 24 hours, a note that someone in this browser said they were under 18 (no personal details).</li>
       </ul>
 
       <h2 id="changes">11. Changes to this policy</h2>

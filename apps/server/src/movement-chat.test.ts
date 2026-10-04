@@ -63,40 +63,55 @@ async function waitFor(check: () => boolean, ms = 3000) {
   }
 }
 
-/** Walks from the welcome spot along +x (open avenue east of the plaza). */
+/**
+ * A straight, open line from the welcome spot. Arrivals land at a random spot
+ * around the plaza well, so try the four compass directions until one is clear.
+ */
 function path(start: { x: number; z: number }, metres: number) {
   const town = aetheriaTown();
-  const z = start.z;
-  for (let d = 0; d <= metres; d += 0.25) assert.ok(isWalkable(town, start.x + d, z, 0.35), `test path blocked at +${d} m`);
-  return z;
+  for (const [dx, dz] of [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ] as const) {
+    let clear = true;
+    for (let d = 0; d <= metres && clear; d += 0.25) clear = isWalkable(town, start.x + dx * d, start.z + dz * d, 0.35);
+    if (clear) return { dx, dz, at: (s: number) => ({ x: start.x + dx * s, z: start.z + dz * s }) };
+  }
+  assert.fail("no clear test path from the welcome spot");
 }
 
 test("sprinting is allowed and other players see it; speed hacks are refused", async () => {
   const dee = await join("dee");
   const eko = await join("eko");
-  const z = path(dee.welcome, 9);
-  let x = dee.welcome.x;
+  const line = path(dee.welcome, 9);
+  const rotY = Math.atan2(line.dx, line.dz);
+  let s = 0;
   // Sprint for 1.5 s at full sprint speed, 10 updates a second.
   for (let i = 0; i < 15; i++) {
-    x += SPRINT_SPEED * 0.1;
-    dee.room.send(HUB_MESSAGES.move, { x, z, y: 0, rotY: 1.57, gait: 2, air: false } satisfies MoveMessage);
+    s += SPRINT_SPEED * 0.1;
+    dee.room.send(HUB_MESSAGES.move, { ...line.at(s), y: 0, rotY, gait: 2, air: false } satisfies MoveMessage);
     await sleep(100);
   }
-  await waitFor(() => Math.abs((presence(eko.room, dee.room.sessionId)?.x ?? 0) - x) < 0.01);
-  assert.equal(presence(eko.room, dee.room.sessionId)?.gait, 2, "the other player sees the sprint");
+  const target = line.at(s);
+  const seenAt = () => presence(eko.room, dee.room.sessionId);
+  await waitFor(() => Math.hypot((seenAt()?.x ?? 0) - target.x, (seenAt()?.z ?? 0) - target.z) < 0.01);
+  assert.equal(seenAt()?.gait, 2, "the other player sees the sprint");
   assert.equal(dee.snaps.length, 0, "an honest sprint is never snapped back");
 
-  // Twice sprint speed for a second: refused and snapped back.
-  const before = x;
+  // Twice sprint speed for a second, back the way they came: refused and snapped back.
+  const before = s;
   for (let i = 0; i < 10; i++) {
-    x -= SPRINT_SPEED * 2 * 0.1;
-    dee.room.send(HUB_MESSAGES.move, { x, z, y: 0, rotY: -1.57, gait: 2, air: false } satisfies MoveMessage);
+    s -= SPRINT_SPEED * 2 * 0.1;
+    dee.room.send(HUB_MESSAGES.move, { ...line.at(s), y: 0, rotY: rotY + Math.PI, gait: 2, air: false } satisfies MoveMessage);
     await sleep(100);
   }
   await sleep(150);
   assert.ok(dee.snaps.length > 0, "speed hack snapped back");
-  const seen = presence(eko.room, dee.room.sessionId)!.x;
-  assert.ok(seen > x + 2, `the other player never sees the hacked position (${seen} vs ${x}, started ${before})`);
+  const p = seenAt()!;
+  const seen = (p.x - dee.welcome.x) * line.dx + (p.z - dee.welcome.z) * line.dz;
+  assert.ok(seen > s + 2, `the other player never sees the hacked position (${seen} vs ${s}, started ${before})`);
   await dee.room.leave();
   await eko.room.leave();
 });

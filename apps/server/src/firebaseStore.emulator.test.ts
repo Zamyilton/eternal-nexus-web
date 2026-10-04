@@ -1,10 +1,11 @@
 // Runs the real Firestore store against the Firestore emulator (skipped otherwise):
-//   cd tools/rules-test && npm run test:store
+//   cd tools/rules-test && npm run test:store   (Firestore and Auth emulators)
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { STARTING_NEXIUM } from "@eternal-nexus/shared";
+import { ADULT_CLAIM, STARTING_NEXIUM } from "@eternal-nexus/shared";
 import { buyItem, grantStartingNexium } from "./economy/rules";
-import { adminDb } from "./firebaseAdmin";
+import { purgeExpiredAgeBlocks } from "./firebaseAccounts";
+import { adminAuth, adminDb } from "./firebaseAdmin";
 import { firebaseServices } from "./firebaseStore";
 
 const skip = !process.env.FIRESTORE_EMULATOR_HOST && "needs the Firestore emulator (FIRESTORE_EMULATOR_HOST)";
@@ -12,6 +13,9 @@ const skip = !process.env.FIRESTORE_EMULATOR_HOST && "needs the Firestore emulat
 test("grant once, buy idempotently, refuse without writing", { skip }, async () => {
   const { store } = firebaseServices();
   const uid = `emu-${Date.now()}`;
+  // Progress is only written for an account that still has its Legend.
+  assert.equal((await store.mutate(uid, null, grantStartingNexium)).ok, false);
+  await adminDb().doc(`legends/${uid}`).set({ uid, name: "Emu", classId: "mage" });
 
   const first = await store.mutate(uid, "initial-spawn", grantStartingNexium);
   assert.ok(first.ok);
@@ -33,4 +37,50 @@ test("grant once, buy idempotently, refuse without writing", { skip }, async () 
   const tooMany = await store.mutate(uid, "item-req-abcdefgh", (p) => buyItem(p, "health-potion", 19));
   assert.equal(tooMany.ok, false);
   assert.equal((await adminDb().doc(`progress/${uid}`).get()).data()!.inventory["health-potion"], 2);
+});
+
+const skipAuth =
+  (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_HOST) && "needs the Firestore and Auth emulators";
+
+test("age: an adult's declaration is stored once with the claim; closing an account deletes everything", { skip: skipAuth }, async () => {
+  const { accounts } = firebaseServices();
+  const db = adminDb();
+  const auth = adminAuth();
+
+  const adult = await auth.createUser({ email: `adult-${Date.now()}@example.com` });
+  await accounts.recordAdult(adult.uid, "1990-05-17", "signup");
+  const saved = (await db.doc(`accounts/${adult.uid}`).get()).data()!;
+  assert.equal(saved.dateOfBirth, "1990-05-17");
+  assert.equal(saved.method, "signup");
+  assert.ok(saved.declaredAt, "server time of the declaration");
+  assert.equal((await auth.getUser(adult.uid)).customClaims?.[ADULT_CLAIM], true);
+  await assert.rejects(accounts.recordAdult(adult.uid, "2015-01-01", "signup"), "a declaration is never overwritten");
+
+  const minor = await auth.createUser({ email: `minor-${Date.now()}@example.com` });
+  await db.doc(`legends/${minor.uid}`).set({ uid: minor.uid, name: "Minnow", classId: "mage" });
+  await db.doc(`names/minnow`).set({ uid: minor.uid });
+  await db.doc(`progress/${minor.uid}`).set({ nexium: 500 });
+  await db.doc(`progress/${minor.uid}/ledger/initial-spawn`).set({ nexium: 500 });
+  await db.collection("reports").add({ senderUid: minor.uid, reporterUid: "someone", text: "hi" });
+  await db.collection("reports").add({ senderUid: "someone", reporterUid: minor.uid, text: "hey" });
+
+  const summary = await accounts.closeAccount(minor.uid);
+  assert.deepEqual(summary, { uid: minor.uid, legendName: "Minnow", reportsDeleted: 2, authUserDeleted: true });
+  for (const path of [`legends/${minor.uid}`, "names/minnow", `progress/${minor.uid}`, `progress/${minor.uid}/ledger/initial-spawn`]) {
+    assert.equal((await db.doc(path).get()).exists, false, path);
+  }
+  await assert.rejects(auth.getUser(minor.uid));
+  // Running it again is harmless.
+  assert.equal((await accounts.closeAccount(minor.uid)).authUserDeleted, false);
+
+  // Email blocks expire.
+  await accounts.blockEmail("hash-a", new Date(Date.now() + 60_000));
+  await accounts.blockEmail("hash-b", new Date(Date.now() - 60_000));
+  assert.equal(await accounts.isEmailBlocked("hash-a"), true);
+  assert.equal(await accounts.isEmailBlocked("hash-b"), false);
+  assert.equal((await db.doc("ageBlocks/hash-b").get()).exists, false);
+  await accounts.blockEmail("hash-c", new Date(Date.now() - 60_000));
+  assert.equal(await purgeExpiredAgeBlocks(), 1);
+  assert.equal((await db.doc("ageBlocks/hash-c").get()).exists, false);
+  assert.equal((await db.doc("ageBlocks/hash-a").get()).exists, true);
 });

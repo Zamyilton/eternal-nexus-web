@@ -134,6 +134,19 @@ have the checkpoint).
   floor 1 to the Warden and WebSocket tests of the Portal Gate fee, potions,
   banking, the checkpoint and the Warden fight.
 
+## 18+ age check
+
+The game is for adults only (`packages/shared/src/age.ts`). The email signup
+form asks for a date of birth; Google sign-ins and accounts from before the
+check are asked once by `play/AgeGate.tsx` (shown by `AuthProvider.tsx`). The
+game server decides (`apps/server/src/account/age.ts`, `POST /account/age`):
+18+ is stored in Firestore `accounts/{uid}` (server only) with the `adult`
+sign-in claim that `firestore.rules` and the game rooms require; under-18
+accounts are closed and deleted (`firebaseAccounts.ts`), keeping only a hashed
+email for 30 days. `npm run close-account -w @eternal-nexus/server` (or the
+"Close an account" GitHub workflow) lets the owner close an account by hand;
+see `docs/setup.md` section 7.
+
 ## Store, legal and contact pages
 
 `apps/web/src/app/(info)/` holds `/store` (Nexium bundles from

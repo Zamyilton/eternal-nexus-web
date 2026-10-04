@@ -13,7 +13,11 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
+import { MINIMUM_AGE, isAdult } from "@eternal-nexus/shared";
+import { setPendingSignupDob } from "@/lib/age";
 import { firebaseAuth } from "@/lib/firebase";
+import { DateOfBirthField, EMPTY_DOB, dobString, type DobValue } from "./AgeGate";
+import { useAuth } from "./AuthProvider";
 
 type Mode = "signIn" | "signUp" | "reset";
 
@@ -49,6 +53,8 @@ export function AuthPanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [dob, setDob] = useState<DobValue>(EMPTY_DOB);
+  const { showUnderAge } = useAuth();
 
   // Completes a Google sign-in that fell back to a full-page redirect.
   useEffect(() => {
@@ -63,8 +69,26 @@ export function AuthPanel() {
     try {
       const auth = firebaseAuth();
       if (mode === "signIn") await signInWithEmailAndPassword(auth, email.trim(), password);
-      else if (mode === "signUp") await createUserWithEmailAndPassword(auth, email.trim(), password);
-      else {
+      else if (mode === "signUp") {
+        // 18+ only: under 18 stops here, before any account exists.
+        const date = dobString(dob);
+        if (!date) {
+          setError("Enter your date of birth: day, month and four-digit year.");
+          return;
+        }
+        if (!isAdult(date)) {
+          showUnderAge();
+          return;
+        }
+        // The server confirms (and stores) it as soon as the account exists.
+        setPendingSignupDob(date);
+        try {
+          await createUserWithEmailAndPassword(auth, email.trim(), password);
+        } catch (err) {
+          setPendingSignupDob(null);
+          throw err;
+        }
+      } else {
         await sendPasswordResetEmail(auth, email.trim());
         setNotice("If that email has an account, a reset link is on its way.");
       }
@@ -101,10 +125,13 @@ export function AuthPanel() {
       <Link href="/" className="auth-emblem" aria-label="Back to the Eternal Nexus site">
         <Image src="/images/emblem-640.png" alt="" width={84} height={84} priority />
       </Link>
+      <div className="age-badge" title={`Adults ${MINIMUM_AGE} and over only`}>
+        {MINIMUM_AGE}+
+      </div>
       <h1>{title}</h1>
       <p className="auth-sub">
         {mode === "signUp"
-          ? "Create an account, then shape your Legend. Every Legend arrives human on Planet Aetheria."
+          ? `For adults ${MINIMUM_AGE} and over. Create an account, then shape your Legend. Every Legend arrives human on Planet Aetheria.`
           : mode === "reset"
             ? "Enter your email and we'll send a link to choose a new password."
             : "Sign in to continue your Legend's story."}
@@ -157,6 +184,7 @@ export function AuthPanel() {
             />
           </label>
         )}
+        {mode === "signUp" && <DateOfBirthField value={dob} onChange={setDob} disabled={busy} />}
         {error && (
           <p className="auth-error" role="alert">
             {error}

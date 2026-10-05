@@ -225,6 +225,8 @@ export interface LegendAvatarProps {
   unarmed?: boolean;
   /** Which fall to play when dead (monsters vary). */
   deathStyle?: "A" | "B";
+  /** Receives the right hand's weapon slot (where a staff or crossbow is), for effects. */
+  handRef?: RefObject<THREE.Object3D | null>;
   /** Monster look: tint, glow and opacity over the parts' colours. */
   tint?: AvatarTint;
   /** performance.now() of the last hit taken, for a quick white flash. */
@@ -249,6 +251,7 @@ export function LegendAvatar({
   stance = null,
   unarmed = false,
   deathStyle = "A",
+  handRef,
 }: LegendAvatarProps) {
   // Rebuild only when the look actually changes, not when a new recipe object with the same values arrives.
   const lookKey = `${classId}|${unarmed}|${JSON.stringify(recipe)}`;
@@ -266,6 +269,7 @@ export function LegendAvatar({
 
   useEffect(() => {
     if (!built) return;
+    if (handRef) handRef.current = built.root.getObjectByName(bone("handslot.r")) ?? null;
     const previous = lastBuilt.current;
     lastBuilt.current = built;
     if (previous && previous !== built) previous.dispose();

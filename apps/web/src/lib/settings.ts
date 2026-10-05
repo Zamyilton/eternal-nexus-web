@@ -1,8 +1,9 @@
 "use client";
 
-// Player settings kept in this browser: how the camera is controlled and how
-// fast it turns. Read every frame by the camera (plain mutable object, no
-// React re-renders); the Settings panel changes it through setSettings().
+// Player settings kept in this browser: how the camera is controlled, how
+// fast it turns, and how much the graphics show (effects, particles,
+// resolution). Read every frame by the scenes (plain mutable object, no React
+// re-renders); the Settings panel changes it through setSettings().
 
 import { useSyncExternalStore } from "react";
 
@@ -14,8 +15,17 @@ import { useSyncExternalStore } from "react";
  */
 export type ControlMode = "auto" | "mouse" | "trackpad";
 
+/**
+ * low:    fewest particles, simple magic circles, lowest resolution (older phones);
+ * medium: the full look with lighter particle counts (most phones);
+ * high:   every layer, glow and particle (computers and recent phones).
+ */
+export type GraphicsQuality = "low" | "medium" | "high";
+export const GRAPHICS_QUALITIES: GraphicsQuality[] = ["low", "medium", "high"];
+
 export interface PlaySettings {
   controlMode: ControlMode;
+  quality: GraphicsQuality;
   /** Camera turn speed multiplier (drag, arrow keys, trackpad swipe). */
   sensitivity: number;
   /** Up and down swapped for tilting the camera. */
@@ -25,7 +35,20 @@ export interface PlaySettings {
 export const SENSITIVITY_RANGE = { min: 0.25, max: 3, step: 0.05 } as const;
 
 const KEY = "en.settings";
-const DEFAULTS: PlaySettings = { controlMode: "auto", sensitivity: 1, invertY: false };
+const DEFAULTS: PlaySettings = { controlMode: "auto", quality: "high", sensitivity: 1, invertY: false };
+
+/** First visit: phones and small touch screens start on medium, everything else on high. */
+function defaultQuality(): GraphicsQuality {
+  try {
+    const touch = window.matchMedia("(pointer: coarse)").matches;
+    const small = Math.min(window.screen.width, window.screen.height) < 600;
+    const cores = navigator.hardwareConcurrency || 4;
+    if (touch && (small || cores <= 4)) return cores <= 2 ? "low" : "medium";
+    return "high";
+  } catch {
+    return "medium";
+  }
+}
 
 function load(): PlaySettings {
   try {
@@ -33,13 +56,15 @@ function load(): PlaySettings {
     const v = raw ? (JSON.parse(raw) as Partial<PlaySettings>) : {};
     const mode = v.controlMode === "mouse" || v.controlMode === "trackpad" ? v.controlMode : "auto";
     const s = typeof v.sensitivity === "number" && Number.isFinite(v.sensitivity) ? v.sensitivity : DEFAULTS.sensitivity;
+    const quality = GRAPHICS_QUALITIES.includes(v.quality as GraphicsQuality) ? (v.quality as GraphicsQuality) : defaultQuality();
     return {
       controlMode: mode,
+      quality,
       sensitivity: Math.min(SENSITIVITY_RANGE.max, Math.max(SENSITIVITY_RANGE.min, s)),
       invertY: v.invertY === true,
     };
   } catch {
-    return { ...DEFAULTS };
+    return { ...DEFAULTS, quality: defaultQuality() };
   }
 }
 

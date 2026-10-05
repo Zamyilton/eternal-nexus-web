@@ -1,10 +1,10 @@
 "use client";
 
-import { SENSITIVITY_RANGE, setSettings, useDetectedPointer, useSettings, type ControlMode } from "@/lib/settings";
+import { SENSITIVITY_RANGE, setSettings, useDetectedPointer, useSettings, type ControlMode, type GraphicsQuality } from "@/lib/settings";
 import { Panel } from "./HubUi";
 
-// Settings (kept in this browser): how the camera is controlled, plus the
-// controls help. Shared by Aetheria and the Terra dungeon.
+// Settings (kept in this browser): how the camera is controlled, graphics
+// quality, plus the controls help. Shared by Aetheria and the Terra dungeon.
 
 const MODES: Array<{ id: ControlMode; label: string; note: string }> = [
   { id: "auto", label: "Auto", note: "Guess from how you scroll" },
@@ -12,11 +12,17 @@ const MODES: Array<{ id: ControlMode; label: string; note: string }> = [
   { id: "trackpad", label: "Trackpad", note: "Two-finger swipe turns, pinch zooms" },
 ];
 
+const QUALITIES: Array<{ id: GraphicsQuality; label: string; note: string }> = [
+  { id: "low", label: "Low", note: "Fewest effects, for older phones" },
+  { id: "medium", label: "Medium", note: "Full magic, lighter particles" },
+  { id: "high", label: "High", note: "Every glow and spark" },
+];
+
 export function SettingsPanel({ onClose, combat = false }: { onClose: () => void; combat?: boolean }) {
   const s = useSettings();
   const detected = useDetectedPointer();
   return (
-    <Panel title="Settings" kicker="Controls" onClose={onClose}>
+    <Panel title="Settings" kicker="Controls & graphics" onClose={onClose}>
       <fieldset className="settings-group">
         <legend>Camera control</legend>
         <div className="settings-modes" role="radiogroup" aria-label="Camera control">
@@ -42,6 +48,20 @@ export function SettingsPanel({ onClose, combat = false }: { onClose: () => void
             Pick one above if it guesses wrong.
           </p>
         )}
+      </fieldset>
+
+      <fieldset className="settings-group">
+        <legend>Graphics</legend>
+        <div className="settings-modes" role="radiogroup" aria-label="Graphics quality">
+          {QUALITIES.map((q) => (
+            <label key={q.id} className={`settings-mode${s.quality === q.id ? " is-on" : ""}`}>
+              <input type="radio" name="graphics-quality" value={q.id} checked={s.quality === q.id} onChange={() => setSettings({ quality: q.id })} />
+              <span className="settings-mode-name">{q.label}</span>
+              <span className="settings-mode-note">{q.note}</span>
+            </label>
+          ))}
+        </div>
+        <p className="muted small">Lower it if the game stutters or your phone gets warm.</p>
       </fieldset>
 
       <fieldset className="settings-group">

@@ -9,8 +9,17 @@ import type { NpcDialogue } from "./types";
 export const RORIK: NpcDialogue = {
   npcId: "rorik",
   greeting: [
-    { when: { class: "merchant", trained: true }, text: ["{name}! Still got all your fingers after those traps? Good. Speak.", "Back for more drills, recruit? Out with it."] },
-    { when: { minCheckpoint: 10 }, text: ["Floor {checkpoint} veteran on my ground. Stand easy, {name}. Question?", "Well, well. Survived a guardian, did you? Speak, recruit."] },
+    {
+      when: { class: "merchant", trained: true },
+      text: ["{name}! Still got all your fingers after those traps? Good. Speak.", "Back for more drills, recruit? Out with it."],
+    },
+    {
+      when: { minCheckpoint: 10 },
+      text: [
+        "Floor {checkpoint} veteran on my ground. Stand easy, {name}. Question?",
+        "Well, well. Survived a guardian, did you? Speak, recruit.",
+      ],
+    },
     ["Recruit! Stand straight when you talk to me. What is it?", "Fresh off the plaza, are you? Fine. Ask, and make it quick."],
   ],
   unknown: [
@@ -57,9 +66,18 @@ export const RORIK: NpcDialogue = {
       ask: "What can you teach me?",
       keywords: ["teach", "teach me"],
       answer: [
-        { when: { class: "merchant", trained: true }, text: "You've started your gadget drills. On offer for you: {skills}. Practise until the trap sets itself." },
-        { when: { class: "merchant" }, text: "Merchants fight with gadgets on my ground: traps and the hand crossbow, and luck decides the big hits. For you: {skills}. Pick in the Train tab." },
-        { when: { class: "swordsman" }, text: "Your sword skills come from Zodiac Paragon Kaelan at the guild. From me you get tactics, recruit. Free of charge, and loud." },
+        {
+          when: { class: "merchant", trained: true },
+          text: "You've started your gadget drills. On offer for you: {skills}. Practise until the trap sets itself.",
+        },
+        {
+          when: { class: "merchant" },
+          text: "Merchants fight with gadgets on my ground: traps and the hand crossbow, and luck decides the big hits. For you: {skills}. Pick in the Train tab.",
+        },
+        {
+          when: { class: "swordsman" },
+          text: "Your sword skills come from Zodiac Paragon Kaelan at the guild. From me you get tactics, recruit. Free of charge, and loud.",
+        },
         "Spells are Thalorin's business, over at the Mage Tower. From me you get tactics. Listen up.",
       ],
       next: ["snare-trap", "lucky-shot", "tactics"],
@@ -124,10 +142,22 @@ export const RORIK: NpcDialogue = {
       ask: "Any advice for me?",
       keywords: ["advice", "what should i do", "new", "beginner", "start"],
       answer: [
-        { when: { class: "merchant", maxCheckpoint: 0 }, text: "Learn Snare Trap. Buy two Health Potions. Go through the Portal Gate, lay a trap, step back, shoot. Clear floors, and leave before you're greedy." },
-        { when: { class: "merchant" }, text: "You're on floor {checkpoint}, recruit. Traps first, crossbow second, and put points in Luck. Your edge is Nexium: Merchants earn more per floor. Survive to spend it." },
-        { when: { class: "swordsman" }, text: "Swordsman? Don't charge blind. Watch the wind-up, step out of the marked ground, then hit. A dead hero clears no floors." },
-        { when: { class: "mage" }, text: "Mage? Stay behind something that hits harder than you. If you're alone, keep moving. A standing mage is a target." },
+        {
+          when: { class: "merchant", maxCheckpoint: 0 },
+          text: "Learn Snare Trap. Buy two Health Potions. Go through the Portal Gate, lay a trap, step back, shoot. Clear floors, and leave before you're greedy.",
+        },
+        {
+          when: { class: "merchant" },
+          text: "You're on floor {checkpoint}, recruit. Traps first, crossbow second, and put points in Luck. Your edge is Nexium: Merchants earn more per floor. Survive to spend it.",
+        },
+        {
+          when: { class: "swordsman" },
+          text: "Swordsman? Don't charge blind. Watch the wind-up, step out of the marked ground, then hit. A dead hero clears no floors.",
+        },
+        {
+          when: { class: "mage" },
+          text: "Mage? Stay behind something that hits harder than you. If you're alone, keep moving. A standing mage is a target.",
+        },
         "Fight smart, bank often, and keep moving.",
       ],
       next: ["terra", "tactics"],
@@ -137,8 +167,14 @@ export const RORIK: NpcDialogue = {
       ask: "What should I know about Terra?",
       keywords: ["terra", "portal", "portal gate", "dungeon"],
       answer: [
-        { when: { maxCheckpoint: 0 }, text: "Portal Gate's by the market road. Terra's great dungeon goes down floor by floor; a guardian on every tenth. First one is the Warden, floor 10. Beat it, and you can start there next time." },
-        { when: { minCheckpoint: 10 }, text: "You've got a checkpoint at floor {checkpoint}. Next guardian waits on floor {nextBoss}. The deeper you go, the meaner it gets: Common, Rare, Elite, Legendary." },
+        {
+          when: { maxCheckpoint: 0 },
+          text: "Portal Gate's by the market road. Terra's great dungeon goes down floor by floor; a guardian on every tenth. First one is the Warden, floor 10. Beat it, and you can start there next time.",
+        },
+        {
+          when: { minCheckpoint: 10 },
+          text: "You've got a checkpoint at floor {checkpoint}. Next guardian waits on floor {nextBoss}. The deeper you go, the meaner it gets: Common, Rare, Elite, Legendary.",
+        },
         "Down floor by floor. A guardian every tenth floor.",
       ],
       next: ["warden", "tiers"],
@@ -149,7 +185,10 @@ export const RORIK: NpcDialogue = {
       keywords: ["warden", "first gate", "boss", "floor 10"],
       menu: false,
       answer: [
-        { when: { minCheckpoint: 10 }, text: "You already beat it. Then you know: it marks the ground before it hits. Next guardian marks it faster." },
+        {
+          when: { minCheckpoint: 10 },
+          text: "You already beat it. Then you know: it marks the ground before it hits. Next guardian marks it faster.",
+        },
         "The Warden marks the ground before every blow. Watch for the glow, move out, punish the recovery. Bring a potion. Bring friends if you've got them.",
       ],
     },
@@ -183,8 +222,17 @@ export const RORIK: NpcDialogue = {
       ask: "Heard any rumours?",
       keywords: ["rumour", "heard anything"],
       answer: [
-        { when: { minCheckpoint: 10 }, text: ["Word is, the Undead past the First Gate don't stay down unless you finish them properly. Finish them properly.", "Heard a party lost a whole run's loot on floor 19 because nobody wanted to turn back. Turn back, recruit."] },
-        ["Rumour says some parties wait by a guardian until another party's nearly killed it, then steal the last blow. It's allowed. It's also cowardly. Do it better than them.", "They say a Merchant once cleared floor 10 with nothing but traps and luck. I trained that Merchant. Probably."],
+        {
+          when: { minCheckpoint: 10 },
+          text: [
+            "Word is, the Undead past the First Gate don't stay down unless you finish them properly. Finish them properly.",
+            "Heard a party lost a whole run's loot on floor 19 because nobody wanted to turn back. Turn back, recruit.",
+          ],
+        },
+        [
+          "Rumour says some parties wait by a guardian until another party's nearly killed it, then steal the last blow. It's allowed. It's also cowardly. Do it better than them.",
+          "They say a Merchant once cleared floor 10 with nothing but traps and luck. I trained that Merchant. Probably.",
+        ],
       ],
     },
     {

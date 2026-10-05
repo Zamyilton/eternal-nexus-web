@@ -2703,3 +2703,106 @@
     grid-column: 1 / -1;
   }
 }
+
+/* ---------- Talking to Denizens ---------- */
+.npc-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 2px 0 8px;
+}
+.npc-talk {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.npc-talk-log {
+  max-height: min(34vh, 260px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-right: 2px;
+}
+.npc-line {
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 4px 12px 12px 12px;
+  background: rgba(232, 196, 106, 0.08);
+  border-left: 3px solid var(--gold);
+  line-height: 1.35;
+  animation: panel-in 0.18s ease both;
+}
+.npc-line.is-you {
+  align-self: flex-end;
+  max-width: 85%;
+  border-radius: 12px 4px 12px 12px;
+  border-left: 0;
+  border-right: 3px solid var(--void);
+  background: rgba(169, 139, 255, 0.1);
+  color: var(--ink-dim);
+}
+.npc-line.is-muted {
+  border-left-color: var(--ink-dim);
+  font-style: italic;
+}
+.npc-line-who {
+  display: block;
+  font-family: var(--display);
+  font-size: 0.95rem;
+  color: var(--gold);
+}
+.npc-line.is-you .npc-line-who {
+  color: var(--void);
+  text-align: right;
+}
+.npc-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.npc-option {
+  all: unset;
+  cursor: pointer;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--panel-line);
+  background: rgba(18, 14, 32, 0.55);
+  color: var(--ink);
+  font-size: 0.92rem;
+  line-height: 1.2;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+.npc-option:hover:not(:disabled),
+.npc-option:focus-visible {
+  border-color: var(--gold);
+  color: var(--gold);
+  background: rgba(232, 196, 106, 0.08);
+}
+.npc-option:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.npc-option.is-more {
+  color: var(--ink-dim);
+  border-style: dashed;
+}
+.npc-ask {
+  display: flex;
+  gap: 6px;
+}
+.npc-ask input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--panel-line);
+  background: rgba(14, 11, 26, 0.7);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px; /* no zoom on phones */
+}
+.npc-ask input:focus-visible {
+  outline: 2px solid var(--void);
+  outline-offset: 1px;
+}

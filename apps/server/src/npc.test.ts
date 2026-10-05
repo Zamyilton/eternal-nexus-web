@@ -93,7 +93,9 @@ test("Dialogue data: unique ids, real follow-ups, filled placeholders, a menu fo
     }
     // The opening menu covers what the brief asked for.
     const topics = menuFor(d, ctx()).map((o) => o.id);
-    for (const needed of ["who", "teach", "aetheria", "terra", "rumours", "advice"].filter((t) => id !== "market-trader" || t !== "teach")) {
+    for (const needed of ["who", "teach", "aetheria", "terra", "rumours", "advice"].filter(
+      (t) => id !== "market-trader" || t !== "teach",
+    )) {
       assert.ok(topics.includes(needed), `${id}: no "${needed}" question`);
     }
   }
@@ -117,7 +119,10 @@ test("No line gives away hidden lore, and asking about it gets a refusal in char
     ]) {
       const r = respond(DIALOGUES[id], { kind: "text", text: q }, ctx(), first);
       assert.equal(r.result, "refused", `${id}: "${q}" → ${r.result}: ${r.answer}`);
-      assert.ok([DIALOGUES[id].refuse].flat().some((line) => r.answer === line.replace("{name}", "Tester")), `${id}: refusal comes from the refuse lines`);
+      assert.ok(
+        [DIALOGUES[id].refuse].flat().some((line) => r.answer === line.replace("{name}", "Tester")),
+        `${id}: refusal comes from the refuse lines`,
+      );
     }
   }
   // The Architect as common hearsay is fine (and says nobody knows).
@@ -216,7 +221,8 @@ async function join(uid: string): Promise<Room> {
   const c = new Client(`http://localhost:${PORT}`);
   c.auth.token = `test:${uid}`;
   const room = await c.joinOrCreate("aetheria");
-  for (const t of [HUB_MESSAGES.chatLine, HUB_MESSAGES.snap, "social:state", "social:notice", "missions:state"]) room.onMessage(t, () => {});
+  for (const t of [HUB_MESSAGES.chatLine, HUB_MESSAGES.snap, "social:state", "social:notice", "missions:state"])
+    room.onMessage(t, () => {});
   room.onMessage("*", () => {});
   await room.request(HUB_MESSAGES.hello);
   return room;

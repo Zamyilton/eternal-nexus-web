@@ -8,8 +8,20 @@ import type { NpcDialogue } from "./types";
 export const THALORIN: NpcDialogue = {
   npcId: "thalorin",
   greeting: [
-    { when: { class: "mage", trained: true }, text: ["Ah, {name}. Your circles are steadier. I noticed. Ask away.", "Back already? Good. A curious mind is a mana well that never runs dry."] },
-    { when: { class: "mage" }, text: ["Ah, a new mage. Mind the circles on the floor; some of them are still warm. What would you know?", "Welcome to the Tower, young mind. Questions first, then practice."] },
+    {
+      when: { class: "mage", trained: true },
+      text: [
+        "Ah, {name}. Your circles are steadier. I noticed. Ask away.",
+        "Back already? Good. A curious mind is a mana well that never runs dry.",
+      ],
+    },
+    {
+      when: { class: "mage" },
+      text: [
+        "Ah, a new mage. Mind the circles on the floor; some of them are still warm. What would you know?",
+        "Welcome to the Tower, young mind. Questions first, then practice.",
+      ],
+    },
     ["Hmm? A {class} in the Mage Tower. How refreshing. Ask, ask.", "Welcome, {name}. Not a mage, but every mind is welcome here."],
   ],
   unknown: [
@@ -65,9 +77,18 @@ export const THALORIN: NpcDialogue = {
       ask: "What can you teach me?",
       keywords: ["teach", "teach me"],
       answer: [
-        { when: { class: "mage", trained: true }, text: "For you: {skills}. You've started well. A spell practised a hundred times is worth ten learned once." },
-        { when: { class: "mage" }, text: "For a mage of your standing: {skills}. Choose in the Train tab, and we'll begin with the circle." },
-        { when: { class: "swordsman" }, text: "My lessons need a mage's mana circuit, {name}. Zodiac Paragon Kaelan teaches the blade at the Swordmaster's Guild." },
+        {
+          when: { class: "mage", trained: true },
+          text: "For you: {skills}. You've started well. A spell practised a hundred times is worth ten learned once.",
+        },
+        {
+          when: { class: "mage" },
+          text: "For a mage of your standing: {skills}. Choose in the Train tab, and we'll begin with the circle.",
+        },
+        {
+          when: { class: "swordsman" },
+          text: "My lessons need a mage's mana circuit, {name}. Zodiac Paragon Kaelan teaches the blade at the Swordmaster's Guild.",
+        },
         "My lessons are for mages, I'm afraid. Commander Rorik teaches Merchants their traps and the hand crossbow.",
       ],
       next: ["mana-bolt", "arcane-ward", "schools"],
@@ -163,10 +184,22 @@ export const THALORIN: NpcDialogue = {
       ask: "Any advice for me?",
       keywords: ["advice", "what should i do", "new", "beginner", "start"],
       answer: [
-        { when: { class: "mage", maxCheckpoint: 0 }, text: "Learn Mana Bolt, keep your distance, and carry a Mana Potion through the Portal Gate. When the ground glows under a foe's attack, step aside. Then speak your spell." },
-        { when: { class: "mage", minCheckpoint: 10 }, text: "Floor {checkpoint} already! Then your circles are steady. Now learn to cast while moving; the guardian on floor {nextBoss} won't wait for you to finish a sentence." },
-        { when: { class: "mage" }, text: "Distance is a mage's armour. Make the enemy walk through your spells to reach you, and keep a Mana Potion close." },
-        { when: { class: "swordsman" }, text: "Hmm, for a swordsman? Respect enemy casters. Close in fast; a mage interrupted is a mage defeated." },
+        {
+          when: { class: "mage", maxCheckpoint: 0 },
+          text: "Learn Mana Bolt, keep your distance, and carry a Mana Potion through the Portal Gate. When the ground glows under a foe's attack, step aside. Then speak your spell.",
+        },
+        {
+          when: { class: "mage", minCheckpoint: 10 },
+          text: "Floor {checkpoint} already! Then your circles are steady. Now learn to cast while moving; the guardian on floor {nextBoss} won't wait for you to finish a sentence.",
+        },
+        {
+          when: { class: "mage" },
+          text: "Distance is a mage's armour. Make the enemy walk through your spells to reach you, and keep a Mana Potion close.",
+        },
+        {
+          when: { class: "swordsman" },
+          text: "Hmm, for a swordsman? Respect enemy casters. Close in fast; a mage interrupted is a mage defeated.",
+        },
         "For a Merchant? Your traps are little circles of their own, in a way. Place them where a foe must step, and let your luck shine.",
       ],
       next: ["terra", "mana"],
@@ -176,8 +209,14 @@ export const THALORIN: NpcDialogue = {
       ask: "What should I know about Terra?",
       keywords: ["terra", "portal", "portal gate", "dungeon"],
       answer: [
-        { when: { maxCheckpoint: 0 }, text: "Terra lies beyond the Portal Gate, and its mana is scarce. The monsters there survive on the mana of others. Yours, for instance. A guardian waits on every tenth floor, the first on floor 10." },
-        { when: { minCheckpoint: 10 }, text: "You've seen floor {checkpoint}. Below each guardian the mana grows stranger. Respect it. The next guardian waits on floor {nextBoss}." },
+        {
+          when: { maxCheckpoint: 0 },
+          text: "Terra lies beyond the Portal Gate, and its mana is scarce. The monsters there survive on the mana of others. Yours, for instance. A guardian waits on every tenth floor, the first on floor 10.",
+        },
+        {
+          when: { minCheckpoint: 10 },
+          text: "You've seen floor {checkpoint}. Below each guardian the mana grows stranger. Respect it. The next guardian waits on floor {nextBoss}.",
+        },
         "Through the Portal Gate. Scarce mana, hungry monsters, a guardian every tenth floor.",
       ],
       next: ["monsters"],
@@ -188,7 +227,10 @@ export const THALORIN: NpcDialogue = {
       keywords: ["monster", "spirit", "construct", "elemental", "undead"],
       menu: false,
       answer: [
-        { when: { minCheckpoint: 10 }, text: "Spirits and Constructs near the First Gate. Below it, the Undead. Spirits slip through blades but not through mana; Constructs were made, not born, and break at their joints." },
+        {
+          when: { minCheckpoint: 10 },
+          text: "Spirits and Constructs near the First Gate. Below it, the Undead. Spirits slip through blades but not through mana; Constructs were made, not born, and break at their joints.",
+        },
         "Near the First Gate: Spirits and Constructs. Spirits fear raw mana; Constructs were made, not born. Find where they were joined, and strike there.",
       ],
     },
@@ -221,8 +263,17 @@ export const THALORIN: NpcDialogue = {
       ask: "Heard any rumours?",
       keywords: ["rumour", "heard anything"],
       answer: [
-        { when: { minCheckpoint: 10 }, text: ["Students back from the lower floors say the mana down there tastes of old stone and older magic. Hmm. Write down everything you notice, {name}.", "A student swears she saw runes on Terra's walls that no tome in this Tower can read. I believe her. I also believe she should read more tomes."] },
-        ["They say a page of the Tower's oldest spellbook turns by itself at midnight. It's the draught from the east window. Probably.", "Hmm, the rumour this week is that a Pyromancer singed Commander Rorik's eyebrows. I said nothing. I say nothing still."],
+        {
+          when: { minCheckpoint: 10 },
+          text: [
+            "Students back from the lower floors say the mana down there tastes of old stone and older magic. Hmm. Write down everything you notice, {name}.",
+            "A student swears she saw runes on Terra's walls that no tome in this Tower can read. I believe her. I also believe she should read more tomes.",
+          ],
+        },
+        [
+          "They say a page of the Tower's oldest spellbook turns by itself at midnight. It's the draught from the east window. Probably.",
+          "Hmm, the rumour this week is that a Pyromancer singed Commander Rorik's eyebrows. I said nothing. I say nothing still.",
+        ],
       ],
     },
     {
@@ -230,7 +281,10 @@ export const THALORIN: NpcDialogue = {
       ask: "Is there any work for me today?",
       keywords: ["mission", "work for me", "today"],
       answer: [
-        { when: { missions: "open" }, text: "Your Missions panel says {missionsLeft} tasks remain. Begin with: {nextMission}. Small steps, steady circles." },
+        {
+          when: { missions: "open" },
+          text: "Your Missions panel says {missionsLeft} tasks remain. Begin with: {nextMission}. Small steps, steady circles.",
+        },
         { when: { missions: "done" }, text: "All done for today? Splendid. Rest the mind; new tasks arrive at midnight." },
         "Your daily tasks wait in the Missions panel. The bank pays for each one finished.",
       ],

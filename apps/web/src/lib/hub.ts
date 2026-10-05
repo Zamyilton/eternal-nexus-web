@@ -10,6 +10,7 @@ import type { User } from "firebase/auth";
 import {
   AETHERIA_ROOM,
   HUB_MESSAGES,
+  NPC_TALK_MESSAGES,
   MOVE_SEND_RATE,
   MOVE_SEND_RATE_AIR,
   parseAppearance,
@@ -26,6 +27,8 @@ import {
   type LearnSkillRequest,
   type MoveMessage,
   type NpcId,
+  type NpcTalkRequest,
+  type NpcTalkResponse,
   type ProgressDoc,
   type ReportResponse,
   type SnapMessage,
@@ -306,6 +309,16 @@ export class HubConnection {
 
   equip(request: EquipRequest) {
     return this.ask(HUB_MESSAGES.equip, request);
+  }
+
+  /** A step of a conversation with a Denizen (open, a menu choice, or a typed question). */
+  async talk(request: NpcTalkRequest): Promise<NpcTalkResponse> {
+    if (!this.room || !this.online) return { ok: false, error: "Not connected to the Aetheria server." };
+    try {
+      return (await this.room.request(NPC_TALK_MESSAGES.talk, request)) as NpcTalkResponse;
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : "The server didn't answer." };
+    }
   }
 
   async travel(npcId: NpcId): Promise<{ ok: true } | { ok: false; error: string }> {

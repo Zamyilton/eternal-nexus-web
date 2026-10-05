@@ -8,9 +8,24 @@ import type { NpcDialogue } from "./types";
 export const MARKET_TRADER: NpcDialogue = {
   npcId: "market-trader",
   greeting: [
-    { when: { class: "merchant" }, text: ["A fellow Merchant! Your silver tongue gets you my best prices, friend. What'll it be?", "Ah, {name}! One trader to another: ask me anything."] },
-    { when: { minCheckpoint: 10 }, text: ["{name}, back from Terra in one piece! That calls for a fresh potion. Ask away, friend.", "Floor {checkpoint}, I hear! Customers like you keep this stall standing. What do you need?"] },
-    ["Welcome, welcome! No charge for looking, and none for asking. What'll it be, friend?", "Step closer, friend! Potions, gear and gossip, all fresh."],
+    {
+      when: { class: "merchant" },
+      text: [
+        "A fellow Merchant! Your silver tongue gets you my best prices, friend. What'll it be?",
+        "Ah, {name}! One trader to another: ask me anything.",
+      ],
+    },
+    {
+      when: { minCheckpoint: 10 },
+      text: [
+        "{name}, back from Terra in one piece! That calls for a fresh potion. Ask away, friend.",
+        "Floor {checkpoint}, I hear! Customers like you keep this stall standing. What do you need?",
+      ],
+    },
+    [
+      "Welcome, welcome! No charge for looking, and none for asking. What'll it be, friend?",
+      "Step closer, friend! Potions, gear and gossip, all fresh.",
+    ],
   ],
   unknown: [
     "Ha! That's not on my shelves, friend. Potions? Boots? Gossip about the market?",
@@ -80,7 +95,10 @@ export const MARKET_TRADER: NpcDialogue = {
       ask: "Can I get a discount?",
       keywords: ["price", "discount", "cheaper", "charisma"],
       answer: [
-        { when: { class: "merchant" }, text: "You're a Merchant, friend! Charisma's your trade. Every point above the usual knocks a little off, up to a fifth of the price." },
+        {
+          when: { class: "merchant" },
+          text: "You're a Merchant, friend! Charisma's your trade. Every point above the usual knocks a little off, up to a fifth of the price.",
+        },
         "Charisma, friend! A silver tongue gets a little off every price, up to a fifth. Merchants grow it fastest, the lucky things.",
       ],
     },
@@ -89,7 +107,10 @@ export const MARKET_TRADER: NpcDialogue = {
       ask: "How do I earn more Nexium?",
       keywords: ["nexium", "earn", "how to get nexium", "money"],
       answer: [
-        { when: { class: "merchant" }, text: "Terra, friend! Monsters, chests, floor clears, guardians. And you're a Merchant: you pocket a bonus on every floor. Just bank it before something eats you." },
+        {
+          when: { class: "merchant" },
+          text: "Terra, friend! Monsters, chests, floor clears, guardians. And you're a Merchant: you pocket a bonus on every floor. Just bank it before something eats you.",
+        },
         "Terra! Monsters drop it, chests hold it, floors and guardians pay it out, and the daily tasks pay into your bank too. Bank it before you fall, or it's gone.",
       ],
       next: ["send", "missions"],
@@ -133,8 +154,14 @@ export const MARKET_TRADER: NpcDialogue = {
       ask: "What should I bring to Terra?",
       keywords: ["terra", "portal", "bring", "pack", "prepare", "dungeon"],
       answer: [
-        { when: { maxCheckpoint: 0 }, text: "Two Health Potions at least, friend, a Mana Potion if you cast, and boots if you can spare the Nexium. The Warden on floor 10 is no friend of mine." },
-        { when: { minCheckpoint: 10 }, text: "Floor {checkpoint} and onward? Stock up, friend. Potions don't do you any good left on my stall. Next big one's on floor {nextBoss}, I hear." },
+        {
+          when: { maxCheckpoint: 0 },
+          text: "Two Health Potions at least, friend, a Mana Potion if you cast, and boots if you can spare the Nexium. The Warden on floor 10 is no friend of mine.",
+        },
+        {
+          when: { minCheckpoint: 10 },
+          text: "Floor {checkpoint} and onward? Stock up, friend. Potions don't do you any good left on my stall. Next big one's on floor {nextBoss}, I hear.",
+        },
         "Potions, friend. Always potions.",
       ],
     },
@@ -143,8 +170,14 @@ export const MARKET_TRADER: NpcDialogue = {
       ask: "Any advice for me?",
       keywords: ["advice", "what should i do", "new", "beginner", "start"],
       answer: [
-        { when: { class: "merchant" }, text: "Put points in Charisma and Luck, friend. Charisma for my prices, Luck for your crossbow. And bank often; a Merchant's whole edge is what they carry home." },
-        { when: { class: "swordsman" }, text: "A swordsman who skips armour pays me twice: once for potions, once for more potions. Buy the jerkin, friend." },
+        {
+          when: { class: "merchant" },
+          text: "Put points in Charisma and Luck, friend. Charisma for my prices, Luck for your crossbow. And bank often; a Merchant's whole edge is what they carry home.",
+        },
+        {
+          when: { class: "swordsman" },
+          text: "A swordsman who skips armour pays me twice: once for potions, once for more potions. Buy the jerkin, friend.",
+        },
         "Mages run dry, friend. Carry Mana Potions. Can't cast with an empty well!",
       ],
       next: ["wares", "nexium"],
@@ -162,8 +195,18 @@ export const MARKET_TRADER: NpcDialogue = {
       ask: "Heard any rumours?",
       keywords: ["rumour", "gossip", "heard anything"],
       answer: [
-        { when: { minCheckpoint: 10 }, text: ["Word at the stall is that Undead are lurking past floor 10. Health Potions are flying off the shelf. Coincidence? Ha!", "A party came back from Terra yesterday with empty pockets. Fell on floor 18 with a full run unbanked. Bank it, friend!"] },
-        ["They say Commander Rorik once trained a Merchant who beat the Warden with traps alone. He tells it differently every time.", "Gossip says Thalorin's students set a curtain alight last week. The Tower bought three Mana Potions and a bucket. I sold the potions.", "Rumour is there are weapons out there of which only one exists in the whole galaxy. Can't be bought, can't be sold. Bad for business, if you ask me."],
+        {
+          when: { minCheckpoint: 10 },
+          text: [
+            "Word at the stall is that Undead are lurking past floor 10. Health Potions are flying off the shelf. Coincidence? Ha!",
+            "A party came back from Terra yesterday with empty pockets. Fell on floor 18 with a full run unbanked. Bank it, friend!",
+          ],
+        },
+        [
+          "They say Commander Rorik once trained a Merchant who beat the Warden with traps alone. He tells it differently every time.",
+          "Gossip says Thalorin's students set a curtain alight last week. The Tower bought three Mana Potions and a bucket. I sold the potions.",
+          "Rumour is there are weapons out there of which only one exists in the whole galaxy. Can't be bought, can't be sold. Bad for business, if you ask me.",
+        ],
       ],
     },
     {
@@ -171,7 +214,10 @@ export const MARKET_TRADER: NpcDialogue = {
       ask: "Any work going today?",
       keywords: ["mission", "work going", "today"],
       answer: [
-        { when: { missions: "open" }, text: "Your Missions panel shows {missionsLeft} still open, friend. Next up: {nextMission}. Pays straight into your bank!" },
+        {
+          when: { missions: "open" },
+          text: "Your Missions panel shows {missionsLeft} still open, friend. Next up: {nextMission}. Pays straight into your bank!",
+        },
         { when: { missions: "done" }, text: "All done today? Look at you! New tasks at midnight, and my potions are here all night." },
         "Daily tasks are in your Missions panel, friend. Easy Nexium for a busy Legend.",
       ],

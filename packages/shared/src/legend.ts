@@ -20,6 +20,7 @@ import type { RaceId } from "./races";
 import type { StatBlock } from "./stats";
 import { createBaseStats, STAT_IDS } from "./stats";
 import { normalizeDaily, type DailyMissions } from "./missions";
+import { normalizePurchaseLots, normalizeTransferDay, type PurchaseLot, type TransferDay } from "./transfers";
 
 export const COLLECTIONS = {
   legends: "legends",
@@ -39,6 +40,12 @@ export const COLLECTIONS = {
   friends: "friends",
   /** adminLog: every use of the owner tools, who, what and when (server only). */
   adminLog: "adminLog",
+  /** transfers/{id}: every Nexium transfer (server only); each side's copy is progress/{uid}/transfers/{id}. */
+  transfers: "transfers",
+  /** payments/{reference}: Nexium store payments, for the webhook (server only). */
+  payments: "payments",
+  /** receipts/{uid}/items/{reference}: a Legend's purchase receipts (they can read their own; only the server writes). */
+  receipts: "receipts",
 } as const;
 
 /** 3–16 characters, starts with a letter, then letters, digits, _ or -. Mirrored in firestore.rules. */
@@ -90,11 +97,26 @@ export interface ProgressDoc {
   grants: { initialSpawn?: boolean };
   /** Today's daily missions (missions.ts); written by the server only. */
   daily?: DailyMissions;
+  /** Nexium sent and received today (transfers.ts), for the daily limits. */
+  transfers?: TransferDay;
+  /** Nexium bought with real money that can't be sent on yet (transfers.ts). */
+  purchaseLots?: PurchaseLot[];
 }
 
 /** One entry of progress/{uid}/ledger: every Nexium credit or charge, written by the server. */
 export interface LedgerEntry {
-  kind: "grant" | "skill" | "item" | "portal" | "run" | "mission" | "admin";
+  kind:
+    | "grant"
+    | "skill"
+    | "item"
+    | "portal"
+    | "run"
+    | "mission"
+    | "admin"
+    | "transfer-out"
+    | "transfer-in"
+    | "transfer-reversal"
+    | "purchase";
   /** Grant name, skill id, item id, portal route or run id. */
   ref: string;
   quantity: number;
@@ -155,6 +177,8 @@ export function normalizeProgress(data: unknown): ProgressDoc {
   }
   const grants = (d.grants && typeof d.grants === "object" ? d.grants : {}) as Record<string, unknown>;
   const daily = normalizeDaily(d.daily);
+  const transfers = normalizeTransferDay(d.transfers);
+  const purchaseLots = normalizePurchaseLots(d.purchaseLots);
 
   return {
     level: Math.max(1, nonNegativeInt(d.level, 1)),
@@ -169,5 +193,7 @@ export function normalizeProgress(data: unknown): ProgressDoc {
     equipped,
     grants: grants.initialSpawn === true ? { initialSpawn: true } : {},
     ...(daily ? { daily } : {}),
+    ...(transfers ? { transfers } : {}),
+    ...(purchaseLots ? { purchaseLots } : {}),
   };
 }

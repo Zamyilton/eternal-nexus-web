@@ -380,6 +380,17 @@ export class SocialHub {
     return { ok: true, note: wasFriend ? `${entry.name} is no longer your friend.` : `Friend request to ${entry.name} withdrawn.` };
   }
 
+  /** Whom this Legend may send Nexium to: friends and party members (not anyone blocked either way). */
+  transferTargets(uid: string): Array<{ uid: string; name: string }> {
+    const out = new Map<string, string>();
+    for (const f of this.friendsOf(uid).friends) out.set(f.uid, this.known.get(f.uid)?.name ?? f.name);
+    for (const m of this.partyFor(uid)?.members ?? []) if (m !== uid) out.set(m, this.nameOf(m));
+    return [...out]
+      .filter(([other]) => !this.blockedEither(uid, other))
+      .map(([u, name]) => ({ uid: u, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   private friendViews(uid: string): FriendView[] {
     return this.friendsOf(uid)
       .friends.map((f): FriendView => {

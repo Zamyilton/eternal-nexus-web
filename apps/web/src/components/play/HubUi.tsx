@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   CLASSES,
   DUNGEON_FLOORS,
@@ -30,6 +30,7 @@ import {
   type StatId,
 } from "@eternal-nexus/shared";
 import type { SocialClient } from "@/lib/social";
+import { NexiumHistoryList, SendNexium } from "./Nexium";
 import { useSocial } from "./Social";
 import type { HubConnection, HubStatus } from "@/lib/hub";
 
@@ -358,13 +359,20 @@ export function BagPanel({
   hub,
   online,
   onClose,
+  sendTo,
 }: {
   progress: ProgressDoc;
   hub: HubConnection | null;
   online: boolean;
   onClose: () => void;
+  /** Opened from a Legend's card: send Nexium to them. */
+  sendTo?: string;
 }) {
   const { busy, message, run } = useAction();
+  const [sent, setSent] = useState(0);
+  useEffect(() => {
+    if (sendTo) document.getElementById("bag-nexium")?.scrollIntoView({ block: "start" });
+  }, [sendTo]);
   const offline = !hub || !online;
   const items = Object.entries(progress.inventory)
     .map(([id, n]) => [ITEMS[id], n] as const)
@@ -446,6 +454,16 @@ export function BagPanel({
         </ul>
       )}
       <Message message={message} />
+
+      <h3 className="hub-sub" id="bag-nexium">
+        Nexium · {progress.nexium.toLocaleString()}
+      </h3>
+      <p className="muted small">
+        <a href="/store">Buy Nexium</a> in the store (opens the website).
+      </p>
+      <h3 className="hub-sub">Send Nexium</h3>
+      <SendNexium social={hub?.social ?? null} preset={sendTo} onSent={() => setSent((n) => n + 1)} />
+      <NexiumHistoryList social={hub?.social ?? null} version={sent + progress.nexium} />
     </Panel>
   );
 }

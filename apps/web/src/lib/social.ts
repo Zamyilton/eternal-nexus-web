@@ -10,10 +10,14 @@
 import type { Room } from "@colyseus/sdk";
 import {
   MISSION_MESSAGES,
+  NEXIUM_MESSAGES,
   SOCIAL_MESSAGES,
   type ChatLine,
   type ChatResponse,
   type MissionsState,
+  type NexiumHistory,
+  type NexiumStatus,
+  type SendNexiumResponse,
   type MissionView,
   type PartyTravelMessage,
   type ProgressDoc,
@@ -92,6 +96,8 @@ export class SocialClient {
     });
     room.onMessage(SOCIAL_MESSAGES.travel, (t: PartyTravelMessage) => this.onTravel?.(t));
     room.onMessage(MISSION_MESSAGES.state, (m: MissionsState) => this.setMissions(m));
+    // A transfer arrived, a purchase was credited, or the owner reversed a transfer.
+    room.onMessage(NEXIUM_MESSAGES.progress, (m: { progress: ProgressDoc }) => this.hooks.onProgress?.(m.progress));
     this.emit();
   }
 
@@ -163,6 +169,20 @@ export class SocialClient {
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : "The server didn't answer." };
     }
+  }
+
+  /* ---------- Nexium transfers ---------- */
+
+  async nexiumStatus(): Promise<NexiumStatus | null> {
+    const res = await this.request<{ ok: true; status: NexiumStatus }>(NEXIUM_MESSAGES.status);
+    return res.ok ? res.status : null;
+  }
+  sendNexium(to: string, amount: number, requestId: string) {
+    return this.request<SendNexiumResponse>(NEXIUM_MESSAGES.send, { to, amount, requestId });
+  }
+  async nexiumHistory(): Promise<NexiumHistory | null> {
+    const res = await this.request<{ ok: true } & NexiumHistory>(NEXIUM_MESSAGES.history);
+    return res.ok ? { transfers: res.transfers, purchases: res.purchases } : null;
   }
 
   get isAdmin() {

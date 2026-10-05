@@ -23,7 +23,7 @@ import { useHub } from "./useHub";
 
 type OpenPanel =
   | { kind: "npc"; id: NpcId }
-  | { kind: "bag" }
+  | { kind: "bag"; sendTo?: string }
   | { kind: "places" }
   | { kind: "portal" }
   | { kind: "settings" }
@@ -284,7 +284,9 @@ export function AetheriaView() {
           onClose={() => setPanel(null)}
         />
       )}
-      {panel?.kind === "bag" && <BagPanel progress={progress} hub={hub} online={online} onClose={() => setPanel(null)} />}
+      {panel?.kind === "bag" && (
+        <BagPanel progress={progress} hub={hub} online={online} onClose={() => setPanel(null)} sendTo={panel.sendTo} />
+      )}
       {panel?.kind === "portal" && (
         <PortalPanel
           progress={progress}
@@ -339,6 +341,7 @@ export function AetheriaView() {
           onToggleMute={toggleMute}
           onWhisper={whisperTo}
           onClose={() => setCard(null)}
+          onSendNexium={(name) => setPanel({ kind: "bag", sendTo: name })}
         />
       )}
 

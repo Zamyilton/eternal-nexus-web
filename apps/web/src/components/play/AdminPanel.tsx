@@ -8,6 +8,7 @@ import {
   type AdminFloorRequest,
   type AdminGrantRequest,
   type AdminResponse,
+  type AdminTransfersResponse,
 } from "@eternal-nexus/shared";
 import { newRequestId } from "@/lib/hub";
 import type { SocialClient } from "@/lib/social";
@@ -33,6 +34,8 @@ export default function AdminPanel({
   const [amount, setAmount] = useState("1000");
   const [to, setTo] = useState("");
   const [busy, setBusy] = useState(false);
+  const [who, setWho] = useState("");
+  const [history, setHistory] = useState<Extract<AdminTransfersResponse, { ok: true }> | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   const run = async (type: string, body: unknown, after?: (res: AdminResponse) => void) => {
@@ -59,6 +62,21 @@ export default function AdminPanel({
       requestId: newRequestId(),
     } satisfies AdminGrantRequest);
   };
+
+  const lookup = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (e) setMessage(null);
+    if (!social || !who.trim()) return;
+    setBusy(true);
+    const res = await social.request<AdminTransfersResponse>(ADMIN_MESSAGES.transfers, { name: who.trim() });
+    setBusy(false);
+    if (res.ok) setHistory(res);
+    else setMessage({ ok: false, text: res.error });
+  };
+  const reverse = (id: string) =>
+    void run(ADMIN_MESSAGES.reverse, { transferId: id }, () => {
+      void lookup();
+    });
 
   return (
     <Panel title="Owner tools" kicker="Admin" onClose={onClose}>
@@ -102,6 +120,43 @@ export default function AdminPanel({
           <button type="button" className="btn btn-small" disabled={busy} onClick={() => void run(ADMIN_MESSAGES.refill, {})}>
             Refill HP and mana
           </button>
+        </div>
+      )}
+      <form className="admin-row" onSubmit={lookup}>
+        <label>
+          <span>Transfer history of</span>
+          <input value={who} onChange={(e) => setWho(e.target.value)} placeholder="Legend's name" aria-label="Legend's transfers" />
+        </label>
+        <button type="submit" className="btn btn-small" disabled={busy}>
+          Show
+        </button>
+      </form>
+      {history && (
+        <div className="admin-transfers">
+          <div className="muted small">
+            {history.name}: {history.transfers.length} transfer{history.transfers.length === 1 ? "" : "s"}
+          </div>
+          <ul className="nexium-history">
+            {history.transfers.map((t) => (
+              <li key={t.id} className={t.reversed ? "is-reversed" : ""}>
+                <span className="nexium-when">{new Date(t.at).toLocaleString("en-NG")}</span>
+                <span className="nexium-what">
+                  {t.direction === "sent" ? `To ${t.other}` : `From ${t.other}`} · paid {t.amount.toLocaleString()}, tax{" "}
+                  {t.tax.toLocaleString()}, received {t.received.toLocaleString()}
+                  <span className="nexium-ref">{t.id}</span>
+                </span>
+                <span className="nexium-amount">
+                  {t.reversed ? (
+                    <span className="nexium-status">Reversed</span>
+                  ) : (
+                    <button type="button" className="btn btn-small btn-danger" disabled={busy} onClick={() => reverse(t.id)}>
+                      Reverse
+                    </button>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       {message && <p className={`hub-msg ${message.ok ? "hub-msg-ok" : "hub-msg-err"}`}>{message.text}</p>}

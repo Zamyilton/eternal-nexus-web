@@ -18,3 +18,4 @@ export * from "./age";
 export * from "./social";
 export * from "./admin";
 export * from "./missions";
+export * from "./transfers";

@@ -5,6 +5,8 @@ import { WebSocketTransport } from "@colyseus/ws-transport";
 import { registerAccountRoutes } from "./account/age";
 import { isFirebaseConfigured } from "./firebaseAdmin";
 import { AetheriaRoom } from "./rooms/AetheriaRoom";
+import { storeOpen } from "./store/paystack";
+import { registerStoreRoutes } from "./store/routes";
 import { TerraRoom } from "./rooms/TerraRoom";
 
 /**
@@ -49,10 +51,12 @@ export function makeServer() {
         res.type("text/plain").send("Eternal Nexus: Echoes game server. Health check: /health");
       });
       app.get("/health", (_req, res) => {
-        res.json({ ok: true, firebase: isFirebaseConfigured() });
+        res.json({ ok: true, firebase: isFirebaseConfigured(), store: storeOpen() });
       });
       // 18+ age check (sign-up, first Google sign-in, existing accounts once).
       registerAccountRoutes(app, (origin) => originAllowed(origin));
+      // Nexium store: checkout, purchase status and the Paystack webhook (store/routes.ts).
+      registerStoreRoutes(app, (origin) => originAllowed(origin));
     },
   });
 }

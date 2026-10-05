@@ -52,6 +52,14 @@ export function firestoreAccounts(): AccountStore {
     },
 
     closeAccount: (uid) => closeAccount(uid),
+    async createdAt(uid) {
+      try {
+        const t = Date.parse((await auth.getUser(uid)).metadata.creationTime);
+        return Number.isFinite(t) ? t : null;
+      } catch {
+        return null;
+      }
+    },
   };
 }
 
@@ -102,6 +110,8 @@ export async function closeAccount(uid: string): Promise<CloseSummary> {
     });
   }
   await friendsRef.delete();
+  // Purchase receipts (the server-only payments records stay, for refunds and disputes).
+  await db.recursiveDelete(db.collection(COLLECTIONS.receipts).doc(uid));
 
   let reportsDeleted = 0;
   for (const field of ["senderUid", "reporterUid"] as const) {

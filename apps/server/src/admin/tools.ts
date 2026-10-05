@@ -5,8 +5,20 @@
 // without the claim get the same answer as for any request that doesn't
 // exist, and nothing is logged to the database for them.
 
-import { ADMIN_MESSAGES, NOT_A_REQUEST, REQUEST_ID_PATTERN, type AdminGrantRequest, type AdminResponse } from "@eternal-nexus/shared";
+import {
+  ADMIN_MESSAGES,
+  NEXIUM_MESSAGES,
+  NOT_A_REQUEST,
+  REQUEST_ID_PATTERN,
+  type AdminGrantRequest,
+  type AdminResponse,
+  type AdminReverseRequest,
+  type AdminTransfersRequest,
+  type AdminTransfersResponse,
+} from "@eternal-nexus/shared";
 import { adminGrant } from "../economy/rules";
+import { reverseRule, transferView } from "../economy/transfers";
+import type { Client, Room } from "@colyseus/core";
 import { getServices, type AdminLogEntry } from "../services";
 import { socialHub } from "../social/hub";
 
@@ -18,18 +30,18 @@ export interface AdminActor {
 export type AdminAction = keyof typeof ADMIN_MESSAGES;
 
 /** Runs an owner tool if this player is an owner, and logs what happened. Anyone else gets "Unknown request.". */
-export async function runAdmin(
+export async function runAdmin<R extends { ok: true } | { ok: false; error: string } = AdminResponse>(
   actor: AdminActor | null,
   action: AdminAction,
   details: AdminLogEntry["details"],
   where: string,
-  run: () => Promise<AdminResponse> | AdminResponse,
-): Promise<AdminResponse> {
+  run: () => Promise<R> | R,
+): Promise<R | { ok: false; error: string }> {
   if (!actor || !socialHub().isAdmin(actor.uid)) {
     if (actor) console.warn(`[admin] refused ${action} from non-admin ${actor.uid}`);
     return { ok: false, error: NOT_A_REQUEST };
   }
-  let res: AdminResponse;
+  let res: R | { ok: false; error: string };
   try {
     res = await run();
   } catch (e) {
@@ -78,4 +90,45 @@ export async function grantNexium(actor: AdminActor, m: AdminGrantRequest): Prom
 /** The details logged for a grant. */
 export function grantDetails(m: AdminGrantRequest): AdminLogEntry["details"] {
   return { amount: Number(m?.amount) || 0, to: typeof m?.to === "string" && m.to.trim() ? m.to.trim().slice(0, 32) : "self" };
+}
+
+/** Any Legend's transfer history, from their side (by name, online or not). */
+export async function transfersOf(name: unknown): Promise<AdminTransfersResponse> {
+  const who = typeof name === "string" && name.trim() ? await socialHub().lookup(name.trim()) : null;
+  if (!who) return { ok: false, error: "There's no Legend by that name." };
+  const list = await getServices().store.loadTransfers(who.uid, 100);
+  return { ok: true, name: who.name, transfers: list.map((t) => transferView(t, who.uid)) };
+}
+
+/** Undoes a transfer: the receiver returns what they still have of it, the sender gets that back (and the tax if all of it came back). */
+export async function reverseTransfer(actor: AdminActor, id: unknown): Promise<AdminResponse> {
+  if (typeof id !== "string" || !/^tr-[0-9a-f]{8,64}$/.test(id)) return { ok: false, error: "That isn't a transfer id." };
+  const out = await getServices().store.reverseTransfer(id, actor.uid, reverseRule);
+  if (!out.ok) return out;
+  const hub = socialHub();
+  const r = out.record.reversed!;
+  hub.sendTo(out.record.from, NEXIUM_MESSAGES.progress, { progress: out.from });
+  hub.sendTo(out.record.to, NEXIUM_MESSAGES.progress, { progress: out.to });
+  hub.notice(out.record.from, `A transfer to ${out.record.toName} was reversed: ${r.refunded.toLocaleString()} Nexium returned to you.`);
+  hub.notice(out.record.to, `A transfer from ${out.record.fromName} was reversed: ${r.recovered.toLocaleString()} Nexium taken back.`);
+  const short = out.record.received - r.recovered;
+  return {
+    ok: true,
+    note: `Reversed: ${r.recovered.toLocaleString()} taken back from ${out.record.toName}, ${r.refunded.toLocaleString()} returned to ${out.record.fromName}.${short > 0 ? ` ${short.toLocaleString()} had already been spent.` : ""}`,
+  };
+}
+
+/** Owner tools that work the same in every room: transfer history and reversals. */
+export function registerAdminAccountHandlers(room: Room, actorOf: (client: Client) => AdminActor | null, where: () => string) {
+  room.onMessage(ADMIN_MESSAGES.transfers, (client, m: AdminTransfersRequest) =>
+    runAdmin<AdminTransfersResponse>(actorOf(client), "transfers", { name: String(m?.name ?? "").slice(0, 32) }, where(), () =>
+      transfersOf(m?.name),
+    ),
+  );
+  room.onMessage(ADMIN_MESSAGES.reverse, (client, m: AdminReverseRequest) => {
+    const actor = actorOf(client);
+    return runAdmin(actor, "reverse", { transferId: String(m?.transferId ?? "").slice(0, 64) }, where(), () =>
+      reverseTransfer(actor!, m?.transferId),
+    );
+  });
 }

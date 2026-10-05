@@ -301,6 +301,8 @@ export function buildTown(): TownLayout {
       dressing: [
         ["weaponrack", 0.85, 0.45],
         ["flag_blue", 0.75, -0.6],
+        // Kaelan's sparring dummy.
+        ["target", 1.2, -0.42, Math.PI / 2],
       ],
     },
     {

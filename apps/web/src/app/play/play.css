@@ -2813,3 +2813,24 @@
   outline: 2px solid var(--void);
   outline-offset: 1px;
 }
+@media (max-width: 640px) {
+  /* Phones: one swipeable row of questions, so the box to type in stays in view. */
+  .npc-talk-log {
+    max-height: 24vh;
+  }
+  .npc-options {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+    touch-action: pan-x;
+  }
+  .npc-options::-webkit-scrollbar {
+    display: none;
+  }
+  .npc-option {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+}

@@ -34,12 +34,14 @@ export function NpcTalk({ npcId, hub, online }: { npcId: NpcId; hub: HubConnecti
   const add = (who: Entry["who"], line: string, muted = false) =>
     setEntries((e) => [...e.slice(-30), { id: ++seq.current, who, text: line, muted }]);
 
-  const send = async (request: { topicId?: string; text?: string }) => {
+  const send = async (request: { topicId?: string; text?: string }, stale?: { current: boolean }) => {
     if (!hub || busy) return;
     setBusy(true);
     setError(null);
     const res: NpcTalkResponse = await hub.talk({ npcId, ...request });
     setBusy(false);
+    // The panel moved on (another Denizen, or React's development double-mount).
+    if (stale?.current) return false;
     if (!res.ok) {
       setError(res.error);
       return false;
@@ -60,8 +62,12 @@ export function NpcTalk({ npcId, hub, online }: { npcId: NpcId; hub: HubConnecti
     setEntries([]);
     setNext([]);
     setMenu([]);
-    if (online) void send({});
-    return () => npcSpeech.setTalking(null);
+    const stale = { current: false };
+    if (online) void send({}, stale);
+    return () => {
+      stale.current = true;
+      npcSpeech.setTalking(null);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [npcId, online]);
 

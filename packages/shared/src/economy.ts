@@ -37,6 +37,8 @@ export interface NpcDefinition {
   appearance: AppearanceRecipe;
   /** Picks the weapon the NPC carries. */
   weaponClass: ClassId;
+  /** Carries no weapon (Commander Rorik teaches unarmed combat). */
+  unarmed?: boolean;
   /** One line shown when the panel opens. */
   intro: string;
 }
@@ -70,6 +72,7 @@ export const NPCS: Record<NpcId, NpcDefinition> = {
     role: "trainer",
     appearance: { v: 2, hd: 2, fc: 0, hs: 4, hc: 2, sk: 4, bd: 2, of: 3, oc: 3 },
     weaponClass: "swordsman",
+    unarmed: true,
     intro: "A seasoned warrior who trains Legends in unarmed combat and battlefield tactics.",
   },
   "market-trader": {

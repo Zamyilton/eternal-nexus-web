@@ -62,12 +62,39 @@ export interface PartyInviteView {
   expiresAt: number;
 }
 
+/* ---------- Friends ---------- */
+
+/** Most friends a Legend can have (placeholder). */
+export const FRIENDS_MAX = 100;
+/** Most friend requests a Legend can have waiting on others at once (placeholder). */
+export const FRIEND_REQUESTS_MAX = 20;
+
+export interface FriendView {
+  name: string;
+  online: boolean;
+  /** Where they are when online. */
+  location: MemberLocation;
+  /** Dungeon floor when location is "terra". */
+  floor: number;
+}
+
+export interface FriendRequestView {
+  name: string;
+  /** When it was sent, epoch ms. */
+  at: number;
+}
+
 /** Server → client: everything social about this Legend, sent on join and whenever it changes. */
 export interface SocialState {
   party: PartyView | null;
   invites: PartyInviteView[];
   /** Legends this player blocked (names). */
   blocked: string[];
+  friends: FriendView[];
+  /** Friend requests waiting for this player's answer, and the ones they sent. */
+  friendRequests: { incoming: FriendRequestView[]; outgoing: FriendRequestView[] };
+  /** Only for owner accounts (the `admin` claim); absent for everyone else. */
+  admin?: true;
 }
 
 /** Server → client: the party's dungeon run is starting; go there. */
@@ -97,6 +124,10 @@ export interface InviteReplyRequest {
   id: string;
   accept: boolean;
 }
+export interface FriendReplyRequest {
+  name: string;
+  accept: boolean;
+}
 export interface PartyRunRequest {
   start: number;
 }
@@ -120,6 +151,12 @@ export const SOCIAL_MESSAGES = {
   unblock: "social:unblock",
   /** Aetheria only: the leader starts the party's run from the Portal Gate. */
   partyRun: "social:partyRun",
+  /** Send a friend request (or accept theirs if they already asked). */
+  friendRequest: "social:friendRequest",
+  /** Answer a friend request. */
+  friendReply: "social:friendReply",
+  /** Remove a friend, or take back a request you sent. */
+  friendRemove: "social:friendRemove",
 } as const;
 
 /** Floors a party may start a run on: floor 1, or a checkpoint every member has reached. */

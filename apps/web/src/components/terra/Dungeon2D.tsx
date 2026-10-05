@@ -399,6 +399,7 @@ export function Dungeon2D({
         ctx.globalAlpha = 1;
       });
       // Party Legends.
+      const party = new Set((conn.social.state.party?.members ?? []).map((m) => m.name));
       st.legends.forEach((l, id) => {
         if (id === conn.welcome?.playerId) return;
         // Dropped out: a faint ring where they'll come back.
@@ -411,6 +412,22 @@ export function Dungeon2D({
         ctx.textAlign = "center";
         ctx.fillStyle = "#EDE6D6";
         ctx.fillText(l.name, X(l.x), Y(l.z) - 0.45 * ppm - 6);
+        // Party members: a gold crest above the name (only your party sees it).
+        if (party.has(l.name)) {
+          const cx = X(l.x);
+          const cy = Y(l.z) - 0.45 * ppm - 24 + Math.sin(now / 300) * 2;
+          ctx.fillStyle = "#E8C46A";
+          ctx.shadowColor = "#E8C46A";
+          ctx.shadowBlur = 8;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy - 6);
+          ctx.lineTo(cx + 5, cy);
+          ctx.lineTo(cx, cy + 7);
+          ctx.lineTo(cx - 5, cy);
+          ctx.closePath();
+          ctx.fill();
+          ctx.shadowBlur = 0;
+        }
         ctx.globalAlpha = 1;
       });
       // Me.

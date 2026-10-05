@@ -155,3 +155,45 @@ Adaptations of canon for the web edition. One line each: what changed and why.
 - **Disconnects**: a member who drops out of a run (closed tab, lost signal) keeps their place, uncollected Nexium included, for **90 seconds** (on top of the usual 20 seconds of automatic reconnecting). From the moment the connection drops they are out of the fight (monsters ignore them, they don't count for scaling). They can come back by reloading the run or with "Rejoin the run" on the party panel in Aetheria. After 90 seconds their place is gone and their uncollected Nexium with it (as if they had abandoned the run). A run with nobody left connected ends.
 - **Placeholders**: the party chat lines ("X joined the party", "X leads the party now"), the gate's party wording, and all scaling and timing numbers above.
 
+## Owner tools, friends, party extras and daily missions
+
+### Owner tools (admin)
+- Accounts with the Firebase custom claim `admin: true` get owner tools in the game: enter Terra on any floor (solo), move a run to any floor, grant banked Nexium to themselves or any Legend by name (up to 100,000 per grant), and refill HP and mana in a run. Not canon: a testing tool.
+- The game server checks the claim from the sign-in token on every request. Players without it never see the tools (the client is told only for admins, and the panel's code is only downloaded by them), and the server answers their requests exactly like a request that doesn't exist. Their attempts are written to the server console only, not the database (so nobody can fill the log by spamming).
+- **Every use is logged** in `adminLog` (Firestore, server only, closed to clients by the deny-all rule): who (uid and Legend name), what (action and details such as floor, amount and recipient), when (server time), where (Aetheria or the Terra run) and whether it worked. Each line also goes to the game server's console log on Render. Grants also appear in the Legend's Nexium ledger (`kind: "admin"`).
+- Jumping a run moves everyone in it (a party run too). Arriving on a checkpoint floor banks and saves it for everyone standing, exactly as walking there would, so an owner jumping a party to floor 50 gives that party a floor-50 checkpoint. Acceptable for a testing tool; noted in case it matters.
+- The claim is set with `npm run set-admin` or the "Set an admin" GitHub workflow (Admin SDK; the Firebase console has no screen for custom claims). It keeps the `adult` claim. It takes effect on the next sign-in.
+
+### Friends
+- Canon has no friends list; added at the owner's request. Friendship is mutual and needs a request and an accept. Requests can go to Legends who are offline (found by name). Limits (placeholders): 100 friends, 20 requests waiting on others at once.
+- The list shows each friend's online status and location (Aetheria, or the Terra floor), with Whisper and Invite buttons. Whispers and invites still need the friend to be online.
+- Stored in `friends/{uid}` (server only), always changed on both sides together in one transaction. Closing an account removes it from everyone's lists.
+- **Blocking ends a friendship** and removes any request between the two, both ways; a blocked player can't send a request (and gets no hint which side blocked). Unblocking doesn't restore the friendship.
+
+### Party extras
+- A **gold crest** floats above each party member's head (3D, and the dungeon's 2D view). Only members of that party draw it; the party list is only ever sent to its members. It shows through walls so the party can find each other. Aetheria's 2D fallback is a still picture with no other Legends in it, so there's nothing to mark there.
+- **Damage dealt this run** is counted by the server (only the health a monster actually lost, no credit for overkill) and shown beside each member in the party panel during a run, sorted, updating live. When a floor is cleared, a short **floor summary** (damage and kills per Legend, most damage first) shows in the floor-cleared panel. Damage counts against monsters only.
+
+### Daily missions
+- Canon has no daily missions; everything here is a placeholder. Three missions per Legend per day, drawn from a pool (the same three for the same account all day), resetting at **midnight Nigerian time (WAT, UTC+1)**. The server draws them, counts progress from what the rooms saw, and pays the Nexium straight to the bank (with a ledger entry, `kind: "mission"`) the moment a mission is done. Clients only show them.
+- **The pool and rewards (placeholders):**
+
+  | Mission | Target | Reward |
+  |---|---|---|
+  | Clear floors in Terra | 3 | 60 Nexium |
+  | Clear floors in Terra | 6 | 100 Nexium |
+  | Clear floors with a party | 2 | 80 Nexium |
+  | Defeat a floor guardian | 1 | 120 Nexium |
+  | Defeat monsters of one type (a type the Legend can meet: floor 1 to ten floors past their checkpoint) | 20 | 70 Nexium |
+  | Defeat monsters of one type | 40 | 110 Nexium |
+  | Open chests in Terra | 3 | 50 Nexium |
+  | Buy from a trainer or the market | 1 | 30 Nexium |
+
+  A day's three missions pay between 150 and 330 Nexium. For scale: a floors 1–10 run earns about 500, a skill costs 120–180 and a potion 25. So missions are worth a detour but are well under what a good run pays, and a day's best case buys about two skills a week.
+- "Buy from a trainer" counts any purchase from a Denizen (skills from the trainers, items from the Market Trader): each trainer only teaches a few skills, so a trainer-only mission would soon be impossible to finish.
+- Monster kills, floors and chests count for every Legend still standing (like the drops); summoned monsters don't count (no farming summoners). A Legend who falls keeps the kills they made. "With a party" means a run with at least two Legends in it.
+- Progress from Terra is saved at each floor clear and whenever a Legend leaves the run, so a floor's kills are counted even if they fall later.
+
+### Other placeholders
+- The friends limits, the owner grant limit, the crest's look, and every mission number above.
+

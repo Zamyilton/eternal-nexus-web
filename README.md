@@ -58,6 +58,11 @@ view (`Avatar2D`, `Aetheria2D`) with an in-game explanation if 3D isn't availabl
   charges twice. Closed to clients.
 - `blocks/{uid}` — the Legends this account blocked. Server-only (closed to
   clients by the default deny rule).
+- `friends/{uid}` — friends and pending friend requests, both sides changed
+  together. Server-only.
+- `adminLog` — every use of the owner tools (who, what, when). Server-only.
+- `progress/{uid}.daily` — today's daily missions and their progress
+  (server-written, like the rest of progress).
 
 The game server (`apps/server/src/rooms/AetheriaRoom.ts`) verifies the Firebase
 ID token, checks each request (class lock, standing next to the right
@@ -125,6 +130,18 @@ card, invites). A party run is started by the leader at the Portal Gate
 one-time ticket and sends every member in Aetheria there. `TerraRoom` handles
 gathering, scaling, the run leader, fallen members watching, and members who
 drop out and come back. See `docs/decisions.md` (Phase 4) for the numbers.
+
+## Friends, party extras, daily missions and owner tools
+
+Friends live in the social hub too (`social/hub.ts`, `friends/{uid}` in
+Firestore). In a run the server counts each Legend's damage (`dungeon/sim.ts`)
+for the party panel and the floor summary; party members see a crest above
+each other (`three/PartyCrest.tsx`). Daily missions are drawn and counted by
+the server (`apps/server/src/missions.ts`, pool in
+`packages/shared/src/missions.ts`) and reset at midnight WAT. Owner tools
+(`apps/server/src/admin/tools.ts`, `play/AdminPanel.tsx`) need the `admin`
+custom claim, set with `npm run set-admin -w @eternal-nexus/server` or the
+"Set an admin" workflow (docs/setup.md, 7c); every use goes to `adminLog`.
 
 ## Terra dungeon (Phase 3: floors 1–100)
 

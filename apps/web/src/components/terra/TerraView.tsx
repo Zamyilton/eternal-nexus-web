@@ -3,7 +3,15 @@
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BASIC_ATTACKS, BUILT_FLOORS, bandOf, isBossFloor, monsterDef, type CombatEvent } from "@eternal-nexus/shared";
+import {
+  BASIC_ATTACKS,
+  BUILT_FLOORS,
+  bandOf,
+  isBossFloor,
+  monsterDef,
+  type CombatEvent,
+  type FloorSummaryRow,
+} from "@eternal-nexus/shared";
 import { TerraConnection, type TerraStatus } from "@/lib/terra";
 import { useAuth } from "../play/AuthProvider";
 import { createControls, isTouchPrimary } from "../play/controls";
@@ -11,6 +19,8 @@ import { No3DNotice } from "../play/No3DNotice";
 import { FirebaseMissing, PlayLoading } from "../play/PlayStatus";
 import { SettingsPanel, WalkHint } from "../play/SettingsPanel";
 import { ChatPanel, loadMuted, saveMuted } from "../play/ChatPanel";
+import { FriendsPanel } from "../play/Friends";
+import { MissionsPanel } from "../play/Missions";
 import { PartyPanel, PlayerCard, SocialToasts, useSocial, type CardTarget } from "../play/Social";
 import { TouchControls } from "../play/TouchControls";
 import { Scene3D } from "../three/Scene3D";
@@ -30,6 +40,9 @@ function bossName(floor: number) {
   const name = monsterDef(bandOf(floor).boss ?? "warden").name;
   return name.startsWith("The ") || floor !== 10 ? name : `The ${name}`;
 }
+
+// Owner tools: only downloaded by accounts the server says are admins.
+const AdminPanel = dynamic(() => import("../play/AdminPanel"), { ssr: false });
 
 const DungeonWorld = dynamic(() => import("./DungeonWorld"), {
   ssr: false,
@@ -62,6 +75,9 @@ export function TerraView() {
   const [is2d, setIs2d] = useState(false);
   const [showNo3d, setShowNo3d] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [side, setSide] = useState<"friends" | "missions" | "admin" | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [summary, setSummary] = useState<{ floor: number; rows: FloorSummaryRow[] } | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [card, setCard] = useState<CardTarget | null>(null);
   const [draft, setDraft] = useState<{ text: string; key: number } | null>(null);
@@ -95,7 +111,8 @@ export function TerraView() {
     const q = new URLSearchParams(window.location.search);
     // Floor 1 or a checkpoint (every tenth floor); the server checks it's one this Legend (or party) has reached.
     const asked = Number(q.get("start"));
-    const start = Number.isInteger(asked) && asked >= 10 && asked <= BUILT_FLOORS && asked % 10 === 0 ? asked : 1;
+    // (Owner accounts may start anywhere; the server checks.)
+    const start = Number.isInteger(asked) && asked >= 1 && asked <= BUILT_FLOORS ? asked : 1;
     const run = q.get("run");
     const c = new TerraConnection(user, start, run && /^[\w-]{1,64}$/.test(run) ? run : null, () => ownName);
     setConn(c);
@@ -157,6 +174,7 @@ export function TerraView() {
               : `Checkpoint saved. Your next run can start on floor ${e.checkpoint}.`,
           );
         } else if (e.t === "fell" && e.id === mine) setFell({ lost: e.lost, by: e.by, floor: conn.state?.floor ?? 0 });
+        else if (e.t === "summary") setSummary({ floor: e.floor, rows: e.rows });
       }
     };
     conn.fxListeners.add(onFx);
@@ -483,7 +501,7 @@ export function TerraView() {
         draft={draft}
         roomLabel="this run"
       />
-      <PartyPanel social={social} ownName={legend.name} onSelect={(name) => setCard({ name })} compact={touch} />
+      <PartyPanel social={social} ownName={legend.name} onSelect={(name) => setCard({ name })} compact={touch} damage={snap?.damage} />
       <SocialToasts social={social} />
       {card && (
         <PlayerCard
@@ -497,12 +515,66 @@ export function TerraView() {
         />
       )}
 
-      <nav className="hud-actions">
-        <button type="button" className="btn btn-small" onClick={() => setSettingsOpen((o) => !o)} aria-expanded={settingsOpen}>
+      <nav className={`hud-actions${menuOpen ? " is-open" : ""}`}>
+        {/* Phones fold these into a menu. */}
+        <button type="button" className="btn btn-small hud-menu-toggle" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>
+          {menuOpen ? "Close" : "Menu"}
+          {!menuOpen && (social?.state.friendRequests.incoming.length ?? 0) > 0 && (
+            <span className="btn-dot" aria-label="friend requests" />
+          )}
+        </button>
+        <button
+          type="button"
+          className="btn btn-small hud-menu-item"
+          onClick={() => {
+            setMenuOpen(false);
+            setSide(null);
+            setSettingsOpen((o) => !o);
+          }}
+          aria-expanded={settingsOpen}
+        >
           Settings
         </button>
+        {(["friends", "missions"] as const).map((k) => (
+          <button
+            key={k}
+            type="button"
+            className="btn btn-small hud-menu-item"
+            onClick={() => {
+              setMenuOpen(false);
+              setSettingsOpen(false);
+              setSide((s) => (s === k ? null : k));
+            }}
+            aria-expanded={side === k}
+          >
+            {k === "friends" ? "Friends" : "Missions"}
+            {k === "friends" && (social?.state.friendRequests.incoming.length ?? 0) > 0 && (
+              <span className="btn-dot" aria-label="friend requests" />
+            )}
+          </button>
+        ))}
+        {social?.isAdmin && (
+          <button
+            type="button"
+            className="btn btn-small hud-menu-item btn-admin"
+            onClick={() => {
+              setMenuOpen(false);
+              setSettingsOpen(false);
+              setSide((s) => (s === "admin" ? null : "admin"));
+            }}
+          >
+            Admin
+          </button>
+        )}
         {!canLeave && !fell && (
-          <button type="button" className="btn btn-small" onClick={() => setConfirmAbandon(true)}>
+          <button
+            type="button"
+            className="btn btn-small hud-menu-item"
+            onClick={() => {
+              setMenuOpen(false);
+              setConfirmAbandon(true);
+            }}
+          >
             Abandon run
           </button>
         )}
@@ -553,6 +625,21 @@ export function TerraView() {
               </p>
             </>
           )}
+          {summary?.floor === floor && summary.rows.length > 0 && (
+            <ol className="floor-summary" aria-label={`Floor ${floor} summary`}>
+              {summary.rows.map((r) => (
+                <li key={r.id} className={r.name === legend.name ? "is-me" : ""}>
+                  <span className="floor-summary-name">
+                    {r.name}
+                    {!r.alive && <span className="muted"> (fell)</span>}
+                  </span>
+                  <span className="floor-summary-num">
+                    {r.damage.toLocaleString()} dmg · {r.kills} {r.kills === 1 ? "kill" : "kills"}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
           {!sealed && snap && !snap.leading && snap.leaderName && (
             <p className="muted small">
               {snap.leaderName} leads the party down: the way opens when they walk through the door. You can still bank and return now.
@@ -565,6 +652,9 @@ export function TerraView() {
       )}
 
       {settingsOpen && <SettingsPanel combat onClose={() => setSettingsOpen(false)} />}
+      {side === "friends" && <FriendsPanel social={social} ownName={legend.name} onWhisper={whisperTo} onClose={() => setSide(null)} />}
+      {side === "missions" && <MissionsPanel social={social} onClose={() => setSide(null)} />}
+      {side === "admin" && social?.isAdmin && <AdminPanel social={social} where="terra" onClose={() => setSide(null)} />}
 
       {fell && spectating && (
         <div className="terra-panel terra-fell is-spectating" role="status" aria-label="You fell">

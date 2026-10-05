@@ -78,7 +78,7 @@ interface PresenceCallbacks {
 
 type Listener = () => void;
 
-function newRequestId(): string {
+export function newRequestId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
   return `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
 }
@@ -112,7 +112,11 @@ export class HubConnection {
     private arrive?: HubJoinOptions["arrive"],
     ownName: () => string = () => "",
   ) {
-    this.social = new SocialClient(ownName, { sayRoom: (t) => this.say(t), report: (id, r) => this.report(id, r) });
+    this.social = new SocialClient(ownName, {
+      sayRoom: (t) => this.say(t),
+      report: (id, r) => this.report(id, r),
+      onProgress: (p) => this.onProgress?.(p),
+    });
     this.social.onLine = (line) => {
       if (line.kind === "say" && line.sessionId && (line.channel ?? "room") === "room") this.bubbles.set(line.sessionId, line);
     };

@@ -113,4 +113,15 @@ export type CombatEvent =
   /** A Legend fell: their uncollected rewards are lost. */
   | { t: "fell"; id: string; lost: number; by: string }
   /** Rewards were banked (checkpoint reached). */
-  | { t: "banked"; id: string; amount: number; checkpoint: number };
+  | { t: "banked"; id: string; amount: number; checkpoint: number }
+  /** The floor was cleared: who did how much (most damage first). */
+  | { t: "summary"; floor: number; rows: FloorSummaryRow[] };
+
+export interface FloorSummaryRow {
+  /** The Legend's key in the run's state. */
+  id: string;
+  name: string;
+  damage: number;
+  kills: number;
+  alive: boolean;
+}

@@ -21,6 +21,8 @@
 import { CloseCode, Room, matchMaker, type AuthContext, type Client } from "@colyseus/core";
 import { schema, t, type SchemaType } from "@colyseus/schema";
 import {
+  ADMIN_MESSAGES,
+  BUILT_FLOORS,
   HUB_MESSAGES,
   INTERACT_RADIUS,
   ITEMS,
@@ -34,6 +36,8 @@ import {
   maxVitals,
   partyStartFloors,
   visitSpot,
+  type AdminFloorRequest,
+  type AdminGrantRequest,
   type BuyItemRequest,
   type ChatResponse,
   type ChatSendRequest,
@@ -55,6 +59,8 @@ import {
   type TravelRequest,
   type WelcomeMessage,
 } from "@eternal-nexus/shared";
+import { grantDetails, grantNexium, runAdmin } from "../admin/tools";
+import { trackMissions } from "../missions";
 import { buyItem, equip, grantStartingNexium, learnSkill, readOnly } from "../economy/rules";
 import { checkMove, MOVE_BUDGET_CAP, resetMoveTracker } from "../movement";
 import { getServices, type LegendIdentity, type MutationResult } from "../services";
@@ -140,7 +146,9 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         if (!skill) return { ok: false, error: "That skill isn't taught here." };
         if (!validRequestId(message.requestId)) return { ok: false, error: "Bad request." };
         if (!this.isNear(client, skill.trainer)) return { ok: false, error: `Stand next to ${NPCS[skill.trainer].name} to train.` };
-        return getServices().store.mutate(s.uid, `skill-${message.requestId}`, (p) => learnSkill(p, s.classId, skill.id));
+        const out = await getServices().store.mutate(s.uid, `skill-${message.requestId}`, (p) => learnSkill(p, s.classId, skill.id));
+        if (out.ok) void trackMissions(s.uid, [{ kind: "purchase" }]);
+        return out;
       }),
     );
 
@@ -150,7 +158,11 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         if (!item) return { ok: false, error: "That item isn't sold here." };
         if (!validRequestId(message.requestId)) return { ok: false, error: "Bad request." };
         if (!this.isNear(client, item.seller)) return { ok: false, error: `Visit the ${NPCS[item.seller].name} to buy this.` };
-        return getServices().store.mutate(s.uid, `item-${message.requestId}`, (p) => buyItem(p, item.id, Number(message.quantity)));
+        const out = await getServices().store.mutate(s.uid, `item-${message.requestId}`, (p) =>
+          buyItem(p, item.id, Number(message.quantity)),
+        );
+        if (out.ok) void trackMissions(s.uid, [{ kind: "purchase" }]);
+        return out;
       }),
     );
 
@@ -169,19 +181,45 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     );
     registerSocialHandlers(this, (client) => this.sessions.get(client.sessionId)?.uid);
     this.onMessage(SOCIAL_MESSAGES.partyRun, (client, message: PartyRunRequest) => this.handlePartyRun(client, message));
+
+    // Owner tools: checked against the `admin` claim, logged, invisible to everyone else.
+    this.onMessage(ADMIN_MESSAGES.floor, (client, m: AdminFloorRequest) =>
+      runAdmin(this.actor(client), "floor", { floor: Number(m?.floor) || 0 }, "aetheria", () => {
+        const floor = Number(m?.floor);
+        if (!Number.isInteger(floor) || floor < 1 || floor > BUILT_FLOORS)
+          return { ok: false, error: `Pick a floor from 1 to ${BUILT_FLOORS}.` };
+        return { ok: true, note: `Opening the Portal Gate to floor ${floor}.`, start: floor };
+      }),
+    );
+    this.onMessage(ADMIN_MESSAGES.grant, (client, m: AdminGrantRequest) => {
+      const actor = this.actor(client);
+      return runAdmin(actor, "grant", grantDetails(m), "aetheria", async () => {
+        const res = await grantNexium(actor!, m);
+        if (res.ok && res.progress) socialHub().update(actor!.uid, hubStatus(res.progress));
+        return res;
+      });
+    });
+    this.onMessage(ADMIN_MESSAGES.refill, (client) =>
+      runAdmin(this.actor(client), "refill", {}, "aetheria", () => ({ ok: true, note: "HP and mana are always full in Aetheria." })),
+    );
+  }
+
+  private actor(client: Client) {
+    const s = this.sessions.get(client.sessionId);
+    return s ? { uid: s.uid, name: s.name } : null;
   }
 
   override async onAuth(_client: Client, _options: unknown, context: AuthContext): Promise<AuthData> {
     if (!context.token) throw new Error("Missing auth token");
     const { verifyToken, store } = getServices();
-    const { uid, adult } = await verifyToken(context.token);
+    const { uid, adult, admin } = await verifyToken(context.token);
     // 18+ only: accounts that haven't confirmed their age can't play.
     if (!adult) throw new Error("Confirm your age first");
     const legend = await store.loadLegend(uid);
     if (!legend) throw new Error("No Legend for this account yet");
     // Canon "Initial Spawn": paid once per Legend, new or existing, by the server.
     const granted = await store.mutate(uid, "initial-spawn", grantStartingNexium);
-    await socialHub().prepare(uid);
+    await socialHub().prepare(uid, admin);
     return { uid, legend, progress: granted.progress };
   }
 
@@ -227,6 +265,8 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       ...hubStatus(auth.progress),
     });
     this.chat.system(`${auth.legend.name} arrived in Aetheria.`);
+    // Today's missions (a new day draws new ones).
+    void trackMissions(auth.uid, []);
   }
 
   override onLeave(client: Client) {

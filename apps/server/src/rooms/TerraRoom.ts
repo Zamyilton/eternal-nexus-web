@@ -26,9 +26,11 @@
 import { CloseCode, Room, type AuthContext, type Client } from "@colyseus/core";
 import { schema, t, type SchemaType } from "@colyseus/schema";
 import {
+  ADMIN_MESSAGES,
   BUILT_FLOORS,
   DUNGEON_MESSAGES,
   ITEMS,
+  MONSTERS,
   PLAYER_COMBAT,
   PORTAL_FEE_TERRA,
   RECONNECT_SECONDS,
@@ -37,6 +39,9 @@ import {
   atExit,
   effectiveStats,
   maxVitals,
+  type AdminFloorRequest,
+  type AdminGrantRequest,
+  type AdminResponse,
   type AttackMessage,
   type ChatResponse,
   type ChatSendRequest,
@@ -45,6 +50,7 @@ import {
   type DescendResponse,
   type DungeonWelcome,
   type LeaveResponse,
+  type MissionEvent,
   type MoveMessage,
   type PotionRequest,
   type PotionResponse,
@@ -57,6 +63,8 @@ import {
   type SnapMessage,
   type TerraJoinOptions,
 } from "@eternal-nexus/shared";
+import { grantDetails, grantNexium, runAdmin } from "../admin/tools";
+import { trackMissions } from "../missions";
 import { bankRun, chargePortal, consumePotion, readOnly } from "../economy/rules";
 import { checkMove, newMoveTracker, resetMoveTracker, type MoveTracker } from "../movement";
 import { getServices, type LegendIdentity } from "../services";
@@ -88,6 +96,8 @@ export const DungeonLegend = schema(
     warded: t.boolean(),
     /** Disconnected, keeping their place for a while (party runs). */
     away: t.boolean(),
+    /** Damage dealt to monsters this run (the party's damage list). */
+    damage: t.uint32(),
   },
   "DungeonLegend",
 );
@@ -184,6 +194,7 @@ interface AuthData {
   legend: LegendIdentity;
   progress: ProgressDoc;
   start: number;
+  admin: boolean;
 }
 
 interface Session {
@@ -250,6 +261,10 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   private lastStatusAt = 0;
   private sendHomeAt = 0;
   private seq = 0;
+  /** Daily-mission events per Legend (by playerId), saved at each floor clear and when they leave. */
+  private missionEvents = new Map<string, MissionEvent[]>();
+  /** Every Legend who has been in this run: their account. */
+  private uidOfPlayer = new Map<string, string>();
 
   override onCreate(options: TerraJoinOptions) {
     this.runId = `${Date.now().toString(36)}-${this.roomId}`;
@@ -265,6 +280,22 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       {
         onCheckpoint: (floor) => void this.checkpoint(floor),
         onCooldown: (playerId, id, seconds) => this.sendTo(playerId, DUNGEON_MESSAGES.cooldown, { id, seconds } satisfies CooldownMessage),
+        onKill: (kind, credited) => {
+          const type = MONSTERS[kind]?.canonType;
+          if (type) for (const p of credited) this.missionEvent(p.id, { kind: "kill", type, count: 1 });
+        },
+        onChest: (count, credited) => {
+          for (const p of credited) this.missionEvent(p.id, { kind: "chest", count });
+        },
+        onFloorCleared: (boss, standing) => {
+          const party = this.sim.players.size > 1;
+          for (const p of standing) {
+            this.missionEvent(p.id, { kind: "floorCleared", party });
+            if (boss) this.missionEvent(p.id, { kind: "bossDefeated" });
+          }
+          // Floors and bosses count at once; kills and chests ride along.
+          for (const id of [...this.missionEvents.keys()]) this.flushMissions(id);
+        },
       },
       Math.floor(Math.random() * 2 ** 31),
     );
@@ -300,6 +331,26 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     );
     registerSocialHandlers(this, (client) => this.sessions.get(client.sessionId)?.uid);
 
+    // Owner tools: checked against the `admin` claim, logged, invisible to everyone else.
+    this.onMessage(ADMIN_MESSAGES.floor, (client, m: AdminFloorRequest) =>
+      runAdmin(this.actor(client), "floor", { floor: Number(m?.floor) || 0, from: this.sim.floor }, `terra:${this.roomId}`, () =>
+        this.adminJump(Number(m?.floor)),
+      ),
+    );
+    this.onMessage(ADMIN_MESSAGES.grant, (client, m: AdminGrantRequest) => {
+      const actor = this.actor(client);
+      return runAdmin(actor, "grant", grantDetails(m), `terra:${this.roomId}`, () => grantNexium(actor!, m));
+    });
+    this.onMessage(ADMIN_MESSAGES.refill, (client) =>
+      runAdmin(this.actor(client), "refill", { floor: this.sim.floor }, `terra:${this.roomId}`, (): AdminResponse => {
+        const me = this.player(client);
+        if (!me) return { ok: false, error: "Not in Terra." };
+        if (!me.p.alive) return { ok: false, error: "You've fallen; refilling can't bring you back." };
+        this.sim.heal(me.p.id, me.p.maxHp, me.p.maxMana);
+        return { ok: true, note: "HP and mana refilled." };
+      }),
+    );
+
     // A party room the party never reached closes by itself.
     if (this.party) {
       this.clock.setTimeout(() => {
@@ -313,7 +364,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   override async onAuth(_client: Client, options: TerraJoinOptions, context: AuthContext): Promise<AuthData> {
     if (!context.token) throw new Error("Missing auth token");
     const { verifyToken, store } = getServices();
-    const { uid, adult } = await verifyToken(context.token);
+    const { uid, adult, admin } = await verifyToken(context.token);
     // 18+ only: accounts that haven't confirmed their age can't play.
     if (!adult) throw new Error("Confirm your age first");
     if (this.members.size > 0 && !this.members.has(uid)) throw new Error("This run belongs to another Legend.");
@@ -328,12 +379,14 @@ export class TerraRoom extends Room<{ state: TerraState }> {
         // The party's start floor was checked against every member when the gate opened.
         if (start !== this.party.start) throw new Error("This run started on another floor.");
       } else {
-        if (!start || !allowedStartFloors(progress.checkpointFloor).includes(start)) throw new Error("You can't start on that floor.");
+        // Owner accounts may start a solo run on any floor (testing; logged when they ask the gate in Aetheria).
+        if (!start || (!admin && !allowedStartFloors(progress.checkpointFloor).includes(start)))
+          throw new Error("You can't start on that floor.");
         if (start !== this.sim.floor) throw new Error("This run started on another floor.");
       }
     }
-    await socialHub().prepare(uid);
-    return { uid, legend, progress, start: start ?? this.sim.floor };
+    await socialHub().prepare(uid, admin);
+    return { uid, legend, progress, start: start ?? this.sim.floor, admin };
   }
 
   override async onJoin(client: Client, _options: unknown, auth: AuthData) {
@@ -429,6 +482,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   }
 
   private addSession(client: Client, auth: AuthData, playerId: string, welcome: DungeonWelcome) {
+    this.uidOfPlayer.set(playerId, auth.uid);
     this.sessions.set(client.sessionId, {
       uid: auth.uid,
       name: auth.legend.name,
@@ -461,6 +515,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       checkpoint: welcome.progress.checkpointFloor,
     });
     this.updatePartyRun();
+    // Today's missions, for the missions panel.
+    void trackMissions(auth.uid, []);
   }
 
   override onDrop(client: Client) {
@@ -510,6 +566,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       return;
     }
     // Otherwise (banked, fell, abandoned, or a solo run) they're gone; anything unbanked is forfeit.
+    // What they did still counts for their daily missions.
+    this.flushMissions(s.playerId);
     this.removePlayer(s.playerId, s.uid);
   }
 
@@ -527,6 +585,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     if (!a) return;
     this.away.delete(playerId);
     this.chat.system(`${a.name} didn't come back and leaves the run.`);
+    this.flushMissions(playerId);
     this.removePlayer(playerId, a.uid);
   }
 
@@ -540,6 +599,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   }
 
   override onDispose() {
+    for (const id of [...this.missionEvents.keys()]) this.flushMissions(id);
     for (const a of this.away.values()) clearTimeout(a.timer);
     for (const [uid, room] of activeRuns) if (room === this) activeRuns.delete(uid);
     socialHub().endRun(this.roomId);
@@ -651,6 +711,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       l.guarding = sim.time < p.guardUntil;
       l.warded = sim.time < p.wardUntil && p.wardLeft > 0;
       l.away = p.away;
+      l.damage = p.damage;
     }
 
     sync(st.monsters, sim.monsters, DungeonMonster, (o, m) => {
@@ -757,6 +818,30 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     }
   }
 
+  private actor(client: Client) {
+    const s = this.sessions.get(client.sessionId);
+    return s ? { uid: s.uid, name: s.name } : null;
+  }
+
+  /** Owner tool: moves this whole run to another floor (arriving on a checkpoint banks and saves it, as usual). */
+  private adminJump(floor: number): AdminResponse {
+    if (!Number.isInteger(floor) || floor < 1 || floor > BUILT_FLOORS)
+      return { ok: false, error: `Pick a floor from 1 to ${BUILT_FLOORS}.` };
+    this.moveRunTo(floor);
+    return { ok: true, note: `The run is now on floor ${floor}.` };
+  }
+
+  /** Everyone in the run arrives at a floor's entrance (the way down, or an owner's jump). */
+  private moveRunTo(floor: number) {
+    this.sim.startFloor(floor);
+    for (const [sessionId, s] of this.sessions) {
+      const p = this.sim.players.get(s.playerId);
+      resetMoveTracker(s.move);
+      if (p) this.clients.getById(sessionId)?.send(DUNGEON_MESSAGES.snap, { x: p.x, z: p.z } satisfies SnapMessage);
+    }
+    this.mirror();
+  }
+
   private handleDescend(client: Client): DescendResponse {
     const me = this.player(client);
     if (!me || !me.p.alive) return { ok: false, error: "Can't go down now." };
@@ -772,14 +857,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
         this.clients.getById(sessionId)?.send(DUNGEON_MESSAGES.sentHome, { reason: "fell" } satisfies SentHomeMessage);
       }
     }
-    this.sim.startFloor(this.sim.floor + 1);
-    // Everyone arrives at the new floor's entrance.
-    for (const [sessionId, s] of this.sessions) {
-      const p = this.sim.players.get(s.playerId);
-      resetMoveTracker(s.move);
-      if (p) this.clients.getById(sessionId)?.send(DUNGEON_MESSAGES.snap, { x: p.x, z: p.z } satisfies SnapMessage);
-    }
-    this.mirror();
+    this.moveRunTo(this.sim.floor + 1);
     return { ok: true };
   }
 
@@ -829,6 +907,31 @@ export class TerraRoom extends Room<{ state: TerraState }> {
         console.error("checkpoint bank failed", e);
       }
     }
+  }
+
+  /** Notes something for a Legend's daily missions (kills of one type are added up until the next save). */
+  private missionEvent(playerId: string, e: MissionEvent) {
+    const list = this.missionEvents.get(playerId) ?? [];
+    const same =
+      e.kind === "kill"
+        ? list.find((x) => x.kind === "kill" && x.type === e.type)
+        : e.kind === "chest"
+          ? list.find((x) => x.kind === "chest")
+          : undefined;
+    if (same && "count" in same && "count" in e) same.count += e.count;
+    else list.push(e);
+    this.missionEvents.set(playerId, list);
+  }
+
+  /** Saves a Legend's mission events (in the background; the server sends them their missions). */
+  private flushMissions(playerId: string) {
+    const events = this.missionEvents.get(playerId);
+    this.missionEvents.delete(playerId);
+    const uid =
+      [...this.sessions.values()].find((s) => s.playerId === playerId)?.uid ??
+      this.away.get(playerId)?.uid ??
+      this.uidOfPlayer.get(playerId);
+    if (events?.length && uid) void trackMissions(uid, events);
   }
 
   private sendTo(playerId: string, type: string, message: unknown) {

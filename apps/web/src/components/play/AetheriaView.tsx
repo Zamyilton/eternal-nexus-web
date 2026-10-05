@@ -10,6 +10,8 @@ import { Scene3D } from "../three/Scene3D";
 import { Aetheria2D } from "./Aetheria2D";
 import { useAuth } from "./AuthProvider";
 import { ChatPanel, loadMuted, saveMuted } from "./ChatPanel";
+import { FriendsPanel } from "./Friends";
+import { MissionsPanel } from "./Missions";
 import { PartyPanel, PlayerCard, SocialToasts, useSocial, type CardTarget } from "./Social";
 import { createControls, isTouchPrimary } from "./controls";
 import { BagPanel, Hud, NpcPanel, PlacesPanel, PortalPanel } from "./HubUi";
@@ -19,7 +21,19 @@ import { SettingsPanel, WalkHint } from "./SettingsPanel";
 import { TouchControls } from "./TouchControls";
 import { useHub } from "./useHub";
 
-type OpenPanel = { kind: "npc"; id: NpcId } | { kind: "bag" } | { kind: "places" } | { kind: "portal" } | { kind: "settings" } | null;
+type OpenPanel =
+  | { kind: "npc"; id: NpcId }
+  | { kind: "bag" }
+  | { kind: "places" }
+  | { kind: "portal" }
+  | { kind: "settings" }
+  | { kind: "friends" }
+  | { kind: "missions" }
+  | { kind: "admin" }
+  | null;
+
+// Owner tools: only downloaded by accounts the server says are admins.
+const AdminPanel = dynamic(() => import("./AdminPanel"), { ssr: false });
 
 const AetheriaWorld = dynamic(() => import("./AetheriaWorld"), {
   ssr: false,
@@ -50,6 +64,7 @@ export function AetheriaView() {
   const [card, setCard] = useState<CardTarget | null>(null);
   const [draft, setDraft] = useState<{ text: string; key: number } | null>(null);
   const chatVersion = useSocial(social);
+  const friendAsks = social?.state.friendRequests.incoming.length ?? 0;
 
   // Touch controls on phones and tablets, and as soon as anyone touches the screen.
   useEffect(() => {
@@ -241,12 +256,34 @@ export function AetheriaView() {
         <button type="button" className="btn btn-small" onClick={() => setPanel(panel?.kind === "bag" ? null : { kind: "bag" })}>
           Bag
         </button>
+        {/* Phones: these two live in the Menu, so the dock stays short. */}
+        {!touch && (
+          <>
+            <button type="button" className="btn btn-small" onClick={() => setPanel(panel?.kind === "friends" ? null : { kind: "friends" })}>
+              Friends
+              {friendAsks > 0 && <span className="btn-dot" aria-label="friend requests" />}
+            </button>
+            <button type="button" className="btn btn-small" onClick={() => setPanel(panel?.kind === "missions" ? null : { kind: "missions" })}>
+              Missions
+            </button>
+          </>
+        )}
       </div>
 
       {panel?.kind === "npc" && (
         <NpcPanel npcId={panel.id} classId={legend.classId} progress={progress} hub={hub} online={online} onClose={() => setPanel(null)} />
       )}
       {panel?.kind === "settings" && <SettingsPanel onClose={() => setPanel(null)} />}
+      {panel?.kind === "friends" && <FriendsPanel social={social} ownName={legend.name} onWhisper={whisperTo} onClose={() => setPanel(null)} />}
+      {panel?.kind === "missions" && <MissionsPanel social={social} onClose={() => setPanel(null)} />}
+      {panel?.kind === "admin" && social?.isAdmin && (
+        <AdminPanel
+          social={social}
+          where="aetheria"
+          onEnterFloor={(floor) => router.push(`/play/terra?start=${floor}`)}
+          onClose={() => setPanel(null)}
+        />
+      )}
       {panel?.kind === "bag" && <BagPanel progress={progress} hub={hub} online={online} onClose={() => setPanel(null)} />}
       {panel?.kind === "portal" && (
         <PortalPanel
@@ -309,7 +346,23 @@ export function AetheriaView() {
         {/* Small screens fold the account buttons into a menu. */}
         <button type="button" className="btn btn-small hud-menu-toggle" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>
           {menuOpen ? "Close" : "Menu"}
+          {!menuOpen && touch && friendAsks > 0 && <span className="btn-dot" aria-label="friend requests" />}
         </button>
+        {touch &&
+          (["friends", "missions"] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              className="btn btn-small hud-menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                setPanel(panel?.kind === k ? null : { kind: k });
+              }}
+            >
+              {k === "friends" ? "Friends" : "Missions"}
+              {k === "friends" && friendAsks > 0 && <span className="btn-dot" aria-label="friend requests" />}
+            </button>
+          ))}
         <button
           type="button"
           className="btn btn-small hud-menu-item"
@@ -320,6 +373,18 @@ export function AetheriaView() {
         >
           Settings
         </button>
+        {social?.isAdmin && (
+          <button
+            type="button"
+            className="btn btn-small hud-menu-item btn-admin"
+            onClick={() => {
+              setMenuOpen(false);
+              setPanel(panel?.kind === "admin" ? null : { kind: "admin" });
+            }}
+          >
+            Admin
+          </button>
+        )}
         <Link href="/play/create?edit=1" className="btn btn-small hud-menu-item">
           Change look
         </Link>

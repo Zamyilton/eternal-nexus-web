@@ -5,6 +5,7 @@ import { useRef, useState, useSyncExternalStore, type ReactNode, type RefObject 
 import * as THREE from "three";
 import { CLASSES, GRAVITY, JUMP_VELOCITY, NPCS, type TownLayout } from "@eternal-nexus/shared";
 import type { HubConnection, RemoteLegend } from "@/lib/hub";
+import { PartyCrest, usePartyNames } from "../three/PartyCrest";
 import { LegendAvatar } from "../avatar/LegendAvatar";
 import type { AnimationName } from "../avatar/legendParts";
 import { NamePlate } from "../three/NamePlate";
@@ -43,6 +44,7 @@ export function OtherLegends({
   /** Clicking or tapping a Legend (body or name tag) opens their card. */
   onSelect?: (name: string) => void;
 }) {
+  const party = usePartyNames(hub.social);
   // Re-render only when someone joins or leaves; positions are read per frame.
   const ids = useSyncExternalStore(
     (fn) => hub.subscribe(fn),
@@ -57,7 +59,14 @@ export function OtherLegends({
         .map((id) => {
           const legend = hub.others.get(id);
           return legend ? (
-            <OtherLegend key={id} legend={legend} hub={hub} muted={muted.has(legend.name.toLowerCase())} onSelect={onSelect} />
+            <OtherLegend
+              key={id}
+              legend={legend}
+              hub={hub}
+              muted={muted.has(legend.name.toLowerCase())}
+              onSelect={onSelect}
+              inParty={party.has(legend.name)}
+            />
           ) : null;
         })}
     </>
@@ -73,11 +82,14 @@ function OtherLegend({
   hub,
   muted,
   onSelect,
+  inParty,
 }: {
   legend: RemoteLegend;
   hub: HubConnection;
   muted: boolean;
   onSelect?: (name: string) => void;
+  /** In this player's party: a crest above their head. */
+  inParty: boolean;
 }) {
   const group = useRef<THREE.Group>(null);
   const lift = useRef(legend.y);
@@ -140,6 +152,7 @@ function OtherLegend({
           color="#EDE6D6"
         />
         {!muted && <SpeechBubble getLine={() => hub.bubbles.get(legend.sessionId)} y={TAG_Y + 0.35} />}
+        {inParty && <PartyCrest y={TAG_Y + 0.62} />}
       </Follow>
     </group>
   );

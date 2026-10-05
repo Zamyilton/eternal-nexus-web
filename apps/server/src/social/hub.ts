@@ -12,12 +12,15 @@
 
 import type { Client } from "@colyseus/core";
 import {
+  FRIEND_REQUESTS_MAX,
+  FRIENDS_MAX,
   INVITE_TTL_MS,
   OFFLINE_GRACE_MS,
   PARTY_MAX,
   SOCIAL_MESSAGES,
   type ChatLine,
   type ClassId,
+  type FriendView,
   type MemberLocation,
   type PartyInviteView,
   type PartyView,
@@ -27,7 +30,7 @@ import {
 } from "@eternal-nexus/shared";
 import { filterChat } from "../chat/filter";
 import { CHAT_LIMITS, RateLimiter } from "../chat/limits";
-import { getServices } from "../services";
+import { getServices, type FriendEntry, type FriendsDoc } from "../services";
 
 export type RoomKind = "aetheria" | "terra";
 
@@ -104,14 +107,32 @@ export class SocialHub {
   private pushTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private seq = 0;
   private tickets = new Map<string, RunTicket>();
+  /** friends/{uid} of everyone seen since the server started (kept in step with every change made here). */
+  private friendDocs = new Map<string, FriendsDoc>();
+  /** Accounts with the `admin` claim (from their latest sign-in token). */
+  private admins = new Set<string>();
 
   /* ---------- Presence ---------- */
 
-  /** Loads the player's block list (before they join a room). */
-  async prepare(uid: string): Promise<void> {
-    if (this.blocks.has(uid)) return;
-    const list = await getServices().store.loadBlocks(uid);
-    this.blocks.set(uid, new Map(list.map((b) => [b.uid, b.name])));
+  /** Loads the player's block list and friends (before they join a room) and notes whether they're an owner account. */
+  async prepare(uid: string, admin = false): Promise<void> {
+    if (admin) this.admins.add(uid);
+    else this.admins.delete(uid);
+    await this.loadSocial(uid);
+  }
+
+  private async loadSocial(uid: string) {
+    const store = getServices().store;
+    if (!this.blocks.has(uid)) {
+      const list = await store.loadBlocks(uid);
+      this.blocks.set(uid, new Map(list.map((b) => [b.uid, b.name])));
+    }
+    if (!this.friendDocs.has(uid)) this.friendDocs.set(uid, await store.loadFriends(uid));
+  }
+
+  /** Checked by the rooms before any owner tool runs. */
+  isAdmin(uid: string) {
+    return this.admins.has(uid);
   }
 
   attach(a: Attachment) {
@@ -122,6 +143,7 @@ export class SocialHub {
     this.offlineTimers.delete(a.uid);
     this.pushState(a.uid);
     this.pushPartyOf(a.uid);
+    this.pushFriendsOf(a.uid);
   }
 
   /** The player's connection closed. Party members keep their place for a while. */
@@ -130,6 +152,7 @@ export class SocialHub {
     if (!a || a.client !== client) return;
     this.online.delete(uid);
     this.pushPartyOf(uid);
+    this.pushFriendsOf(uid);
     if (!this.partyOf.has(uid)) return;
     this.offlineTimers.set(
       uid,
@@ -144,10 +167,12 @@ export class SocialHub {
   update(uid: string, status: Partial<Omit<Attachment, "uid" | "client">>) {
     const a = this.online.get(uid);
     if (!a) return;
+    const moved = (status.floor !== undefined && status.floor !== a.floor) || (status.room !== undefined && status.room !== a.room);
     Object.assign(a, status);
     this.remember(a);
     const pid = this.partyOf.get(uid);
     if (pid) this.schedulePartyPush(pid);
+    if (moved) this.pushFriendsOf(uid);
   }
 
   isOnline(uid: string) {
@@ -204,6 +229,15 @@ export class SocialHub {
     // Pending invites between the two lapse.
     for (const inv of this.invites.values())
       if ((inv.from === uid && inv.to === other) || (inv.from === other && inv.to === uid)) this.invites.delete(inv.id);
+    // No longer friends, and any friend request between them is gone.
+    await this.changeFriends(uid, other, (a, b) => {
+      const drop = (list: FriendEntry[], who: string) => list.filter((f) => f.uid !== who);
+      return {
+        ok: true,
+        a: { friends: drop(a.friends, other), incoming: drop(a.incoming, other), outgoing: drop(a.outgoing, other) },
+        b: { friends: drop(b.friends, uid), incoming: drop(b.incoming, uid), outgoing: drop(b.outgoing, uid) },
+      };
+    });
     await this.saveBlocks(uid);
     this.pushState(uid);
     this.pushState(other);
@@ -216,6 +250,7 @@ export class SocialHub {
       ([, n]) => typeof name === "string" && n.toLowerCase() === name.trim().toLowerCase(),
     )?.[0];
     if (!list || !other) return { ok: false, error: "You haven't blocked anyone by that name." };
+    // (Unblocking doesn't make them friends again; either can send a new request.)
     list.delete(other);
     await this.saveBlocks(uid);
     this.pushState(uid);
@@ -225,6 +260,134 @@ export class SocialHub {
   private async saveBlocks(uid: string) {
     const list = [...(this.blocks.get(uid)?.entries() ?? [])].map(([u, name]) => ({ uid: u, name }));
     await getServices().store.saveBlocks(uid, list);
+  }
+
+  /* ---------- Friends ---------- */
+
+  private friendsOf(uid: string): FriendsDoc {
+    return this.friendDocs.get(uid) ?? { friends: [], incoming: [], outgoing: [] };
+  }
+
+  /** Online friends see this player's status change (throttled like the party HUD). */
+  private pushFriendsOf(uid: string) {
+    for (const f of this.friendsOf(uid).friends) if (this.online.has(f.uid)) this.schedulePush(f.uid);
+  }
+
+  /** Both players' friend documents, changed together in the store, then here. */
+  private async changeFriends(
+    a: string,
+    b: string,
+    change: (fa: FriendsDoc, fb: FriendsDoc) => { ok: true; a: FriendsDoc; b: FriendsDoc } | { ok: false; error: string },
+  ): Promise<SocialResponse> {
+    const out = await getServices().store.updateFriends(a, b, change);
+    if (!out.ok) return out;
+    this.friendDocs.set(a, out.a);
+    this.friendDocs.set(b, out.b);
+    this.pushState(a);
+    this.pushState(b);
+    return { ok: true };
+  }
+
+  /** Someone by name, online or not: their account and exact name. */
+  private async findByName(name: unknown): Promise<{ uid: string; name: string } | null> {
+    if (typeof name !== "string" || !name.trim()) return null;
+    const online = this.uidOf(name);
+    if (online) return { uid: online, name: this.nameOf(online) };
+    return getServices().store.findLegend(name.trim().slice(0, 32));
+  }
+
+  /** A Legend by name, online or not (owner tools). */
+  lookup(name: string) {
+    return this.findByName(name);
+  }
+
+  /** Sends a friend request (or, if they already asked, accepts theirs). */
+  async friendRequest(uid: string, name: unknown): Promise<SocialResponse> {
+    const other = await this.findByName(name);
+    if (!other) return { ok: false, error: "There's no Legend by that name." };
+    if (other.uid === uid) return { ok: false, error: "You can't befriend yourself." };
+    await this.loadSocial(other.uid);
+    // Blocked either way: no request (and no hint which way).
+    if (this.blockedEither(uid, other.uid)) return { ok: false, error: `You can't send ${other.name} a friend request.` };
+    const mine = this.friendsOf(uid);
+    if (mine.friends.some((f) => f.uid === other.uid)) return { ok: true, note: `${other.name} is already your friend.` };
+    if (mine.incoming.some((f) => f.uid === other.uid)) return this.friendReply(uid, other.name, true);
+    if (mine.outgoing.some((f) => f.uid === other.uid)) return { ok: true, note: `You already asked ${other.name}.` };
+    const me = this.nameOf(uid);
+    const res = await this.changeFriends(uid, other.uid, (a, b) => {
+      if (a.outgoing.length >= FRIEND_REQUESTS_MAX)
+        return { ok: false, error: `You have ${FRIEND_REQUESTS_MAX} friend requests waiting. Wait for answers or take some back.` };
+      if (a.friends.length >= FRIENDS_MAX) return { ok: false, error: `You have the most friends allowed (${FRIENDS_MAX}).` };
+      if (b.friends.length >= FRIENDS_MAX || b.incoming.length >= FRIENDS_MAX)
+        return { ok: false, error: `${other.name} can't take more friend requests.` };
+      const at = Date.now();
+      return {
+        ok: true,
+        a: { ...a, outgoing: [...a.outgoing.filter((f) => f.uid !== other.uid), { uid: other.uid, name: other.name, at }] },
+        b: { ...b, incoming: [...b.incoming.filter((f) => f.uid !== uid), { uid, name: me, at }] },
+      };
+    });
+    if (!res.ok) return res;
+    this.notice(other.uid, `${me} sent you a friend request.`);
+    return { ok: true, note: `Friend request sent to ${other.name}.` };
+  }
+
+  async friendReply(uid: string, name: unknown, accept: boolean): Promise<SocialResponse> {
+    const req = this.friendsOf(uid).incoming.find((f) => typeof name === "string" && f.name.toLowerCase() === name.trim().toLowerCase());
+    if (!req) return { ok: false, error: "That friend request isn't there any more." };
+    await this.loadSocial(req.uid);
+    const me = this.nameOf(uid);
+    const res = await this.changeFriends(uid, req.uid, (a, b) => {
+      const at = Date.now();
+      const a2: FriendsDoc = {
+        ...a,
+        incoming: a.incoming.filter((f) => f.uid !== req.uid),
+        outgoing: a.outgoing.filter((f) => f.uid !== req.uid),
+      };
+      const b2: FriendsDoc = { ...b, outgoing: b.outgoing.filter((f) => f.uid !== uid), incoming: b.incoming.filter((f) => f.uid !== uid) };
+      if (accept && !this.blockedEither(uid, req.uid)) {
+        if (a.friends.length >= FRIENDS_MAX) return { ok: false, error: `You have the most friends allowed (${FRIENDS_MAX}).` };
+        if (!a2.friends.some((f) => f.uid === req.uid)) a2.friends = [...a2.friends, { uid: req.uid, name: req.name, at }];
+        if (!b2.friends.some((f) => f.uid === uid)) b2.friends = [...b2.friends, { uid, name: me, at }];
+      }
+      return { ok: true, a: a2, b: b2 };
+    });
+    if (!res.ok) return res;
+    if (accept) {
+      this.notice(req.uid, `${me} accepted your friend request.`);
+      return { ok: true, note: `You and ${req.name} are now friends.` };
+    }
+    return { ok: true };
+  }
+
+  /** Removes a friend, takes back a request you sent, or turns down one you got. */
+  async friendRemove(uid: string, name: unknown): Promise<SocialResponse> {
+    const doc = this.friendsOf(uid);
+    const match = (f: FriendEntry) => typeof name === "string" && f.name.toLowerCase() === name.trim().toLowerCase();
+    const entry = doc.friends.find(match) ?? doc.outgoing.find(match) ?? doc.incoming.find(match);
+    if (!entry) return { ok: false, error: "They're not on your friends list." };
+    const wasFriend = doc.friends.some(match);
+    await this.loadSocial(entry.uid);
+    const res = await this.changeFriends(uid, entry.uid, (a, b) => {
+      const drop = (list: FriendEntry[], who: string) => list.filter((f) => f.uid !== who);
+      return {
+        ok: true,
+        a: { friends: drop(a.friends, entry.uid), incoming: drop(a.incoming, entry.uid), outgoing: drop(a.outgoing, entry.uid) },
+        b: { friends: drop(b.friends, uid), incoming: drop(b.incoming, uid), outgoing: drop(b.outgoing, uid) },
+      };
+    });
+    if (!res.ok) return res;
+    return { ok: true, note: wasFriend ? `${entry.name} is no longer your friend.` : `Friend request to ${entry.name} withdrawn.` };
+  }
+
+  private friendViews(uid: string): FriendView[] {
+    return this.friendsOf(uid)
+      .friends.map((f): FriendView => {
+        const a = this.online.get(f.uid);
+        const location: MemberLocation = a ? a.room : "offline";
+        return { name: this.known.get(f.uid)?.name ?? f.name, online: Boolean(a), location, floor: a?.room === "terra" ? a.floor : 0 };
+      })
+      .sort((x, y) => Number(y.online) - Number(x.online) || x.name.localeCompare(y.name));
   }
 
   /* ---------- Whispers and party chat ---------- */
@@ -476,7 +639,18 @@ export class SocialHub {
     const invites: PartyInviteView[] = [...this.invites.values()]
       .filter((i) => i.to === uid && i.expiresAt > Date.now())
       .map((i) => ({ id: i.id, from: this.nameOf(i.from), partySize: this.partyFor(i.from)?.members.length ?? 1, expiresAt: i.expiresAt }));
-    return { party: party ? this.view(party) : null, invites, blocked: [...(this.blocks.get(uid)?.values() ?? [])] };
+    const f = this.friendsOf(uid);
+    return {
+      party: party ? this.view(party) : null,
+      invites,
+      blocked: [...(this.blocks.get(uid)?.values() ?? [])],
+      friends: this.friendViews(uid),
+      friendRequests: {
+        incoming: f.incoming.map((r) => ({ name: r.name, at: r.at })),
+        outgoing: f.outgoing.map((r) => ({ name: r.name, at: r.at })),
+      },
+      ...(this.admins.has(uid) ? { admin: true as const } : {}),
+    };
   }
 
   private view(party: Party): PartyView {
@@ -519,6 +693,19 @@ export class SocialHub {
   private pushPartyOf(uid: string) {
     const pid = this.partyOf.get(uid);
     if (pid) this.pushParty(pid);
+  }
+
+  /** One player's state, a few times a second at most. */
+  private schedulePush(uid: string) {
+    const key = `u:${uid}`;
+    if (this.pushTimers.has(key)) return;
+    this.pushTimers.set(
+      key,
+      setTimeout(() => {
+        this.pushTimers.delete(key);
+        this.pushState(uid);
+      }, 300),
+    );
   }
 
   private schedulePartyPush(partyId: string) {

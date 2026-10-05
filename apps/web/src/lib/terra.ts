@@ -49,6 +49,8 @@ export interface LegendState {
   warded: boolean;
   /** Dropped out of a party run, keeping their place for a while. */
   away: boolean;
+  /** Damage dealt to monsters this run. */
+  damage: number;
 }
 export interface MonsterState {
   kind: string;

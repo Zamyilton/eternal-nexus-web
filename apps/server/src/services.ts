@@ -38,6 +38,58 @@ export interface BlockEntry {
   name: string;
 }
 
+/** A friend, or a pending friend request (who and when). */
+export interface FriendEntry {
+  uid: string;
+  name: string;
+  /** Epoch ms: when the request was sent or the friendship began. */
+  at: number;
+}
+
+/** friends/{uid}: friends and pending requests. Kept on both sides, always changed together. */
+export interface FriendsDoc {
+  friends: FriendEntry[];
+  /** Requests waiting for this player's answer. */
+  incoming: FriendEntry[];
+  /** Requests this player sent. */
+  outgoing: FriendEntry[];
+}
+
+export const emptyFriends = (): FriendsDoc => ({ friends: [], incoming: [], outgoing: [] });
+
+/** Reads a friends/{uid} document, dropping anything malformed. */
+export function parseFriends(data: unknown): FriendsDoc {
+  const d = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
+  const list = (v: unknown): FriendEntry[] =>
+    Array.isArray(v)
+      ? v
+          .filter((f): f is FriendEntry => typeof f?.uid === "string" && typeof f?.name === "string")
+          .map((f) => ({ uid: f.uid, name: f.name, at: typeof f.at === "number" ? f.at : 0 }))
+      : [];
+  const doc = emptyFriends();
+  doc.friends = list(d.friends);
+  doc.incoming = list(d.incoming);
+  doc.outgoing = list(d.outgoing);
+  return doc;
+}
+
+/** One use of the owner tools (adminLog, server only). */
+export interface AdminLogEntry {
+  uid: string;
+  name: string;
+  /** "floor" | "grant" | "refill" */
+  action: string;
+  /** What was asked for (floor number, amount and recipient…). */
+  details: Record<string, string | number | boolean>;
+  ok: boolean;
+  /** The reason it was refused, if it was. */
+  error?: string;
+  /** "aetheria" or "terra:<roomId>". */
+  where: string;
+  /** Epoch ms (Firestore also stores its own server time). */
+  at: number;
+}
+
 export interface LegendStore {
   /** The Legend's name, class and look, or null if they haven't created one. */
   loadLegend(uid: string): Promise<LegendIdentity | null>;
@@ -52,6 +104,21 @@ export interface LegendStore {
   /** Who this player blocked (Firestore `blocks/{uid}`, server only). */
   loadBlocks(uid: string): Promise<BlockEntry[]>;
   saveBlocks(uid: string, list: BlockEntry[]): Promise<void>;
+  /** friends/{uid} (server only). */
+  loadFriends(uid: string): Promise<FriendsDoc>;
+  /**
+   * Changes two players' friend documents together, atomically: `change` gets
+   * both and returns both (changed), or an error and nothing is written.
+   */
+  updateFriends(
+    a: string,
+    b: string,
+    change: (fa: FriendsDoc, fb: FriendsDoc) => { ok: true; a: FriendsDoc; b: FriendsDoc } | { ok: false; error: string },
+  ): Promise<{ ok: true; a: FriendsDoc; b: FriendsDoc } | { ok: false; error: string }>;
+  /** The account behind a Legend name (names/{lowercase}), online or not. */
+  findLegend(name: string): Promise<{ uid: string; name: string } | null>;
+  /** Records one use of the owner tools. */
+  saveAdminLog(entry: AdminLogEntry): Promise<void>;
 }
 
 /** Who a valid ID token belongs to. */
@@ -60,6 +127,8 @@ export interface VerifiedUser {
   email: string | null;
   /** The account declared a date of birth showing they're 18 or over (the `adult` claim). */
   adult: boolean;
+  /** An owner account (the `admin` claim, set only with the Admin SDK). */
+  admin: boolean;
 }
 
 /** What closing an account removed (for the admin script's report). */

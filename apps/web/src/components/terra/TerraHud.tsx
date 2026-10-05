@@ -42,6 +42,8 @@ export interface TerraSnapshot {
   gathering: number;
   /** Other Legends in the run who are still standing (for spectating). */
   othersStanding: string[];
+  /** Damage dealt this run, by Legend name (everyone in the run). */
+  damage: Map<string, number>;
 }
 
 export function readSnapshot(conn: TerraConnection | null): TerraSnapshot | null {
@@ -76,7 +78,14 @@ export function readSnapshot(conn: TerraConnection | null): TerraSnapshot | null
     leaderName: st.legends.get(st.leaderId)?.name ?? "",
     gathering: st.gathering ?? 0,
     othersStanding: standing(st, conn?.welcome?.playerId),
+    damage: damageByName(st),
   };
+}
+
+function damageByName(st: NonNullable<TerraConnection["state"]>): Map<string, number> {
+  const out = new Map<string, number>();
+  st.legends.forEach((l) => out.set(l.name, l.damage ?? 0));
+  return out;
 }
 
 function standing(st: NonNullable<TerraConnection["state"]>, mine: string | undefined): string[] {

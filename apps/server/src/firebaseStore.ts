@@ -3,17 +3,22 @@
 // rules block clients from these documents entirely).
 
 import { FieldValue } from "firebase-admin/firestore";
-import { ADULT_CLAIM, COLLECTIONS, isClassId, normalizeProgress, parseAppearance } from "@eternal-nexus/shared";
+import { ADMIN_CLAIM, ADULT_CLAIM, COLLECTIONS, isClassId, normalizeProgress, parseAppearance } from "@eternal-nexus/shared";
 import { firestoreAccounts } from "./firebaseAccounts";
 import { adminAuth, adminDb } from "./firebaseAdmin";
-import type { ChatReport, LegendStore, MutationResult, Services } from "./services";
+import { parseFriends, type ChatReport, type LegendStore, type MutationResult, type Services } from "./services";
 
 export function firebaseServices(): Services {
   return {
     async verifyToken(token) {
       // checkRevoked: a closed account's tokens stop working at once.
       const decoded = await adminAuth().verifyIdToken(token, true);
-      return { uid: decoded.uid, email: decoded.email ?? null, adult: decoded[ADULT_CLAIM] === true };
+      return {
+        uid: decoded.uid,
+        email: decoded.email ?? null,
+        adult: decoded[ADULT_CLAIM] === true,
+        admin: decoded[ADMIN_CLAIM] === true,
+      };
     },
     store: firestoreStore(),
     accounts: firestoreAccounts(),
@@ -39,6 +44,36 @@ function firestoreStore(): LegendStore {
 
     async saveBlocks(uid, list) {
       await db.collection(COLLECTIONS.blocks).doc(uid).set({ list, updatedAt: FieldValue.serverTimestamp() });
+    },
+
+    async loadFriends(uid) {
+      return parseFriends((await db.collection(COLLECTIONS.friends).doc(uid).get()).data());
+    },
+
+    async updateFriends(a, b, change) {
+      const refA = db.collection(COLLECTIONS.friends).doc(a);
+      const refB = db.collection(COLLECTIONS.friends).doc(b);
+      return db.runTransaction(async (tx) => {
+        const [sa, sb] = await Promise.all([tx.get(refA), tx.get(refB)]);
+        const out = change(parseFriends(sa.data()), parseFriends(sb.data()));
+        if (!out.ok) return out;
+        tx.set(refA, { ...out.a, updatedAt: FieldValue.serverTimestamp() });
+        tx.set(refB, { ...out.b, updatedAt: FieldValue.serverTimestamp() });
+        return out;
+      });
+    },
+
+    async findLegend(name) {
+      const key = name.trim().toLowerCase();
+      if (!key || key.includes("/")) return null;
+      const found = (await db.collection(COLLECTIONS.names).doc(key).get()).data();
+      if (typeof found?.uid !== "string") return null;
+      const legend = (await db.collection(COLLECTIONS.legends).doc(found.uid).get()).data();
+      return typeof legend?.name === "string" ? { uid: found.uid, name: legend.name } : null;
+    },
+
+    async saveAdminLog(entry) {
+      await db.collection(COLLECTIONS.adminLog).add({ ...entry, serverAt: FieldValue.serverTimestamp() });
     },
 
     async saveReport(report: ChatReport) {

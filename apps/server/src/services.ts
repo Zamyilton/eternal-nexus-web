@@ -2,7 +2,7 @@
 // and reading/writing their Legend. Production uses Firebase (firebaseStore.ts);
 // tests swap in the in-memory version with setServices().
 
-import type { AgeDeclarationMethod, AppearanceRecipe, ClassId, ProgressDoc, PurchaseStatus } from "@eternal-nexus/shared";
+import type { AgeDeclarationMethod, AppearanceRecipe, ClassId, NpcId, ProgressDoc, PurchaseStatus } from "@eternal-nexus/shared";
 import type { LedgerDraft, Outcome } from "./economy/rules";
 
 export interface LegendIdentity {
@@ -132,6 +132,34 @@ export interface AdminLogEntry {
   at: number;
 }
 
+/** One question to a Denizen and what they answered (npcChats, server only). */
+export interface NpcChatLog {
+  uid: string;
+  name: string;
+  npcId: NpcId;
+  question: string;
+  /** What the Legend saw (empty if the question itself was refused by the filter). */
+  answer: string;
+  source: "ai" | "scripted" | "none";
+  /**
+   * ok: the model answered; player-cap / global-cap: a daily cap was reached;
+   * no-key: the model isn't set up; api-error: the call failed; refused-question:
+   * a break-character or hidden-lore attempt; leak-guard: the model's answer was
+   * replaced; model-refusal: the model declined; filtered: the question broke the chat rules.
+   */
+  reason: "ok" | "player-cap" | "global-cap" | "no-key" | "api-error" | "refused-question" | "leak-guard" | "model-refusal" | "filtered";
+  /** The model's raw answer, when the leak guard replaced it (for review). */
+  original?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  /** How long the model took, ms. */
+  ms?: number;
+  at: number;
+}
+
+/** What reserving a question decided (see LegendStore.reserveNpcQuestion). */
+export type NpcQuota = { allowed: false; used: number } | { allowed: true; used: number; model: boolean };
+
 export interface LegendStore {
   /** The Legend's name, class and look, or null if they haven't created one. */
   loadLegend(uid: string): Promise<LegendIdentity | null>;
@@ -161,6 +189,17 @@ export interface LegendStore {
   findLegend(name: string): Promise<{ uid: string; name: string } | null>;
   /** Records one use of the owner tools. */
   saveAdminLog(entry: AdminLogEntry): Promise<void>;
+  /** Records one question to a Denizen and its answer. */
+  saveNpcChat(entry: NpcChatLog): Promise<void>;
+  /**
+   * Counts one question for today's caps, atomically: refused if the Legend
+   * already asked `perPlayer` today; otherwise counted, and `model` is true if
+   * the model may answer (`wantModel` and fewer than `global` model answers
+   * today, which this also counts).
+   */
+  reserveNpcQuestion(uid: string, day: string, limits: { perPlayer: number; global: number }, wantModel: boolean): Promise<NpcQuota>;
+  /** How many questions the Legend asked today. */
+  npcQuestionsUsed(uid: string, day: string): Promise<number>;
 
   /**
    * A transfer, atomically: both players' progress (via `rule`), each side's

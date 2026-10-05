@@ -6,6 +6,7 @@ import {
   emptyFriends,
   type AccountStore,
   type AdminLogEntry,
+  type NpcChatLog,
   type BlockEntry,
   type ChatReport,
   type FriendsDoc,
@@ -36,6 +37,9 @@ export interface MemoryServices extends Services {
   /** friends/{uid}. */
   friends: Map<string, FriendsDoc>;
   adminLog: AdminLogEntry[];
+  npcChats: NpcChatLog[];
+  /** npcTalkUsage: "<day>" → model answers today, "<day>_<uid>" → that Legend's questions today. */
+  npcUsage: Map<string, number>;
   /** Accounts with the `admin` claim. */
   admins: Set<string>;
   /** Every ledger entry written, by account (the opId is the entry's id). */
@@ -59,6 +63,8 @@ export function memoryServices(): MemoryServices {
   const blocks = new Map<string, BlockEntry[]>();
   const friends = new Map<string, FriendsDoc>();
   const adminLog: AdminLogEntry[] = [];
+  const npcChats: NpcChatLog[] = [];
+  const npcUsage = new Map<string, number>();
   const admins = new Set<string>();
   const ledgerEntries = new Map<string, Array<LedgerDraft & { opId: string }>>();
   const transfers = new Map<string, TransferRecord>();
@@ -160,6 +166,21 @@ export function memoryServices(): MemoryServices {
     async saveAdminLog(entry) {
       adminLog.push(structuredClone(entry));
     },
+    async saveNpcChat(entry) {
+      npcChats.push(structuredClone(entry));
+    },
+    async reserveNpcQuestion(uid, day, limits, wantModel) {
+      const used = npcUsage.get(`${day}_${uid}`) ?? 0;
+      if (used >= limits.perPlayer) return { allowed: false, used };
+      npcUsage.set(`${day}_${uid}`, used + 1);
+      const total = npcUsage.get(day) ?? 0;
+      const model = wantModel && total < limits.global;
+      if (model) npcUsage.set(day, total + 1);
+      return { allowed: true, used: used + 1, model };
+    },
+    async npcQuestionsUsed(uid, day) {
+      return npcUsage.get(`${day}_${uid}`) ?? 0;
+    },
     async loadBlocks(uid) {
       return structuredClone(blocks.get(uid) ?? []);
     },
@@ -223,6 +244,8 @@ export function memoryServices(): MemoryServices {
       blocks.delete(uid);
       friends.delete(uid);
       for (const [ref, p] of payments) if (p.uid === uid) payments.delete(ref);
+      for (let i = npcChats.length - 1; i >= 0; i--) if (npcChats[i]!.uid === uid) npcChats.splice(i, 1);
+      for (const key of npcUsage.keys()) if (key.endsWith(`_${uid}`)) npcUsage.delete(key);
       const before = reports.length;
       for (let i = reports.length - 1; i >= 0; i--) {
         if (reports[i]!.senderUid === uid || reports[i]!.reporterUid === uid) reports.splice(i, 1);
@@ -244,6 +267,8 @@ export function memoryServices(): MemoryServices {
     blocks,
     friends,
     adminLog,
+    npcChats,
+    npcUsage,
     admins,
     ledgerEntries,
     transfers,

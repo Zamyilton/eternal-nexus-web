@@ -101,6 +101,31 @@ function firestoreStore(): LegendStore {
       await db.collection(COLLECTIONS.adminLog).add({ ...entry, serverAt: FieldValue.serverTimestamp() });
     },
 
+    async saveNpcChat(entry) {
+      // Firestore refuses undefined fields.
+      const clean = Object.fromEntries(Object.entries(entry).filter(([, v]) => v !== undefined));
+      await db.collection(COLLECTIONS.npcChats).add({ ...clean, serverAt: FieldValue.serverTimestamp() });
+    },
+
+    async reserveNpcQuestion(uid, day, limits, wantModel) {
+      const playerRef = db.collection(COLLECTIONS.npcTalkUsage).doc(`${day}_${uid}`);
+      const globalRef = db.collection(COLLECTIONS.npcTalkUsage).doc(day);
+      return db.runTransaction(async (tx) => {
+        const [ps, gs] = await Promise.all([tx.get(playerRef), tx.get(globalRef)]);
+        const used = Number(ps.data()?.count) || 0;
+        if (used >= limits.perPlayer) return { allowed: false as const, used };
+        tx.set(playerRef, { count: used + 1, uid, day, updatedAt: FieldValue.serverTimestamp() });
+        const total = Number(gs.data()?.model) || 0;
+        const model = wantModel && total < limits.global;
+        if (model) tx.set(globalRef, { model: total + 1, day, updatedAt: FieldValue.serverTimestamp() });
+        return { allowed: true as const, used: used + 1, model };
+      });
+    },
+
+    async npcQuestionsUsed(uid, day) {
+      return Number((await db.collection(COLLECTIONS.npcTalkUsage).doc(`${day}_${uid}`).get()).data()?.count) || 0;
+    },
+
     async saveTransfer(t, rule) {
       const master = db.collection(COLLECTIONS.transfers).doc(t.id);
       const progress = (uid: string) => db.collection(COLLECTIONS.progress).doc(uid);

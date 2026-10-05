@@ -123,6 +123,7 @@ export function runCombatFrame(opts: {
   // Walking into the open doorway takes the stairs down.
   if (st?.exitOpen && st.phase === "cleared" && atExit(arenaFor(st.floor), pos.x, pos.z) && now - lastDescendAt.current > 1200) {
     lastDescendAt.current = now;
-    void conn.descend();
+    // In a party only the run leader opens the way down; say so to the others.
+    void conn.descend().then((r) => !r.ok && onSkillError(r.error));
   }
 }

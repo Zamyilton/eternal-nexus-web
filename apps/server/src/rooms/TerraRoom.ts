@@ -1,18 +1,27 @@
 // Terra dungeon room: one floor-by-floor run of the Architect's dungeon.
 //
-// - Each run is its own room. Today that's one Legend (the one who opened
-//   it); the room keeps an allow-list of members so Phase 4 parties can join
-//   the same run, and the fight itself (dungeon/sim.ts) already handles
-//   several Legends.
+// - A solo run is created by its Legend. A party run is created by the server
+//   when the party leader opens the Portal Gate (AetheriaRoom, with a one-time
+//   ticket from the social hub); only the members who travelled may join, and
+//   the fight waits until they've all arrived (or a short time has passed).
+//   CLAUDE.md planned shared floor instances where parties meet; for now each
+//   party has its own room (docs/decisions.md).
 // - The server decides everything that matters: hits, damage, deaths, drops,
-//   floor clears, banking and the checkpoint. Clients send where they are and
+//   floor clears, banking and checkpoints. Clients send where they are and
 //   which attack, skill or potion they used.
-// - Canon: dying forfeits the run's uncollected rewards. They are banked when
-//   the Legend leaves through the exit (floor cleared) or arrives on a
-//   checkpoint floor (every 10th), which is also saved as their checkpoint.
+// - Canon: dying forfeits the Legend's uncollected rewards. Each Legend has
+//   their own; they are banked when the Legend leaves from a cleared floor or
+//   arrives on a checkpoint floor (every 10th), which is also saved.
+// - A fallen party member watches the others until the floor is cleared, then
+//   goes back to Aetheria. If everyone falls, the run is over.
+// - A member who drops out (lost signal, closed tab) keeps their place for
+//   REJOIN_SECONDS and can come back to the same run; meanwhile monsters
+//   ignore them. Leaving on purpose without banking forfeits the run.
+// - In a party run only the run leader (the party leader, or the first member
+//   still standing) leads the way down; anyone can bank and leave a cleared floor.
 // - Floors 1–100: a boss guards every tenth floor up to 90; floor 100 is the
 //   Architect's sealed door (canon), which never opens here.
-// - Getting here costs the Portal Gate fee (waived if the Legend can't pay).
+// - Getting here costs the Portal Gate fee once per run (waived if the Legend can't pay).
 
 import { CloseCode, Room, type AuthContext, type Client } from "@colyseus/core";
 import { schema, t, type SchemaType } from "@colyseus/schema";
@@ -23,11 +32,14 @@ import {
   PLAYER_COMBAT,
   PORTAL_FEE_TERRA,
   RECONNECT_SECONDS,
+  REJOIN_SECONDS,
   allowedStartFloors,
   atExit,
   effectiveStats,
   maxVitals,
   type AttackMessage,
+  type ChatResponse,
+  type ChatSendRequest,
   type CombatEvent,
   type CooldownMessage,
   type DescendResponse,
@@ -37,6 +49,9 @@ import {
   type PotionRequest,
   type PotionResponse,
   type ProgressDoc,
+  type ReportRequest,
+  type ReportResponse,
+  type SentHomeMessage,
   type SkillMessage,
   type SkillResponse,
   type SnapMessage,
@@ -46,6 +61,8 @@ import { bankRun, chargePortal, consumePotion, readOnly } from "../economy/rules
 import { checkMove, newMoveTracker, resetMoveTracker, type MoveTracker } from "../movement";
 import { getServices, type LegendIdentity } from "../services";
 import { DungeonSim, type SimPlayer } from "../dungeon/sim";
+import { socialHub, type RunTicket } from "../social/hub";
+import { RoomChat, registerSocialHandlers } from "../social/rooms";
 
 /* ---------- State seen by clients ---------- */
 
@@ -69,6 +86,8 @@ export const DungeonLegend = schema(
     uncollected: t.uint32(),
     guarding: t.boolean(),
     warded: t.boolean(),
+    /** Disconnected, keeping their place for a while (party runs). */
+    away: t.boolean(),
   },
   "DungeonLegend",
 );
@@ -149,6 +168,10 @@ export const TerraState = schema(
     marks: t.map(DungeonMark),
     traps: t.map(DungeonTrap),
     chests: t.map(DungeonChest),
+    /** Party runs: the Legend who leads the way down (their key in `legends`). */
+    leaderId: t.string(),
+    /** Party runs: members still on their way through the Portal Gate (the fight waits for them). */
+    gathering: t.uint8(),
   },
   "TerraState",
 );
@@ -165,7 +188,8 @@ interface AuthData {
 
 interface Session {
   uid: string;
-  /** The Legend's id inside the fight (stable across reconnects). */
+  name: string;
+  /** The Legend's id inside the fight (stable across reconnects and rejoins). */
   playerId: string;
   move: MoveTracker;
   lastSnapAt: number;
@@ -176,27 +200,67 @@ interface Session {
   done: boolean;
   /** The client has loaded the floor and said hello. */
   ready: boolean;
+  /** Told their part in the run is over (fell). */
+  sentHome: boolean;
   welcome: DungeonWelcome;
+}
+
+/** A party member who dropped out, keeping their place for a while. */
+interface Away {
+  uid: string;
+  name: string;
+  playerId: string;
+  welcome: DungeonWelcome;
+  timer: ReturnType<typeof setTimeout>;
 }
 
 const TICK_HZ = 30;
 const SERVER_WALK_RADIUS = PLAYER_COMBAT.radius - 0.15;
+/** A party run starts this long after the first member is ready, even if others are still on their way, ms. */
+const GATHER_MS = 15_000;
+/** A party room nobody joins closes after this long, ms. */
+const EMPTY_ROOM_MS = 60_000;
+/** A fallen member is sent home this long after the floor is cleared (or everyone fell), ms. */
+const SEND_HOME_MS = 2500;
+/** Chat lines a (re)joining Legend sees. */
+const CHAT_ON_ARRIVAL = 20;
 
 /** Which run each Legend is in, so a second tab ends the first run. */
 const activeRuns = new Map<string, TerraRoom>();
 
 export class TerraRoom extends Room<{ state: TerraState }> {
-  override maxClients = 5;
+  override maxClients = 1;
   override maxMessagesPerSecond = 60;
   override state = new TerraState();
-  /** Legends allowed in this run (the opener; Phase 4 adds their party). */
+  /** Legends allowed in this run: the opener, or the party members who travelled. */
   readonly members = new Set<string>();
+  /** Party runs: from the server's ticket. */
+  private party: RunTicket | null = null;
   private sessions = new Map<string, Session>();
+  private away = new Map<string, Away>();
+  /** Dropped connections the SDK may still bring back (cancelled if the Legend rejoins from a new one). */
+  private reconnecting = new Map<string, ReturnType<Room["allowReconnection"]>>();
   private sim!: DungeonSim;
   private runId = "";
+  private chat = new RoomChat(this);
+  private firstReadyAt = 0;
+  private everJoined = false;
+  /** Legends who have arrived at least once (party runs wait for the rest). */
+  private arrived = new Set<string>();
+  private lastStatusAt = 0;
+  private sendHomeAt = 0;
+  private seq = 0;
 
   override onCreate(options: TerraJoinOptions) {
     this.runId = `${Date.now().toString(36)}-${this.roomId}`;
+    // A party run only with a ticket the server issued (clients can't make one up).
+    this.party = options?.ticket ? (socialHub().takeRunTicket(options.ticket) ?? null) : null;
+    if (this.party) {
+      for (const uid of this.party.members) this.members.add(uid);
+      // Room for a member to come back from a new connection while the old one is still closing;
+      // only members get in anyway (onAuth).
+      this.maxClients = this.party.members.length * 2;
+    }
     this.sim = new DungeonSim(
       {
         onCheckpoint: (floor) => void this.checkpoint(floor),
@@ -204,7 +268,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       },
       Math.floor(Math.random() * 2 ** 31),
     );
-    this.sim.startFloor(validStart(options?.start) ?? 1);
+    this.sim.startFloor(this.party ? this.party.start : (validStart(options?.start) ?? 1));
     this.mirror();
 
     // "hello" also says the client has loaded the floor: the fight waits for it.
@@ -212,6 +276,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       const s = this.sessions.get(client.sessionId);
       if (!s) return null;
       s.ready = true;
+      this.firstReadyAt ||= Date.now();
       return s.welcome;
     });
     this.onMessage(DUNGEON_MESSAGES.move, (client, m: MoveMessage) => this.handleMove(client, m));
@@ -228,6 +293,19 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     this.onMessage(DUNGEON_MESSAGES.potion, (client, m: PotionRequest) => this.handlePotion(client, m));
     this.onMessage(DUNGEON_MESSAGES.descend, (client) => this.handleDescend(client));
     this.onMessage(DUNGEON_MESSAGES.leave, (client) => this.handleLeave(client));
+    this.onMessage(DUNGEON_MESSAGES.chat, (client, m: ChatSendRequest): ChatResponse => this.chat.say(client, m?.text));
+    this.onMessage(
+      DUNGEON_MESSAGES.report,
+      (client, m: ReportRequest): Promise<ReportResponse> => this.chat.report(client, m?.messageId, m?.reason),
+    );
+    registerSocialHandlers(this, (client) => this.sessions.get(client.sessionId)?.uid);
+
+    // A party room the party never reached closes by itself.
+    if (this.party) {
+      this.clock.setTimeout(() => {
+        if (!this.everJoined) void this.disconnect();
+      }, EMPTY_ROOM_MS);
+    }
 
     this.setSimulationInterval((ms) => this.tick(Math.min(ms, 100) / 1000), 1000 / TICK_HZ);
   }
@@ -243,9 +321,19 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     if (!legend) throw new Error("No Legend for this account yet");
     const { progress } = await store.mutate(uid, null, readOnly);
     const start = validStart(options?.start);
-    if (!start || !allowedStartFloors(progress.checkpointFloor).includes(start)) throw new Error("You can't start on that floor.");
-    if (start !== this.sim.floor) throw new Error("This run started on another floor.");
-    return { uid, legend, progress, start };
+    // Coming back to a run you dropped out of: no checks on the start floor.
+    const rejoining = [...this.away.values()].some((a) => a.uid === uid);
+    if (!rejoining) {
+      if (this.party) {
+        // The party's start floor was checked against every member when the gate opened.
+        if (start !== this.party.start) throw new Error("This run started on another floor.");
+      } else {
+        if (!start || !allowedStartFloors(progress.checkpointFloor).includes(start)) throw new Error("You can't start on that floor.");
+        if (start !== this.sim.floor) throw new Error("This run started on another floor.");
+      }
+    }
+    await socialHub().prepare(uid);
+    return { uid, legend, progress, start: start ?? this.sim.floor };
   }
 
   override async onJoin(client: Client, _options: unknown, auth: AuthData) {
@@ -254,8 +342,45 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     if (other && other !== this) other.endRunFor(auth.uid, "You entered Terra from another tab.");
     activeRuns.set(auth.uid, this);
     this.members.add(auth.uid);
-    // Phase 3a: runs are solo. Nobody else can join this room (Phase 4 unlocks it for the party).
-    await this.lock();
+    this.arrived.add(auth.uid);
+    this.everJoined = true;
+
+    // Back while the server still holds the old, dropped connection: take over its place.
+    const stale = [...this.sessions.entries()].find(([, s]) => s.uid === auth.uid);
+    if (stale) {
+      const [oldId, old] = stale;
+      this.sessions.delete(oldId);
+      this.chat.leave(oldId);
+      this.reconnecting.get(oldId)?.reject(new Error("Rejoined from a new connection"));
+      this.reconnecting.delete(oldId);
+      const p = this.sim.players.get(old.playerId);
+      if (p) p.away = false;
+      this.addSession(client, auth, old.playerId, {
+        ...old.welcome,
+        rejoined: true,
+        recentChat: this.chat.recent(auth.uid, CHAT_ON_ARRIVAL),
+      });
+      if (p) client.send(DUNGEON_MESSAGES.snap, { x: p.x, z: p.z } satisfies SnapMessage);
+      return;
+    }
+
+    const back = [...this.away.values()].find((a) => a.uid === auth.uid);
+    if (back) {
+      // Rejoining: the same Legend in the fight, nothing charged again.
+      clearTimeout(back.timer);
+      this.away.delete(back.playerId);
+      const p = this.sim.players.get(back.playerId);
+      if (p) p.away = false;
+      this.addSession(client, auth, back.playerId, {
+        ...back.welcome,
+        rejoined: true,
+        recentChat: this.chat.recent(auth.uid, CHAT_ON_ARRIVAL),
+      });
+      if (p) client.send(DUNGEON_MESSAGES.snap, { x: p.x, z: p.z } satisfies SnapMessage);
+      this.chat.system(`${auth.legend.name} is back.`);
+      this.mirror();
+      return;
+    }
 
     // The Portal Gate fee, once per run (waived if the Legend can't pay).
     let portalFee = 0;
@@ -269,7 +394,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
 
     const stats = effectiveStats(progress.stats, progress.equipped);
     const vitals = maxVitals(stats);
-    const playerId = `L-${client.sessionId}`;
+    const playerId = `L-${++this.seq}-${client.sessionId}`;
     this.sim.addPlayer({
       id: playerId,
       name: auth.legend.name,
@@ -287,8 +412,26 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     legend.classId = auth.legend.classId;
     legend.appearance = JSON.stringify(auth.legend.appearance);
     this.state.legends.set(playerId, legend);
+    this.addSession(client, auth, playerId, {
+      runId: this.runId,
+      startFloor: auth.start,
+      portalFee,
+      skills: progress.skills,
+      inventory: progress.inventory,
+      progress,
+      playerId,
+      party: Boolean(this.party),
+      rejoined: false,
+      recentChat: this.chat.recent(auth.uid, CHAT_ON_ARRIVAL),
+    });
+    if (this.party) this.chat.system(`${auth.legend.name} came through the Portal Gate.`);
+    this.mirror();
+  }
+
+  private addSession(client: Client, auth: AuthData, playerId: string, welcome: DungeonWelcome) {
     this.sessions.set(client.sessionId, {
       uid: auth.uid,
+      name: auth.legend.name,
       playerId,
       move: newMoveTracker(),
       lastSnapAt: 0,
@@ -296,45 +439,110 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       busy: false,
       done: false,
       ready: false,
-      welcome: {
-        runId: this.runId,
-        startFloor: auth.start,
-        portalFee,
-        skills: progress.skills,
-        inventory: progress.inventory,
-        progress,
-        playerId,
-      },
+      sentHome: false,
+      welcome,
     });
-    this.mirror();
+    this.chat.join(client.sessionId, auth.uid, auth.legend.name);
+    const p = this.sim.players.get(playerId);
+    socialHub().attach({
+      uid: auth.uid,
+      name: auth.legend.name,
+      classId: auth.legend.classId,
+      level: welcome.progress.level,
+      client,
+      room: "terra",
+      roomId: this.roomId,
+      hp: p?.hp ?? 0,
+      maxHp: p?.maxHp ?? 0,
+      mana: p?.mana ?? 0,
+      maxMana: p?.maxMana ?? 0,
+      alive: p?.alive ?? true,
+      floor: this.sim.floor,
+      checkpoint: welcome.progress.checkpointFloor,
+    });
+    this.updatePartyRun();
   }
 
   override onDrop(client: Client) {
-    // A dropped connection gets a short grace period; the fight goes on meanwhile.
-    this.allowReconnection(client, RECONNECT_SECONDS);
+    // A dropped connection gets a short grace period with the same session; the fight goes on meanwhile.
+    const wait = this.allowReconnection(client, RECONNECT_SECONDS);
+    this.reconnecting.set(client.sessionId, wait);
+    // In a party run the others fight on; until the Legend is back, monsters leave them be.
+    this.setAway(client.sessionId, true);
+    wait.then(
+      () => this.reconnecting.delete(client.sessionId),
+      () => this.reconnecting.delete(client.sessionId),
+    );
   }
 
   override onReconnect(client: Client) {
     const s = this.sessions.get(client.sessionId);
     const p = s && this.sim.players.get(s.playerId);
+    this.setAway(client.sessionId, false);
     if (s && p) {
       resetMoveTracker(s.move);
       client.send(DUNGEON_MESSAGES.snap, { x: p.x, z: p.z } satisfies SnapMessage);
     }
   }
 
-  override onLeave(client: Client) {
+  override onLeave(client: Client, code?: number) {
     const s = this.sessions.get(client.sessionId);
     if (!s) return;
-    // Leaving without banking (closing the tab, losing the connection for good) forfeits the run's rewards.
     this.sessions.delete(client.sessionId);
-    this.sim.removePlayer(s.playerId);
-    this.state.legends.delete(s.playerId);
+    this.chat.leave(client.sessionId);
+    socialHub().detach(s.uid, client);
     if (activeRuns.get(s.uid) === this) activeRuns.delete(s.uid);
+    const p = this.sim.players.get(s.playerId);
+    // Lost for good without banking: in a party run that's still going, keep their place for a while.
+    const keep = this.party && !s.done && !s.sentHome && code !== CloseCode.CONSENTED && p?.alive && this.sessions.size > 0;
+    if (keep && p) {
+      p.away = true;
+      this.away.set(s.playerId, {
+        uid: s.uid,
+        name: s.name,
+        playerId: s.playerId,
+        welcome: s.welcome,
+        timer: setTimeout(() => this.dropAway(s.playerId), REJOIN_SECONDS * 1000),
+      });
+      this.chat.system(`${s.name} lost their connection. They have ${REJOIN_SECONDS} seconds to come back.`);
+      this.mirror();
+      this.updatePartyRun();
+      return;
+    }
+    // Otherwise (banked, fell, abandoned, or a solo run) they're gone; anything unbanked is forfeit.
+    this.removePlayer(s.playerId, s.uid);
+  }
+
+  /** A party member whose connection dropped: out of the fight (not hurt, not counted) until back. */
+  private setAway(sessionId: string, away: boolean) {
+    const s = this.sessions.get(sessionId);
+    const p = this.party && s ? this.sim.players.get(s.playerId) : undefined;
+    if (!p || p.away === away) return;
+    p.away = away;
+    this.mirror();
+  }
+
+  private dropAway(playerId: string) {
+    const a = this.away.get(playerId);
+    if (!a) return;
+    this.away.delete(playerId);
+    this.chat.system(`${a.name} didn't come back and leaves the run.`);
+    this.removePlayer(playerId, a.uid);
+  }
+
+  private removePlayer(playerId: string, uid: string) {
+    this.sim.removePlayer(playerId);
+    this.state.legends.delete(playerId);
+    this.members.delete(uid);
+    this.updatePartyRun();
+    // Nobody left: the run is over.
+    if (this.sessions.size === 0 && this.away.size === 0) void this.disconnect();
   }
 
   override onDispose() {
+    for (const a of this.away.values()) clearTimeout(a.timer);
     for (const [uid, room] of activeRuns) if (room === this) activeRuns.delete(uid);
+    socialHub().endRun(this.roomId);
   }
 
   /** Ends this Legend's part in the run (another tab took over). */
@@ -342,17 +550,75 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     for (const [sessionId, s] of this.sessions) {
       if (s.uid === uid) this.clients.getById(sessionId)?.leave(CloseCode.CONSENTED, reason);
     }
+    for (const a of this.away.values()) if (a.uid === uid) this.dropAway(a.playerId);
+  }
+
+  /** Keeps the party's run record (who is on it) up to date for the party HUD and rejoining. */
+  private updatePartyRun() {
+    if (!this.party) return;
+    const members = [...this.sessions.values()].map((s) => s.uid).concat([...this.away.values()].map((a) => a.uid));
+    socialHub().setRun(this.party.partyId, members.length ? { roomId: this.roomId, members, start: this.party.start } : null);
   }
 
   /* ---------- Tick ---------- */
 
   private tick(dt: number) {
-    // Nothing moves until someone has the floor loaded (phones can take a few seconds).
-    if (![...this.sessions.values()].some((s) => s.ready)) return;
+    // Nothing moves until someone has the floor loaded (phones can take a few seconds),
+    // and a party run waits for everyone who travelled (or GATHER_MS).
+    const ready = [...this.sessions.values()].filter((s) => s.ready).length;
+    if (!ready) return;
+    const gathering = this.party ? this.party.members.filter((uid) => !this.arrived.has(uid)).length + (this.sessions.size - ready) : 0;
+    if (this.state.gathering !== gathering) this.state.gathering = gathering;
+    if (gathering > 0 && Date.now() - this.firstReadyAt < GATHER_MS && this.sim.time === 0) return;
     this.sim.step(dt);
     const events = this.sim.drainEvents();
     if (events.length) this.broadcast(DUNGEON_MESSAGES.fx, events satisfies CombatEvent[]);
+    this.sendFallenHome();
     this.mirror();
+    if (Date.now() - this.lastStatusAt > 500) {
+      this.lastStatusAt = Date.now();
+      this.reportStatus();
+    }
+  }
+
+  /**
+   * A fallen Legend watches the others until the floor is cleared, then goes
+   * back to Aetheria. If everyone has fallen, everyone goes.
+   */
+  private sendFallenHome() {
+    const fallen = [...this.sessions.entries()].filter(([, s]) => !s.sentHome && !this.sim.players.get(s.playerId)?.alive);
+    if (!fallen.length) {
+      this.sendHomeAt = 0;
+      return;
+    }
+    const allDown = this.sim.alivePlayers().length === 0;
+    if (!allDown && !this.sim.canLeave()) return;
+    this.sendHomeAt ||= Date.now() + SEND_HOME_MS;
+    if (Date.now() < this.sendHomeAt) return;
+    this.sendHomeAt = 0;
+    for (const [sessionId, s] of fallen) {
+      s.sentHome = true;
+      this.clients
+        .getById(sessionId)
+        ?.send(DUNGEON_MESSAGES.sentHome, { reason: allDown ? "party-fell" : "fell" } satisfies SentHomeMessage);
+    }
+  }
+
+  /** Each Legend's HP, mana and floor, for their party's HUD. */
+  private reportStatus() {
+    const hub = socialHub();
+    for (const s of this.sessions.values()) {
+      const p = this.sim.players.get(s.playerId);
+      if (p) hub.update(s.uid, { hp: p.hp, maxHp: p.maxHp, mana: p.mana, maxMana: p.maxMana, alive: p.alive, floor: this.sim.floor });
+    }
+  }
+
+  /** Who leads the way down: the party leader if they're here and standing, else the first member standing. */
+  private runLeader(): string {
+    const standing = [...this.sessions.values()].filter((s) => this.sim.players.get(s.playerId)?.alive);
+    if (!this.party) return standing[0]?.playerId ?? "";
+    const leaderUid = socialHub().partyFor(standing[0]?.uid ?? "")?.leader;
+    return (standing.find((s) => s.uid === leaderUid) ?? standing[0])?.playerId ?? "";
   }
 
   /** Copies the fight into the shared state (only what changed is sent). */
@@ -365,6 +631,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     st.waves = sim.plan.waves.length;
     st.exitOpen = sim.exitOpen;
     st.bossId = sim.bossId ?? "";
+    st.leaderId = this.runLeader();
 
     for (const p of sim.players.values()) {
       const l = st.legends.get(p.id);
@@ -383,6 +650,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       l.uncollected = p.uncollected;
       l.guarding = sim.time < p.guardUntil;
       l.warded = sim.time < p.wardUntil && p.wardLeft > 0;
+      l.away = p.away;
     }
 
     sync(st.monsters, sim.monsters, DungeonMonster, (o, m) => {
@@ -496,6 +764,14 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     if (!this.sim.canDescend()) return { ok: false, error: "Clear the floor first." };
     if (this.sim.floor >= BUILT_FLOORS) return { ok: false, error: "The way down isn't open yet." };
     if (!atExit(this.sim.arena, me.p.x, me.p.z)) return { ok: false, error: "Walk to the open doorway." };
+    if (this.party && this.runLeader() !== me.s.playerId) return { ok: false, error: "Your party leader leads the way down." };
+    // Fallen members don't come along: they go home now if they haven't already.
+    for (const [sessionId, s] of this.sessions) {
+      if (!this.sim.players.get(s.playerId)?.alive && !s.sentHome) {
+        s.sentHome = true;
+        this.clients.getById(sessionId)?.send(DUNGEON_MESSAGES.sentHome, { reason: "fell" } satisfies SentHomeMessage);
+      }
+    }
     this.sim.startFloor(this.sim.floor + 1);
     // Everyone arrives at the new floor's entrance.
     for (const [sessionId, s] of this.sessions) {
@@ -534,7 +810,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     }
   }
 
-  /** Arrived on a checkpoint floor: bank everyone's run and save the floor. */
+  /** Arrived on a checkpoint floor: bank each standing Legend's run and save the floor for them. */
   private async checkpoint(floor: number) {
     for (const s of this.sessions.values()) {
       const p = this.sim.players.get(s.playerId);
@@ -546,6 +822,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
         );
         if (!out.ok) throw new Error(out.error);
         this.sim.emit({ t: "banked", id: s.playerId, amount, checkpoint: floor });
+        socialHub().update(s.uid, { checkpoint: out.progress.checkpointFloor });
       } catch (e) {
         // Not saved: the Nexium stays with the run (still at risk) rather than vanishing.
         p.uncollected += amount;

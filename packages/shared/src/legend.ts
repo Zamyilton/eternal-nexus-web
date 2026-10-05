@@ -32,6 +32,8 @@ export const COLLECTIONS = {
   accounts: "accounts",
   /** ageBlocks/{sha256 of email}: stops an under-18 signing straight back up (server only, expires). */
   ageBlocks: "ageBlocks",
+  /** blocks/{uid}: who this player blocked (server only; whispers, invites and chat check it). */
+  blocks: "blocks",
 } as const;
 
 /** 3–16 characters, starts with a letter, then letters, digits, _ or -. Mirrored in firestore.rules. */

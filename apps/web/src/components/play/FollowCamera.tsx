@@ -3,18 +3,44 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef, type RefObject } from "react";
 import * as THREE from "three";
+import { getSettings, noteWheel, wheelMode } from "@/lib/settings";
 import { CAMERA_LIMITS, type Controls } from "./controls";
 
 // A Roblox-style third-person camera that follows the Legend:
-//  - desktop: hold the right mouse button and drag to orbit, scroll to zoom;
+//  - mouse: hold the right button and drag to orbit, scroll the wheel to zoom;
+//  - trackpad: two-finger swipe orbits and tilts, pinch zooms;
+//  - keyboard: Left/Right turn, Up/Down tilt, + and − (or Page Up/Page Down) zoom
+//    (WASD moves the Legend, so the arrows are free for the camera);
 //  - touch: drag with one finger on the scene to orbit, pinch to zoom
 //    (the joystick lives in its own overlay, so its touches never reach here).
+// Sensitivity and "invert vertical" come from the player's settings (lib/settings.ts).
 // The camera never passes through buildings, trees or hills: it slides in
 // front of whatever blocks its line of sight to the Legend.
 
 /** Look at the Legend's chest/head, not their feet. */
 const LOOK_HEIGHT = 1.25;
-const ROTATE_SPEED = 0.006; // radians per pixel
+const ROTATE_SPEED = 0.006; // radians per pixel dragged
+const SWIPE_SPEED = 0.004; // radians per pixel of trackpad scroll
+const KEY_TURN = 1.9; // radians per second with an arrow key held
+const KEY_ZOOM = 1.4; // zoom rate per second with + or − held
+
+const CAMERA_KEYS: Record<string, "left" | "right" | "up" | "down" | "in" | "out"> = {
+  ArrowLeft: "left",
+  ArrowRight: "right",
+  ArrowUp: "up",
+  ArrowDown: "down",
+  Equal: "in", // + (shares the = key)
+  NumpadAdd: "in",
+  PageUp: "in",
+  Minus: "out",
+  NumpadSubtract: "out",
+  PageDown: "out",
+};
+
+function isTypingTarget(e: Event) {
+  const t = e.target as HTMLElement | null;
+  return t?.tagName === "INPUT" || t?.tagName === "TEXTAREA" || t?.tagName === "SELECT" || Boolean(t?.isContentEditable);
+}
 const offset = new THREE.Vector3();
 const target = new THREE.Vector3();
 const dir = new THREE.Vector3();
@@ -42,6 +68,8 @@ export function FollowCamera({
   /** Distance actually used this frame (after collision), smoothed when backing out. */
   const shown = useRef(controls.camera.distance);
   const lookY = useRef(LOOK_HEIGHT);
+  /** Camera keys held right now. */
+  const held = useRef(new Set<(typeof CAMERA_KEYS)[string]>());
 
   // Portrait phones start a little further back so more of the town fits.
   useEffect(() => {
@@ -85,8 +113,9 @@ export function FollowCamera({
         const now = spread();
         if (pinchStart > 0 && now > 0) cam.distance = pinchDistance * (pinchStart / now);
       } else {
-        cam.yaw -= dx * ROTATE_SPEED;
-        cam.pitch += dy * ROTATE_SPEED;
+        const { sensitivity, invertY } = getSettings();
+        cam.yaw -= dx * ROTATE_SPEED * sensitivity;
+        cam.pitch += dy * ROTATE_SPEED * sensitivity * (invertY ? -1 : 1);
       }
       clamp();
     };
@@ -100,18 +129,67 @@ export function FollowCamera({
     };
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
-      cam.distance *= Math.exp(e.deltaY * 0.0012);
+      noteWheel(e);
+      // Lines (Firefox mouse wheels) → pixels.
+      const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
+      const dx = e.deltaX * unit;
+      const dy = e.deltaY * unit;
+      if (e.ctrlKey) {
+        // A trackpad pinch (browsers send it as a wheel with Ctrl), or Ctrl + wheel.
+        cam.distance *= Math.exp(dy * 0.01);
+      } else if (wheelMode() === "trackpad") {
+        const { sensitivity, invertY } = getSettings();
+        cam.yaw += dx * SWIPE_SPEED * sensitivity;
+        cam.pitch -= dy * SWIPE_SPEED * sensitivity * (invertY ? -1 : 1);
+      } else {
+        cam.distance *= Math.exp(dy * 0.0012);
+      }
+      clamp();
+    };
+    // Safari's own pinch events (it doesn't send Ctrl + wheel for them).
+    let gestureFrom = 0;
+    const gestureStart = (e: Event) => {
+      e.preventDefault();
+      gestureFrom = cam.distance;
+    };
+    const gestureChange = (e: Event) => {
+      e.preventDefault();
+      const scale = (e as Event & { scale?: number }).scale ?? 1;
+      if (gestureFrom > 0 && scale > 0) cam.distance = gestureFrom / scale;
       clamp();
     };
     const noMenu = (e: Event) => e.preventDefault();
+
+    // Camera keys: held keys turn, tilt and zoom smoothly (applied every frame below).
+    const keyDown = (e: KeyboardEvent) => {
+      const k = CAMERA_KEYS[e.code];
+      if (!k || controls.typing || isTypingTarget(e) || e.metaKey || e.altKey || (e.ctrlKey && (k === "in" || k === "out"))) return;
+      e.preventDefault(); // no page scroll or browser zoom
+      held.current.add(k);
+    };
+    const keyUp = (e: KeyboardEvent) => {
+      const k = CAMERA_KEYS[e.code];
+      if (k) held.current.delete(k);
+    };
+    const keysOff = () => held.current.clear();
 
     dom.addEventListener("pointerdown", down);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
     dom.addEventListener("wheel", wheel, { passive: false });
+    dom.addEventListener("gesturestart", gestureStart);
+    dom.addEventListener("gesturechange", gestureChange);
     dom.addEventListener("contextmenu", noMenu);
+    window.addEventListener("keydown", keyDown);
+    window.addEventListener("keyup", keyUp);
+    window.addEventListener("blur", keysOff);
     return () => {
+      window.removeEventListener("keydown", keyDown);
+      window.removeEventListener("keyup", keyUp);
+      window.removeEventListener("blur", keysOff);
+      dom.removeEventListener("gesturestart", gestureStart);
+      dom.removeEventListener("gesturechange", gestureChange);
       dom.removeEventListener("pointerdown", down);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
@@ -125,6 +203,23 @@ export function FollowCamera({
     const b = body.current;
     if (!b) return;
     const dt = Math.min(rawDelta, 0.1);
+    const keys = held.current;
+    if (keys.size) {
+      const cam = controls.camera;
+      if (controls.typing) keys.clear();
+      const { sensitivity, invertY } = getSettings();
+      const turn = KEY_TURN * sensitivity * dt;
+      if (keys.has("left")) cam.yaw += turn;
+      if (keys.has("right")) cam.yaw -= turn;
+      // Up looks up (the camera drops toward the horizon), like dragging up.
+      const tilt = turn * (invertY ? -1 : 1);
+      if (keys.has("up")) cam.pitch -= tilt;
+      if (keys.has("down")) cam.pitch += tilt;
+      if (keys.has("in")) cam.distance *= Math.exp(-KEY_ZOOM * dt);
+      if (keys.has("out")) cam.distance *= Math.exp(KEY_ZOOM * dt);
+      cam.pitch = THREE.MathUtils.clamp(cam.pitch, minPitch, CAMERA_LIMITS.maxPitch);
+      cam.distance = THREE.MathUtils.clamp(cam.distance, CAMERA_LIMITS.minDistance, CAMERA_LIMITS.maxDistance);
+    }
     const { yaw, pitch, distance } = controls.camera;
     // Follow only half of a jump, so the view doesn't bob.
     const lift = (b.userData.lift as number | undefined) ?? 0;

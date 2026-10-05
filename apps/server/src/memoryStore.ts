@@ -2,7 +2,7 @@
 // Never wired up by index.ts, so a deployed server can't fall back to it.
 
 import { normalizeProgress, type AgeDeclarationMethod, type ProgressDoc } from "@eternal-nexus/shared";
-import type { AccountStore, ChatReport, LegendIdentity, LegendStore, MutationResult, Services } from "./services";
+import type { AccountStore, BlockEntry, ChatReport, LegendIdentity, LegendStore, MutationResult, Services } from "./services";
 
 export interface MemoryServices extends Services {
   legends: Map<string, LegendIdentity>;
@@ -17,6 +17,8 @@ export interface MemoryServices extends Services {
   unconfirmed: Set<string>;
   /** Sign-in accounts that were deleted (their tokens stop working). */
   closed: Set<string>;
+  /** blocks/{uid}. */
+  blocks: Map<string, BlockEntry[]>;
 }
 
 /** Tokens look like "test:<uid>"; the account's email is "<uid>@test.example". */
@@ -29,7 +31,14 @@ export function memoryServices(): MemoryServices {
   const ageBlocks = new Map<string, number>();
   const unconfirmed = new Set<string>();
   const closed = new Set<string>();
+  const blocks = new Map<string, BlockEntry[]>();
   const store: LegendStore = {
+    async loadBlocks(uid) {
+      return structuredClone(blocks.get(uid) ?? []);
+    },
+    async saveBlocks(uid, list) {
+      blocks.set(uid, structuredClone(list));
+    },
     async saveReport(report) {
       reports.push(report);
     },
@@ -80,6 +89,7 @@ export function memoryServices(): MemoryServices {
       progress.delete(uid);
       ledger.delete(uid);
       declarations.delete(uid);
+      blocks.delete(uid);
       const before = reports.length;
       for (let i = reports.length - 1; i >= 0; i--) {
         if (reports[i]!.senderUid === uid || reports[i]!.reporterUid === uid) reports.splice(i, 1);
@@ -98,6 +108,7 @@ export function memoryServices(): MemoryServices {
     ageBlocks,
     unconfirmed,
     closed,
+    blocks,
     store,
     accounts,
     async verifyToken(token) {

@@ -175,6 +175,7 @@ export default function AetheriaWorld({
   muted,
   onNearNpc,
   onNearPortal,
+  onSelectLegend,
 }: {
   recipe: AppearanceRecipe;
   classId: ClassId;
@@ -184,6 +185,8 @@ export default function AetheriaWorld({
   muted: ReadonlySet<string>;
   onNearNpc: (id: NpcId | null) => void;
   onNearPortal: (near: boolean) => void;
+  /** Clicking another Legend opens their card. */
+  onSelectLegend?: (name: string) => void;
 }) {
   const body = useRef<THREE.Group>(null);
   const teleport = useRef<Teleport | null>(null);
@@ -218,7 +221,7 @@ export default function AetheriaWorld({
         bubble={hub ? () => (hub.sessionId ? hub.bubbles.get(hub.sessionId) : undefined) : undefined}
       />
       <Denizens layout={layout} />
-      {hub && <OtherLegends hub={hub} muted={muted} />}
+      {hub && <OtherLegends hub={hub} muted={muted} onSelect={onSelectLegend} />}
       {hub && <ServerPlacement hub={hub} teleport={teleport} controls={controls} />}
       <NpcProximity layout={layout} body={body} onNearNpc={onNearNpc} onNearPortal={onNearPortal} />
       <PortalVeil layout={layout} />

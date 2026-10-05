@@ -11,6 +11,7 @@ import {
   DUNGEON_MESSAGES,
   MOVE_SEND_RATE,
   MOVE_SEND_RATE_AIR,
+  REJOIN_SECONDS,
   TERRA_ROOM,
   type CombatEvent,
   type CooldownMessage,
@@ -19,11 +20,13 @@ import {
   type LeaveResponse,
   type MoveMessage,
   type PotionResponse,
+  type SentHomeMessage,
   type SkillResponse,
   type SnapMessage,
   type TerraJoinOptions,
 } from "@eternal-nexus/shared";
 import { GAME_SERVER_URL } from "./hub";
+import { SocialClient } from "./social";
 
 /* What the server's TerraState looks like once decoded (apps/server/src/rooms/TerraRoom.ts). */
 export interface LegendState {
@@ -44,6 +47,8 @@ export interface LegendState {
   uncollected: number;
   guarding: boolean;
   warded: boolean;
+  /** Dropped out of a party run, keeping their place for a while. */
+  away: boolean;
 }
 export interface MonsterState {
   kind: string;
@@ -113,6 +118,10 @@ export interface TerraStateView {
   marks: ReadMap<MarkState>;
   traps: ReadMap<TrapState>;
   chests: ReadMap<ChestState>;
+  /** Party runs: who leads the way down (their key in `legends`). */
+  leaderId: string;
+  /** Party runs: members still on their way (the fight waits for them). */
+  gathering: number;
 }
 
 export type TerraStatus =
@@ -120,7 +129,8 @@ export type TerraStatus =
   | { kind: "connecting"; slow: boolean }
   | { kind: "online" }
   | { kind: "reconnecting" }
-  | { kind: "ended"; reason: string }
+  /** `rejoin`: a party run that keeps your place for a while; reloading the page rejoins it. */
+  | { kind: "ended"; reason: string; rejoin?: boolean }
   | { kind: "error"; message: string };
 
 type Listener = () => void;
@@ -134,6 +144,10 @@ export class TerraConnection {
   readonly fxListeners = new Set<(events: CombatEvent[]) => void>();
   /** The server put the Legend somewhere (new floor, refused step, reconnect). */
   onTeleport: ((spot: { x: number; z: number }) => void) | null = null;
+  /** Fell in a party run and the floor was cleared (or everyone fell): back to Aetheria. */
+  onSentHome: ((m: SentHomeMessage) => void) | null = null;
+  /** Chat (room, whispers, party), party state, blocks (lib/social.ts). */
+  readonly social: SocialClient;
 
   private room: Room | null = null;
   private listeners = new Set<Listener>();
@@ -144,7 +158,15 @@ export class TerraConnection {
   constructor(
     private user: User,
     private start: number,
-  ) {}
+    /** A party run's room, from the leader's travel order (or a reload while in it). */
+    private runRoomId: string | null = null,
+    ownName: () => string = () => "",
+  ) {
+    this.social = new SocialClient(ownName, {
+      sayRoom: (text) => this.ask(DUNGEON_MESSAGES.chat, { text }),
+      report: (messageId, reason) => this.ask(DUNGEON_MESSAGES.report, { messageId, reason }),
+    });
+  }
 
   subscribe(fn: Listener) {
     this.listeners.add(fn);
@@ -180,7 +202,9 @@ export class TerraConnection {
       const { Client } = await import("@colyseus/sdk");
       const client = new Client(GAME_SERVER_URL);
       client.auth.token = await this.user.getIdToken();
-      const room = await client.create(TERRA_ROOM, { start: this.start } satisfies TerraJoinOptions);
+      const room = this.runRoomId
+        ? await client.joinById(this.runRoomId, { start: this.start } satisfies TerraJoinOptions)
+        : await client.create(TERRA_ROOM, { start: this.start } satisfies TerraJoinOptions);
       if (this.closed) {
         void room.leave();
         return;
@@ -192,14 +216,23 @@ export class TerraConnection {
         this.lastSent = null;
         this.onTeleport?.(m);
       });
+      room.onMessage(DUNGEON_MESSAGES.sentHome, (m: SentHomeMessage) => this.onSentHome?.(m));
+      this.social.attach(room);
       room.onDrop(() => this.setStatus({ kind: "reconnecting" }));
       room.onReconnect(() => this.setStatus({ kind: "online" }));
       room.onLeave((_code, reason) => {
         this.room = null;
+        this.social.detach();
         if (this.closed) return;
+        const party = this.welcome?.party ?? false;
         this.setStatus({
           kind: "ended",
-          reason: reason?.includes("another tab") ? reason : "The connection to Terra was lost. Your run's uncollected Nexium is forfeit.",
+          reason: reason?.includes("another tab")
+            ? reason
+            : party
+              ? `The connection to Terra was lost. Your party keeps your place for ${REJOIN_SECONDS} seconds: rejoin to carry on.`
+              : "The connection to Terra was lost. Your run's uncollected Nexium is forfeit.",
+          rejoin: party && !reason?.includes("another tab"),
         });
       });
       this.setStatus({ kind: "online" });
@@ -219,6 +252,7 @@ export class TerraConnection {
     if (!this.room) return null;
     if (this.welcome) return this.welcome;
     this.welcome = (await this.room.request(DUNGEON_MESSAGES.hello)) as DungeonWelcome | null;
+    if (this.welcome) this.social.seed(this.welcome.recentChat ?? []);
     this.emit();
     return this.welcome;
   }

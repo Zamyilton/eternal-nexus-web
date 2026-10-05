@@ -28,6 +28,14 @@ export interface ChatReport {
   /** When the message was sent, epoch ms. */
   sentAt: number;
   roomId: string;
+  /** "room" (said aloud), "whisper" or "party". */
+  channel: "room" | "whisper" | "party";
+}
+
+/** Someone this player blocked. */
+export interface BlockEntry {
+  uid: string;
+  name: string;
 }
 
 export interface LegendStore {
@@ -41,6 +49,9 @@ export interface LegendStore {
   mutate(uid: string, opId: string | null, rule: (current: ProgressDoc) => Outcome): Promise<MutationResult>;
   /** Saves a chat report with the server's timestamp. */
   saveReport(report: ChatReport): Promise<void>;
+  /** Who this player blocked (Firestore `blocks/{uid}`, server only). */
+  loadBlocks(uid: string): Promise<BlockEntry[]>;
+  saveBlocks(uid: string, list: BlockEntry[]): Promise<void>;
 }
 
 /** Who a valid ID token belongs to. */

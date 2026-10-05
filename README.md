@@ -56,6 +56,8 @@ view (`Avatar2D`, `Aetheria2D`) with an in-game explanation if 3D isn't availabl
 - `progress/{uid}/ledger/{id}` — every Nexium credit and charge, written by the
   server; the id is the client's request id, so a repeated request never
   charges twice. Closed to clients.
+- `blocks/{uid}` — the Legends this account blocked. Server-only (closed to
+  clients by the default deny rule).
 
 The game server (`apps/server/src/rooms/AetheriaRoom.ts`) verifies the Firebase
 ID token, checks each request (class lock, standing next to the right
@@ -96,14 +98,33 @@ second. Without `NEXT_PUBLIC_GAME_SERVER_URL` the town runs offline.
 `play/WalkingLegend.tsx` is the character controller (camera-relative WASD,
 Shift sprint, Space jump, click/tap to walk, joystick input from
 `play/TouchControls.tsx`); `play/FollowCamera.tsx` is the third-person camera
-(right-drag or one-finger drag to orbit, wheel or pinch to zoom, stops in front
-of buildings using `clearDistance` in the town layout). The server checks every
-step for speed, height, time in the air and walls.
+(arrow keys turn and tilt, + / − or Page Up / Page Down zoom, right-drag or
+one-finger drag to orbit, wheel or pinch to zoom, two-finger trackpad swipes
+turn and tilt; stops in front of buildings using `clearDistance` in the town
+layout). `lib/settings.ts` holds the player's control settings (mouse /
+trackpad / auto, sensitivity, invert vertical), kept in the browser and edited
+in `play/SettingsPanel.tsx`. The server checks every step for speed, height,
+time in the air and walls.
 
 Chat goes only through the game server (`apps/server/src/chat/`): `filter.ts`
 refuses links, masks emails and phone numbers and stars out words from
 **`wordlist.ts`** (edit that one file to change the list); `limits.ts` sets the
 rate limits. Reports are saved to Firestore `reports`.
+
+## Whispers, blocks and parties (Phase 4)
+
+`apps/server/src/social/hub.ts` is the game server's social hub: it knows every
+Legend connected to any room (Aetheria or a Terra run), so whispers, party
+chat, invites, blocks and the party panel's HP / mana / location work across
+rooms. `social/rooms.ts` adds the same handlers to both rooms and runs each
+room's own chat (`RoomChat`). The client side is `apps/web/src/lib/social.ts`
+(chat lines, commands such as `/w`, `/r`, `/p`, `/invite`, `/block`) with
+`play/ChatPanel.tsx` (tabs) and `play/Social.tsx` (party panel, a Legend's
+card, invites). A party run is started by the leader at the Portal Gate
+(`AetheriaRoom.handlePartyRun`); the server creates the run's room with a
+one-time ticket and sends every member in Aetheria there. `TerraRoom` handles
+gathering, scaling, the run leader, fallen members watching, and members who
+drop out and come back. See `docs/decisions.md` (Phase 4) for the numbers.
 
 ## Terra dungeon (Phase 3: floors 1–100)
 

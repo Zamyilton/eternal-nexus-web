@@ -21,15 +21,12 @@ import { architectGlyphs, drawGlyphs } from "./glyphs";
 // joystick to move, click/tap or the Attack button to fight). North is up.
 // No jumping here, so orbs have to be walked around.
 
+// WASD only, as in 3D (there the arrow keys turn the camera; here there's no camera to turn).
 const KEYS: Record<string, [number, number]> = {
   KeyW: [0, -1],
-  ArrowUp: [0, -1],
   KeyS: [0, 1],
-  ArrowDown: [0, 1],
   KeyA: [-1, 0],
-  ArrowLeft: [-1, 0],
   KeyD: [1, 0],
-  ArrowRight: [1, 0],
 };
 
 const SHOT_COLORS: Record<string, string> = {
@@ -404,10 +401,17 @@ export function Dungeon2D({
       // Party Legends.
       st.legends.forEach((l, id) => {
         if (id === conn.welcome?.playerId) return;
+        // Dropped out: a faint ring where they'll come back.
+        ctx.globalAlpha = l.away ? 0.3 : 1;
         ctx.fillStyle = l.alive ? "#7CF2B0" : "#555";
         ctx.beginPath();
         ctx.arc(X(l.x), Y(l.z), 0.45 * ppm, 0, Math.PI * 2);
         ctx.fill();
+        ctx.font = "13px Grenze, serif";
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#EDE6D6";
+        ctx.fillText(l.name, X(l.x), Y(l.z) - 0.45 * ppm - 6);
+        ctx.globalAlpha = 1;
       });
       // Me.
       const hurt = now - hurtAt < 150;

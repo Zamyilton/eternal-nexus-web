@@ -37,6 +37,13 @@ import {
 import { BossDirector, hasBossScript } from "./bosses";
 
 const TAU = Math.PI * 2;
+
+/**
+ * How a party changes the fight (placeholders; docs/decisions.md). Each Legend
+ * past the first adds this share of a monster's health, of a boss's health,
+ * and of each wave's monsters.
+ */
+export const PARTY_SCALING = { monsterHp: 0.5, bossHp: 0.6, monsterCount: 0.35, maxWave: 14 } as const;
 /** The Warden's leap: telegraph time (seconds) and the circle it lands in (metres). */
 const SLAM_TIME = 1.3;
 const SLAM_RADIUS = 2.8;
@@ -59,6 +66,8 @@ export interface SimPlayer {
   mana: number;
   maxMana: number;
   alive: boolean;
+  /** Disconnected, keeping their place for a while (party runs): monsters ignore them and they can't be hurt. */
+  away: boolean;
   /** Nexium earned this run, not yet banked. Lost on death. */
   uncollected: number;
   invulnerableUntil: number;
@@ -350,6 +359,7 @@ export class DungeonSim {
       | "wardUntil"
       | "wardLeft"
       | "readyAt"
+      | "away"
     >,
   ) {
     const p: SimPlayer = {
@@ -361,6 +371,7 @@ export class DungeonSim {
       gait: 0,
       air: false,
       alive: true,
+      away: false,
       uncollected: 0,
       invulnerableUntil: 0,
       guardUntil: 0,
@@ -382,15 +393,21 @@ export class DungeonSim {
     return arenaWalkable(this.arena, x, z, radius);
   }
 
+  /** Legends standing and connected (an away Legend is out of the fight until they rejoin). */
   alivePlayers() {
-    return [...this.players.values()].filter((p) => p.alive);
+    return [...this.players.values()].filter((p) => p.alive && !p.away);
+  }
+
+  /** Legends in the fight (standing, fallen, but not away): monster health and numbers scale with it. */
+  partySize() {
+    return Math.max(1, [...this.players.values()].filter((p) => !p.away).length);
   }
 
   nearestPlayer(x: number, z: number) {
     let best: SimPlayer | null = null;
     let bestD = Infinity;
     for (const p of this.players.values()) {
-      if (!p.alive) continue;
+      if (!p.alive || p.away) continue;
       const d = Math.hypot(p.x - x, p.z - z);
       if (d < bestD) {
         bestD = d;
@@ -561,7 +578,7 @@ export class DungeonSim {
   }
 
   hurtPlayer(p: SimPlayer, raw: number, by: string) {
-    if (!p.alive || this.time < p.invulnerableUntil || this.phase === "cleared") return;
+    if (!p.alive || p.away || this.time < p.invulnerableUntil || this.phase === "cleared") return;
     let amount = raw * damageTakenMultiplier(p.stats);
     if (this.time < p.guardUntil) amount *= 1 - p.guardReduction;
     if (this.time < p.wardUntil && p.wardLeft > 0) {
@@ -590,9 +607,10 @@ export class DungeonSim {
 
   spawn(kind: MonsterKind, x: number, z: number, spawnLeft = 0.9): SimMonster {
     const def = monsterDef(kind);
-    // Bosses and their anchors have their own HP (more for a bigger party); other monsters toughen with depth.
+    // Bosses and their anchors have their own HP; other monsters toughen with depth. Both grow with the party.
     const own = def.ai === "boss" || def.ai === "anchor";
-    const scale = own ? 1 + 0.6 * Math.max(0, this.players.size - 1) : this.plan.hpScale;
+    const extra = this.partySize() - 1;
+    const scale = own ? 1 + PARTY_SCALING.bossHp * extra : this.plan.hpScale * (1 + PARTY_SCALING.monsterHp * extra);
     const hp = Math.round(def.hp * scale);
     const m: SimMonster = {
       id: this.id("m"),
@@ -636,7 +654,14 @@ export class DungeonSim {
   private spawnWave(index: number) {
     const mix = this.plan.waves[index] ?? {};
     const kinds: MonsterKind[] = [];
-    for (const [kind, n] of Object.entries(mix) as Array<[MonsterKind, number]>) for (let i = 0; i < n; i++) kinds.push(kind);
+    // A bigger party meets more monsters (rounded, never more than PARTY_SCALING.maxWave at once).
+    const more = 1 + PARTY_SCALING.monsterCount * (this.partySize() - 1);
+    let base = 0;
+    for (const [kind, n] of Object.entries(mix) as Array<[MonsterKind, number]>) {
+      base += n;
+      for (let i = 0; i < Math.round(n * more); i++) kinds.push(kind);
+    }
+    kinds.splice(Math.max(base, PARTY_SCALING.maxWave));
     // Spawn points away from the Legends, shuffled.
     const pts = this.arena.spawns
       .filter((s) => this.alivePlayers().every((p) => Math.hypot(p.x - s.x, p.z - s.z) > 6))
@@ -1300,12 +1325,14 @@ export class DungeonSim {
     this.marks.clear();
     this.hazards.clear();
     this.pending = [];
-    // Canon: boss loot goes to every Legend present (the drop above); the killing blow earns a bonus.
+    // Canon: boss loot goes to every Legend present (the drop above); the killing blow gets a bonus drop roll.
+    // Until loot tables exist the roll is for Nexium: 50–150% of the floor's bonus.
     const killer = m.lastHitBy ? this.players.get(m.lastHitBy) : undefined;
-    const bonus = this.plan.killingBlowBonus;
-    if (killer?.alive) {
+    if (killer?.alive && !killer.away) {
+      const bonus = Math.max(1, Math.round(this.plan.killingBlowBonus * (0.5 + this.rand())));
       killer.uncollected += bonus;
-      this.emit({ t: "loot", amount: bonus, x: m.x, z: m.z, id: killer.id });
+      this.emit({ t: "loot", amount: bonus, x: m.x, z: m.z, id: killer.id, bonus: true });
+      this.emit({ t: "banner", title: "Killing blow", sub: `${killer.name} wins the bonus roll: ${bonus} Nexium` });
     }
     for (const p of this.alivePlayers()) this.heal(p.id, p.maxHp * CLEAR_HEAL, 0);
     this.emit({ t: "shake", amount: 26 });

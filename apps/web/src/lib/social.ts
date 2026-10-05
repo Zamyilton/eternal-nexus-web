@@ -1,0 +1,227 @@
+"use client";
+
+// The social side of a game connection (Aetheria or a Terra run): chat lines
+// of every channel, whispers, party state and invites, blocks. Both
+// HubConnection and TerraConnection own one and attach it to their room, so
+// the chat panel, party panel and player cards work the same everywhere.
+// The server decides everything; this only sends requests and keeps what the
+// server sent back.
+
+import type { Room } from "@colyseus/sdk";
+import {
+  SOCIAL_MESSAGES,
+  type ChatLine,
+  type ChatResponse,
+  type PartyTravelMessage,
+  type ReportResponse,
+  type SocialNotice,
+  type SocialResponse,
+  type SocialState,
+} from "@eternal-nexus/shared";
+
+/** Most chat lines kept on screen. */
+const CHAT_KEEP = 120;
+
+export type ChatTab = "all" | "party" | "whispers";
+
+type Listener = () => void;
+
+export interface SocialHooks {
+  /** Say something aloud in the current room. */
+  sayRoom: (text: string) => Promise<ChatResponse>;
+  /** Report a line (room, whisper or party). */
+  report: (messageId: string, reason?: string) => Promise<ReportResponse>;
+}
+
+export class SocialClient {
+  lines: ChatLine[] = [];
+  /** Bumped on every change, for React. */
+  version = 0;
+  state: SocialState = { party: null, invites: [], blocked: [] };
+  /** The latest notice from the server ("X declined your invite"). */
+  notice: { text: string; at: number } | null = null;
+  /** Who last whispered (for /r). */
+  replyTo: string | null = null;
+  /** The party's run is starting: go there. */
+  onTravel: ((t: PartyTravelMessage) => void) | null = null;
+  /** Each new line as it arrives (speech bubbles). */
+  onLine: ((line: ChatLine) => void) | null = null;
+
+  private room: Room | null = null;
+  private listeners = new Set<Listener>();
+
+  constructor(
+    private ownName: () => string,
+    private hooks: SocialHooks,
+  ) {}
+
+  subscribe(fn: Listener) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  private emit() {
+    this.version++;
+    this.listeners.forEach((fn) => fn());
+  }
+
+  /** Starts listening on a newly joined room (chat lines arrive as "chatLine" in both rooms). */
+  attach(room: Room, recent: ChatLine[] = []) {
+    this.room = room;
+    // Keep whispers and party lines across rooms; the room's own history comes from the welcome.
+    this.lines = this.lines.filter((l) => l.channel === "whisper" || l.channel === "party");
+    for (const l of recent) this.addLine(l, false);
+    room.onMessage("chatLine", (line: ChatLine) => this.addLine(line));
+    room.onMessage(SOCIAL_MESSAGES.state, (s: SocialState) => {
+      this.state = s;
+      this.emit();
+    });
+    room.onMessage(SOCIAL_MESSAGES.notice, (n: SocialNotice) => {
+      this.notice = { text: n.text, at: Date.now() };
+      this.emit();
+    });
+    room.onMessage(SOCIAL_MESSAGES.travel, (t: PartyTravelMessage) => this.onTravel?.(t));
+    this.emit();
+  }
+
+  /** Adds this room's recent lines (from the welcome message) in order. */
+  seed(recent: ChatLine[]) {
+    const seen = new Set(this.lines.map((l) => l.id));
+    for (const l of recent) if (!seen.has(l.id)) this.addLine(l, false);
+    this.lines.sort((a, b) => a.at - b.at);
+    this.emit();
+  }
+
+  detach() {
+    this.room = null;
+  }
+
+  get online() {
+    return this.room !== null;
+  }
+
+  private addLine(line: ChatLine, notify = true) {
+    if (this.lines.some((l) => l.id === line.id)) return;
+    this.lines.push(line);
+    if (this.lines.length > CHAT_KEEP) this.lines.splice(0, this.lines.length - CHAT_KEEP);
+    if (line.channel === "whisper" && line.name && line.name !== this.ownName()) this.replyTo = line.name;
+    if (notify) this.onLine?.(line);
+    this.emit();
+  }
+
+  /** A system line that only this player sees (command help, errors). */
+  local(text: string) {
+    this.addLine(
+      { id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, kind: "system", channel: "room", text, at: Date.now() },
+      false,
+    );
+  }
+
+  private async ask(type: string, body: unknown = {}): Promise<SocialResponse> {
+    if (!this.room) return { ok: false, error: "Not connected to the game server." };
+    try {
+      const res = (await this.room.request(type, body)) as SocialResponse;
+      if (res.ok && res.note) this.local(res.note);
+      return res;
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : "The server didn't answer." };
+    }
+  }
+
+  whisper(to: string, text: string) {
+    return this.ask(SOCIAL_MESSAGES.whisper, { to, text });
+  }
+  partyChat(text: string) {
+    return this.ask(SOCIAL_MESSAGES.partyChat, { text });
+  }
+  invite(name: string) {
+    return this.ask(SOCIAL_MESSAGES.invite, { name });
+  }
+  reply(id: string, accept: boolean) {
+    return this.ask(SOCIAL_MESSAGES.inviteReply, { id, accept });
+  }
+  leaveParty() {
+    return this.ask(SOCIAL_MESSAGES.leave);
+  }
+  kick(name: string) {
+    return this.ask(SOCIAL_MESSAGES.kick, { name });
+  }
+  promote(name: string) {
+    return this.ask(SOCIAL_MESSAGES.promote, { name });
+  }
+  block(name: string) {
+    return this.ask(SOCIAL_MESSAGES.block, { name });
+  }
+  unblock(name: string) {
+    return this.ask(SOCIAL_MESSAGES.unblock, { name });
+  }
+  /** Aetheria only: the leader takes the party through the Portal Gate. */
+  partyRun(start: number) {
+    return this.ask(SOCIAL_MESSAGES.partyRun, { start });
+  }
+  report(messageId: string, reason?: string) {
+    return this.hooks.report(messageId, reason);
+  }
+
+  isBlocked(name: string) {
+    return this.state.blocked.some((n) => n.toLowerCase() === name.toLowerCase());
+  }
+
+  /**
+   * Sends what was typed in the chat box. Commands work in any tab:
+   *  /w Name message (or /whisper, /tell)   whisper
+   *  /r message                             reply to the last whisper
+   *  /p message (or /party)                 party chat
+   *  /invite Name, /leave, /block Name, /unblock Name, /help
+   * Without a command: the Party tab talks to the party, the Whispers tab
+   * replies to the last whisper, the All tab speaks aloud in the room.
+   */
+  async send(raw: string, tab: ChatTab): Promise<ChatResponse> {
+    const text = raw.trim();
+    const cmd = /^\/(\w+)\s*(.*)$/s.exec(text);
+    if (cmd) {
+      const word = cmd[1]!.toLowerCase();
+      const rest = cmd[2]!.trim();
+      const [first = "", ...more] = rest.split(/\s+/);
+      switch (word) {
+        case "w":
+        case "whisper":
+        case "tell":
+        case "msg":
+          if (!first || !more.length) return { ok: false, error: "Whisper with /w Name message." };
+          return this.whisper(first, more.join(" "));
+        case "r":
+        case "reply":
+          if (!this.replyTo) return { ok: false, error: "Nobody has whispered to you yet." };
+          if (!rest) return { ok: false, error: "Reply with /r message." };
+          return this.whisper(this.replyTo, rest);
+        case "p":
+        case "party":
+          if (!rest) return { ok: false, error: "Talk to your party with /p message." };
+          return this.partyChat(rest);
+        case "invite":
+          if (!first) return { ok: false, error: "Invite with /invite Name." };
+          return this.invite(first);
+        case "leave":
+          return this.leaveParty();
+        case "block":
+          if (!first) return { ok: false, error: "Block with /block Name." };
+          return this.block(first);
+        case "unblock":
+          if (!first) return { ok: false, error: "Unblock with /unblock Name." };
+          return this.unblock(first);
+        case "help":
+          this.local("Chat commands: /w Name message · /r message · /p message · /invite Name · /leave · /block Name · /unblock Name");
+          return { ok: true };
+        default:
+          return { ok: false, error: `Unknown command /${word}. Type /help for the list.` };
+      }
+    }
+    if (tab === "party") return this.partyChat(text);
+    if (tab === "whispers") {
+      if (!this.replyTo) return { ok: false, error: "Start a whisper with /w Name message." };
+      return this.whisper(this.replyTo, text);
+    }
+    return this.hooks.sayRoom(text);
+  }
+}

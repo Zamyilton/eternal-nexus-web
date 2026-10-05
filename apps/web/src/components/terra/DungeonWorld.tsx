@@ -57,6 +57,8 @@ export interface DungeonWorldProps {
   onSkillError: (message: string) => void;
   /** The Legend was hurt (for the red edge flash). */
   onHurt: () => void;
+  /** A party member's name tag was clicked (opens their card). */
+  onSelectLegend?: (name: string) => void;
 }
 
 export default function DungeonWorld(props: DungeonWorldProps) {
@@ -72,13 +74,16 @@ export default function DungeonWorld(props: DungeonWorldProps) {
   );
 }
 
-function Floor({ conn, recipe, classId, controls, input, floatLayer, onLoaded, onSkillError, onHurt }: DungeonWorldProps) {
+function Floor({ conn, recipe, classId, controls, input, floatLayer, onLoaded, onSkillError, onHurt, onSelectLegend }: DungeonWorldProps) {
   const gltf = useDungeonModels();
   const [floor, setFloor] = useState(() => conn.state?.floor || 1);
   const [exitOpen, setExitOpen] = useState(false);
   const [dead, setDead] = useState(false);
   const arena = useMemo(() => arenaFor(floor), [floor]);
   const body = useRef<THREE.Group>(null);
+  // Fallen in a party run: the camera follows a party member still standing.
+  const watch = useRef<THREE.Group>(null);
+  const [spectating, setSpectating] = useState(false);
   const teleport = useRef<Teleport | null>(null);
   const shake = useRef(0);
   const fx = useMemo(() => new FxRegistry(), []);
@@ -174,6 +179,19 @@ function Floor({ conn, recipe, classId, controls, input, floatLayer, onLoaded, o
     if (me && !me.alive !== dead) setDead(!me.alive);
     const b = body.current;
     if (!b) return;
+    const w = watch.current;
+    let target: { x: number; z: number } | null = null;
+    if (me && !me.alive && st) {
+      st.legends.forEach((l, id) => {
+        if (!target && id !== conn.welcome?.playerId && l.alive && !l.away) target = { x: l.x, z: l.z };
+      });
+    }
+    if (w) {
+      const t: { x: number; z: number } = target ?? { x: b.position.x, z: b.position.z };
+      w.position.x += (t.x - w.position.x) * 0.15;
+      w.position.z += (t.z - w.position.z) * 0.15;
+    }
+    if (Boolean(target) !== spectating) setSpectating(Boolean(target));
     runCombatFrame({
       conn,
       classId,
@@ -214,14 +232,15 @@ function Floor({ conn, recipe, classId, controls, input, floatLayer, onLoaded, o
       />
       <Shields conn={conn} body={body} />
       <Monsters conn={conn} fx={fx} />
-      <PartyLegends conn={conn} fx={fx} />
+      <PartyLegends conn={conn} fx={fx} onSelect={onSelectLegend} />
+      <group ref={watch} position={[arena.start.x, 0, arena.start.z]} />
       <Chests conn={conn} gltf={gltf} />
       <Traps conn={conn} />
       <Marks conn={conn} />
       <Shots conn={conn} />
       <SwingArcs api={swing} />
       <FloatingText layer={floatLayer} api={floats} />
-      <FollowCamera body={body} controls={controls} shake={shake} minPitch={0.35} />
+      <FollowCamera body={spectating ? watch : body} controls={controls} shake={shake} minPitch={0.35} />
     </>
   );
 }

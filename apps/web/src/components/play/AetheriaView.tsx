@@ -10,14 +10,16 @@ import { Scene3D } from "../three/Scene3D";
 import { Aetheria2D } from "./Aetheria2D";
 import { useAuth } from "./AuthProvider";
 import { ChatPanel, loadMuted, saveMuted } from "./ChatPanel";
+import { PartyPanel, PlayerCard, SocialToasts, useSocial, type CardTarget } from "./Social";
 import { createControls, isTouchPrimary } from "./controls";
 import { BagPanel, Hud, NpcPanel, PlacesPanel, PortalPanel } from "./HubUi";
 import { No3DNotice } from "./No3DNotice";
 import { FirebaseMissing, PlayLoading } from "./PlayStatus";
+import { SettingsPanel, WalkHint } from "./SettingsPanel";
 import { TouchControls } from "./TouchControls";
 import { useHub } from "./useHub";
 
-type OpenPanel = { kind: "npc"; id: NpcId } | { kind: "bag" } | { kind: "places" } | { kind: "portal" } | null;
+type OpenPanel = { kind: "npc"; id: NpcId } | { kind: "bag" } | { kind: "places" } | { kind: "portal" } | { kind: "settings" } | null;
 
 const AetheriaWorld = dynamic(() => import("./AetheriaWorld"), {
   ssr: false,
@@ -35,7 +37,9 @@ export function AetheriaView() {
   const [panel, setPanel] = useState<OpenPanel>(null);
   const user = state.status === "signedIn" && state.legend && state.legend !== "loading" ? state.user : null;
   const uid = user?.uid ?? null;
-  const { hub, status, othersOnline } = useHub(user);
+  const ownName = state.status === "signedIn" && state.legend && state.legend !== "loading" ? state.legend.name : "";
+  const { hub, status, othersOnline } = useHub(user, ownName);
+  const social = hub?.social ?? null;
   const online = status.kind === "online";
   const controls = useRef(createControls()).current;
   const [touch, setTouch] = useState(false);
@@ -43,11 +47,9 @@ export function AetheriaView() {
   const [chatOpen, setChatOpen] = useState(false);
   const [muted, setMuted] = useState<Set<string>>(() => new Set());
   const [seenChat, setSeenChat] = useState(0);
-  const chatVersion = useSyncExternalStore(
-    (fn) => hub?.subscribe(fn) ?? (() => {}),
-    () => hub?.chatVersion ?? 0,
-    () => 0,
-  );
+  const [card, setCard] = useState<CardTarget | null>(null);
+  const [draft, setDraft] = useState<{ text: string; key: number } | null>(null);
+  const chatVersion = useSocial(social);
 
   // Touch controls on phones and tablets, and as soon as anyone touches the screen.
   useEffect(() => {
@@ -79,8 +81,18 @@ export function AetheriaView() {
   useEffect(() => {
     if (chatOpen) setSeenChat(chatVersion);
   }, [chatOpen, chatVersion]);
-  const latest = hub?.chat.at(-1);
-  const chatUnread = !chatOpen && chatVersion > seenChat && latest?.kind === "say" && latest.sessionId !== hub?.sessionId;
+  const latest = social?.lines.at(-1);
+  const chatUnread = !chatOpen && chatVersion > seenChat && latest?.kind === "say" && latest.name !== ownName;
+
+  // The party leader opened the Portal Gate: everyone in Aetheria travels to the party's run.
+  useEffect(() => {
+    if (!social) return;
+    social.onTravel = ({ roomId, start }) => router.push(`/play/terra?run=${encodeURIComponent(roomId)}&start=${start}`);
+    return () => {
+      social.onTravel = null;
+    };
+  }, [social, router]);
+  const whisperTo = useCallback((name: string) => setDraft((d) => ({ text: `/w ${name} `, key: (d?.key ?? 0) + 1 })), []);
 
   useEffect(() => {
     if (state.status === "signedOut") router.replace("/play");
@@ -149,6 +161,7 @@ export function AetheriaView() {
       if (e.code === "Escape") {
         setPanel(null);
         setMenuOpen(false);
+        setCard(null);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -170,6 +183,12 @@ export function AetheriaView() {
             <div className="no3d-dock">
               <No3DNotice reason={reason} onRetry={retry} compact />
             </div>
+            {/* No 3D means no touch controls: chat still needs a way in. */}
+            {touch && !bannerOpen && (
+              <button type="button" className="btn btn-small terra-chat-btn" onClick={() => openChat(!chatOpen)}>
+                Chat
+              </button>
+            )}
           </>
         )}
       >
@@ -181,11 +200,10 @@ export function AetheriaView() {
           muted={muted}
           onNearNpc={setNearNpc}
           onNearPortal={setNearPortal}
+          onSelectLegend={(name) => setCard({ name })}
         />
         {!touch && !bannerOpen && !panel && !nearNpc && !nearPortal && !chatOpen && (
-          <div className="walk-hint">
-            <kbd>WASD</kbd> move · <kbd>Shift</kbd> sprint · <kbd>Space</kbd> jump · right-drag to look · scroll to zoom · click to walk
-          </div>
+          <WalkHint />
         )}
         {touch && !bannerOpen && !panel && (
           <TouchControls
@@ -228,6 +246,7 @@ export function AetheriaView() {
       {panel?.kind === "npc" && (
         <NpcPanel npcId={panel.id} classId={legend.classId} progress={progress} hub={hub} online={online} onClose={() => setPanel(null)} />
       )}
+      {panel?.kind === "settings" && <SettingsPanel onClose={() => setPanel(null)} />}
       {panel?.kind === "bag" && <BagPanel progress={progress} hub={hub} online={online} onClose={() => setPanel(null)} />}
       {panel?.kind === "portal" && (
         <PortalPanel
@@ -235,6 +254,8 @@ export function AetheriaView() {
           online={online}
           onClose={() => setPanel(null)}
           onEnter={(start) => router.push(`/play/terra?start=${start}`)}
+          social={social}
+          ownName={legend.name}
         />
       )}
       {panel?.kind === "places" && (
@@ -252,13 +273,35 @@ export function AetheriaView() {
 
       {(!touch || chatOpen || !bannerOpen) && (
         <ChatPanel
-          hub={hub}
+          social={social}
           controls={controls}
           open={chatOpen}
           onOpenChange={openChat}
           muted={muted}
-          onToggleMute={toggleMute}
           ownName={legend.name}
+          onSelectName={(name, line) => setCard({ name, line })}
+          draft={draft}
+        />
+      )}
+
+      {/* Not hidden by the welcome banner: after a reload, "Rejoin the run" must be in reach. */}
+      <PartyPanel
+        social={social}
+        ownName={legend.name}
+        onSelect={(name) => setCard({ name })}
+        onRejoin={(roomId, start) => router.push(`/play/terra?run=${encodeURIComponent(roomId)}&start=${start}`)}
+        compact={touch}
+      />
+      <SocialToasts social={social} />
+      {card && (
+        <PlayerCard
+          social={social}
+          target={card}
+          ownName={legend.name}
+          muted={muted}
+          onToggleMute={toggleMute}
+          onWhisper={whisperTo}
+          onClose={() => setCard(null)}
         />
       )}
 
@@ -266,6 +309,16 @@ export function AetheriaView() {
         {/* Small screens fold the account buttons into a menu. */}
         <button type="button" className="btn btn-small hud-menu-toggle" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>
           {menuOpen ? "Close" : "Menu"}
+        </button>
+        <button
+          type="button"
+          className="btn btn-small hud-menu-item"
+          onClick={() => {
+            setMenuOpen(false);
+            setPanel(panel?.kind === "settings" ? null : { kind: "settings" });
+          }}
+        >
+          Settings
         </button>
         <Link href="/play/create?edit=1" className="btn btn-small hud-menu-item">
           Change look

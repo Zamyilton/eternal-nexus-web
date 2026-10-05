@@ -83,6 +83,7 @@ export async function closeAccount(uid: string): Promise<CloseSummary> {
   // Progress and its ledger subcollection.
   await db.recursiveDelete(db.collection(COLLECTIONS.progress).doc(uid));
   await db.collection(COLLECTIONS.accounts).doc(uid).delete();
+  await db.collection(COLLECTIONS.blocks).doc(uid).delete();
 
   let reportsDeleted = 0;
   for (const field of ["senderUid", "reporterUid"] as const) {

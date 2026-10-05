@@ -31,6 +31,7 @@ import {
   type SnapMessage,
   type WelcomeMessage,
 } from "@eternal-nexus/shared";
+import { SocialClient } from "./social";
 
 /** Set on Vercel to the game server's address, e.g. https://eternal-nexus-server.onrender.com */
 export const GAME_SERVER_URL = process.env.NEXT_PUBLIC_GAME_SERVER_URL?.trim() || "";
@@ -68,9 +69,6 @@ interface PresenceState {
   air: boolean;
 }
 
-/** Most chat lines kept on screen. */
-const CHAT_KEEP = 80;
-
 /** The slice of Colyseus's state-callbacks API used here (the server owns the schema types). */
 interface PresenceCallbacks {
   onAdd(property: "legends", handler: (p: PresenceState, sessionId: string) => void): () => void;
@@ -94,11 +92,10 @@ export class HubConnection {
   onTeleport: ((spot: { x: number; z: number; rotY?: number }, reason: "arrive" | "snap" | "travel") => void) | null = null;
   /** Called with fresh progress after every server answer. */
   onProgress: ((p: ProgressDoc) => void) | null = null;
-  /** Chat so far (oldest first) and the latest line per speaker, for speech bubbles. */
-  chat: ChatLine[] = [];
+  /** Chat of every channel, whispers, party and blocks (lib/social.ts). */
+  readonly social: SocialClient;
+  /** The latest line said aloud per speaker, for speech bubbles. */
   readonly bubbles = new Map<string, ChatLine>();
-  /** Bumped on every chat line, so the chat window can re-render. */
-  chatVersion = 0;
   /** This player's own session (for their own speech bubble). */
   sessionId: string | null = null;
 
@@ -113,7 +110,13 @@ export class HubConnection {
   constructor(
     private user: User,
     private arrive?: HubJoinOptions["arrive"],
-  ) {}
+    ownName: () => string = () => "",
+  ) {
+    this.social = new SocialClient(ownName, { sayRoom: (t) => this.say(t), report: (id, r) => this.report(id, r) });
+    this.social.onLine = (line) => {
+      if (line.kind === "say" && line.sessionId && (line.channel ?? "room") === "room") this.bubbles.set(line.sessionId, line);
+    };
+  }
 
   subscribe(fn: Listener) {
     this.listeners.add(fn);
@@ -186,12 +189,13 @@ export class HubConnection {
       });
 
       room.onMessage(HUB_MESSAGES.snap, (m: SnapMessage) => this.onTeleport?.(m, "snap"));
-      room.onMessage(HUB_MESSAGES.chatLine, (line: ChatLine) => this.addChat(line));
+      this.social.attach(room);
       this.sessionId = room.sessionId;
       room.onDrop(() => this.setStatus({ kind: "reconnecting" }));
       room.onReconnect(() => this.setStatus({ kind: "online" }));
       room.onLeave((code, reason) => {
         this.room = null;
+        this.social.detach();
         this.others.clear();
         if (this.closed) return;
         if (reason?.includes("another tab")) {
@@ -206,8 +210,7 @@ export class HubConnection {
 
       this.welcome = (await room.request(HUB_MESSAGES.hello)) as WelcomeMessage | null;
       if (this.welcome) {
-        this.chat = [];
-        for (const line of this.welcome.recentChat ?? []) this.addChat(line, false);
+        this.social.seed(this.welcome.recentChat ?? []);
         this.onTeleport?.(this.welcome, "arrive");
         this.onProgress?.(this.welcome.progress);
       }
@@ -257,14 +260,6 @@ export class HubConnection {
     this.lastSent = { ...m };
     this.lastSentAt = now;
     this.room!.send(HUB_MESSAGES.move, m);
-  }
-
-  private addChat(line: ChatLine, notify = true) {
-    this.chat.push(line);
-    if (this.chat.length > CHAT_KEEP) this.chat.splice(0, this.chat.length - CHAT_KEEP);
-    if (line.kind === "say" && line.sessionId && notify) this.bubbles.set(line.sessionId, line);
-    this.chatVersion++;
-    this.emit();
   }
 
   /** Sends a chat message; the server filters it and sends it to everyone (including us). */

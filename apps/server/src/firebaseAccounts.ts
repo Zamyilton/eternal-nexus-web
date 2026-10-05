@@ -114,11 +114,9 @@ export async function closeAccount(uid: string): Promise<CloseSummary> {
   // Purchase receipts (the server-only payments records stay, for refunds and disputes).
   await db.recursiveDelete(db.collection(COLLECTIONS.receipts).doc(uid));
 
-  // Conversations with Denizens and today's question counts.
+  // Questions they typed to Denizens.
   const talks = await db.collection(COLLECTIONS.npcChats).where("uid", "==", uid).get();
   await Promise.all(talks.docs.map((d) => d.ref.delete()));
-  const usage = await db.collection(COLLECTIONS.npcTalkUsage).where("uid", "==", uid).get();
-  await Promise.all(usage.docs.map((d) => d.ref.delete()));
 
   let reportsDeleted = 0;
   for (const field of ["senderUid", "reporterUid"] as const) {

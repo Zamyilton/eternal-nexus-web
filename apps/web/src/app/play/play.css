@@ -782,6 +782,8 @@
   border-radius: 4px 18px 4px 4px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
   animation: panel-in 0.2s ease both;
+  /* Above the party list and chat (below a Legend's card and invites). */
+  z-index: 9;
 }
 @keyframes panel-in {
   from { opacity: 0; transform: translateY(10px); }
@@ -2345,4 +2347,234 @@
   bottom: calc(14px + var(--safe-b));
   background: var(--panel);
   z-index: 5;
+}
+
+/* ---------- Badges on buttons ---------- */
+.btn-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: var(--ember);
+}
+.btn-admin {
+  border-color: var(--void);
+  color: var(--void);
+}
+
+/* ---------- Owner tools ---------- */
+.admin-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 10px 0;
+}
+.admin-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.85rem;
+  color: var(--ink-dim);
+}
+.admin-row input {
+  width: 9em;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--panel-line);
+  background: rgba(14, 11, 26, 0.92);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+
+/* ---------- Friends ---------- */
+.friends-group h3 {
+  margin: 10px 0 4px;
+  font-size: 1rem;
+  color: var(--gold);
+}
+.friends-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.friend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid rgba(237, 230, 214, 0.08);
+}
+.friend-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: rgba(237, 230, 214, 0.25);
+}
+.friend-row.is-online .friend-dot {
+  background: var(--heal);
+  box-shadow: 0 0 6px var(--heal);
+}
+.friend-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.friend-row:not(.is-online) .friend-name {
+  color: var(--ink-dim);
+}
+.friend-where {
+  font-weight: 400;
+  font-size: 0.78rem;
+  color: var(--ink-dim);
+}
+.friend-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.friend-actions .btn-small {
+  min-height: 34px;
+  padding: 4px 10px;
+}
+.friends-add {
+  display: flex;
+  gap: 6px;
+  margin-top: 12px;
+}
+.friends-add input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--panel-line);
+  background: rgba(14, 11, 26, 0.92);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+
+/* ---------- Daily missions ---------- */
+.missions {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+}
+.mission {
+  padding: 8px 0;
+  border-top: 1px solid rgba(237, 230, 214, 0.08);
+}
+.mission-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.mission-label {
+  font-weight: 600;
+}
+.mission-reward {
+  color: var(--gold);
+  white-space: nowrap;
+}
+.mission.is-done .mission-label {
+  color: var(--ink-dim);
+}
+.mission.is-done .mission-reward {
+  color: var(--heal);
+}
+.mission-bar {
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: rgba(237, 230, 214, 0.12);
+  overflow: hidden;
+}
+.mission-bar > div {
+  height: 100%;
+  background: linear-gradient(90deg, #b8913f, var(--gold));
+  transition: width 0.4s;
+}
+.mission.is-done .mission-bar > div {
+  background: var(--heal);
+}
+.mission-count {
+  margin-top: 2px;
+  font-size: 0.78rem;
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+.social-toast.is-mission {
+  padding: 5px 10px;
+  border-color: var(--heal);
+  font-size: 0.88rem;
+}
+.social-toast.is-mission .kicker {
+  color: var(--heal);
+  margin-right: 4px;
+}
+
+/* ---------- Party damage and the floor summary ---------- */
+.party-damage-head {
+  margin-top: 2px;
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  text-align: right;
+}
+.party-dmg {
+  grid-column: 2;
+  grid-row: 1;
+  font-weight: 700;
+  font-size: 0.85rem;
+  color: var(--ember);
+  font-variant-numeric: tabular-nums;
+}
+.party-panel.is-compact .party-dmg {
+  font-size: 0.72rem;
+}
+/* With the damage column, where they are moves under the bars. */
+.party-panel.has-damage .party-where {
+  grid-column: 1 / -1;
+  grid-row: auto;
+}
+.floor-summary {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(14, 11, 26, 0.5);
+  text-align: left;
+  counter-reset: rank;
+}
+.floor-summary li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.9rem;
+  counter-increment: rank;
+}
+.floor-summary li::before {
+  content: counter(rank) ".";
+  width: 1.4em;
+  color: var(--ink-dim);
+}
+.floor-summary-name {
+  flex: 1;
+  font-weight: 600;
+}
+.floor-summary li.is-me .floor-summary-name {
+  color: var(--gold);
+}
+.floor-summary-num {
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }

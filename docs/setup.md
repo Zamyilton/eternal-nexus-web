@@ -285,6 +285,34 @@ until it next connects or their sign-in refreshes (within an hour); the game
 server won't save progress for a closed account in the meantime. If you want
 to be thorough, run the GitHub workflow once more an hour later.
 
+### 7c. Give your account the owner tools (admin)
+
+The owner tools (enter Terra on any floor, move a run to another floor, grant
+Nexium, refill HP and mana) appear only for accounts with the `admin` claim.
+Every use is logged in Firestore (`adminLog`) with who, what and when.
+
+The Firebase console has no screen for custom claims, so you set it from GitHub
+(or a computer with the key). You need the `FIREBASE_SERVICE_ACCOUNT` repository
+secret from section 7b (one-time setup, steps 1–2) first.
+
+1. Play once with your account so it exists, and sign in.
+2. Firebase console → **Authentication → Users** → find your email → copy your
+   **User UID** (the random letters and digits).
+3. GitHub → the repository → **Actions** → **Set an admin** (left side) →
+   **Run workflow**.
+4. Paste the UID, choose **make admin**, leave "confirm" empty and click
+   **Run workflow**. This dry run only shows "Admin now: no". Nothing changes.
+5. Run it again with `YES` typed in "confirm". The log ends with
+   "Done: admin granted."
+6. In the game, **sign out and sign back in** (Menu → Sign out). Your token
+   now carries the claim; an **Admin** button appears next to Settings in
+   Aetheria and in Terra.
+
+To take it away, run the workflow with **remove admin** and `YES`, then sign
+out and in. To see the log: Firestore Database → `adminLog` (newest have the
+latest `at`); the same lines are in Render → your service → **Logs**,
+starting `[admin]`.
+
 ## 8. Paystack (not needed yet)
 
 Real-money Nexium arrives in Phase 5. Nothing to set up now.

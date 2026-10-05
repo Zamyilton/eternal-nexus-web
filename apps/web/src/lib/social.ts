@@ -9,10 +9,14 @@
 
 import type { Room } from "@colyseus/sdk";
 import {
+  MISSION_MESSAGES,
   SOCIAL_MESSAGES,
   type ChatLine,
   type ChatResponse,
+  type MissionsState,
+  type MissionView,
   type PartyTravelMessage,
+  type ProgressDoc,
   type ReportResponse,
   type SocialNotice,
   type SocialResponse,
@@ -31,13 +35,15 @@ export interface SocialHooks {
   sayRoom: (text: string) => Promise<ChatResponse>;
   /** Report a line (room, whisper or party). */
   report: (messageId: string, reason?: string) => Promise<ReportResponse>;
+  /** Fresh progress from a server answer (owner grants in Aetheria). */
+  onProgress?: (progress: ProgressDoc) => void;
 }
 
 export class SocialClient {
   lines: ChatLine[] = [];
   /** Bumped on every change, for React. */
   version = 0;
-  state: SocialState = { party: null, invites: [], blocked: [] };
+  state: SocialState = { party: null, invites: [], blocked: [], friends: [], friendRequests: { incoming: [], outgoing: [] } };
   /** The latest notice from the server ("X declined your invite"). */
   notice: { text: string; at: number } | null = null;
   /** Who last whispered (for /r). */
@@ -46,6 +52,10 @@ export class SocialClient {
   onTravel: ((t: PartyTravelMessage) => void) | null = null;
   /** Each new line as it arrives (speech bubbles). */
   onLine: ((line: ChatLine) => void) | null = null;
+  /** Today's daily missions, as the server last sent them. */
+  missions: MissionsState | null = null;
+  /** Missions just finished, for the "mission complete" note (newest last). */
+  missionsDone: Array<MissionView & { at: number }> = [];
 
   private room: Room | null = null;
   private listeners = new Set<Listener>();
@@ -81,7 +91,22 @@ export class SocialClient {
       this.emit();
     });
     room.onMessage(SOCIAL_MESSAGES.travel, (t: PartyTravelMessage) => this.onTravel?.(t));
+    room.onMessage(MISSION_MESSAGES.state, (m: MissionsState) => this.setMissions(m));
     this.emit();
+  }
+
+  private setMissions(m: MissionsState) {
+    this.missions = m;
+    const now = Date.now();
+    for (const c of m.completed ?? []) this.missionsDone.push({ ...c, at: now });
+    this.missionsDone = this.missionsDone.filter((c) => now - c.at < 8000);
+    this.emit();
+  }
+
+  /** Asks the server for today's missions (the panel opening, or after midnight WAT). */
+  async refreshMissions() {
+    const res = await this.request<MissionsState>(MISSION_MESSAGES.get);
+    if ("missions" in res) this.setMissions({ ...res, completed: [] });
   }
 
   /** Adds this room's recent lines (from the welcome message) in order. */
@@ -128,6 +153,22 @@ export class SocialClient {
     }
   }
 
+  /** Any request to the current room, answered as-is (owner tools, missions). */
+  async request<T>(type: string, body: unknown = {}): Promise<T | { ok: false; error: string }> {
+    if (!this.room) return { ok: false, error: "Not connected to the game server." };
+    try {
+      const res = (await this.room.request(type, body)) as T & { progress?: ProgressDoc };
+      if (res && typeof res === "object" && res.progress) this.hooks.onProgress?.(res.progress);
+      return res;
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : "The server didn't answer." };
+    }
+  }
+
+  get isAdmin() {
+    return this.state.admin === true;
+  }
+
   whisper(to: string, text: string) {
     return this.ask(SOCIAL_MESSAGES.whisper, { to, text });
   }
@@ -155,6 +196,26 @@ export class SocialClient {
   unblock(name: string) {
     return this.ask(SOCIAL_MESSAGES.unblock, { name });
   }
+  friendRequest(name: string) {
+    return this.ask(SOCIAL_MESSAGES.friendRequest, { name });
+  }
+  friendReply(name: string, accept: boolean) {
+    return this.ask(SOCIAL_MESSAGES.friendReply, { name, accept });
+  }
+  /** Removes a friend, or withdraws / turns down a request. */
+  friendRemove(name: string) {
+    return this.ask(SOCIAL_MESSAGES.friendRemove, { name });
+  }
+  isFriend(name: string) {
+    return this.state.friends.some((f) => f.name.toLowerCase() === name.toLowerCase());
+  }
+  /** "incoming": they asked you; "outgoing": you asked them. */
+  friendRequestWith(name: string): "incoming" | "outgoing" | null {
+    const n = name.toLowerCase();
+    if (this.state.friendRequests.incoming.some((r) => r.name.toLowerCase() === n)) return "incoming";
+    if (this.state.friendRequests.outgoing.some((r) => r.name.toLowerCase() === n)) return "outgoing";
+    return null;
+  }
   /** Aetheria only: the leader takes the party through the Portal Gate. */
   partyRun(start: number) {
     return this.ask(SOCIAL_MESSAGES.partyRun, { start });
@@ -172,7 +233,7 @@ export class SocialClient {
    *  /w Name message (or /whisper, /tell)   whisper
    *  /r message                             reply to the last whisper
    *  /p message (or /party)                 party chat
-   *  /invite Name, /leave, /block Name, /unblock Name, /help
+   *  /invite Name, /leave, /block Name, /unblock Name, /friend Name, /unfriend Name, /help
    * Without a command: the Party tab talks to the party, the Whispers tab
    * replies to the last whisper, the All tab speaks aloud in the room.
    */
@@ -210,8 +271,16 @@ export class SocialClient {
         case "unblock":
           if (!first) return { ok: false, error: "Unblock with /unblock Name." };
           return this.unblock(first);
+        case "friend":
+          if (!first) return { ok: false, error: "Send a friend request with /friend Name." };
+          return this.friendRequest(first);
+        case "unfriend":
+          if (!first) return { ok: false, error: "Remove a friend with /unfriend Name." };
+          return this.friendRemove(first);
         case "help":
-          this.local("Chat commands: /w Name message · /r message · /p message · /invite Name · /leave · /block Name · /unblock Name");
+          this.local(
+            "Chat commands: /w Name message · /r message · /p message · /invite Name · /leave · /friend Name · /unfriend Name · /block Name · /unblock Name",
+          );
           return { ok: true };
         default:
           return { ok: false, error: `Unknown command /${word}. Type /help for the list.` };

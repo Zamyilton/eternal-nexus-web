@@ -70,6 +70,10 @@ export interface SimPlayer {
   away: boolean;
   /** Nexium earned this run, not yet banked. Lost on death. */
   uncollected: number;
+  /** Damage dealt to monsters this run, and on the current floor (with kills), for the party's panel and floor summary. */
+  damage: number;
+  floorDamage: number;
+  floorKills: number;
   invulnerableUntil: number;
   guardUntil: number;
   guardReduction: number;
@@ -235,6 +239,12 @@ export interface SimHooks {
   onCheckpoint?(floor: number): void;
   /** Private message for one Legend (cooldowns). */
   onCooldown?(playerId: string, id: string, seconds: number): void;
+  /** A monster died to the Legends (summoned ones don't count); `credited` are those standing (daily missions). */
+  onKill?(kind: MonsterKind, credited: SimPlayer[]): void;
+  /** The floor was cleared (its boss fell, on a boss floor); `standing` are the Legends still up. */
+  onFloorCleared?(boss: boolean, standing: SimPlayer[]): void;
+  /** Chests were opened; everyone standing shares them. */
+  onChest?(count: number, credited: SimPlayer[]): void;
 }
 
 function rng(seed: number) {
@@ -308,7 +318,11 @@ export class DungeonSim {
     this.pending = [];
     this.trapsAt = this.plan.traps.every > 0 ? 4 : Infinity;
     let i = 0;
-    for (const p of this.players.values()) this.placeAtStart(p, i++);
+    for (const p of this.players.values()) {
+      this.placeAtStart(p, i++);
+      p.floorDamage = 0;
+      p.floorKills = 0;
+    }
     this.emit({
       t: "banner",
       title: this.plan.sealed ? `Floor ${floor}` : this.plan.boss ? monsterDef(this.plan.boss).name : `Floor ${floor}`,
@@ -360,6 +374,9 @@ export class DungeonSim {
       | "wardLeft"
       | "readyAt"
       | "away"
+      | "damage"
+      | "floorDamage"
+      | "floorKills"
     >,
   ) {
     const p: SimPlayer = {
@@ -373,6 +390,9 @@ export class DungeonSim {
       alive: true,
       away: false,
       uncollected: 0,
+      damage: 0,
+      floorDamage: 0,
+      floorKills: 0,
       invulnerableUntil: 0,
       guardUntil: 0,
       guardReduction: 0,
@@ -541,6 +561,10 @@ export class DungeonSim {
       return;
     }
     const amount = Math.max(1, Math.round(raw));
+    // Only what the monster actually lost counts as damage dealt (no credit for overkill).
+    const dealt = Math.min(amount, Math.max(0, Math.ceil(m.hp)));
+    by.damage += dealt;
+    by.floorDamage += dealt;
     m.hp -= amount;
     m.lastHitBy = by.id;
     this.emit({ t: "dmg", id: m.id, amount, crit, x: m.x, z: m.z, player: false });
@@ -564,6 +588,9 @@ export class DungeonSim {
     this.emit({ t: "death", id: m.id, x: m.x, z: m.z });
     if (silent) return;
     const def = monsterDef(m.kind);
+    const killer = m.lastHitBy ? this.players.get(m.lastHitBy) : undefined;
+    if (killer) killer.floorKills++;
+    if (!m.summoned) this.hooks.onKill?.(m.kind, this.alivePlayers());
     // Drops go to every Legend still standing (party-friendly), more deeper down.
     const drop = m.summoned ? 0 : Math.max(1, Math.round(def.nexium * this.plan.rewardScale));
     if (drop > 0)
@@ -1345,6 +1372,16 @@ export class DungeonSim {
     this.phase = "cleared";
     this.exitOpen = true;
     this.addChest(true);
+    this.floorDone(true);
+  }
+
+  /** The floor's summary (damage and kills, most damage first) and the floor-cleared hook. */
+  private floorDone(boss: boolean) {
+    const rows = [...this.players.values()]
+      .map((p) => ({ id: p.id, name: p.name, damage: p.floorDamage, kills: p.floorKills, alive: p.alive }))
+      .sort((a, b) => b.damage - a.damage);
+    this.emit({ t: "summary", floor: this.floor, rows });
+    this.hooks.onFloorCleared?.(boss, this.alivePlayers());
   }
 
   private addChest(gold: boolean) {
@@ -1472,6 +1509,7 @@ export class DungeonSim {
     }
     this.addChest(false);
     this.emit({ t: "banner", title: `Floor ${this.floor} cleared`, sub: "Open the chest, then go down, or return to bank your Nexium" });
+    this.floorDone(false);
   }
 
   private separateMonsters() {
@@ -1568,6 +1606,7 @@ export class DungeonSim {
         p.uncollected += c.nexium;
         this.emit({ t: "loot", amount: c.nexium, x: c.x, z: c.z, id: p.id });
       }
+      this.hooks.onChest?.(1, this.alivePlayers());
     }
   }
 

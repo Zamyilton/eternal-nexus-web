@@ -2,7 +2,18 @@
 // Never wired up by index.ts, so a deployed server can't fall back to it.
 
 import { normalizeProgress, type AgeDeclarationMethod, type ProgressDoc } from "@eternal-nexus/shared";
-import type { AccountStore, BlockEntry, ChatReport, LegendIdentity, LegendStore, MutationResult, Services } from "./services";
+import {
+  emptyFriends,
+  type AccountStore,
+  type AdminLogEntry,
+  type BlockEntry,
+  type ChatReport,
+  type FriendsDoc,
+  type LegendIdentity,
+  type LegendStore,
+  type MutationResult,
+  type Services,
+} from "./services";
 
 export interface MemoryServices extends Services {
   legends: Map<string, LegendIdentity>;
@@ -19,6 +30,11 @@ export interface MemoryServices extends Services {
   closed: Set<string>;
   /** blocks/{uid}. */
   blocks: Map<string, BlockEntry[]>;
+  /** friends/{uid}. */
+  friends: Map<string, FriendsDoc>;
+  adminLog: AdminLogEntry[];
+  /** Accounts with the `admin` claim. */
+  admins: Set<string>;
 }
 
 /** Tokens look like "test:<uid>"; the account's email is "<uid>@test.example". */
@@ -32,7 +48,28 @@ export function memoryServices(): MemoryServices {
   const unconfirmed = new Set<string>();
   const closed = new Set<string>();
   const blocks = new Map<string, BlockEntry[]>();
+  const friends = new Map<string, FriendsDoc>();
+  const adminLog: AdminLogEntry[] = [];
+  const admins = new Set<string>();
   const store: LegendStore = {
+    async loadFriends(uid) {
+      return structuredClone(friends.get(uid) ?? emptyFriends());
+    },
+    async updateFriends(a, b, change) {
+      const out = change(structuredClone(friends.get(a) ?? emptyFriends()), structuredClone(friends.get(b) ?? emptyFriends()));
+      if (!out.ok) return out;
+      friends.set(a, structuredClone(out.a));
+      friends.set(b, structuredClone(out.b));
+      return out;
+    },
+    async findLegend(name) {
+      const key = name.trim().toLowerCase();
+      for (const [uid, l] of legends) if (l.name.toLowerCase() === key) return { uid, name: l.name };
+      return null;
+    },
+    async saveAdminLog(entry) {
+      adminLog.push(structuredClone(entry));
+    },
     async loadBlocks(uid) {
       return structuredClone(blocks.get(uid) ?? []);
     },
@@ -90,6 +127,7 @@ export function memoryServices(): MemoryServices {
       ledger.delete(uid);
       declarations.delete(uid);
       blocks.delete(uid);
+      friends.delete(uid);
       const before = reports.length;
       for (let i = reports.length - 1; i >= 0; i--) {
         if (reports[i]!.senderUid === uid || reports[i]!.reporterUid === uid) reports.splice(i, 1);
@@ -109,13 +147,16 @@ export function memoryServices(): MemoryServices {
     unconfirmed,
     closed,
     blocks,
+    friends,
+    adminLog,
+    admins,
     store,
     accounts,
     async verifyToken(token) {
       if (!token.startsWith("test:")) throw new Error("Invalid token");
       const uid = token.slice(5);
       if (closed.has(uid)) throw new Error("This account has been closed");
-      return { uid, email: `${uid}@test.example`, adult: !unconfirmed.has(uid) };
+      return { uid, email: `${uid}@test.example`, adult: !unconfirmed.has(uid), admin: admins.has(uid) };
     },
   };
 }

@@ -6,9 +6,11 @@
 
 import type { Client, Room } from "@colyseus/core";
 import {
+  MISSION_MESSAGES,
   SOCIAL_MESSAGES,
   type ChatLine,
   type ChatResponse,
+  type FriendReplyRequest,
   type InviteReplyRequest,
   type NameRequest,
   type PartyChatRequest,
@@ -18,6 +20,7 @@ import {
 } from "@eternal-nexus/shared";
 import { filterChat } from "../chat/filter";
 import { CHAT_LIMITS, RateLimiter } from "../chat/limits";
+import { trackMissions } from "../missions";
 import { getServices } from "../services";
 import { socialHub } from "./hub";
 
@@ -216,4 +219,22 @@ export function registerSocialHandlers(room: Room, uidOf: (client: Client) => st
     SOCIAL_MESSAGES.unblock,
     guard<NameRequest>((uid, m) => hub.unblock(uid, m.name)),
   );
+  room.onMessage(
+    SOCIAL_MESSAGES.friendRequest,
+    guard<NameRequest>((uid, m) => hub.friendRequest(uid, m.name)),
+  );
+  room.onMessage(
+    SOCIAL_MESSAGES.friendReply,
+    guard<FriendReplyRequest>((uid, m) => hub.friendReply(uid, m.name, m.accept === true)),
+  );
+  room.onMessage(
+    SOCIAL_MESSAGES.friendRemove,
+    guard<NameRequest>((uid, m) => hub.friendRemove(uid, m.name)),
+  );
+  // Today's missions (drawn after midnight WAT on first ask).
+  room.onMessage(MISSION_MESSAGES.get, async (client) => {
+    const uid = uidOf(client);
+    if (!uid) return { ok: false, error: "Not connected." };
+    return (await trackMissions(uid, [])) ?? { ok: false, error: "Couldn't load your missions. Try again." };
+  });
 }

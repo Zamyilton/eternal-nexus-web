@@ -10,7 +10,7 @@
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { ADULT_CLAIM, COLLECTIONS, type AgeDeclarationMethod } from "@eternal-nexus/shared";
 import { adminAuth, adminDb } from "./firebaseAdmin";
-import type { AccountStore, CloseSummary } from "./services";
+import { parseFriends, type AccountStore, type CloseSummary, type FriendEntry } from "./services";
 
 export function firestoreAccounts(): AccountStore {
   const db = adminDb();
@@ -84,6 +84,24 @@ export async function closeAccount(uid: string): Promise<CloseSummary> {
   await db.recursiveDelete(db.collection(COLLECTIONS.progress).doc(uid));
   await db.collection(COLLECTIONS.accounts).doc(uid).delete();
   await db.collection(COLLECTIONS.blocks).doc(uid).delete();
+  // Friends: off everyone else's list and requests too, then their own document.
+  const friendsRef = db.collection(COLLECTIONS.friends).doc(uid);
+  const mine = parseFriends((await friendsRef.get()).data());
+  const others = new Set([...mine.friends, ...mine.incoming, ...mine.outgoing].map((f) => f.uid));
+  for (const other of others) {
+    const ref = db.collection(COLLECTIONS.friends).doc(other);
+    await db.runTransaction(async (tx) => {
+      const doc = parseFriends((await tx.get(ref)).data());
+      const keep = (list: FriendEntry[]) => list.filter((f) => f.uid !== uid);
+      tx.set(ref, {
+        friends: keep(doc.friends),
+        incoming: keep(doc.incoming),
+        outgoing: keep(doc.outgoing),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    });
+  }
+  await friendsRef.delete();
 
   let reportsDeleted = 0;
   for (const field of ["senderUid", "reporterUid"] as const) {

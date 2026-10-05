@@ -4,6 +4,7 @@
 // so the check and the write can never interleave with another request.
 
 import {
+  ADMIN_GRANT_MAX,
   GEAR_SLOTS,
   ITEMS,
   SKILLS,
@@ -138,6 +139,20 @@ export function consumePotion(current: ProgressDoc, itemId: string): Outcome {
   if (owned === 1) delete p.inventory[itemId];
   else p.inventory[itemId] = owned - 1;
   return { ok: true, progress: p, changed: true };
+}
+
+/** Owner tool: adds banked Nexium (logged in adminLog by the room, and in the ledger here). */
+export function adminGrant(current: ProgressDoc, amount: number, byUid: string): Outcome {
+  if (!Number.isInteger(amount) || amount < 1 || amount > ADMIN_GRANT_MAX)
+    return refuse(`Grant 1 to ${ADMIN_GRANT_MAX.toLocaleString()} Nexium.`);
+  const p = clone(current);
+  p.nexium += amount;
+  return {
+    ok: true,
+    progress: p,
+    changed: true,
+    entry: { kind: "admin", ref: `grant-by-${byUid}`, quantity: 1, nexium: amount, balanceAfter: p.nexium },
+  };
 }
 
 /** Reads progress without changing it. */

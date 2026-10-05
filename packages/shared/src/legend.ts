@@ -19,6 +19,7 @@ import type { MartialRankTier } from "./ranks";
 import type { RaceId } from "./races";
 import type { StatBlock } from "./stats";
 import { createBaseStats, STAT_IDS } from "./stats";
+import { normalizeDaily, type DailyMissions } from "./missions";
 
 export const COLLECTIONS = {
   legends: "legends",
@@ -34,6 +35,10 @@ export const COLLECTIONS = {
   ageBlocks: "ageBlocks",
   /** blocks/{uid}: who this player blocked (server only; whispers, invites and chat check it). */
   blocks: "blocks",
+  /** friends/{uid}: friends and pending friend requests (server only). */
+  friends: "friends",
+  /** adminLog: every use of the owner tools, who, what and when (server only). */
+  adminLog: "adminLog",
 } as const;
 
 /** 3–16 characters, starts with a letter, then letters, digits, _ or -. Mirrored in firestore.rules. */
@@ -83,11 +88,13 @@ export interface ProgressDoc {
   equipped: Partial<Record<GearSlot, string>>;
   /** One-time grants already paid out, so they are never paid twice. */
   grants: { initialSpawn?: boolean };
+  /** Today's daily missions (missions.ts); written by the server only. */
+  daily?: DailyMissions;
 }
 
 /** One entry of progress/{uid}/ledger: every Nexium credit or charge, written by the server. */
 export interface LedgerEntry {
-  kind: "grant" | "skill" | "item" | "portal" | "run";
+  kind: "grant" | "skill" | "item" | "portal" | "run" | "mission" | "admin";
   /** Grant name, skill id, item id, portal route or run id. */
   ref: string;
   quantity: number;
@@ -147,6 +154,7 @@ export function normalizeProgress(data: unknown): ProgressDoc {
     }
   }
   const grants = (d.grants && typeof d.grants === "object" ? d.grants : {}) as Record<string, unknown>;
+  const daily = normalizeDaily(d.daily);
 
   return {
     level: Math.max(1, nonNegativeInt(d.level, 1)),
@@ -160,5 +168,6 @@ export function normalizeProgress(data: unknown): ProgressDoc {
     inventory,
     equipped,
     grants: grants.initialSpawn === true ? { initialSpawn: true } : {},
+    ...(daily ? { daily } : {}),
   };
 }

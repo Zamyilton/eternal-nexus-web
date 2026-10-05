@@ -23,6 +23,7 @@ import { LegendAvatar, type AvatarTint } from "../avatar/LegendAvatar";
 import { monsterLayout, type AnimationName, type LegendLayout, type OneShotName } from "../avatar/legendParts";
 import { NamePlate } from "../three/NamePlate";
 import { TAG_Y, selectable } from "../play/HubPeople";
+import { PartyCrest, usePartyNames } from "../three/PartyCrest";
 
 // Everything that moves in a Terra fight, drawn from the room's live state
 // (positions arrive ~20 times a second and are smoothed here). Hit feedback
@@ -230,18 +231,38 @@ function Crystal({ look, dead, flashAt }: { look: MonsterLook; dead: boolean; fl
 export function PartyLegends({ conn, fx, onSelect }: { conn: TerraConnection; fx: FxRegistry; onSelect?: (name: string) => void }) {
   const ids = useLiveKeys(() => conn.state?.legends);
   const mine = conn.welcome?.playerId;
+  const party = usePartyNames(conn.social);
   return (
     <>
       {ids
         .filter((id) => id !== mine)
         .map((id) => (
-          <PartyLegend key={id} id={id} conn={conn} fx={fx} onSelect={onSelect} />
+          <PartyLegend
+            key={id}
+            id={id}
+            conn={conn}
+            fx={fx}
+            onSelect={onSelect}
+            inParty={party.has(conn.state?.legends.get(id)?.name ?? "")}
+          />
         ))}
     </>
   );
 }
 
-function PartyLegend({ id, conn, fx, onSelect }: { id: string; conn: TerraConnection; fx: FxRegistry; onSelect?: (name: string) => void }) {
+function PartyLegend({
+  id,
+  conn,
+  fx,
+  onSelect,
+  inParty,
+}: {
+  id: string;
+  conn: TerraConnection;
+  fx: FxRegistry;
+  onSelect?: (name: string) => void;
+  inParty: boolean;
+}) {
   const first = conn.state?.legends.get(id) as LegendState | undefined;
   const recipe = useMemo(() => (first ? parseAppearance(safeJson(first.appearance)) : null), [first]);
   const group = useRef<THREE.Group>(null);
@@ -299,6 +320,7 @@ function PartyLegend({ id, conn, fx, onSelect }: { id: string; conn: TerraConnec
           color="#EDE6D6"
         />
       </group>
+      {inParty && <PartyCrest y={TAG_Y + 0.62} />}
     </group>
   );
 }

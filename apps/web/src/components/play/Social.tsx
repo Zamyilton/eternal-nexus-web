@@ -52,6 +52,8 @@ export function PlayerCard({
   const member = party?.members.find((m) => m.name === name);
   const blocked = social?.isBlocked(name) ?? false;
   const isMuted = muted.has(name.toLowerCase());
+  const friend = social?.isFriend(name) ?? false;
+  const request = social?.friendRequestWith(name) ?? null;
 
   const run = async (doIt: () => Promise<{ ok: boolean; error?: string; note?: string }>, done: string, close = false) => {
     setBusy(true);
@@ -119,6 +121,36 @@ export function PlayerCard({
             </button>
           </>
         )}
+        {!blocked && !friend && request !== "outgoing" && (
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={busy || !social}
+            onClick={() =>
+              run(
+                () => (request === "incoming" ? social!.friendReply(name, true) : social!.friendRequest(name)),
+                request === "incoming" ? `You and ${name} are now friends.` : `Friend request sent to ${name}.`,
+              )
+            }
+          >
+            {request === "incoming" ? "Accept friend request" : "Add friend"}
+          </button>
+        )}
+        {request === "outgoing" && (
+          <button type="button" className="btn btn-small" disabled>
+            Friend request sent
+          </button>
+        )}
+        {friend && (
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={busy}
+            onClick={() => run(() => social!.friendRemove(name), `${name} is no longer your friend.`)}
+          >
+            Remove friend
+          </button>
+        )}
         <button type="button" className="btn btn-small" onClick={() => onToggleMute(name)}>
           {isMuted ? "Unmute" : "Mute"}
         </button>
@@ -153,7 +185,8 @@ export function PlayerCard({
         )}
       </div>
       <p className="muted small player-card-help">
-        Mute hides {name}&apos;s chat on this device. Block also stops them whispering to you or inviting you, everywhere.
+        Mute hides {name}&apos;s chat on this device. Block also stops them whispering to you, inviting you or sending friend requests,
+        everywhere, and ends a friendship.
       </p>
       {message && <p className={`hub-msg ${message.ok ? "hub-msg-ok" : "hub-msg-err"}`}>{message.text}</p>}
     </div>
@@ -183,6 +216,7 @@ export function PartyPanel({
   onSelect,
   onRejoin,
   compact = false,
+  damage,
 }: {
   social: SocialClient | null;
   ownName: string;
@@ -191,6 +225,8 @@ export function PartyPanel({
   onRejoin?: (roomId: string, start: number) => void;
   /** Phones: names and bars only. */
   compact?: boolean;
+  /** In a run: damage dealt this run by name; the list is sorted by it. */
+  damage?: ReadonlyMap<string, number>;
 }) {
   useSocial(social);
   const [inviting, setInviting] = useState(false);
@@ -250,39 +286,49 @@ export function PartyPanel({
   const run = party.run;
   const canRejoin = run && run.members.includes(ownName) && onRejoin;
   return (
-    <div className={`party-panel${compact ? " is-compact" : ""}`} aria-label="Your party">
+    <div className={`party-panel${compact ? " is-compact" : ""}${damage ? " has-damage" : ""}`} aria-label="Your party">
       <button type="button" className="party-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         Party · {party.members.length}/{PARTY_MAX} <span aria-hidden="true">{open ? "▾" : "▸"}</span>
       </button>
       {open && (
         <>
+          {damage && <div className="party-damage-head">Damage this run</div>}
           <ul className="party-list">
-            {party.members.map((m) => (
-              <li key={m.name} className={`party-member${m.alive ? "" : " is-fallen"}${m.location === "offline" ? " is-offline" : ""}`}>
-                <button
-                  type="button"
-                  className="party-name"
-                  onClick={() => m.name !== ownName && onSelect(m.name)}
-                  disabled={m.name === ownName}
-                >
-                  {m.leader && (
-                    <span className="party-crown" title="Party leader" aria-label="Leader">
-                      ♛
-                    </span>
+            {(damage ? [...party.members].sort((a, b) => (damage.get(b.name) ?? -1) - (damage.get(a.name) ?? -1)) : party.members).map(
+              (m) => (
+                <li key={m.name} className={`party-member${m.alive ? "" : " is-fallen"}${m.location === "offline" ? " is-offline" : ""}`}>
+                  <button
+                    type="button"
+                    className="party-name"
+                    onClick={() => m.name !== ownName && onSelect(m.name)}
+                    disabled={m.name === ownName}
+                  >
+                    {m.leader && (
+                      <span className="party-crown" title="Party leader" aria-label="Leader">
+                        ♛
+                      </span>
+                    )}
+                    {m.name}
+                    {!compact && (
+                      <span className="party-sub">
+                        {" "}
+                        {CLASSES[m.classId].name} · Lv {m.level}
+                      </span>
+                    )}
+                  </button>
+                  {damage ? (
+                    <div className="party-dmg" title="Damage dealt this run">
+                      {damage.has(m.name) ? Math.round(damage.get(m.name)!).toLocaleString() : "—"}
+                    </div>
+                  ) : (
+                    <div className="party-where">{where(m)}</div>
                   )}
-                  {m.name}
-                  {!compact && (
-                    <span className="party-sub">
-                      {" "}
-                      {CLASSES[m.classId].name} · Lv {m.level}
-                    </span>
-                  )}
-                </button>
-                <Meter value={m.hp} max={m.maxHp} kind="hp" />
-                <Meter value={m.mana} max={m.maxMana} kind="mana" />
-                <div className="party-where">{where(m)}</div>
-              </li>
-            ))}
+                  <Meter value={m.hp} max={m.maxHp} kind="hp" />
+                  <Meter value={m.mana} max={m.maxMana} kind="mana" />
+                  {damage && <div className="party-where">{where(m)}</div>}
+                </li>
+              ),
+            )}
           </ul>
           {canRejoin && (
             <button type="button" className="btn btn-small btn-gold party-rejoin" onClick={() => onRejoin!(run.roomId, run.start)}>
@@ -339,7 +385,13 @@ export function SocialToasts({ social }: { social: SocialClient | null }) {
   }, []);
   const invites = (social?.state.invites ?? []).filter((i) => i.expiresAt > now);
   const notice = social?.notice && now - social.notice.at < 6000 ? social.notice.text : null;
-  if (!invites.length && !notice) return null;
+  // Friend requests from the last minute pop up; older ones wait in the friends list.
+  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
+  const friendAsks = (social?.state.friendRequests.incoming ?? []).filter(
+    (r) => now - r.at < 60_000 && !dismissed.has(`${r.name}@${r.at}`),
+  );
+  const done = (social?.missionsDone ?? []).filter((m) => now - m.at < 7000);
+  if (!invites.length && !notice && !friendAsks.length && !done.length) return null;
   return (
     <div className="social-toasts" aria-live="polite">
       {invites.map((i) => (
@@ -356,6 +408,34 @@ export function SocialToasts({ social }: { social: SocialClient | null }) {
               Decline
             </button>
           </div>
+        </div>
+      ))}
+      {friendAsks.map((r) => (
+        <div key={`${r.name}@${r.at}`} className="social-toast" role="alertdialog" aria-label={`Friend request from ${r.name}`}>
+          <div>
+            <strong>{r.name}</strong> wants to be friends.
+          </div>
+          <div className="social-toast-buttons">
+            <button type="button" className="btn btn-small btn-gold" onClick={() => void social?.friendReply(r.name, true)}>
+              Accept
+            </button>
+            <button type="button" className="btn btn-small" onClick={() => void social?.friendReply(r.name, false)}>
+              Decline
+            </button>
+            <button
+              type="button"
+              className="btn btn-small btn-ghost"
+              onClick={() => setDismissed((d) => new Set(d).add(`${r.name}@${r.at}`))}
+              aria-label="Later (it stays in your friends list)"
+            >
+              Later
+            </button>
+          </div>
+        </div>
+      ))}
+      {done.map((m) => (
+        <div key={`${m.id}@${m.at}`} className="social-toast is-mission" role="status">
+          <span className="kicker">MISSION COMPLETE</span> {m.label} · <strong>+{m.reward} Nexium</strong>
         </div>
       ))}
       {notice && (

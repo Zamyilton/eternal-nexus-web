@@ -319,6 +319,8 @@ function Floor({ conn, recipe, classId, controls, input, floatLayer, onLoaded, o
   return (
     <>
       <BandLighting floor={floor} />
+      {/* First, so it's ready when the first monsters rise. */}
+      <FxLayer api={fxApi} />
       <DungeonFloor arena={arena} gltf={gltf} exitOpen={exitOpen} />
       <WalkingLegend
         recipe={recipe}
@@ -365,7 +367,6 @@ function Floor({ conn, recipe, classId, controls, input, floatLayer, onLoaded, o
       <Traps conn={conn} />
       <Marks conn={conn} />
       <Shots conn={conn} fxApi={fxApi} />
-      <FxLayer api={fxApi} />
       <SwingArcs api={swing} />
       <FloatingText layer={floatLayer} api={floats} />
       <FollowCamera body={spectating ? watch : body} controls={controls} shake={shake} minPitch={0.35} />

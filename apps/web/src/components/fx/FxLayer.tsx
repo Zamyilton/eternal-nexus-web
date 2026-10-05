@@ -395,9 +395,12 @@ export function FxLayer({ api }: { api: RefObject<FxApi | null> }) {
       sim.alpha[i] = 0;
       sim.size[i] = 0;
     }
-    sim.alive = alive;
+    // Nothing alive now or last frame: nothing to send to the GPU.
     const geo = points.geometry;
-    for (const name of ["position", "aColor", "aSize", "aAlpha"]) (geo.getAttribute(name) as THREE.BufferAttribute).needsUpdate = true;
+    if (alive > 0 || sim.alive > 0) {
+      for (const name of ["position", "aColor", "aSize", "aAlpha"]) (geo.getAttribute(name) as THREE.BufferAttribute).needsUpdate = true;
+    }
+    sim.alive = alive;
     geo.setDrawRange(0, cap);
 
     const now = performance.now();

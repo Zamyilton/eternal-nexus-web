@@ -16,6 +16,8 @@ export function screenFlash(layer: HTMLElement | null | undefined, color: string
   if (s <= 0.02) return;
   const el = document.createElement("div");
   el.className = "screen-flash";
+  // Light tints brighten the scene; dark edges (a guardian's slam) darken it.
+  if (vignette) el.style.mixBlendMode = "normal";
   el.style.background = vignette
     ? `radial-gradient(ellipse at center, transparent 45%, ${color} 130%)`
     : `radial-gradient(ellipse at center, ${color} 0%, transparent 75%)`;

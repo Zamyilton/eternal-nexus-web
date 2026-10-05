@@ -101,6 +101,10 @@ function firestoreStore(): LegendStore {
       await db.collection(COLLECTIONS.adminLog).add({ ...entry, serverAt: FieldValue.serverTimestamp() });
     },
 
+    async saveNpcChat(entry) {
+      await db.collection(COLLECTIONS.npcChats).add({ ...entry, serverAt: FieldValue.serverTimestamp() });
+    },
+
     async saveTransfer(t, rule) {
       const master = db.collection(COLLECTIONS.transfers).doc(t.id);
       const progress = (uid: string) => db.collection(COLLECTIONS.progress).doc(uid);

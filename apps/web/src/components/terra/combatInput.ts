@@ -80,8 +80,8 @@ export function runCombatFrame(opts: {
   pos: { x: number; z: number; rotY: number };
   /** Turn the Legend to face the aim. */
   face: (aim: number) => void;
-  /** Play an attack/cast on the Legend; `melee` says where to draw the swing. */
-  onAction: (kind: "attack" | "cast", aim: number, melee: { range: number; arc: number } | null) => void;
+  /** Play an attack/cast on the Legend; `melee` says where to draw the swing; `attackId` is the basic attack's or the skill's id. */
+  onAction: (kind: "attack" | "cast", aim: number, melee: { range: number; arc: number } | null, attackId: string) => void;
   onSkillError: (message: string) => void;
   lastDescendAt: { current: number };
 }) {
@@ -98,7 +98,7 @@ export function runCombatFrame(opts: {
     conn.readyAt.set(basic.id, now + basic.cooldown * 1000);
     conn.attack(aim);
     face(aim);
-    onAction("attack", aim, basic.shape.kind === "melee" ? basic.shape : null);
+    onAction("attack", aim, basic.shape.kind === "melee" ? basic.shape : null, basic.id);
   }
 
   const skillId = input.skillQueued;
@@ -115,7 +115,7 @@ export function runCombatFrame(opts: {
         }
         conn.readyAt.set(skillId, performance.now() + def.cooldown * 1000);
         const shape = def.effect.kind === "attack" ? def.effect.attack.shape : null;
-        onAction(def.effect.kind === "attack" ? "attack" : "cast", aim, shape?.kind === "melee" ? shape : null);
+        onAction(def.effect.kind === "attack" ? "attack" : "cast", aim, shape?.kind === "melee" ? shape : null, skillId);
       });
     }
   }

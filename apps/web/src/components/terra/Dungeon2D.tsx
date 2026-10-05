@@ -15,6 +15,8 @@ import type { TerraConnection } from "@/lib/terra";
 import type { Controls } from "../play/controls";
 import { isActive, runCombatFrame, type CombatInput } from "./combatInput";
 import { architectGlyphs, drawGlyphs } from "./glyphs";
+import { Fx2D, drawCircle2D } from "../fx/fx2d";
+import { CIRCLES } from "../fx/spells";
 
 // Terra for devices that can't run the 3D scene: the same fight, seen from
 // above on a 2D canvas. Same server, same rules, same controls (keys or the
@@ -36,6 +38,13 @@ const SHOT_COLORS: Record<string, string> = {
   bolt: "#FFD27A",
   pulse: "#C9B8FF",
   quake: "#C8A070",
+};
+
+const PLAYER_SHOT_COLORS: Record<string, string> = {
+  "staff-bolt": "#C9B6FF",
+  "mana-bolt": "#A98BFF",
+  "crossbow-bolt": "#E8C46A",
+  "lucky-shot": "#FF8A3D",
 };
 
 const GLYPHS = architectGlyphs(7);
@@ -93,6 +102,9 @@ export function Dungeon2D({
     const lastDescendAt = { current: 0 };
     let shake = 0;
     let hurtAt = -Infinity;
+    const fx = new Fx2D();
+    /** Monsters seen so far (a new one rising gets a summoning circle). */
+    const seenMonsters = new Set<string>();
     let raf = 0;
     let last = performance.now();
 
@@ -111,13 +123,29 @@ export function Dungeon2D({
             born: performance.now(),
             color: e.player ? "#E5484D" : e.crit ? "#FF8A3D" : "#EDE6D6",
           });
+          fx.impact(e.x, e.z, e.crit, e.player ? "#E5484D" : e.crit ? "#E8C46A" : "#FFF3D6");
           if (e.id === mine) {
             hurtAt = performance.now();
             onHurt();
           }
-        } else if (e.t === "loot" && e.id === mine)
+        } else if (e.t === "loot" && e.id === mine) {
           floats.push({ text: `+${e.amount} ◈`, x: e.x, z: e.z, born: performance.now(), color: "#E8C46A" });
-        else if (e.t === "shake") shake = Math.min(20, shake + e.amount);
+          fx.burst(e.x, e.z, "#E8C46A", e.bonus ? 24 : 8, 2.5, 0.6);
+        } else if (e.t === "shake") shake = Math.min(20, shake + e.amount);
+        else if (e.t === "swing" && e.id !== mine) {
+          const l = conn.state?.legends.get(e.id);
+          if (l) fx.cast(e.attack, l.x, l.z, l.rotY);
+        } else if (e.t === "death") {
+          const m = conn.state?.monsters.get(e.id);
+          const def = m ? monsterDef(m.kind) : null;
+          fx.death(e.x, e.z, def?.look.glow ?? "#C9B6FF", def?.ai === "boss");
+        } else if (e.t === "block") {
+          fx.flash(e.x, e.z, 1, "#E8C46A");
+          fx.ring(e.x, e.z, 0.9, "#E8C46A", 0.25);
+        } else if (e.t === "banked" && e.id === mine) {
+          fx.ring(pos.x, pos.z, 3, "#E8C46A", 0.6);
+          fx.burst(pos.x, pos.z, "#E8C46A", 30, 2.5, 1);
+        }
       }
       if (floats.length > 40) floats.splice(0, floats.length - 40);
     };
@@ -211,7 +239,7 @@ export function Dungeon2D({
         input,
         pos,
         face: (aim) => (pos.rotY = aim),
-        onAction: () => {},
+        onAction: (_kind, aim, _melee, attackId) => fx.cast(attackId, pos.x, pos.z, aim),
         onSkillError,
         lastDescendAt,
       });
@@ -345,20 +373,25 @@ export function Dungeon2D({
           }
         }
       });
-      // Traps.
-      st.traps.forEach((t) => {
-        ctx.strokeStyle = "#7CF2B0";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(X(t.x), Y(t.z), t.r * ppm, 0, Math.PI * 2);
-        ctx.stroke();
-      });
+      // Traps: small green circles, waiting.
+      st.traps.forEach((t) => drawCircle2D(ctx, X(t.x), Y(t.z), t.r * ppm, CIRCLES.trap, now / 700, 1, 0.75 + Math.sin(now / 250) * 0.15));
+      // Circles and shockwaves on the ground.
+      fx.drawGround(ctx, X, Y, ppm, now);
       // Chests.
       st.chests.forEach((c) => {
         ctx.fillStyle = c.opened ? "#6B5A2E" : c.gold ? "#FFD86B" : "#C9963A";
         ctx.fillRect(X(c.x) - ppm * 0.45, Y(c.z) - ppm * 0.32, ppm * 0.9, ppm * 0.64);
       });
-      // Monsters.
+      // Monsters (a new one rising from the floor gets a summoning circle).
+      st.monsters.forEach((m, id) => {
+        if (!seenMonsters.has(id)) {
+          seenMonsters.add(id);
+          if (m.anim === "spawn") {
+            const d = monsterDef(m.kind);
+            fx.spawn(m.x, m.z, d.look.glow, Math.max(1.6, d.radius * 3.2));
+          }
+        }
+      });
       st.monsters.forEach((m) => {
         const def = monsterDef(m.kind);
         const r = def.radius * ppm;
@@ -442,20 +475,23 @@ export function Dungeon2D({
       ctx.moveTo(X(pos.x), Y(pos.z));
       ctx.lineTo(X(pos.x + Math.sin(pos.rotY) * 0.6), Y(pos.z + Math.cos(pos.rotY) * 0.6));
       ctx.stroke();
-      if (me.guarding || me.warded) {
-        ctx.strokeStyle = me.warded ? "#A98BFF" : "#E8C46A";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(X(pos.x), Y(pos.z), 0.75 * ppm, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      // Shots.
+      if (me.guarding) drawCircle2D(ctx, X(pos.x), Y(pos.z), 0.95 * ppm, CIRCLES.guard, now / 500, 1, 0.9);
+      if (me.warded) drawCircle2D(ctx, X(pos.x), Y(pos.z), 1.1 * ppm, CIRCLES.ward, -now / 800, 1, 0.9);
+      // Shots, each leaving a trail of motes.
       st.shots.forEach((s) => {
-        ctx.fillStyle = s.hostile ? (SHOT_COLORS[s.kind] ?? "#E5484D") : "#F2E3B0";
+        const color = s.hostile ? (SHOT_COLORS[s.kind] ?? "#E5484D") : (PLAYER_SHOT_COLORS[s.kind] ?? "#F2E3B0");
+        if (Math.random() < 0.6) fx.mote(s.x, s.z, color, Math.max(1.5, s.radius * ppm * 0.6));
+        const r = Math.max(2.5, s.radius * ppm);
+        const g = ctx.createRadialGradient(X(s.x), Y(s.z), 0, X(s.x), Y(s.z), r * 2.2);
+        g.addColorStop(0, "rgba(255,255,255,0.95)");
+        g.addColorStop(0.35, `rgba(${rgb(color)},0.9)`);
+        g.addColorStop(1, `rgba(${rgb(color)},0)`);
+        ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.arc(X(s.x), Y(s.z), Math.max(2.5, s.radius * ppm), 0, Math.PI * 2);
+        ctx.arc(X(s.x), Y(s.z), r * 2.2, 0, Math.PI * 2);
         ctx.fill();
       });
+      fx.drawAir(ctx, X, Y, ppm, now, dt);
       // Floating numbers.
       ctx.font = "bold 15px Grenze, serif";
       ctx.textAlign = "center";

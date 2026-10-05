@@ -6,6 +6,7 @@ import {
   emptyFriends,
   type AccountStore,
   type AdminLogEntry,
+  type NpcChatLog,
   type BlockEntry,
   type ChatReport,
   type FriendsDoc,
@@ -36,6 +37,7 @@ export interface MemoryServices extends Services {
   /** friends/{uid}. */
   friends: Map<string, FriendsDoc>;
   adminLog: AdminLogEntry[];
+  npcChats: NpcChatLog[];
   /** Accounts with the `admin` claim. */
   admins: Set<string>;
   /** Every ledger entry written, by account (the opId is the entry's id). */
@@ -59,6 +61,7 @@ export function memoryServices(): MemoryServices {
   const blocks = new Map<string, BlockEntry[]>();
   const friends = new Map<string, FriendsDoc>();
   const adminLog: AdminLogEntry[] = [];
+  const npcChats: NpcChatLog[] = [];
   const admins = new Set<string>();
   const ledgerEntries = new Map<string, Array<LedgerDraft & { opId: string }>>();
   const transfers = new Map<string, TransferRecord>();
@@ -160,6 +163,9 @@ export function memoryServices(): MemoryServices {
     async saveAdminLog(entry) {
       adminLog.push(structuredClone(entry));
     },
+    async saveNpcChat(entry) {
+      npcChats.push(structuredClone(entry));
+    },
     async loadBlocks(uid) {
       return structuredClone(blocks.get(uid) ?? []);
     },
@@ -223,6 +229,7 @@ export function memoryServices(): MemoryServices {
       blocks.delete(uid);
       friends.delete(uid);
       for (const [ref, p] of payments) if (p.uid === uid) payments.delete(ref);
+      for (let i = npcChats.length - 1; i >= 0; i--) if (npcChats[i]!.uid === uid) npcChats.splice(i, 1);
       const before = reports.length;
       for (let i = reports.length - 1; i >= 0; i--) {
         if (reports[i]!.senderUid === uid || reports[i]!.reporterUid === uid) reports.splice(i, 1);
@@ -244,6 +251,7 @@ export function memoryServices(): MemoryServices {
     blocks,
     friends,
     adminLog,
+    npcChats,
     admins,
     ledgerEntries,
     transfers,

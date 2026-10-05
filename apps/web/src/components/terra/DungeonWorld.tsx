@@ -14,9 +14,15 @@ import {
   type AppearanceRecipe,
   type ClassId,
   type CombatEvent,
+  monsterDef,
 } from "@eternal-nexus/shared";
 import type { TerraConnection } from "@/lib/terra";
 import type { OneShotName } from "../avatar/legendParts";
+import { MOVES } from "../avatar/moves";
+import { FxLayer, type FxApi } from "../fx/FxLayer";
+import { useQuality } from "../fx/quality";
+import { screenFlash } from "../fx/screen";
+import { castFx, deathFx, impactFx, moveFor } from "../fx/spells";
 import { ContextLossWatcher } from "../three/ContextLossWatcher";
 import type { Controls } from "../play/controls";
 import { FollowCamera } from "../play/FollowCamera";
@@ -62,9 +68,10 @@ export interface DungeonWorldProps {
 }
 
 export default function DungeonWorld(props: DungeonWorldProps) {
+  const q = useQuality();
   return (
     <Canvas
-      dpr={[1, 1.6]}
+      dpr={[1, q.maxDpr]}
       camera={{ position: [0, 9, 12], fov: 50, far: 200 }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
     >
@@ -92,6 +99,13 @@ function Floor({ conn, recipe, classId, controls, input, floatLayer, onLoaded, o
   const [oneShot, setOneShot] = useState<{ name: OneShotName; key: number } | null>(null);
   const myFlash = useRef(-Infinity);
   const play = (name: OneShotName) => setOneShot((o) => ({ name, key: (o?.key ?? 0) + 1 }));
+  const fxApi = useRef<FxApi | null>(null);
+  const hand = useRef<THREE.Object3D | null>(null);
+  const handPos = () => (hand.current ? hand.current.getWorldPosition(new THREE.Vector3()) : null);
+  /** Swings alternate forehand and backhand; others' swings too. */
+  const combo = useRef(0);
+  const othersCombo = useRef(new Map<string, number>());
+  const [guarding, setGuarding] = useState(false);
   const loadedOnce = useRef(false);
   const lastDescendAt = useRef(0);
 
@@ -119,47 +133,123 @@ function Floor({ conn, recipe, classId, controls, input, floatLayer, onLoaded, o
     };
   }, [conn]);
 
-  // Hit feedback from the server.
+  // Hit feedback from the server: flashes, sparks, reactions, numbers.
   useEffect(() => {
     const onFx = (events: CombatEvent[]) => {
       const mine = conn.welcome?.playerId;
+      const screen = floatLayer.current;
+      const fxl = fxApi.current;
       for (const e of events) {
         switch (e.t) {
           case "dmg": {
             const kind = e.player ? "hurt" : e.crit ? "crit" : "dmg";
             const y = e.player ? 2.1 : 1.9;
             floats.current?.add(e.crit ? `${e.amount}!` : String(e.amount), e.x, y, e.z, kind);
+            impactFx(fxl, e.x, 1.05, e.z, e.crit, e.player ? "#E5484D" : e.crit ? "#E8C46A" : "#FFF3D6", screen, !e.player);
             if (e.id === mine) {
               myFlash.current = performance.now();
               shake.current += 3;
-              play("hit");
+              const heavy = e.amount >= Math.max(12, (conn.me?.maxHp ?? 100) * 0.15);
+              play(heavy ? "hitHeavy" : "hit");
               onHurt();
-            } else fx.get(e.id).flashAt.current = performance.now();
+            } else {
+              const a = fx.get(e.id);
+              a.flashAt.current = performance.now();
+              a.hurt?.(e.crit);
+            }
             break;
           }
           case "block":
             floats.current?.add("Blocked", e.x, 2.2, e.z, "heal");
+            fxl?.flash({ at: { x: e.x, y: 1.1, z: e.z }, color: "#E8C46A", size: 1.4, life: 0.16 });
+            fxl?.ring({ at: { x: e.x, y: 1.05, z: e.z }, color: "#E8C46A", radius: 0.9, life: 0.25, facing: new THREE.Quaternion() });
             break;
-          case "mattack":
-            fx.actors.get(e.id)?.play?.("attack");
+          case "mattack": {
+            const actor = fx.actors.get(e.id);
+            if (actor?.strike) actor.strike();
+            else actor?.play?.("attack");
             break;
+          }
           case "swing":
             if (e.id !== mine) {
-              fx.actors.get(e.id)?.play?.(SKILL_COMBAT[e.attack]?.effect.kind === "attack" || e.attack in BASIC_IDS ? "attack" : "cast");
               const l = conn.state?.legends.get(e.id);
-              const shape = l && meleeShape(e.attack, l.classId);
-              if (l && shape) swing.current?.show(l.x, l.z, l.rotY, shape.range, shape.arc);
+              const n = othersCombo.current.get(e.id) ?? 0;
+              othersCombo.current.set(e.id, n + 1);
+              const move = moveFor(e.attack, n);
+              const actor = fx.actors.get(e.id);
+              actor?.play?.(move);
+              if (l) {
+                castFx(fxl, e.attack, move, { x: l.x, z: l.z, aim: l.rotY, lift: l.y, hand: actor?.hand }, null, false);
+                const shape = meleeShape(e.attack, l.classId);
+                if (shape)
+                  swing.current?.show(l.x, l.z, l.rotY, shape.range, shape.arc, {
+                    dir: move === "slashBack" ? -1 : 1,
+                    vertical: move === "rising",
+                    delay: MOVES[move].impact,
+                  });
+              }
             }
             break;
+          case "death": {
+            const m = conn.state?.monsters.get(e.id);
+            const def = m ? monsterDef(m.kind) : null;
+            deathFx(fxl, e.x, e.z, def?.look.glow ?? "#C9B6FF", def?.ai === "boss");
+            if (def?.ai === "boss") screenFlash(screen, def.look.glow, 0.5, 600);
+            break;
+          }
           case "loot":
-            if (e.id === mine) floats.current?.add(`+${e.amount} ◈`, e.x, 1.4, e.z, "loot");
+            if (e.id === mine) {
+              floats.current?.add(`+${e.amount} ◈`, e.x, 1.4, e.z, "loot");
+              fxl?.burst({
+                at: { x: e.x, y: 0.6, z: e.z },
+                color: "#E8C46A",
+                color2: "#FFF3D6",
+                count: e.bonus ? 30 : 10,
+                speed: 2.4,
+                life: 0.7,
+                size: 0.1,
+                gravity: 3,
+                up: 1,
+              });
+            }
             break;
           case "heal":
-            if (e.id === mine && body.current)
+            if (e.id === mine && body.current) {
               floats.current?.add(`+${e.amount}`, body.current.position.x, 2.3, body.current.position.z, "heal");
+              const p = body.current.position;
+              fxl?.burst({
+                at: { x: p.x, y: 0.3, z: p.z },
+                color: "#7CF2B0",
+                count: 16,
+                speed: 1.1,
+                life: 0.9,
+                size: 0.11,
+                gravity: -2.2,
+                drag: 1,
+              });
+            }
+            break;
+          case "banked":
+            if (e.id === mine && body.current) {
+              const p = body.current.position;
+              fxl?.ring({ at: { x: p.x, y: 0.06, z: p.z }, color: "#E8C46A", radius: 3, life: 0.6 });
+              fxl?.burst({
+                at: { x: p.x, y: 0.4, z: p.z },
+                color: "#E8C46A",
+                color2: "#FFF3D6",
+                count: 40,
+                speed: 2.5,
+                life: 1.1,
+                size: 0.12,
+                gravity: -1.2,
+                up: 1,
+              });
+              screenFlash(screen, "rgba(232,196,106,0.6)", 0.35, 500, true);
+            }
             break;
           case "shake":
             shake.current = Math.min(30, shake.current + e.amount);
+            if (e.amount >= 8) screenFlash(screen, "rgba(14,11,26,0.9)", 0.5, 380, true);
             break;
         }
       }
@@ -168,7 +258,7 @@ function Floor({ conn, recipe, classId, controls, input, floatLayer, onLoaded, o
     return () => {
       conn.fxListeners.delete(onFx);
     };
-  }, [conn, fx, onHurt]);
+  }, [conn, fx, onHurt, floatLayer]);
 
   // Every frame: follow the floor; attacks, skills and the way down.
   useFrame(() => {
@@ -177,6 +267,7 @@ function Floor({ conn, recipe, classId, controls, input, floatLayer, onLoaded, o
     if (st && st.floor && st.floor !== floor) setFloor(st.floor);
     if (st && st.exitOpen !== exitOpen) setExitOpen(st.exitOpen);
     if (me && !me.alive !== dead) setDead(!me.alive);
+    if (me && me.guarding !== guarding) setGuarding(me.guarding);
     const b = body.current;
     if (!b) return;
     const w = watch.current;
@@ -198,9 +289,26 @@ function Floor({ conn, recipe, classId, controls, input, floatLayer, onLoaded, o
       input,
       pos: { x: b.position.x, z: b.position.z, rotY: b.rotation.y },
       face: (aim) => (b.rotation.y = aim),
-      onAction: (kind, aim, melee) => {
-        play(kind);
-        if (melee && body.current) swing.current?.show(body.current.position.x, body.current.position.z, aim, melee.range, melee.arc);
+      onAction: (_kind, aim, melee, attackId) => {
+        const move = moveFor(attackId, combo.current++);
+        play(move);
+        const p = body.current?.position;
+        if (!p) return;
+        castFx(
+          fxApi.current,
+          attackId,
+          move,
+          { x: p.x, z: p.z, aim, lift: (body.current?.userData.lift as number) ?? 0, hand: handPos },
+          floatLayer.current,
+          true,
+        );
+        if (melee)
+          swing.current?.show(p.x, p.z, aim, melee.range, melee.arc, {
+            dir: move === "slashBack" ? -1 : 1,
+            vertical: move === "rising",
+            delay: MOVES[move].impact,
+            color: move === "rising" ? "#FFE2A8" : undefined,
+          });
       },
       onSkillError,
       lastDescendAt,
@@ -211,6 +319,8 @@ function Floor({ conn, recipe, classId, controls, input, floatLayer, onLoaded, o
   return (
     <>
       <BandLighting floor={floor} />
+      {/* First, so it's ready when the first monsters rise. */}
+      <FxLayer api={fxApi} />
       <DungeonFloor arena={arena} gltf={gltf} exitOpen={exitOpen} />
       <WalkingLegend
         recipe={recipe}
@@ -229,15 +339,34 @@ function Floor({ conn, recipe, classId, controls, input, floatLayer, onLoaded, o
         oneShot={oneShot}
         dead={dead}
         flashAt={myFlash}
+        stance={guarding ? "guarding" : null}
+        handRef={hand}
+        onJump={(moving) => {
+          // A running jump in a fight is a dodge roll.
+          if (!moving) return;
+          play("dodge");
+          const p = body.current?.position;
+          if (p)
+            fxApi.current?.burst({
+              at: { x: p.x, y: 0.1, z: p.z },
+              color: "#C8B89A",
+              count: 10,
+              speed: 1.5,
+              life: 0.5,
+              size: 0.16,
+              gravity: 1,
+              drag: 2.5,
+            });
+        }}
       />
       <Shields conn={conn} body={body} />
-      <Monsters conn={conn} fx={fx} />
+      <Monsters conn={conn} fx={fx} fxApi={fxApi} />
       <PartyLegends conn={conn} fx={fx} onSelect={onSelectLegend} />
       <group ref={watch} position={[arena.start.x, 0, arena.start.z]} />
       <Chests conn={conn} gltf={gltf} />
       <Traps conn={conn} />
       <Marks conn={conn} />
-      <Shots conn={conn} />
+      <Shots conn={conn} fxApi={fxApi} />
       <SwingArcs api={swing} />
       <FloatingText layer={floatLayer} api={floats} />
       <FollowCamera body={spectating ? watch : body} controls={controls} shake={shake} minPitch={0.35} />

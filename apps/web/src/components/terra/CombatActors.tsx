@@ -21,6 +21,11 @@ import {
 import type { LegendState, TerraConnection } from "@/lib/terra";
 import { LegendAvatar, type AvatarTint } from "../avatar/LegendAvatar";
 import { monsterLayout, type AnimationName, type LegendLayout, type OneShotName } from "../avatar/legendParts";
+import type { MoveName, StanceName } from "../avatar/moves";
+import type { FxApi } from "../fx/FxLayer";
+import { MagicCircle } from "../fx/MagicCircle";
+import { quality } from "../fx/quality";
+import { CIRCLES, spawnFx } from "../fx/spells";
 import { NamePlate } from "../three/NamePlate";
 import { TAG_Y, selectable } from "../play/HubPeople";
 import { PartyCrest, usePartyNames } from "../three/PartyCrest";
@@ -34,6 +39,12 @@ import { PartyCrest, usePartyNames } from "../three/PartyCrest";
 export interface ActorFx {
   flashAt: { current: number };
   play?: (name: OneShotName) => void;
+  /** A monster's strike (its move depends on what it carries). */
+  strike?: () => void;
+  /** Took a hit (a flinch for small foes). */
+  hurt?: (heavy: boolean) => void;
+  /** Where the weapon hand is now (spell effects start there). */
+  hand?: () => THREE.Vector3 | null;
 }
 
 /** Per-actor feedback handles, filled in by the actors themselves. */
@@ -69,16 +80,28 @@ const lerpAngle = (from: number, to: number, k: number) => from + Math.atan2(Mat
 
 /* ---------- Monsters ---------- */
 
-export function Monsters({ conn, fx }: { conn: TerraConnection; fx: FxRegistry }) {
+export function Monsters({ conn, fx, fxApi }: { conn: TerraConnection; fx: FxRegistry; fxApi: RefObject<FxApi | null> }) {
   const ids = useLiveKeys(() => conn.state?.monsters);
   return (
     <>
       {ids.map((id) => (
-        <Monster key={id} id={id} conn={conn} fx={fx} />
+        <Monster key={id} id={id} conn={conn} fx={fx} fxApi={fxApi} />
       ))}
     </>
   );
 }
+
+/** What a monster does with its hands: wind-up while its telegraph fills, then the strike. */
+function monsterMoves(look: MonsterLook, isBoss: boolean): { wind: StanceName; strike: MoveName } {
+  const gear = look.gear[0];
+  if (gear === "crossbow") return { wind: "windAim", strike: "shoot" };
+  if (gear === "staff") return { wind: "windCast", strike: "bolt" };
+  if (gear === "axe" || gear === "blade") return { wind: "windHeavy", strike: isBoss ? "slam" : "cleave" };
+  return { wind: "windClaw", strike: isBoss ? "slam" : "claw" };
+}
+
+/** Same id, same fall (half the monsters fall one way, half the other). */
+const deathStyleOf = (id: string): "A" | "B" => ([...id].reduce((n, c) => n + c.charCodeAt(0), 0) % 2 === 0 ? "A" : "B");
 
 const MONSTER_ANIM: Record<string, AnimationName> = { spawn: "spawn", idle: "idle", walk: "walk", run: "run", attack: "run", dead: "dead" };
 
@@ -90,11 +113,15 @@ function layoutOfKind(kind: string): LegendLayout {
   return l;
 }
 
-function Monster({ id, conn, fx }: { id: string; conn: TerraConnection; fx: FxRegistry }) {
+function Monster({ id, conn, fx, fxApi }: { id: string; conn: TerraConnection; fx: FxRegistry; fxApi: RefObject<FxApi | null> }) {
   const first = conn.state?.monsters.get(id);
   const kind = first?.kind ?? "shade";
   const def = monsterDef(kind);
   const isBoss = def.ai === "boss";
+  const moves = useMemo(() => monsterMoves(def.look, isBoss), [def, isBoss]);
+  const [stance, setStance] = useState<StanceName | null>(null);
+  const stanceRef = useRef<StanceName | null>(null);
+  const hand = useRef<THREE.Object3D | null>(null);
   const group = useRef<THREE.Group>(null);
   const ward = useRef<THREE.Mesh>(null);
   const lift = useRef(0);
@@ -108,12 +135,26 @@ function Monster({ id, conn, fx }: { id: string; conn: TerraConnection; fx: FxRe
   const tint = useMemo<AvatarTint>(() => ({ color: def.look.tint, glow: def.look.glow, opacity: def.look.opacity }), [def]);
 
   useEffect(() => {
-    handle.play = (name) => setOneShot((o) => ({ name, key: (o?.key ?? 0) + 1 }));
+    const play = (name: OneShotName) => setOneShot((o) => ({ name, key: (o?.key ?? 0) + 1 }));
+    handle.play = play;
+    handle.strike = () => play(moves.strike);
+    // Small foes flinch; bosses and their anchors don't.
+    handle.hurt = (heavy) => {
+      if (!isBoss && def.look.body !== "crystal") play(heavy ? "hitHeavy" : "hit");
+    };
+    handle.hand = () => (hand.current ? hand.current.getWorldPosition(new THREE.Vector3()) : null);
     return () => {
-      handle.play = undefined;
+      handle.play = handle.strike = handle.hurt = handle.hand = undefined;
       fx.actors.delete(id);
     };
-  }, [handle, fx, id]);
+  }, [handle, fx, id, moves, isBoss, def]);
+
+  // Rising from the floor: a summoning circle in its colour.
+  useEffect(() => {
+    const m = conn.state?.monsters.get(id);
+    if (m?.anim === "spawn") spawnFx(fxApi.current, m.x, m.z, def.look.glow, Math.max(1.6, def.radius * 3.2));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useFrame((_, rawDt) => {
     const m = conn.state?.monsters.get(id);
@@ -129,6 +170,12 @@ function Monster({ id, conn, fx }: { id: string; conn: TerraConnection; fx: FxRe
     if (a !== animRef.current) {
       animRef.current = a;
       setAnim(a);
+    }
+    // Winding up while its telegraph fills (shades swipe as they close in, without a wind-up).
+    const st = m.anim === "attack" && kind !== "shade" ? moves.wind : null;
+    if (st !== stanceRef.current) {
+      stanceRef.current = st;
+      setStance(st);
     }
     // A boss behind its ward shimmers.
     if (ward.current) {
@@ -164,6 +211,9 @@ function Monster({ id, conn, fx }: { id: string; conn: TerraConnection; fx: FxRe
             oneShot={oneShot}
             tint={tint}
             flashAt={handle.flashAt}
+            stance={stance}
+            deathStyle={deathStyleOf(id)}
+            handRef={hand}
           />
         )}
       </group>
@@ -218,10 +268,7 @@ function Crystal({ look, dead, flashAt }: { look: MonsterLook; dead: boolean; fl
         <octahedronGeometry args={[0.55, 0]} />
         <meshLambertMaterial ref={mat} color={look.tint} emissive={look.glow} transparent opacity={look.opacity} flatShading />
       </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.04, 0]}>
-        <ringGeometry args={[0.7, 0.85, 6]} />
-        <meshBasicMaterial color={look.glow} transparent opacity={0.6} depthWrite={false} />
-      </mesh>
+      <MagicCircle style={{ ...CIRCLES.hostile, color: look.glow }} size={1.9} position={[0, 0.04, 0]} opacity={dead ? 0 : 0.85} />
     </group>
   );
 }
@@ -271,11 +318,14 @@ function PartyLegend({
   const [anim, setAnim] = useState<AnimationName>("idle");
   const animRef = useRef<AnimationName>("idle");
   const [oneShot, setOneShot] = useState<{ name: OneShotName; key: number } | null>(null);
+  const [guarding, setGuarding] = useState(false);
+  const hand = useRef<THREE.Object3D | null>(null);
   const handle = useMemo(() => fx.get(id), [fx, id]);
   useEffect(() => {
     handle.play = (name) => setOneShot((o) => ({ name, key: (o?.key ?? 0) + 1 }));
+    handle.hand = () => (hand.current ? hand.current.getWorldPosition(new THREE.Vector3()) : null);
     return () => {
-      handle.play = undefined;
+      handle.play = handle.hand = undefined;
     };
   }, [handle]);
 
@@ -302,12 +352,22 @@ function PartyLegend({
       animRef.current = a;
       setAnim(a);
     }
+    if (l.guarding !== guarding) setGuarding(l.guarding);
   });
 
   if (!first || !recipe || !isClassId(first.classId)) return null;
   return (
     <group ref={group} position={[first.x, 0, first.z]}>
-      <LegendAvatar recipe={recipe} classId={first.classId} animation={anim} liftRef={lift} oneShot={oneShot} flashAt={handle.flashAt} />
+      <LegendAvatar
+        recipe={recipe}
+        classId={first.classId}
+        animation={anim}
+        liftRef={lift}
+        oneShot={oneShot}
+        flashAt={handle.flashAt}
+        stance={guarding ? "guarding" : null}
+        handRef={hand}
+      />
       {/* Only the name tag opens their card: clicking a body in a fight is an attack. */}
       <group {...selectable(first.name, onSelect)}>
         <NamePlate
@@ -349,18 +409,24 @@ const SHOT_COLORS: Record<string, string> = {
 };
 const MAX_SHOTS = 240;
 
-export function Shots({ conn }: { conn: TerraConnection }) {
+export function Shots({ conn, fxApi }: { conn: TerraConnection; fxApi: RefObject<FxApi | null> }) {
   const core = useRef<THREE.InstancedMesh>(null);
   const halo = useRef<THREE.InstancedMesh>(null);
-  const shown = useRef(new Map<string, { x: number; z: number }>());
+  const shown = useRef(new Map<string, { x: number; z: number; owed: number }>());
   const m4 = useMemo(() => new THREE.Matrix4(), []);
+  const q = useMemo(() => new THREE.Quaternion(), []);
+  const scl = useMemo(() => new THREE.Vector3(), []);
+  const pos = useMemo(() => new THREE.Vector3(), []);
   const color = useMemo(() => new THREE.Color(), []);
-  useFrame((_, rawDt) => {
+  const Y = useMemo(() => new THREE.Vector3(0, 1, 0), []);
+  useFrame(({ clock }, rawDt) => {
     const dt = Math.min(rawDt, 0.1);
     const shots = conn.state?.shots;
     const c = core.current;
     const h = halo.current;
     if (!c || !h) return;
+    const fx = fxApi.current;
+    const rate = quality().trailRate;
     let i = 0;
     const seen = new Set<string>();
     shots?.forEach((s, id) => {
@@ -368,7 +434,7 @@ export function Shots({ conn }: { conn: TerraConnection }) {
       seen.add(id);
       let p = shown.current.get(id);
       if (!p) {
-        p = { x: s.x, z: s.z };
+        p = { x: s.x, z: s.z, owed: 0 };
         shown.current.set(id, p);
       } else {
         // Carry on along its path between updates, then ease onto the server's position.
@@ -378,13 +444,44 @@ export function Shots({ conn }: { conn: TerraConnection }) {
         p.z += (s.z - p.z) * Math.min(1, dt * 6);
       }
       const r = Math.max(0.12, s.radius);
-      m4.makeScale(r, r, r).setPosition(p.x, s.hostile ? 0.75 : 1.0, p.z);
+      const y = s.hostile ? 0.75 : 1.0;
+      const speed = Math.hypot(s.vx, s.vz);
+      const hex = SHOT_COLORS[s.kind] ?? (s.hostile ? "#E5484D" : "#E8C46A");
+      // The core pulses; the glow stretches back along the flight like a comet.
+      const pulse = 1 + Math.sin(clock.elapsedTime * 18 + i) * 0.12;
+      m4.makeScale(r * pulse, r * pulse, r * pulse).setPosition(p.x, y, p.z);
       c.setMatrixAt(i, m4);
-      m4.makeScale(r * 2.1, r * 2.1, r * 2.1).setPosition(p.x, s.hostile ? 0.75 : 1.0, p.z);
+      q.setFromAxisAngle(Y, Math.atan2(s.vx, s.vz));
+      const stretch = 1 + Math.min(0.9, speed * 0.06);
+      pos.set(
+        p.x - (s.vx / Math.max(speed, 1e-3)) * r * (stretch - 1) * 0.9,
+        y,
+        p.z - (s.vz / Math.max(speed, 1e-3)) * r * (stretch - 1) * 0.9,
+      );
+      m4.compose(pos, q, scl.set(r * 1.6, r * 1.6, r * 1.6 * stretch));
       h.setMatrixAt(i, m4);
-      color.set(SHOT_COLORS[s.kind] ?? (s.hostile ? "#E5484D" : "#E8C46A"));
+      color.set(hex);
       c.setColorAt(i, color);
       h.setColorAt(i, color);
+      // Trail: motes left behind, drifting up and fading.
+      if (fx) {
+        p.owed += rate * dt;
+        while (p.owed >= 1) {
+          p.owed -= 1;
+          const back = Math.random() * 0.3;
+          fx.mote(
+            p.x - (s.vx / Math.max(speed, 1e-3)) * back + (Math.random() - 0.5) * r,
+            y + (Math.random() - 0.5) * r,
+            p.z - (s.vz / Math.max(speed, 1e-3)) * back + (Math.random() - 0.5) * r,
+            hex,
+            r * (0.9 + Math.random() * 0.8),
+            0.25 + Math.random() * 0.25,
+            (Math.random() - 0.5) * 0.6,
+            0.3 + Math.random() * 0.5,
+            (Math.random() - 0.5) * 0.6,
+          );
+        }
+      }
       i++;
     });
     for (const id of shown.current.keys()) if (!seen.has(id)) shown.current.delete(id);
@@ -403,7 +500,7 @@ export function Shots({ conn }: { conn: TerraConnection }) {
       </instancedMesh>
       <instancedMesh ref={halo} args={[undefined, undefined, MAX_SHOTS]} frustumCulled={false}>
         <sphereGeometry args={[1, 10, 8]} />
-        <meshBasicMaterial color="#FFFFFF" transparent opacity={0.35} depthWrite={false} blending={THREE.AdditiveBlending} />
+        <meshBasicMaterial color="#FFFFFF" transparent opacity={0.3} depthWrite={false} blending={THREE.AdditiveBlending} />
       </instancedMesh>
     </>
   );
@@ -595,22 +692,14 @@ export function Traps({ conn }: { conn: TerraConnection }) {
 }
 
 function TrapRing({ x, z, r }: { x: number; z: number; r: number }) {
-  const ring = useRef<THREE.Mesh>(null);
-  useFrame((_, dt) => {
-    if (ring.current) ring.current.rotation.z += dt * 1.2;
+  // Snaps open as it's set, then pulses gently while it waits.
+  const form = useRef(0);
+  const opacity = useRef(0.85);
+  useFrame(({ clock }, dt) => {
+    form.current = Math.min(1, form.current + dt * 3);
+    opacity.current = 0.7 + Math.sin(clock.elapsedTime * 4) * 0.15;
   });
-  return (
-    <group position={[x, 0.05, z]} rotation={[-Math.PI / 2, 0, 0]}>
-      <mesh ref={ring}>
-        <ringGeometry args={[r * 0.75, r, 6]} />
-        <meshBasicMaterial color="#7CF2B0" transparent opacity={0.7} depthWrite={false} />
-      </mesh>
-      <mesh>
-        <circleGeometry args={[r * 0.75, 24]} />
-        <meshBasicMaterial color="#7CF2B0" transparent opacity={0.12} depthWrite={false} />
-      </mesh>
-    </group>
-  );
+  return <MagicCircle style={CIRCLES.trap} size={r * 2.1} position={[x, 0.05, z]} form={form} opacity={opacity} />;
 }
 
 /* ---------- Reward chests ---------- */
@@ -663,31 +752,37 @@ function Chest({ id, conn, gltf }: { id: string; conn: TerraConnection; gltf: GL
 /* ---------- Guard and ward around Legends ---------- */
 
 export function Shields({ conn, body }: { conn: TerraConnection; body: RefObject<THREE.Group | null> }) {
-  const guard = useRef<THREE.Mesh>(null);
+  const guard = useRef<THREE.Group>(null);
   const ward = useRef<THREE.Mesh>(null);
-  useFrame(({ clock }) => {
+  const wardRing = useRef<THREE.Group>(null);
+  const guardForm = useRef(0);
+  const wardForm = useRef(0);
+  useFrame(({ clock }, dt) => {
     const me = conn.me;
     const b = body.current;
     if (!b) return;
-    if (guard.current) {
-      guard.current.visible = Boolean(me?.guarding);
-      guard.current.position.set(b.position.x, 0.06, b.position.z);
-      guard.current.rotation.z = clock.elapsedTime * 2;
-    }
+    guardForm.current = Math.max(0, Math.min(1, guardForm.current + (me?.guarding ? dt * 5 : -dt * 4)));
+    wardForm.current = Math.max(0, Math.min(1, wardForm.current + (me?.warded ? dt * 4 : -dt * 3)));
+    if (guard.current) guard.current.position.set(b.position.x, 0.05, b.position.z);
+    if (wardRing.current) wardRing.current.position.set(b.position.x, 0.06, b.position.z);
     if (ward.current) {
-      ward.current.visible = Boolean(me?.warded);
+      ward.current.visible = wardForm.current > 0.01;
       ward.current.position.set(b.position.x, 0.95 + ((b.userData.lift as number) ?? 0), b.position.z);
+      ward.current.scale.setScalar(0.6 + wardForm.current * 0.4 + Math.sin(clock.elapsedTime * 3) * 0.02);
+      (ward.current.material as THREE.MeshBasicMaterial).opacity = 0.2 * wardForm.current;
     }
   });
   return (
     <>
-      <mesh ref={guard} rotation={[-Math.PI / 2, 0, 0]} visible={false}>
-        <ringGeometry args={[0.7, 0.85, 6]} />
-        <meshBasicMaterial color="#E8C46A" transparent opacity={0.8} depthWrite={false} />
-      </mesh>
+      <group ref={guard}>
+        <MagicCircle style={CIRCLES.guard} size={1.9} form={guardForm} opacity={guardForm} />
+      </group>
+      <group ref={wardRing}>
+        <MagicCircle style={CIRCLES.ward} size={2.2} form={wardForm} opacity={wardForm} />
+      </group>
       <mesh ref={ward} visible={false}>
         <sphereGeometry args={[0.95, 20, 14]} />
-        <meshBasicMaterial color="#A98BFF" transparent opacity={0.22} depthWrite={false} blending={THREE.AdditiveBlending} />
+        <meshBasicMaterial color="#A98BFF" transparent opacity={0.2} depthWrite={false} blending={THREE.AdditiveBlending} />
       </mesh>
     </>
   );
@@ -696,52 +791,123 @@ export function Shields({ conn, body }: { conn: TerraConnection; body: RefObject
 /* ---------- Melee swing arcs ---------- */
 
 export interface SwingFx {
-  /** Show a swing arc at a Legend: position, facing, reach and arc width. */
-  show: (x: number, z: number, angle: number, range: number, arc: number) => void;
+  /**
+   * A blade arc at a Legend: position, facing, reach and arc width. `dir` 1 sweeps right to
+   * left (forehand), -1 left to right; `vertical` for an upward cut; `delay` waits for the
+   * move's impact.
+   */
+  show: (
+    x: number,
+    z: number,
+    angle: number,
+    range: number,
+    arc: number,
+    opts?: { dir?: 1 | -1; vertical?: boolean; delay?: number; color?: string },
+  ) => void;
 }
+
+const arcVertex = /* glsl */ `
+varying vec2 vUv;
+void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+`;
+// A crescent: brightest at the outer edge and at the sweep's leading edge, fading behind it.
+const arcFragment = /* glsl */ `
+uniform float uProgress;
+uniform float uFade;
+uniform float uDir;
+uniform vec3 uColor;
+varying vec2 vUv;
+void main() {
+  float along = uDir > 0.0 ? 1.0 - vUv.x : vUv.x;
+  float lead = uProgress;
+  float behind = lead - along;
+  if (behind < 0.0) discard;
+  float tail = exp(-behind * 3.5);
+  float edge = smoothstep(0.0, 0.85, vUv.y) * (1.0 - smoothstep(0.92, 1.0, vUv.y));
+  float rim = exp(-(1.0 - vUv.y) * 9.0);
+  float a = (edge * 0.55 + rim) * tail * uFade;
+  vec3 col = mix(uColor, vec3(1.0), rim * 0.7);
+  gl_FragColor = vec4(col * a, a);
+}
+`;
 
 export function SwingArcs({ api }: { api: RefObject<SwingFx | null> }) {
   const mesh = useRef<THREE.Mesh>(null);
-  const mat = useRef<THREE.MeshBasicMaterial>(null);
   const shownAt = useRef(-Infinity);
-  const [geo, setGeo] = useState(() => new THREE.RingGeometry(0.4, 2.3, 24, 1, -Math.PI / 2, Math.PI));
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: { uProgress: { value: 0 }, uFade: { value: 0 }, uDir: { value: 1 }, uColor: { value: new THREE.Color("#FFF3D6") } },
+        vertexShader: arcVertex,
+        fragmentShader: arcFragment,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+      }),
+    [],
+  );
+  const [geo, setGeo] = useState(() => arcGeometry(2.3, Math.PI));
+  useEffect(() => () => mat.dispose(), [mat]);
   useEffect(() => {
     api.current = {
-      show: (x, z, angle, range, arc) => {
-        const m = mesh.current;
-        if (!m) return;
-        setGeo((g) => {
-          const p = (g as THREE.RingGeometry).parameters;
-          if (Math.abs(p.outerRadius - range) < 0.01 && Math.abs(p.thetaLength - arc) < 0.01) return g;
-          g.dispose();
-          return new THREE.RingGeometry(0.4, range, 24, 1, Math.PI / 2 - arc / 2, arc);
-        });
-        m.position.set(x, 0.5, z);
-        m.rotation.set(-Math.PI / 2, 0, angle - Math.PI / 2);
-        shownAt.current = performance.now();
+      show: (x, z, angle, range, arc, opts = {}) => {
+        const run = () => {
+          const m = mesh.current;
+          if (!m) return;
+          setGeo((g) => {
+            const p = g.userData as { range: number; arc: number };
+            if (Math.abs(p.range - range) < 0.01 && Math.abs(p.arc - arc) < 0.01) return g;
+            g.dispose();
+            return arcGeometry(range, arc);
+          });
+          if (opts.vertical) {
+            // An upward crescent standing in front of the Legend.
+            m.position.set(x + Math.sin(angle) * 0.4, 0.15, z + Math.cos(angle) * 0.4);
+            m.rotation.set(0, angle + Math.PI / 2, Math.PI / 2, "YXZ");
+          } else {
+            m.position.set(x, 0.85, z);
+            m.rotation.set(-Math.PI / 2, 0, angle - Math.PI / 2);
+          }
+          mat.uniforms.uDir!.value = opts.dir ?? 1;
+          (mat.uniforms.uColor!.value as THREE.Color).set(opts.color ?? "#FFF3D6");
+          shownAt.current = performance.now();
+        };
+        if (opts.delay) window.setTimeout(run, opts.delay * 1000);
+        else run();
       },
     };
     return () => {
       api.current = null;
     };
-  }, [api]);
+  }, [api, mat]);
   useFrame(() => {
-    const k = 1 - (performance.now() - shownAt.current) / 180;
-    if (mesh.current) mesh.current.visible = k > 0;
-    if (mat.current) mat.current.opacity = Math.max(0, k) * 0.35;
+    const t = (performance.now() - shownAt.current) / 1000;
+    const m = mesh.current;
+    if (!m) return;
+    m.visible = t < 0.32;
+    if (!m.visible) return;
+    // The edge sweeps across in 0.09 s, then the whole arc fades.
+    mat.uniforms.uProgress!.value = Math.min(1.6, t / 0.09);
+    mat.uniforms.uFade!.value = t < 0.12 ? 1 : Math.max(0, 1 - (t - 0.12) / 0.2);
   });
-  return (
-    <mesh ref={mesh} geometry={geo} visible={false}>
-      <meshBasicMaterial
-        ref={mat}
-        color="#FFF3D6"
-        transparent
-        depthWrite={false}
-        side={THREE.DoubleSide}
-        blending={THREE.AdditiveBlending}
-      />
-    </mesh>
-  );
+  return <mesh ref={mesh} geometry={geo} material={mat} visible={false} renderOrder={4} />;
+}
+
+/** A flat crescent: u runs along the arc, v from the inner edge (0) to the blade's reach (1). */
+function arcGeometry(range: number, arc: number): THREE.BufferGeometry {
+  const g = new THREE.RingGeometry(range * 0.35, range, 28, 1, Math.PI / 2 - arc / 2, arc);
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  const uv = g.attributes.uv as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const a = Math.atan2(y, x);
+    const r = Math.hypot(x, y);
+    uv.setXY(i, (a - (Math.PI / 2 - arc / 2)) / arc, (r - range * 0.35) / (range * 0.65));
+  }
+  g.userData = { range, arc };
+  return g;
 }
 
 export function meleeShape(attackId: string, classId: string) {

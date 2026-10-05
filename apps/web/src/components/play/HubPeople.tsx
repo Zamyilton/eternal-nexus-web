@@ -3,7 +3,7 @@
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import * as THREE from "three";
-import { CLASSES, GRAVITY, JUMP_VELOCITY, NPCS, type TownLayout } from "@eternal-nexus/shared";
+import { CLASSES, GRAVITY, JUMP_VELOCITY } from "@eternal-nexus/shared";
 import type { HubConnection, RemoteLegend } from "@/lib/hub";
 import { PartyCrest, usePartyNames } from "../three/PartyCrest";
 import { LegendAvatar } from "../avatar/LegendAvatar";
@@ -11,28 +11,12 @@ import type { AnimationName } from "../avatar/legendParts";
 import { NamePlate } from "../three/NamePlate";
 import { SpeechBubble } from "../three/SpeechBubble";
 
-// The people of the capital: Denizens at their posts, and every other Legend
-// online, drawn from their saved appearance recipes with a name tag, their
-// walk/sprint/jump animations and a speech bubble when they chat.
+// The people of the capital: every other Legend online, drawn from their saved
+// appearance recipes with a name tag, their walk/sprint/jump animations and a
+// speech bubble when they chat. (The Denizens are in Denizens.tsx.)
 
 /** Name tags sit just above the tallest headwear. */
 export const TAG_Y = 2.05;
-
-export function Denizens({ layout }: { layout: TownLayout }) {
-  return (
-    <>
-      {layout.npcs.map((stand) => {
-        const npc = NPCS[stand.id];
-        return (
-          <group key={stand.id} position={[stand.x, 0, stand.z]} rotation={[0, stand.rotY, 0]}>
-            <LegendAvatar recipe={npc.appearance} classId={npc.weaponClass} animation="idle" />
-            <NamePlate title={npc.name} subtitle={npc.title} position={[0, TAG_Y + 0.1, 0]} height={0.55} near={[1.5, 3]} far={[24, 32]} />
-          </group>
-        );
-      })}
-    </>
-  );
-}
 
 export function OtherLegends({
   hub,

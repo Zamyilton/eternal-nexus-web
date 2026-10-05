@@ -15,6 +15,7 @@ import {
   type MoveMessage,
 } from "@eternal-nexus/shared";
 import { LegendAvatar } from "../avatar/LegendAvatar";
+import type { StanceName } from "../avatar/moves";
 import type { AnimationName, OneShotName } from "../avatar/legendParts";
 import { SpeechBubble } from "../three/SpeechBubble";
 import type { Controls } from "./controls";
@@ -92,6 +93,9 @@ export function WalkingLegend({
   oneShot,
   dead = false,
   flashAt,
+  stance,
+  handRef,
+  onJump,
 }: {
   recipe: AppearanceRecipe;
   classId: ClassId;
@@ -116,6 +120,12 @@ export function WalkingLegend({
   dead?: boolean;
   /** Combat: performance.now() of the last hit taken (flash). */
   flashAt?: RefObject<number>;
+  /** Combat: a stance to hold (guarding). */
+  stance?: StanceName | null;
+  /** Receives the weapon hand, for spell effects. */
+  handRef?: RefObject<THREE.Object3D | null>;
+  /** The Legend jumped (`moving`: while running, which the dungeon turns into a dodge roll). */
+  onJump?: (moving: boolean) => void;
 }) {
   const destination = useRef<THREE.Vector3 | null>(null);
   const marker = useRef<THREE.Mesh>(null);
@@ -235,6 +245,7 @@ export function WalkingLegend({
     if (grounded && !dead && performance.now() - controls.jumpQueuedAt < JUMP_BUFFER_MS) {
       vy.current = JUMP_VELOCITY;
       controls.jumpQueuedAt = -Infinity;
+      onJump?.(isMoving);
     }
     if (!grounded || vy.current > 0) {
       vy.current -= GRAVITY * dt;
@@ -279,7 +290,16 @@ export function WalkingLegend({
         <meshBasicMaterial color="#E8C46A" transparent opacity={0.85} depthWrite={false} />
       </mesh>
       <group ref={bodyRef} position={[spawn.x, 0, spawn.z]} rotation={[0, spawn.rotY, 0]}>
-        <LegendAvatar recipe={recipe} classId={classId} animation={animation} liftRef={lift} oneShot={oneShot} flashAt={flashAt} />
+        <LegendAvatar
+          recipe={recipe}
+          classId={classId}
+          animation={animation}
+          liftRef={lift}
+          oneShot={oneShot}
+          flashAt={flashAt}
+          stance={stance}
+          handRef={handRef}
+        />
         {bubble && (
           <Follow lift={lift}>
             <SpeechBubble getLine={bubble} y={TAG_Y - 0.05} />

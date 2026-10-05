@@ -27,6 +27,7 @@ import {
   INTERACT_RADIUS,
   ITEMS,
   NPCS,
+  NPC_TALK_MESSAGES,
   REQUEST_ID_PATTERN,
   SKILLS,
   SOCIAL_MESSAGES,
@@ -48,6 +49,8 @@ import {
   type LearnSkillRequest,
   type MoveMessage,
   type NpcId,
+  type NpcTalkRequest,
+  type NpcTalkResponse,
   type PartyRunRequest,
   type TerraJoinOptions,
   type PartyTravelMessage,
@@ -63,6 +66,7 @@ import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin } fro
 import { trackMissions } from "../missions";
 import { buyItem, equip, grantStartingNexium, learnSkill, readOnly } from "../economy/rules";
 import { checkMove, MOVE_BUDGET_CAP, resetMoveTracker } from "../movement";
+import { forgetTalker, talk } from "../npc/talk";
 import { getServices, type LegendIdentity, type MutationResult } from "../services";
 import { socialHub } from "../social/hub";
 import { RoomChat, registerSocialHandlers } from "../social/rooms";
@@ -174,6 +178,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     );
 
     this.onMessage(HUB_MESSAGES.travel, (client, message: TravelRequest) => this.handleTravel(client, message));
+    this.onMessage(NPC_TALK_MESSAGES.talk, (client, message: NpcTalkRequest) => this.handleTalk(client, message));
     this.onMessage(HUB_MESSAGES.chat, (client, message: ChatSendRequest): ChatResponse => this.chat.say(client, message?.text));
     this.onMessage(
       HUB_MESSAGES.report,
@@ -280,6 +285,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     this.sessions.delete(client.sessionId);
     this.chat.leave(client.sessionId);
     if (s) {
+      forgetTalker(s.uid);
       socialHub().detach(s.uid, client);
       this.chat.system(`${s.name} left Aetheria.`);
     }
@@ -332,6 +338,21 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     p.air = false;
     resetMoveTracker(s, now);
     return { ok: true, x, z, rotY: p.rotY };
+  }
+
+  /** A step of a conversation with a Denizen the Legend is standing next to. */
+  private async handleTalk(client: Client, m: NpcTalkRequest): Promise<NpcTalkResponse> {
+    const s = this.sessions.get(client.sessionId);
+    if (!s) return { ok: false, error: "Not in Aetheria." };
+    const npcId = m?.npcId;
+    if (typeof npcId !== "string" || !(npcId in NPCS)) return { ok: false, error: "Nobody by that name here." };
+    if (!this.isNear(client, npcId)) return { ok: false, error: `Walk over to ${NPCS[npcId].name} to talk.` };
+    try {
+      return await talk(s, m, async () => (await getServices().store.mutate(s.uid, null, readOnly)).progress);
+    } catch (e) {
+      console.error("npc talk failed", e);
+      return { ok: false, error: "They didn't hear you. Try again." };
+    }
   }
 
   private isNear(client: Client, npc: NpcId): boolean {

@@ -46,6 +46,8 @@ export const COLLECTIONS = {
   payments: "payments",
   /** receipts/{uid}/items/{reference}: a Legend's purchase receipts (they can read their own; only the server writes). */
   receipts: "receipts",
+  /** npcChats: questions typed to Denizens and the answers given, for review (server only). */
+  npcChats: "npcChats",
 } as const;
 
 /** 3–16 characters, starts with a letter, then letters, digits, _ or -. Mirrored in firestore.rules. */

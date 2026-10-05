@@ -20,12 +20,15 @@ import {
   type OneShotName,
   type PartRole,
 } from "./legendParts";
+import { MOVES, POSE_BONES, STANCES, addPose, emptyPose, sampleMove, type BoneName, type SampledPose, type StanceName } from "./moves";
 import { acquireRecolored, releaseRecolored, type TintGroup } from "./recolor";
 
 // A Legend built from the KayKit Adventurers pack: parts picked by the
 // appearance recipe are bound to one shared skeleton (from legend-anims.glb),
 // recoloured, and animated with the pack's clips. Terra's monsters use the
 // same rig and clips with KayKit Skeletons parts (legendParts monsterLayout).
+// Moves and stances (moves.ts: sword swings, casts, dodges, Denizens' habits)
+// are layered over the clips as small rotations of the bones each frame.
 
 /** The pack's characters are ~2.4 units tall; this brings them to the scenes' ~1.6. */
 export const LEGEND_SCALE = 0.68;
@@ -36,6 +39,8 @@ interface BuiltLegend {
   root: THREE.Object3D;
   mixer: THREE.AnimationMixer;
   actions: Partial<Record<ClipName, THREE.AnimationAction>>;
+  /** The bones moves can turn, by name. */
+  poseBones: Map<BoneName, THREE.Object3D>;
   /** This Legend's own materials (tints and hit flashes change them). */
   materials: THREE.MeshLambertMaterial[];
   dispose: () => void;
@@ -142,7 +147,7 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
     if (clip) actions[name] = mixer.clipAction(clip);
   }
   // One-shot clips hold their last pose until the next clip takes over.
-  for (const once of ["jumpStart", "jumpLand", "attack", "cast", "hit", "dead", "spawn"] as const) {
+  for (const once of ["jumpStart", "jumpLand", "attack", "cast", "hit", "hitB", "dead", "deadB", "spawn", "interact", "pickUp"] as const) {
     actions[once]?.setLoop(THREE.LoopOnce, 1);
     if (actions[once]) actions[once].clampWhenFinished = true;
   }
@@ -178,10 +183,17 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
   }
   actions.idle?.stop();
 
+  const poseBones = new Map<BoneName, THREE.Object3D>();
+  for (const name of POSE_BONES) {
+    const b = bones.get(bone(name));
+    if (b) poseBones.set(name, b);
+  }
+
   return {
     root,
     mixer,
     actions,
+    poseBones,
     materials,
     dispose: () => {
       mixer.stopAllAction();
@@ -205,8 +217,16 @@ export interface LegendAvatarProps {
   liftRef?: RefObject<number>;
   /** Called once the models are loaded and the Legend is on screen. */
   onReady?: () => void;
-  /** A combat move to play once; a new `key` plays it again. */
+  /** A move to play once (moves.ts); a new `key` plays it again. */
   oneShot?: { name: OneShotName; key: number } | null;
+  /** A stance to hold (guarding, a monster's wind-up, a Denizen's habit), blended in and out. */
+  stance?: StanceName | null;
+  /** No weapon in hand. */
+  unarmed?: boolean;
+  /** Which fall to play when dead (monsters vary). */
+  deathStyle?: "A" | "B";
+  /** Receives the right hand's weapon slot (where a staff or crossbow is), for effects. */
+  handRef?: RefObject<THREE.Object3D | null>;
   /** Monster look: tint, glow and opacity over the parts' colours. */
   tint?: AvatarTint;
   /** performance.now() of the last hit taken, for a quick white flash. */
@@ -228,10 +248,14 @@ export function LegendAvatar({
   oneShot,
   tint,
   flashAt,
+  stance = null,
+  unarmed = false,
+  deathStyle = "A",
+  handRef,
 }: LegendAvatarProps) {
   // Rebuild only when the look actually changes, not when a new recipe object with the same values arrives.
-  const lookKey = `${classId}|${JSON.stringify(recipe)}`;
-  const recipeLayout = useMemo(() => layoutFor(recipe, classId), [lookKey]);
+  const lookKey = `${classId}|${unarmed}|${JSON.stringify(recipe)}`;
+  const recipeLayout = useMemo(() => layoutFor(recipe, classId, unarmed), [lookKey]);
   const layout = layoutOverride ?? recipeLayout;
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
@@ -245,6 +269,7 @@ export function LegendAvatar({
 
   useEffect(() => {
     if (!built) return;
+    if (handRef) handRef.current = built.root.getObjectByName(bone("handslot.r")) ?? null;
     const previous = lastBuilt.current;
     lastBuilt.current = built;
     if (previous && previous !== built) previous.dispose();
@@ -282,7 +307,9 @@ export function LegendAvatar({
     let onFinished: ((e: { action: THREE.AnimationAction }) => void) | null = null;
     baseRef.current = ground ?? null;
 
-    if (animation === "dead" || animation === "spawn") {
+    if (animation === "dead") {
+      fadeTo((deathStyle === "B" && actions.deadB) || actions.dead, 0.1);
+    } else if (animation === "spawn") {
       fadeTo(actions[animation], 0.1);
     } else if (animation === "air") {
       fadeTo(actions.jumpStart ?? actions.jumpAir, 0.08);
@@ -304,13 +331,20 @@ export function LegendAvatar({
     };
   }, [shown, animation]);
 
-  // One-shot combat moves: play over the current state, then ease back into it.
+  // Moves: the keyframed pose starts now; a move with a pack clip plays it over
+  // the current state, then eases back into it.
+  const move = useRef<{ name: OneShotName; start: number } | null>(null);
   useEffect(() => {
     if (!shown || !oneShot) return;
     if (animationRef.current === "dead" || animationRef.current === "spawn") return;
+    const def = MOVES[oneShot.name];
+    if (!def) return;
+    move.current = { name: oneShot.name, start: performance.now() };
+    if (!def.clip) return;
     const { actions, mixer } = shown;
-    const action = actions[oneShot.name];
+    const action = actions[def.clip];
     if (!action) return;
+    action.setEffectiveTimeScale(def.clipSpeed ?? 1);
     const prev = current.current;
     action.reset().play();
     if (prev && prev !== action) action.crossFadeFrom(prev, 0.06, false);
@@ -342,10 +376,47 @@ export function LegendAvatar({
   }, [shown, tint?.color, tint?.glow, tint?.opacity]);
 
   const body = useRef<THREE.Group>(null);
+  const poseGroup = useRef<THREE.Group>(null);
+  const flipPivot = useRef<THREE.Group>(null);
   const shadow = useRef<THREE.Mesh>(null);
   const flashing = useRef(false);
+  const stanceRef = useRef(stance);
+  stanceRef.current = stance;
+  const stanceState = useRef<{ name: StanceName | null; w: number }>({ name: null, w: 0 });
+  const posed = useRef<PoseScratch | null>(null);
   useFrame((_, delta) => {
-    shown?.mixer.update(Math.min(delta, 0.1));
+    const dt = Math.min(delta, 0.1);
+    if (shown) {
+      const scratch = (posed.current ??= poseScratch());
+      restorePose(scratch);
+      shown.mixer.update(dt);
+      const dead = animationRef.current === "dead" || animationRef.current === "spawn";
+      // Stances blend in and out over ~0.2 s; a new stance replaces the old once it has faded.
+      const st = stanceState.current;
+      const want = dead ? null : stanceRef.current;
+      if (want && st.name !== want && st.w < 0.05) st.name = want;
+      st.w = Math.max(0, Math.min(1, st.w + (want && st.name === want ? dt : -dt) * 5));
+      if (st.w === 0 && !want) st.name = null;
+      const pose = scratch.pose;
+      pose.bones.clear();
+      pose.lunge = pose.lift = pose.turn = pose.flip = 0;
+      let moveEnv = 0;
+      const m = move.current;
+      if (m && !dead) {
+        const def = MOVES[m.name];
+        const t = (performance.now() - m.start) / 1000;
+        if (t >= def.duration) move.current = null;
+        else {
+          sampleMove(def, t, pose);
+          moveEnv = Math.min(1, t / 0.06, (def.duration - t) / 0.12);
+        }
+      }
+      if (st.name && st.w > 0) addPose(pose, STANCES[st.name], st.w * (1 - moveEnv));
+      applyPose(shown, pose, scratch);
+      poseGroup.current?.position.set(0, pose.lift, pose.lunge);
+      if (poseGroup.current) poseGroup.current.rotation.y = pose.turn;
+      if (flipPivot.current) flipPivot.current.rotation.x = pose.flip;
+    }
     if (shown && flashAt) {
       const k = Math.max(0, 1 - (performance.now() - (flashAt.current ?? 0)) / 140);
       if (k > 0 || flashing.current) {
@@ -372,12 +443,101 @@ export function LegendAvatar({
         <meshBasicMaterial map={blobShadowTexture()} transparent depthWrite={false} />
       </mesh>
       <group ref={body}>
-        {shown ? <primitive object={shown.root} scale={LEGEND_SCALE} /> : <SummoningGlyph y={0.8} />}
+        <group ref={poseGroup}>
+          <group ref={flipPivot} position={[0, FLIP_PIVOT, 0]}>
+            <group position={[0, -FLIP_PIVOT, 0]}>
+              {shown ? <primitive object={shown.root} scale={LEGEND_SCALE} /> : <SummoningGlyph y={0.8} />}
+            </group>
+          </group>
+        </group>
         {/* New parts still downloading: keep the current look and show a small glyph above the head. */}
         {shown && !ready && <SummoningGlyph y={1.95} size={0.16} />}
       </group>
     </group>
   );
+}
+
+/* ---------- Moves over the clips ---------- */
+
+/** A somersault turns around the middle of the body. */
+const FLIP_PIVOT = 0.55;
+
+interface PoseScratch {
+  pose: SampledPose;
+  /** Bones changed last frame and their quaternions before the change. */
+  saved: Array<[THREE.Object3D, THREE.Quaternion]>;
+  used: number;
+  model: Map<THREE.Object3D, THREE.Quaternion>;
+  accum: Map<THREE.Object3D, THREE.Quaternion>;
+}
+
+function poseScratch(): PoseScratch {
+  return { pose: emptyPose(), saved: [], used: 0, model: new Map(), accum: new Map() };
+}
+
+/** Puts back what the last frame changed, so bones the clip doesn't animate don't drift. */
+function restorePose(s: PoseScratch) {
+  for (let i = 0; i < s.used; i++) {
+    const [bone, q] = s.saved[i]!;
+    bone.quaternion.copy(q);
+  }
+  s.used = 0;
+}
+
+const euler = new THREE.Euler(0, 0, 0, "YXZ");
+const qR = new THREE.Quaternion();
+const qA = new THREE.Quaternion();
+const qP = new THREE.Quaternion();
+const qT = new THREE.Quaternion();
+const IDENTITY = new THREE.Quaternion();
+const quatPool: THREE.Quaternion[] = [];
+
+/** The bone's rotation in the character's own space (the rig root's frame). */
+function modelQuat(bone: THREE.Object3D, root: THREE.Object3D, cache: Map<THREE.Object3D, THREE.Quaternion>, out: THREE.Quaternion) {
+  const known = cache.get(bone);
+  if (known) return out.copy(known);
+  out.identity();
+  const chain: THREE.Object3D[] = [];
+  for (let o: THREE.Object3D | null = bone; o && o !== root; o = o.parent) chain.push(o);
+  for (let i = chain.length - 1; i >= 0; i--) out.multiply(chain[i]!.quaternion);
+  return out;
+}
+
+/**
+ * Turns each bone by its pose offset in the character's space, carried along
+ * by its parents' offsets (an arm raised "forward" stays forward of a turned
+ * chest).
+ */
+function applyPose(built: BuiltLegend, pose: SampledPose, s: PoseScratch) {
+  if (pose.bones.size === 0) return;
+  s.model.clear();
+  s.accum.clear();
+  let pool = 0;
+  const take = () => (quatPool[pool] ??= new THREE.Quaternion()) && quatPool[pool++]!;
+  for (const name of POSE_BONES) {
+    const bone = built.poseBones.get(name);
+    if (!bone) continue;
+    const parent = bone.parent;
+    const accumParent = (parent && s.accum.get(parent)) || IDENTITY;
+    const r = pose.bones.get(name);
+    modelQuat(parent ?? bone, built.root, s.model, qP);
+    if (r) {
+      // Remember the clip's value for restorePose.
+      const slot = (s.saved[s.used] ??= [bone, new THREE.Quaternion()]);
+      slot[0] = bone;
+      slot[1].copy(bone.quaternion);
+      s.used++;
+      qR.setFromEuler(euler.set(r[0], r[1], r[2]));
+      // In the parent's carried frame: A·R·A⁻¹, then into the parent's local space: P⁻¹·(…)·P.
+      qA.copy(accumParent).multiply(qR).multiply(qT.copy(accumParent).invert());
+      qT.copy(qP).invert().multiply(qA).multiply(qP);
+      bone.quaternion.premultiply(qT);
+      s.accum.set(bone, take().copy(accumParent).multiply(qR));
+    } else if (accumParent !== IDENTITY) {
+      s.accum.set(bone, accumParent);
+    }
+    s.model.set(bone, take().copy(qP).multiply(bone.quaternion));
+  }
 }
 
 /** Shown in the scene while the models download for the first time. */

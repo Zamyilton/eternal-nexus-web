@@ -2,7 +2,7 @@
 // and reading/writing their Legend. Production uses Firebase (firebaseStore.ts);
 // tests swap in the in-memory version with setServices().
 
-import type { AgeDeclarationMethod, AppearanceRecipe, ClassId, ProgressDoc, PurchaseStatus } from "@eternal-nexus/shared";
+import type { AgeDeclarationMethod, AppearanceRecipe, ClassId, NpcId, ProgressDoc, PurchaseStatus } from "@eternal-nexus/shared";
 import type { LedgerDraft, Outcome } from "./economy/rules";
 
 export interface LegendIdentity {
@@ -132,6 +132,22 @@ export interface AdminLogEntry {
   at: number;
 }
 
+/** A question a Legend typed to a Denizen and the scripted answer (npcChats, server only; for review and for writing new answers). */
+export interface NpcChatLog {
+  uid: string;
+  name: string;
+  npcId: NpcId;
+  question: string;
+  answer: string;
+  /** The topic the question matched; null when the Denizen had no answer (worth writing one). */
+  topicId: string | null;
+  /** matched, unknown (no answer written yet) or refused (hidden lore or a break-character attempt). */
+  result: "matched" | "unknown" | "refused";
+  /** Which engine answered ("scripted" today). */
+  engine: string;
+  at: number;
+}
+
 export interface LegendStore {
   /** The Legend's name, class and look, or null if they haven't created one. */
   loadLegend(uid: string): Promise<LegendIdentity | null>;
@@ -161,6 +177,8 @@ export interface LegendStore {
   findLegend(name: string): Promise<{ uid: string; name: string } | null>;
   /** Records one use of the owner tools. */
   saveAdminLog(entry: AdminLogEntry): Promise<void>;
+  /** Records a question typed to a Denizen and its answer. */
+  saveNpcChat(entry: NpcChatLog): Promise<void>;
 
   /**
    * A transfer, atomically: both players' progress (via `rule`), each side's

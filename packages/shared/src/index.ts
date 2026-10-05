@@ -19,3 +19,5 @@ export * from "./social";
 export * from "./admin";
 export * from "./missions";
 export * from "./transfers";
+export * from "./npcTalk";
+export * from "./dialogue/index";

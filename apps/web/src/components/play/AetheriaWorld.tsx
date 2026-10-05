@@ -20,7 +20,12 @@ import { ContextLossWatcher } from "../three/ContextLossWatcher";
 import { AetheriaTown } from "../town/AetheriaTown";
 import type { Controls } from "./controls";
 import { FollowCamera, type Clearance } from "./FollowCamera";
-import { Denizens, OtherLegends } from "./HubPeople";
+import { FxLayer, type FxApi } from "../fx/FxLayer";
+import { MagicCircle } from "../fx/MagicCircle";
+import { useQuality } from "../fx/quality";
+import { SwingArcs, type SwingFx } from "../terra/CombatActors";
+import { Denizens } from "./Denizens";
+import { OtherLegends } from "./HubPeople";
 import { WalkingLegend, type Teleport } from "./WalkingLegend";
 
 // Aetheria's capital: the KayKit Medieval Hexagon town (packages/shared
@@ -52,11 +57,16 @@ function SkyDome() {
   );
 }
 
-/** The Portal Gate's shimmering veil and the rune circle in front of it. */
-function PortalVeil({ layout }: { layout: TownLayout }) {
+/** The gate's circles: a great one on the ground before it, and a smaller one standing in the doorway. */
+const PORTAL_CIRCLE = { color: "#A98BFF", accent: "#E8C46A", points: 7, step: 3, runes: 28, spin: 0.8 };
+const PORTAL_DOOR_CIRCLE = { color: "#C9B6FF", accent: "#FFFFFF", points: 6, step: 2, runes: 20, spin: -1.4 };
+
+/** The Portal Gate's shimmering veil, a magic circle standing in the doorway, and a great one on the ground before it. */
+function PortalVeil({ layout, fxApi }: { layout: TownLayout; fxApi: RefObject<FxApi | null> }) {
   const { portal } = layout;
   const veil = useRef<THREE.MeshBasicMaterial>(null);
-  const ring = useRef<THREE.Mesh>(null);
+  const pulse = useRef(1);
+  const lastMote = useRef(0);
   const texture = useMemo(() => {
     const c = document.createElement("canvas");
     c.width = 64;
@@ -76,13 +86,34 @@ function PortalVeil({ layout }: { layout: TownLayout }) {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     return t;
   }, []);
-  useFrame(({ clock }, dt) => {
-    texture.offset.y -= dt * 0.25;
-    if (veil.current) veil.current.opacity = 0.62 + Math.sin(clock.elapsedTime * 2.2) * 0.12;
-    if (ring.current) ring.current.rotation.z += dt * 0.4;
-  });
   // The gate is 2 pack units wide; its doorway is the middle 0.9, about 0.8 high.
   const S = 4.5;
+  const front = useMemo(() => ({ x: Math.sin(portal.rotY), z: Math.cos(portal.rotY) }), [portal.rotY]);
+  useFrame(({ clock }, dt) => {
+    texture.offset.y -= dt * 0.25;
+    if (veil.current) veil.current.opacity = 0.55 + Math.sin(clock.elapsedTime * 2.2) * 0.12;
+    pulse.current = 0.8 + Math.sin(clock.elapsedTime * 1.6) * 0.15;
+    // Motes of light drifting up from the ground circle.
+    const api = fxApi.current;
+    if (api && clock.elapsedTime - lastMote.current > 0.12) {
+      lastMote.current = clock.elapsedTime;
+      const a = Math.random() * Math.PI * 2;
+      const r = 0.6 + Math.random() * 1.5;
+      const cx = portal.x + front.x * 0.95 * S;
+      const cz = portal.z + front.z * 0.95 * S;
+      api.mote(
+        cx + Math.cos(a) * r,
+        0.1,
+        cz + Math.sin(a) * r,
+        Math.random() < 0.7 ? "#A98BFF" : "#E8C46A",
+        0.12,
+        1.6,
+        0,
+        0.9 + Math.random() * 0.6,
+        0,
+      );
+    }
+  });
   return (
     <group position={[portal.x, 0, portal.z]} rotation={[0, portal.rotY, 0]}>
       <mesh position={[0, 0.42 * S, 0.12 * S]}>
@@ -96,10 +127,8 @@ function PortalVeil({ layout }: { layout: TownLayout }) {
           blending={THREE.AdditiveBlending}
         />
       </mesh>
-      <mesh ref={ring} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.06, 0.95 * S]}>
-        <ringGeometry args={[1.6, 1.85, 6]} />
-        <meshBasicMaterial color="#A98BFF" transparent opacity={0.7} depthWrite={false} />
-      </mesh>
+      <MagicCircle style={PORTAL_DOOR_CIRCLE} size={0.78 * S} position={[0, 0.42 * S, 0.13 * S]} upright opacity={pulse} />
+      <MagicCircle style={PORTAL_CIRCLE} size={4.4} position={[0, 0.05, 0.95 * S]} opacity={pulse} />
     </group>
   );
 }
@@ -190,6 +219,9 @@ export default function AetheriaWorld({
 }) {
   const body = useRef<THREE.Group>(null);
   const teleport = useRef<Teleport | null>(null);
+  const fxApi = useRef<FxApi | null>(null);
+  const swing = useRef<SwingFx | null>(null);
+  const q = useQuality();
   const layout = aetheriaTown();
   const walkable = useMemo(() => (x: number, z: number) => isWalkable(layout, x, z), [layout]);
   const clear = useMemo<Clearance>(() => (from, dir, max) => clearDistance(layout, from, dir, max), [layout]);
@@ -197,7 +229,7 @@ export default function AetheriaWorld({
 
   return (
     <Canvas
-      dpr={[1, 1.75]}
+      dpr={[1, q.maxDpr]}
       camera={{ position: [spawn.x, 5.5, spawn.z + 11], fov: 45, far: 900 }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
     >
@@ -220,11 +252,13 @@ export default function AetheriaWorld({
         teleportRef={teleport}
         bubble={hub ? () => (hub.sessionId ? hub.bubbles.get(hub.sessionId) : undefined) : undefined}
       />
-      <Denizens layout={layout} />
+      <Denizens layout={layout} player={body} fxApi={fxApi} swing={swing} hub={hub} />
       {hub && <OtherLegends hub={hub} muted={muted} onSelect={onSelectLegend} />}
       {hub && <ServerPlacement hub={hub} teleport={teleport} controls={controls} />}
       <NpcProximity layout={layout} body={body} onNearNpc={onNearNpc} onNearPortal={onNearPortal} />
-      <PortalVeil layout={layout} />
+      <PortalVeil layout={layout} fxApi={fxApi} />
+      <FxLayer api={fxApi} />
+      <SwingArcs api={swing} />
 
       <FollowCamera body={body} clear={clear} controls={controls} />
     </Canvas>

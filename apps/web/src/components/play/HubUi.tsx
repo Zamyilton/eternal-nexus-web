@@ -31,6 +31,7 @@ import {
 } from "@eternal-nexus/shared";
 import type { SocialClient } from "@/lib/social";
 import { NexiumHistoryList, SendNexium } from "./Nexium";
+import { NpcTalk } from "./NpcTalk";
 import { useSocial } from "./Social";
 import type { HubConnection, HubStatus } from "@/lib/hub";
 
@@ -196,33 +197,56 @@ export function NpcPanel({
   const npc = NPCS[npcId];
   const { busy, message, run } = useAction();
   const offline = !hub || !online;
+  const [tab, setTab] = useState<"talk" | "trade">("talk");
+  useEffect(() => setTab("talk"), [npcId]);
+  const tradeLabel = npc.role === "trainer" ? "Train" : "Wares";
 
   return (
     <Panel title={npc.name} kicker={npc.title} onClose={onClose}>
-      <p className="muted small">{npc.intro}</p>
-      {offline && <p className="hub-msg hub-msg-err">Not connected to the Aetheria server, so training and trade are closed.</p>}
-      {npc.role === "trainer" ? (
-        <TrainerList
-          npcId={npcId}
-          classId={classId}
-          progress={progress}
-          busy={busy}
-          disabled={offline}
-          onLearn={(id) => run(id, () => hub!.learn(id), `You learned ${SKILLS[id]!.name}.`)}
-        />
+      <div className="npc-tabs" role="tablist" aria-label={`${npc.name}: talk or ${tradeLabel.toLowerCase()}`}>
+        {(["talk", "trade"] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            aria-selected={tab === t}
+            className={`chat-tab${tab === t ? " is-on" : ""}`}
+            onClick={() => setTab(t)}
+          >
+            {t === "talk" ? "Talk" : tradeLabel}
+          </button>
+        ))}
+      </div>
+      {tab === "talk" ? (
+        <NpcTalk npcId={npcId} hub={hub} online={online} />
       ) : (
-        <ShopList
-          progress={progress}
-          npcId={npcId}
-          busy={busy}
-          disabled={offline}
-          onBuy={(id, qty) => run(id, () => hub!.buy(id, qty), `Bought ${qty > 1 ? `${qty} × ` : ""}${ITEMS[id]!.name}.`)}
-        />
+        <>
+          <p className="muted small">{npc.intro}</p>
+          {offline && <p className="hub-msg hub-msg-err">Not connected to the Aetheria server, so training and trade are closed.</p>}
+          {npc.role === "trainer" ? (
+            <TrainerList
+              npcId={npcId}
+              classId={classId}
+              progress={progress}
+              busy={busy}
+              disabled={offline}
+              onLearn={(id) => run(id, () => hub!.learn(id), `You learned ${SKILLS[id]!.name}.`)}
+            />
+          ) : (
+            <ShopList
+              progress={progress}
+              npcId={npcId}
+              busy={busy}
+              disabled={offline}
+              onBuy={(id, qty) => run(id, () => hub!.buy(id, qty), `Bought ${qty > 1 ? `${qty} × ` : ""}${ITEMS[id]!.name}.`)}
+            />
+          )}
+          <Message message={message} />
+          <p className="hub-balance">
+            <span aria-hidden="true">◈</span> {progress.nexium.toLocaleString()} Nexium
+          </p>
+        </>
       )}
-      <Message message={message} />
-      <p className="hub-balance">
-        <span aria-hidden="true">◈</span> {progress.nexium.toLocaleString()} Nexium
-      </p>
     </Panel>
   );
 }

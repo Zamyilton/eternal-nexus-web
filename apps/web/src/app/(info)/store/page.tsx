@@ -1,15 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { NEXIUM_BUNDLES, STORE_OPEN, formatNaira } from "@eternal-nexus/shared";
+import { AuthProvider } from "@/components/play/AuthProvider";
 import { AdultsOnly, NexiumNotice } from "@/components/site/InfoBits";
+import { StoreCheckout } from "@/components/site/StoreCheckout";
 
 export const metadata: Metadata = {
   title: "Nexium store — Eternal Nexus",
-  description: "Nexium bundles for Eternal Nexus: Echoes, priced in naira. Coming soon.",
+  description: "Nexium bundles for Eternal Nexus: Echoes, priced in naira, paid securely through Paystack.",
 };
 
-// The store page. No payment code exists yet: the buttons are disabled and
-// nothing here talks to Paystack. Bundles come from packages/shared/src/store.ts.
+// The store page. Bundles come from packages/shared/src/store.ts; buying goes
+// through the game server and Paystack (StoreCheckout). While the server has
+// no Paystack key, the store shows "Coming soon" and takes no payments.
 
 export default function StorePage() {
   return (
@@ -23,26 +25,9 @@ export default function StorePage() {
         Nexium is the universal currency of the Nexus. Earn it in the game by clearing floors, defeating bosses and finishing quests, or top
         up here to train and gear up faster.
       </p>
-      <p>
-        <span className="coming-soon">Coming soon</span> The store isn&apos;t open yet. Nothing can be bought and no payment details are
-        collected on this page.
-      </p>
-
-      <ul className="bundles" aria-label="Nexium bundles">
-        {NEXIUM_BUNDLES.map((b) => (
-          <li key={b.id} className="bundle">
-            <span className="coming-soon badge">Coming soon</span>
-            <span className="bundle-name">{b.name}</span>
-            <span className="bundle-amount">{b.nexium.toLocaleString("en-NG")}</span>
-            <span className="bundle-unit">Nexium</span>
-            <span className="bundle-bonus">{b.bonus > 0 ? `includes ${b.bonus.toLocaleString("en-NG")} bonus` : " "}</span>
-            <span className="bundle-price">{formatNaira(b.priceKobo)}</span>
-            <button type="button" className="btn btn-small" disabled={!STORE_OPEN} aria-disabled="true">
-              Coming soon
-            </button>
-          </li>
-        ))}
-      </ul>
+      <AuthProvider>
+        <StoreCheckout />
+      </AuthProvider>
       <p className="meta">Bundle sizes and prices are not final and may change before the store opens.</p>
 
       <NexiumNotice />
@@ -60,13 +45,20 @@ export default function StorePage() {
         <li>Nexium stays in your account. It can&apos;t be withdrawn, cashed out or sold for money.</li>
       </ul>
 
-      <h2>When the store opens</h2>
+      <h2>How paying works</h2>
       <ul>
-        <li>Payments will be handled by Paystack. Your card or bank details go to Paystack, never to us.</li>
-        <li>Nexium is added to your Legend only after our game server confirms the payment with Paystack.</li>
+        <li>Payments are handled by Paystack, in naira. Your card or bank details go to Paystack, never to us.</li>
         <li>
-          Players under 18 will need a parent or guardian&apos;s permission to buy Nexium. See our{" "}
-          <Link href="/terms">terms of service</Link>.
+          Nexium is added to your Legend only after Paystack confirms the payment to our game server, usually within seconds. If you close
+          the checkout or the payment fails, nothing is charged and nothing is added.
+        </li>
+        <li>Every purchase is listed with its reference in your Bag (in the game) under Purchases.</li>
+        <li>
+          The store is for adults (18+) only, signed in with a Legend. See our <Link href="/terms">terms of service</Link>.
+        </li>
+        <li>
+          Nexium you buy can&apos;t be sent to another Legend for 7 days after the purchase. This protects you and other players from stolen
+          cards and resellers.
         </li>
         <li>
           If something goes wrong with a purchase, our <Link href="/refunds">refund policy</Link> explains what we&apos;ll do, and you can{" "}

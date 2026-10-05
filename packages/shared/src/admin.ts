@@ -4,6 +4,7 @@
 // and the server answers their requests as if they didn't exist.
 
 import type { ProgressDoc } from "./legend";
+import type { TransferView } from "./transfers";
 
 /** Firebase custom claim that marks an owner account. Set only with the Admin SDK (apps/server/src/admin/set-admin.ts). */
 export const ADMIN_CLAIM = "admin";
@@ -18,7 +19,19 @@ export const ADMIN_MESSAGES = {
   grant: "admin:grant",
   /** Terra: refill HP and mana. */
   refill: "admin:refill",
+  /** Any Legend's transfer history (by name). */
+  transfers: "admin:transfers",
+  /** Undo a transfer (by id). */
+  reverse: "admin:reverse",
 } as const;
+
+export interface AdminTransfersRequest {
+  name: string;
+}
+export type AdminTransfersResponse = { ok: true; name: string; transfers: TransferView[] } | { ok: false; error: string };
+export interface AdminReverseRequest {
+  transferId: string;
+}
 
 export interface AdminFloorRequest {
   floor: number;

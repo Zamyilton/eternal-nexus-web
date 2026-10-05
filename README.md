@@ -61,6 +61,11 @@ view (`Avatar2D`, `Aetheria2D`) with an in-game explanation if 3D isn't availabl
 - `friends/{uid}` — friends and pending friend requests, both sides changed
   together. Server-only.
 - `adminLog` — every use of the owner tools (who, what, when). Server-only.
+- `transfers/{id}` and `progress/{uid}/transfers/{id}` — Nexium transfers
+  between Legends. Server-only.
+- `payments/{reference}` — Nexium store payments (Paystack). Server-only.
+- `receipts/{uid}/items/{reference}` — a Legend's purchase receipts. The Legend
+  can read their own; only the server writes them.
 - `progress/{uid}.daily` — today's daily missions and their progress
   (server-written, like the rest of progress).
 
@@ -198,3 +203,14 @@ see `docs/setup.md` section 7.
 `/privacy`, `/refunds` and `/contact`, all linked from the site footer
 (`components/site/SiteFooter.tsx`). Business details are placeholders in
 `apps/web/src/lib/siteInfo.ts`. The legal text is a draft for review.
+
+## Nexium transfers and the store
+
+Transfers (`apps/server/src/economy/transfers.ts`, rules in
+`packages/shared/src/transfers.ts`) go to friends and party members only, with
+a burned tax, daily limits and a 7-day lock on bought Nexium; both sides are
+written in one transaction. The store (`apps/server/src/store/`) creates each
+Paystack transaction on the server and credits only from Paystack's signed
+webhook (`POST /paystack/webhook`), once per reference. Setup and going live:
+docs/setup.md §8.
+

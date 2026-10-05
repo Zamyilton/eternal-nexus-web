@@ -2578,3 +2578,128 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+/* ---------- Nexium: send, history ---------- */
+.nexium-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+.nexium-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.85rem;
+  color: var(--ink-dim);
+}
+.nexium-form select,
+.nexium-form input {
+  min-width: 9em;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--panel-line);
+  background: rgba(14, 11, 26, 0.92);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+}
+.nexium-preview {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--ink-dim);
+}
+.nexium-confirm {
+  padding: 10px 12px;
+  border: 1px solid var(--gold);
+  border-radius: 8px;
+  background: rgba(232, 196, 106, 0.06);
+}
+.nexium-confirm p {
+  margin: 0 0 6px;
+}
+.nexium-quote {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  margin: 0 0 10px;
+  font-variant-numeric: tabular-nums;
+}
+.nexium-quote dt {
+  color: var(--ink-dim);
+}
+.nexium-quote dd {
+  margin: 0;
+  text-align: right;
+}
+.nexium-buttons {
+  display: flex;
+  gap: 6px;
+}
+.nexium-limits {
+  margin-top: 6px;
+}
+.nexium-history {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+.nexium-history li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 0;
+  border-top: 1px solid rgba(237, 230, 214, 0.08);
+  font-size: 0.88rem;
+}
+.nexium-history li.is-reversed {
+  opacity: 0.6;
+}
+.nexium-when {
+  color: var(--ink-dim);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+.nexium-what {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.nexium-ref {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--ink-dim);
+  font-family: ui-monospace, monospace;
+}
+.nexium-amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.nexium-amount.is-in {
+  color: var(--heal);
+}
+.nexium-amount.is-out {
+  color: var(--ember);
+}
+.nexium-status {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--ink-dim);
+}
+.nexium-history li.is-paid .nexium-amount {
+  color: var(--heal);
+}
+.nexium-history li.is-review .nexium-status,
+.nexium-history li.is-failed .nexium-status {
+  color: #ff9a9d;
+}
+@media (max-width: 640px) {
+  .nexium-history li {
+    grid-template-columns: 1fr auto;
+  }
+  .nexium-when {
+    grid-column: 1 / -1;
+  }
+}

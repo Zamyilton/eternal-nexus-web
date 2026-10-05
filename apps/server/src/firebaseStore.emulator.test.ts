@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ADULT_CLAIM, STARTING_NEXIUM } from "@eternal-nexus/shared";
 import { buyItem, grantStartingNexium } from "./economy/rules";
+import { reverseRule, transferRule } from "./economy/transfers";
+import { creditRule } from "./store/routes";
 import { purgeExpiredAgeBlocks } from "./firebaseAccounts";
 import { adminAuth, adminDb } from "./firebaseAdmin";
 import { firebaseServices } from "./firebaseStore";
@@ -83,4 +85,76 @@ test("age: an adult's declaration is stored once with the claim; closing an acco
   assert.equal(await purgeExpiredAgeBlocks(), 1);
   assert.equal((await db.doc("ageBlocks/hash-c").get()).exists, false);
   assert.equal((await db.doc("ageBlocks/hash-a").get()).exists, true);
+});
+
+test("transfers and store payments: atomic, once only, receipts written by the server", { skip }, async () => {
+  const { store } = firebaseServices();
+  const db = adminDb();
+  const a = `emu-a-${Date.now()}`;
+  const b = `emu-b-${Date.now()}`;
+  for (const [uid, name] of [
+    [a, "Ana"],
+    [b, "Bo"],
+  ] as const) {
+    await db.doc(`legends/${uid}`).set({ uid, name, classId: "mage" });
+    await db.doc(`progress/${uid}`).set({ nexium: 1000, checkpointFloor: 10 });
+  }
+  const t = {
+    id: `tr-${Date.now().toString(16)}`,
+    from: a,
+    fromName: "Ana",
+    to: b,
+    toName: "Bo",
+    amount: 200,
+    tax: 20,
+    received: 180,
+    at: Date.now(),
+  };
+  const move = transferRule(t, Date.now());
+  // Two identical requests at once: one transfer.
+  const [x, y] = await Promise.all([store.saveTransfer(t, move), store.saveTransfer(t, move)]);
+  assert.ok(x.ok && y.ok);
+  assert.equal((await db.doc(`progress/${a}`).get()).data()!.nexium, 800);
+  assert.equal((await db.doc(`progress/${b}`).get()).data()!.nexium, 1180);
+  assert.equal((await db.doc(`progress/${a}/ledger/transfer-${t.id}-out`).get()).data()!.nexium, -200);
+  assert.equal((await db.doc(`progress/${b}/ledger/transfer-${t.id}-in`).get()).data()!.nexium, 180);
+  assert.equal((await store.loadTransfers(b, 10))[0]!.id, t.id);
+
+  const back = await store.reverseTransfer(t.id, "owner", reverseRule);
+  assert.ok(back.ok);
+  assert.equal((await db.doc(`progress/${a}`).get()).data()!.nexium, 1000, "sender made whole (tax too)");
+  assert.equal((await db.doc(`progress/${b}`).get()).data()!.nexium, 1000);
+  assert.equal((await store.reverseTransfer(t.id, "owner", reverseRule)).ok, false, "only once");
+
+  const reference = `EN-emu-${Date.now().toString(36)}`;
+  const now = Date.now();
+  await store.createPayment({
+    reference,
+    uid: a,
+    legendName: "Ana",
+    bundleId: "pouch",
+    bundleName: "Pouch of Nexium",
+    nexium: 500,
+    amountKobo: 50000,
+    currency: "NGN",
+    status: "pending",
+    createdAt: now,
+    paidAt: null,
+    updatedAt: now,
+  });
+  assert.equal((await db.doc(`receipts/${a}/items/${reference}`).get()).data()!.status, "pending");
+  await store.updatePayment(reference, { status: "abandoned" });
+  // A late success, delivered twice at once: credited exactly once.
+  const [c1, c2] = await Promise.all([store.creditPayment(reference, creditRule(now)), store.creditPayment(reference, creditRule(now))]);
+  assert.ok(c1.ok && c2.ok);
+  assert.equal([c1, c2].filter((c) => c.ok && c.credited).length, 1);
+  const saved = (await db.doc(`progress/${a}`).get()).data()!;
+  assert.equal(saved.nexium, 1500);
+  assert.equal(saved.purchaseLots.length, 1);
+  assert.equal((await db.doc(`progress/${a}/ledger/purchase-${reference}`).get()).data()!.nexium, 500);
+  const receipt = (await db.doc(`receipts/${a}/items/${reference}`).get()).data()!;
+  assert.equal(receipt.status, "paid");
+  assert.equal(receipt.uid, undefined, "receipts carry no account ids");
+  assert.equal((await store.updatePayment(reference, { status: "failed" }))!.status, "paid", "paid is final");
+  assert.equal((await store.loadReceipts(a, 5))[0]!.reference, reference);
 });

@@ -63,7 +63,7 @@ import {
   type SnapMessage,
   type TerraJoinOptions,
 } from "@eternal-nexus/shared";
-import { grantDetails, grantNexium, runAdmin } from "../admin/tools";
+import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin } from "../admin/tools";
 import { trackMissions } from "../missions";
 import { bankRun, chargePortal, consumePotion, readOnly } from "../economy/rules";
 import { checkMove, newMoveTracker, resetMoveTracker, type MoveTracker } from "../movement";
@@ -341,6 +341,11 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       const actor = this.actor(client);
       return runAdmin(actor, "grant", grantDetails(m), `terra:${this.roomId}`, () => grantNexium(actor!, m));
     });
+    registerAdminAccountHandlers(
+      this,
+      (client) => this.actor(client),
+      () => `terra:${this.roomId}`,
+    );
     this.onMessage(ADMIN_MESSAGES.refill, (client) =>
       runAdmin(this.actor(client), "refill", { floor: this.sim.floor }, `terra:${this.roomId}`, (): AdminResponse => {
         const me = this.player(client);

@@ -112,6 +112,15 @@ service cloud.firestore {
       }
     }
 
+    // Nexium store receipts: one per purchase, written only by the game server
+    // (from Paystack's verified webhook). A Legend may read their own; nobody
+    // can write them. The full payment records (payments/) and transfers
+    // (transfers/, progress/{uid}/transfers/) stay server-only (default rule).
+    match /receipts/{uid}/items/{reference} {
+      allow read: if isUser(uid);
+      allow write: if false;
+    }
+
     // Chat reports: written by the game server (with the reported message,
     // sender and time) for moderators. Clients can neither read nor write them.
     match /reports/{report} {

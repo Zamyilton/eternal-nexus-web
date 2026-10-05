@@ -250,3 +250,37 @@
 .site .doc .bundles > li {
   margin-top: 0;
 }
+
+/* Store checkout */
+.site .store-test {
+  padding: 10px 14px;
+  border: 1px dashed var(--void);
+  border-radius: 6px;
+  color: var(--ink);
+  background: rgba(169, 139, 255, 0.08);
+}
+.site .store-gate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.site .store-note {
+  margin: 14px 0;
+  padding: 12px 16px;
+  border-radius: 6px;
+  border: 1px solid var(--rule);
+  background: rgba(24, 18, 42, 0.8);
+}
+.site .store-note.is-ok {
+  border-color: var(--heal);
+}
+.site .store-note.is-err {
+  border-color: var(--blood);
+}
+.site .store-ref {
+  margin-top: 4px;
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+  color: var(--muted, #b9b0c8);
+}

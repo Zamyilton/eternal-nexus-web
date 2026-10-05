@@ -2,8 +2,8 @@
 // and reading/writing their Legend. Production uses Firebase (firebaseStore.ts);
 // tests swap in the in-memory version with setServices().
 
-import type { AgeDeclarationMethod, AppearanceRecipe, ClassId, ProgressDoc } from "@eternal-nexus/shared";
-import type { Outcome } from "./economy/rules";
+import type { AgeDeclarationMethod, AppearanceRecipe, ClassId, ProgressDoc, PurchaseStatus } from "@eternal-nexus/shared";
+import type { LedgerDraft, Outcome } from "./economy/rules";
 
 export interface LegendIdentity {
   name: string;
@@ -73,6 +73,48 @@ export function parseFriends(data: unknown): FriendsDoc {
   return doc;
 }
 
+/** One Nexium transfer (transfers/{id}; each side keeps a copy in progress/{uid}/transfers/{id}). */
+export interface TransferRecord {
+  id: string;
+  from: string;
+  fromName: string;
+  to: string;
+  toName: string;
+  /** What the sender paid. */
+  amount: number;
+  /** Burned. */
+  tax: number;
+  /** What the receiver got. */
+  received: number;
+  at: number;
+  /** Undone by the owner: when, by whom, what came back from the receiver and what the sender got back. */
+  reversed?: { at: number; by: string; recovered: number; refunded: number };
+}
+
+/** Both players' progress after a transfer (or its reversal), with each side's ledger entry. */
+export type PairOutcome =
+  | { ok: true; from: ProgressDoc; to: ProgressDoc; entryFrom: LedgerDraft; entryTo: LedgerDraft }
+  | { ok: false; error: string };
+
+/** A Nexium store payment (payments/{reference}, server only; the Legend's receipt is receipts/{uid}/items/{reference}). */
+export interface PaymentRecord {
+  reference: string;
+  uid: string;
+  legendName: string;
+  bundleId: string;
+  bundleName: string;
+  nexium: number;
+  /** What Paystack must report, in kobo. */
+  amountKobo: number;
+  currency: string;
+  status: PurchaseStatus;
+  createdAt: number;
+  paidAt: number | null;
+  updatedAt: number;
+  /** Why it's in review, or what Paystack said when it failed. */
+  note?: string;
+}
+
 /** One use of the owner tools (adminLog, server only). */
 export interface AdminLogEntry {
   uid: string;
@@ -119,6 +161,41 @@ export interface LegendStore {
   findLegend(name: string): Promise<{ uid: string; name: string } | null>;
   /** Records one use of the owner tools. */
   saveAdminLog(entry: AdminLogEntry): Promise<void>;
+
+  /**
+   * A transfer, atomically: both players' progress (via `rule`), each side's
+   * ledger entry, the transfer record and each side's copy. A transfer id
+   * that already exists is a no-op (duplicate: true).
+   */
+  saveTransfer(
+    t: TransferRecord,
+    rule: (from: ProgressDoc, to: ProgressDoc) => PairOutcome,
+  ): Promise<{ ok: true; from: ProgressDoc; to: ProgressDoc; duplicate: boolean } | { ok: false; error: string }>;
+  /** Undoes a transfer, atomically (owner tool). */
+  reverseTransfer(
+    id: string,
+    by: string,
+    rule: (t: TransferRecord, from: ProgressDoc, to: ProgressDoc) => PairOutcome & { recovered?: number; refunded?: number },
+  ): Promise<{ ok: true; record: TransferRecord; from: ProgressDoc; to: ProgressDoc } | { ok: false; error: string }>;
+  /** A Legend's transfers, newest first. */
+  loadTransfers(uid: string, limit: number): Promise<TransferRecord[]>;
+
+  /** A new payment: payments/{reference} and the Legend's receipt. */
+  createPayment(p: PaymentRecord): Promise<void>;
+  loadPayment(reference: string): Promise<PaymentRecord | null>;
+  /** Changes a payment that isn't paid yet (paid is final), and its receipt. */
+  updatePayment(reference: string, patch: Partial<Pick<PaymentRecord, "status" | "note">>): Promise<PaymentRecord | null>;
+  /**
+   * Credits a payment exactly once, atomically: if it isn't paid yet, `rule`
+   * adds the Nexium (ledger entry under purchase-<reference>) and the payment
+   * and receipt become paid. Already paid: nothing happens (credited: false).
+   */
+  creditPayment(
+    reference: string,
+    rule: (current: ProgressDoc, payment: PaymentRecord) => Outcome,
+  ): Promise<{ ok: true; credited: boolean; payment: PaymentRecord; progress: ProgressDoc | null } | { ok: false; error: string }>;
+  /** A Legend's receipts, newest first. */
+  loadReceipts(uid: string, limit: number): Promise<PaymentRecord[]>;
 }
 
 /** Who a valid ID token belongs to. */
@@ -152,6 +229,8 @@ export interface AccountStore {
   blockEmail(emailHash: string, until: Date): Promise<void>;
   /** Deletes the sign-in account and every document tied to it. */
   closeAccount(uid: string): Promise<CloseSummary>;
+  /** When the sign-in account was created, epoch ms (null if unknown). */
+  createdAt(uid: string): Promise<number | null>;
 }
 
 export interface Services {

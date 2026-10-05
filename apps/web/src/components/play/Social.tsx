@@ -33,6 +33,7 @@ export function PlayerCard({
   onToggleMute,
   onWhisper,
   onClose,
+  onSendNexium,
 }: {
   social: SocialClient | null;
   target: CardTarget;
@@ -42,6 +43,8 @@ export function PlayerCard({
   /** Opens the chat box with "/w Name ". */
   onWhisper: (name: string) => void;
   onClose: () => void;
+  /** Aetheria: opens the Bag to send them Nexium (friends and party members only). */
+  onSendNexium?: (name: string) => void;
 }) {
   useSocial(social);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -149,6 +152,18 @@ export function PlayerCard({
             onClick={() => run(() => social!.friendRemove(name), `${name} is no longer your friend.`)}
           >
             Remove friend
+          </button>
+        )}
+        {onSendNexium && !blocked && (friend || member) && (
+          <button
+            type="button"
+            className="btn btn-small"
+            onClick={() => {
+              onSendNexium(name);
+              onClose();
+            }}
+          >
+            Send Nexium
           </button>
         )}
         <button type="button" className="btn btn-small" onClick={() => onToggleMute(name)}>

@@ -127,11 +127,17 @@ export default function PrivacyPage() {
               </td>
             </tr>
             <tr>
-              <td>Purchase data (when the store opens)</td>
-              <td>Paystack, our payment provider</td>
+              <td>Purchase data</td>
+              <td>You and Paystack, our payment provider</td>
               <td>
-                Transaction reference, amount, date and the email used. Card and bank details go to Paystack only; we never receive them.
+                Transaction reference, bundle, amount, status, date and the email used. Card and bank details go to Paystack only; we never
+                receive them. You can see your own purchase receipts in the game.
               </td>
+            </tr>
+            <tr>
+              <td>Nexium transfers</td>
+              <td>You, when you send Nexium to another Legend</td>
+              <td>Who sent it to whom (Legend names and account IDs), the amount, the tax and the time, in both players&apos; histories</td>
             </tr>
           </tbody>
         </table>
@@ -211,7 +217,7 @@ export default function PrivacyPage() {
           <b>Render</b>: hosting the game server that runs the multiplayer town, chat and purchases.
         </li>
         <li>
-          <b>Paystack</b> (when the store opens): processing payments.
+          <b>Paystack</b>: processing payments.
         </li>
       </ul>
       <p>

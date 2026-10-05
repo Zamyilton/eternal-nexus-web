@@ -59,7 +59,7 @@ import {
   type TravelRequest,
   type WelcomeMessage,
 } from "@eternal-nexus/shared";
-import { grantDetails, grantNexium, runAdmin } from "../admin/tools";
+import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin } from "../admin/tools";
 import { trackMissions } from "../missions";
 import { buyItem, equip, grantStartingNexium, learnSkill, readOnly } from "../economy/rules";
 import { checkMove, MOVE_BUDGET_CAP, resetMoveTracker } from "../movement";
@@ -199,6 +199,11 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         return res;
       });
     });
+    registerAdminAccountHandlers(
+      this,
+      (client) => this.actor(client),
+      () => "aetheria",
+    );
     this.onMessage(ADMIN_MESSAGES.refill, (client) =>
       runAdmin(this.actor(client), "refill", {}, "aetheria", () => ({ ok: true, note: "HP and mana are always full in Aetheria." })),
     );

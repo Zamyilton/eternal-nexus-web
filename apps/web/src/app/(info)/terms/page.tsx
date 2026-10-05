@@ -109,6 +109,12 @@ export default function TermsPage() {
           players may carry a tax and limits.
         </li>
         <li>
+          You can send Nexium to your friends and party members in the game. Part of every transfer is removed as a tax, daily limits apply,
+          new accounts must wait a few days and reach floor 10 first, and Nexium you bought can&apos;t be sent for 7 days after the
+          purchase. We may reverse a transfer that breaks these terms (for example one paid for with a stolen card, or part of selling
+          Nexium).
+        </li>
+        <li>
           Some things can never be bought with money or Nexium, including 1-of-1 weapons and Legendary Skills, which can only be won in play
           and cannot be traded or transferred.
         </li>
@@ -116,7 +122,7 @@ export default function TermsPage() {
 
       <h2 id="purchases">5. Buying Nexium</h2>
       <p>
-        The Nexium store is <Link href="/store">not open yet</Link>. When it opens:
+        Nexium is sold in the <Link href="/store">Nexium store</Link>:
       </p>
       <ul>
         <li>Prices are shown in naira, with exactly how much Nexium you get, before you pay. Prices include VAT where it applies.</li>

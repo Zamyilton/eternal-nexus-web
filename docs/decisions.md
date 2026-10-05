@@ -197,3 +197,35 @@ Adaptations of canon for the web edition. One line each: what changed and why.
 ### Other placeholders
 - The friends limits, the owner grant limit, the crest's look, and every mission number above.
 
+## Nexium transfers and the Nexium store (Paystack)
+
+### Transfers (all numbers are placeholders)
+- Legends can send Nexium to a **friend or a party member** only (not strangers, and never between Legends who blocked each other). Canon has no player-to-player Nexium transfers; CLAUDE.md asks for player trades "with a tax and limits to discourage off-platform Nexium selling".
+
+  | Rule | Value |
+  |---|---|
+  | Tax (burned: it leaves the economy, nobody receives it) | 10% of what the sender pays, rounded up, at least 1 |
+  | Smallest / largest single transfer | 10 / 2,000 Nexium |
+  | Most a Legend can send per day | 3,000 Nexium (what they pay) |
+  | Most a Legend can receive per day | 3,000 Nexium (what arrives) |
+  | Sender's account at least | 3 days old |
+  | Sender has reached | floor 10 (the first checkpoint) |
+  | Bought Nexium can't be sent for | 7 days after the purchase |
+
+- Days run midnight to midnight Nigerian time (WAT), like daily missions.
+- The 7-day lock: Nexium bought with real money is "locked" for sending until 7 days after each purchase; the Legend can still spend it in the game. The locked amount is never more than the balance (spending eats into it first, which errs on the safe side).
+- Account age comes from the Firebase sign-in account's creation time.
+- Every transfer is one database transaction: both balances, both ledgers (`transfer-out` / `transfer-in`), the transfer record (`transfers/{id}`) and each side's history (`progress/{uid}/transfers/{id}`). The id is made from the sender and their request id, so a repeated request never sends twice.
+- **Owner reversal** (admin tool): the receiver gives back what they received, as far as their balance allows; the sender gets back what came back, plus the burned tax only if everything came back. Reversals are in both ledgers (`transfer-reversal`) and in adminLog. The daily counters aren't rolled back.
+
+### The Nexium store
+- Bundles and prices come from `packages/shared/src/store.ts` (placeholders: ₦500 → 500, ₦1,000 → 1,100, ₦2,000 → 2,400, ₦5,000 → 6,500 Nexium).
+- **Who can buy:** signed-in accounts with the 18+ `adult` claim and a Legend. The store page asks the game server whether it's open (`/store/config`): with no Paystack key on Render it shows "Coming soon" as before.
+- **Flow:** the browser names a bundle → the game server checks the account, creates the payment record (`payments/{reference}`, server only) and the receipt (`receipts/{uid}/items/{reference}`, readable by the Legend, never writable), then creates the Paystack transaction with the bundle's naira price and a reference it made (`EN-…`) → Paystack's inline checkout (InlineJS v2, `resumeTransaction` with the server's access code) takes the payment → **only Paystack's webhook credits**: the server checks the `x-paystack-signature` HMAC-SHA512 with the secret key, that the amount and currency (NGN) match the bundle exactly, and that the account matches, then credits once per reference in one transaction with a ledger entry (`purchase-<reference>`, `kind: "purchase"`). The browser's "success" only starts waiting; it never credits.
+- **Failed, abandoned, duplicate and late payments:** a declined card or a closed popup leaves the payment pending; when the buyer's page or Bag asks, the server checks with Paystack (read only) and marks it failed or abandoned. A webhook for an already credited reference does nothing. A success webhook that arrives late, even after a payment was marked failed or abandoned (they came back and paid), still credits. A payment whose amount, currency or account doesn't match is not credited and is marked "review" for the owner. Webhooks for references this server didn't make are acknowledged and ignored. Paystack retries webhooks we fail to process (we answer 500 on our own errors).
+- Re-opening the same bundle within 20 minutes reuses the open Paystack transaction instead of making another; at most 8 new checkouts per account per 10 minutes.
+- The purchase history (Bag → Purchases) shows each receipt with its reference and status (waiting, paid, failed, not completed, being checked).
+- Keys: `PAYSTACK_SECRET_KEY` on Render only (the web app never needs one: the server creates the transaction). `sk_test_…` = test mode (the store shows a "Test mode" banner), `sk_live_…` = live.
+- **Not tested against Paystack itself:** this sandbox can't reach paystack.co, so the flow was tested end to end against a local stand-in for Paystack's API and popup that behaves as Paystack documents. The owner's first test-mode run (docs/setup.md §8) is the check against the real thing.
+- Closing an account deletes its receipts; the server-only payment records are kept for refunds and disputes.
+

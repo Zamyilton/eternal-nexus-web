@@ -12,8 +12,11 @@ import {
   type LegendIdentity,
   type LegendStore,
   type MutationResult,
+  type PaymentRecord,
   type Services,
+  type TransferRecord,
 } from "./services";
+import type { LedgerDraft } from "./economy/rules";
 
 export interface MemoryServices extends Services {
   legends: Map<string, LegendIdentity>;
@@ -35,6 +38,12 @@ export interface MemoryServices extends Services {
   adminLog: AdminLogEntry[];
   /** Accounts with the `admin` claim. */
   admins: Set<string>;
+  /** Every ledger entry written, by account (the opId is the entry's id). */
+  ledgerEntries: Map<string, Array<LedgerDraft & { opId: string }>>;
+  transfers: Map<string, TransferRecord>;
+  payments: Map<string, PaymentRecord>;
+  /** When each sign-in account was created (missing: long ago). */
+  createdAt: Map<string, number>;
 }
 
 /** Tokens look like "test:<uid>"; the account's email is "<uid>@test.example". */
@@ -51,7 +60,88 @@ export function memoryServices(): MemoryServices {
   const friends = new Map<string, FriendsDoc>();
   const adminLog: AdminLogEntry[] = [];
   const admins = new Set<string>();
+  const ledgerEntries = new Map<string, Array<LedgerDraft & { opId: string }>>();
+  const transfers = new Map<string, TransferRecord>();
+  const payments = new Map<string, PaymentRecord>();
+  const createdAt = new Map<string, number>();
+  const writeEntry = (uid: string, opId: string, entry: LedgerDraft) => {
+    const list = ledgerEntries.get(uid) ?? [];
+    list.push({ ...entry, opId });
+    ledgerEntries.set(uid, list);
+    const done = ledger.get(uid) ?? new Set<string>();
+    done.add(opId);
+    ledger.set(uid, done);
+  };
   const store: LegendStore = {
+    async saveTransfer(t, rule) {
+      if (transfers.has(t.id)) {
+        return { ok: true, duplicate: true, from: normalizeProgress(progress.get(t.from)), to: normalizeProgress(progress.get(t.to)) };
+      }
+      if (!legends.has(t.from) || !legends.has(t.to)) return { ok: false, error: "That Legend's account is closed." };
+      const out = rule(normalizeProgress(progress.get(t.from)), normalizeProgress(progress.get(t.to)));
+      if (!out.ok) return out;
+      progress.set(t.from, structuredClone(out.from));
+      progress.set(t.to, structuredClone(out.to));
+      writeEntry(t.from, `transfer-${t.id}-out`, out.entryFrom);
+      writeEntry(t.to, `transfer-${t.id}-in`, out.entryTo);
+      transfers.set(t.id, structuredClone(t));
+      return { ok: true, duplicate: false, from: out.from, to: out.to };
+    },
+    async reverseTransfer(id, by, rule) {
+      const t = transfers.get(id);
+      if (!t) return { ok: false, error: "No transfer with that id." };
+      if (t.reversed) return { ok: false, error: "That transfer was already reversed." };
+      const out = rule(structuredClone(t), normalizeProgress(progress.get(t.from)), normalizeProgress(progress.get(t.to)));
+      if (!out.ok) return out;
+      progress.set(t.from, structuredClone(out.from));
+      progress.set(t.to, structuredClone(out.to));
+      writeEntry(t.from, `transfer-${id}-reverse`, out.entryFrom);
+      writeEntry(t.to, `transfer-${id}-reverse`, out.entryTo);
+      t.reversed = { at: Date.now(), by, recovered: out.recovered ?? 0, refunded: out.refunded ?? 0 };
+      return { ok: true, record: structuredClone(t), from: out.from, to: out.to };
+    },
+    async loadTransfers(uid, limit) {
+      return [...transfers.values()]
+        .filter((t) => t.from === uid || t.to === uid)
+        .sort((a, b) => b.at - a.at)
+        .slice(0, limit)
+        .map((t) => structuredClone(t));
+    },
+    async createPayment(p) {
+      if (payments.has(p.reference)) throw new Error("duplicate reference");
+      payments.set(p.reference, structuredClone(p));
+    },
+    async loadPayment(reference) {
+      const p = payments.get(reference);
+      return p ? structuredClone(p) : null;
+    },
+    async updatePayment(reference, patch) {
+      const p = payments.get(reference);
+      if (!p) return null;
+      if (p.status !== "paid") Object.assign(p, patch, { updatedAt: Date.now() });
+      return structuredClone(p);
+    },
+    async creditPayment(reference, rule) {
+      const p = payments.get(reference);
+      if (!p) return { ok: false, error: "Unknown payment." };
+      if (p.status === "paid") return { ok: true, credited: false, payment: structuredClone(p), progress: null };
+      if (!legends.has(p.uid)) return { ok: false, error: "This account has been closed." };
+      const out = rule(normalizeProgress(progress.get(p.uid)), structuredClone(p));
+      if (!out.ok) return { ok: false, error: out.error };
+      progress.set(p.uid, structuredClone(out.progress));
+      if (out.entry) writeEntry(p.uid, `purchase-${reference}`, out.entry);
+      const now = Date.now();
+      Object.assign(p, { status: "paid", paidAt: now, updatedAt: now });
+      delete p.note;
+      return { ok: true, credited: true, payment: structuredClone(p), progress: out.progress };
+    },
+    async loadReceipts(uid, limit) {
+      return [...payments.values()]
+        .filter((p) => p.uid === uid)
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, limit)
+        .map((p) => structuredClone(p));
+    },
     async loadFriends(uid) {
       return structuredClone(friends.get(uid) ?? emptyFriends());
     },
@@ -93,6 +183,7 @@ export function memoryServices(): MemoryServices {
         progress.set(uid, structuredClone(out.progress));
         if (opId) done.add(opId);
         ledger.set(uid, done);
+        if (opId && out.entry) writeEntry(uid, opId, out.entry);
       }
       return { ok: true, progress: out.progress };
     },
@@ -106,6 +197,9 @@ export function memoryServices(): MemoryServices {
       if (declarations.has(uid)) throw new Error("already declared");
       declarations.set(uid, { dateOfBirth, method, declaredAt: Date.now() });
       unconfirmed.delete(uid);
+    },
+    async createdAt(uid) {
+      return createdAt.get(uid) ?? Date.UTC(2020, 0, 1);
     },
     async confirmAdultClaim(uid) {
       unconfirmed.delete(uid);
@@ -128,6 +222,7 @@ export function memoryServices(): MemoryServices {
       declarations.delete(uid);
       blocks.delete(uid);
       friends.delete(uid);
+      for (const [ref, p] of payments) if (p.uid === uid) payments.delete(ref);
       const before = reports.length;
       for (let i = reports.length - 1; i >= 0; i--) {
         if (reports[i]!.senderUid === uid || reports[i]!.reporterUid === uid) reports.splice(i, 1);
@@ -150,6 +245,10 @@ export function memoryServices(): MemoryServices {
     friends,
     adminLog,
     admins,
+    ledgerEntries,
+    transfers,
+    payments,
+    createdAt,
     store,
     accounts,
     async verifyToken(token) {

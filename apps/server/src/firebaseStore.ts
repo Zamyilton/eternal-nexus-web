@@ -6,7 +6,15 @@ import { FieldValue } from "firebase-admin/firestore";
 import { ADMIN_CLAIM, ADULT_CLAIM, COLLECTIONS, isClassId, normalizeProgress, parseAppearance } from "@eternal-nexus/shared";
 import { firestoreAccounts } from "./firebaseAccounts";
 import { adminAuth, adminDb } from "./firebaseAdmin";
-import { parseFriends, type ChatReport, type LegendStore, type MutationResult, type Services } from "./services";
+import {
+  parseFriends,
+  type ChatReport,
+  type LegendStore,
+  type MutationResult,
+  type PaymentRecord,
+  type Services,
+  type TransferRecord,
+} from "./services";
 
 export function firebaseServices(): Services {
   return {
@@ -25,8 +33,25 @@ export function firebaseServices(): Services {
   };
 }
 
+/** Paystack references this server makes (store/checkout.ts). */
+const REFERENCE = /^EN-[A-Za-z0-9-]{6,60}$/;
+
 function firestoreStore(): LegendStore {
   const db = adminDb();
+  const receiptRef = (p: PaymentRecord) => db.collection(COLLECTIONS.receipts).doc(p.uid).collection("items").doc(p.reference);
+  // What the Legend may read about their purchase (firestore.rules): no account ids or internal notes.
+  const receipt = (p: PaymentRecord) => ({
+    reference: p.reference,
+    bundleId: p.bundleId,
+    bundleName: p.bundleName,
+    nexium: p.nexium,
+    amountKobo: p.amountKobo,
+    currency: p.currency,
+    status: p.status,
+    createdAt: p.createdAt,
+    paidAt: p.paidAt,
+    updatedAt: p.updatedAt,
+  });
   return {
     async loadLegend(uid) {
       const data = (await db.collection(COLLECTIONS.legends).doc(uid).get()).data();
@@ -74,6 +99,137 @@ function firestoreStore(): LegendStore {
 
     async saveAdminLog(entry) {
       await db.collection(COLLECTIONS.adminLog).add({ ...entry, serverAt: FieldValue.serverTimestamp() });
+    },
+
+    async saveTransfer(t, rule) {
+      const master = db.collection(COLLECTIONS.transfers).doc(t.id);
+      const progress = (uid: string) => db.collection(COLLECTIONS.progress).doc(uid);
+      return db.runTransaction(async (tx) => {
+        const [m, pf, pt, lf, lt] = await Promise.all([
+          tx.get(master),
+          tx.get(progress(t.from)),
+          tx.get(progress(t.to)),
+          tx.get(db.collection(COLLECTIONS.legends).doc(t.from)),
+          tx.get(db.collection(COLLECTIONS.legends).doc(t.to)),
+        ]);
+        const from = normalizeProgress(pf.data());
+        const to = normalizeProgress(pt.data());
+        if (m.exists) return { ok: true as const, duplicate: true, from, to };
+        if (!lf.exists || !lt.exists) return { ok: false as const, error: "That Legend's account is closed." };
+        const out = rule(from, to);
+        if (!out.ok) return out;
+        const at = FieldValue.serverTimestamp();
+        tx.set(progress(t.from), { ...out.from, updatedAt: at });
+        tx.set(progress(t.to), { ...out.to, updatedAt: at });
+        tx.create(progress(t.from).collection(COLLECTIONS.ledger).doc(`transfer-${t.id}-out`), { ...out.entryFrom, at });
+        tx.create(progress(t.to).collection(COLLECTIONS.ledger).doc(`transfer-${t.id}-in`), { ...out.entryTo, at });
+        tx.create(master, { ...t, serverAt: at });
+        tx.set(progress(t.from).collection(COLLECTIONS.transfers).doc(t.id), t);
+        tx.set(progress(t.to).collection(COLLECTIONS.transfers).doc(t.id), t);
+        return { ok: true as const, duplicate: false, from: out.from, to: out.to };
+      });
+    },
+
+    async reverseTransfer(id, by, rule) {
+      const master = db.collection(COLLECTIONS.transfers).doc(id);
+      const progress = (uid: string) => db.collection(COLLECTIONS.progress).doc(uid);
+      return db.runTransaction(async (tx) => {
+        const m = await tx.get(master);
+        const t = m.data() as TransferRecord | undefined;
+        if (!t) return { ok: false as const, error: "No transfer with that id." };
+        if (t.reversed) return { ok: false as const, error: "That transfer was already reversed." };
+        const [pf, pt] = await Promise.all([tx.get(progress(t.from)), tx.get(progress(t.to))]);
+        const out = rule(t, normalizeProgress(pf.data()), normalizeProgress(pt.data()));
+        if (!out.ok) return out;
+        const at = FieldValue.serverTimestamp();
+        const reversed = { at: Date.now(), by, recovered: out.recovered ?? 0, refunded: out.refunded ?? 0 };
+        tx.set(progress(t.from), { ...out.from, updatedAt: at });
+        tx.set(progress(t.to), { ...out.to, updatedAt: at });
+        tx.create(progress(t.from).collection(COLLECTIONS.ledger).doc(`transfer-${id}-reverse`), { ...out.entryFrom, at });
+        tx.create(progress(t.to).collection(COLLECTIONS.ledger).doc(`transfer-${id}-reverse`), { ...out.entryTo, at });
+        tx.update(master, { reversed });
+        tx.set(progress(t.from).collection(COLLECTIONS.transfers).doc(id), { reversed }, { merge: true });
+        tx.set(progress(t.to).collection(COLLECTIONS.transfers).doc(id), { reversed }, { merge: true });
+        return { ok: true as const, record: { ...t, reversed }, from: out.from, to: out.to };
+      });
+    },
+
+    async loadTransfers(uid, limit) {
+      const snap = await db
+        .collection(COLLECTIONS.progress)
+        .doc(uid)
+        .collection(COLLECTIONS.transfers)
+        .orderBy("at", "desc")
+        .limit(limit)
+        .get();
+      return snap.docs.map((d) => d.data() as TransferRecord);
+    },
+
+    async createPayment(p) {
+      const batch = db.batch();
+      batch.create(db.collection(COLLECTIONS.payments).doc(p.reference), { ...p, serverAt: FieldValue.serverTimestamp() });
+      batch.create(receiptRef(p), receipt(p));
+      await batch.commit();
+    },
+
+    async loadPayment(reference) {
+      if (!REFERENCE.test(reference)) return null;
+      const data = (await db.collection(COLLECTIONS.payments).doc(reference).get()).data();
+      return data ? (data as PaymentRecord) : null;
+    },
+
+    async updatePayment(reference, patch) {
+      if (!REFERENCE.test(reference)) return null;
+      const ref = db.collection(COLLECTIONS.payments).doc(reference);
+      return db.runTransaction(async (tx) => {
+        const p = (await tx.get(ref)).data() as PaymentRecord | undefined;
+        if (!p) return null;
+        if (p.status === "paid") return p;
+        const next: PaymentRecord = { ...p, ...patch, updatedAt: Date.now() };
+        tx.set(ref, next);
+        tx.set(receiptRef(next), receipt(next));
+        return next;
+      });
+    },
+
+    async creditPayment(reference, rule) {
+      if (!REFERENCE.test(reference)) return { ok: false, error: "Unknown payment." };
+      const payRef = db.collection(COLLECTIONS.payments).doc(reference);
+      return db.runTransaction(async (tx) => {
+        const p = (await tx.get(payRef)).data() as PaymentRecord | undefined;
+        if (!p) return { ok: false as const, error: "Unknown payment." };
+        if (p.status === "paid") return { ok: true as const, credited: false, payment: p, progress: null };
+        const progressRef = db.collection(COLLECTIONS.progress).doc(p.uid);
+        const ledgerRef = progressRef.collection(COLLECTIONS.ledger).doc(`purchase-${reference}`);
+        const [snap, done, legend] = await Promise.all([
+          tx.get(progressRef),
+          tx.get(ledgerRef),
+          tx.get(db.collection(COLLECTIONS.legends).doc(p.uid)),
+        ]);
+        if (!legend.exists) return { ok: false as const, error: "This account has been closed." };
+        const now = Date.now();
+        const paid: PaymentRecord = { ...p, status: "paid", paidAt: now, updatedAt: now };
+        delete paid.note;
+        // Belt and braces: a ledger entry for this reference means it was credited already.
+        if (done.exists) {
+          tx.set(payRef, paid);
+          tx.set(receiptRef(paid), receipt(paid));
+          return { ok: true as const, credited: false, payment: paid, progress: null };
+        }
+        const out = rule(normalizeProgress(snap.data()), p);
+        if (!out.ok) return { ok: false as const, error: out.error };
+        const at = FieldValue.serverTimestamp();
+        tx.set(progressRef, { ...out.progress, updatedAt: at });
+        if (out.entry) tx.create(ledgerRef, { ...out.entry, at });
+        tx.set(payRef, paid);
+        tx.set(receiptRef(paid), receipt(paid));
+        return { ok: true as const, credited: true, payment: paid, progress: out.progress };
+      });
+    },
+
+    async loadReceipts(uid, limit) {
+      const snap = await db.collection(COLLECTIONS.receipts).doc(uid).collection("items").orderBy("createdAt", "desc").limit(limit).get();
+      return snap.docs.map((d) => ({ ...(d.data() as Omit<PaymentRecord, "uid" | "legendName">), uid, legendName: "" }));
     },
 
     async saveReport(report: ChatReport) {

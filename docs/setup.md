@@ -313,6 +313,68 @@ out and in. To see the log: Firestore Database → `adminLog` (newest have the
 latest `at`); the same lines are in Render → your service → **Logs**,
 starting `[admin]`.
 
-## 8. Paystack (not needed yet)
+## 8. Paystack: the Nexium store
 
-Real-money Nexium arrives in Phase 5. Nothing to set up now.
+The store stays closed ("Coming soon") until the game server has a Paystack
+secret key. Start in **test mode**: no real money moves. The only secret is
+set on **Render**, never in Vercel or the repository.
+
+### 8a. Test mode first
+
+1. Log in to the **Console Villa** Paystack account (not ÍléOtaku's). Make sure
+   the switch at the top of the dashboard says **Test Mode**.
+2. **Settings → API Keys & Webhooks**. Copy the **Test Secret Key** (starts
+   `sk_test_`).
+3. Render → your game server → **Environment** → **Add Environment
+   Variable**: key `PAYSTACK_SECRET_KEY`, value the test secret key → **Save
+   Changes**. Render redeploys (a minute or two).
+4. Back in Paystack → **Settings → API Keys & Webhooks**, in the test section:
+   - **Test Webhook URL**: `https://YOUR-SERVER.onrender.com/paystack/webhook`
+     (your Render server's address, the same one as `NEXT_PUBLIC_GAME_SERVER_URL`
+     in Vercel, plus `/paystack/webhook`).
+   - **Test Callback URL**: leave empty (the game uses the popup, not a redirect).
+   - **Save Changes**.
+5. Check: open `https://YOUR-SERVER.onrender.com/store/config` in a browser.
+   It should say `{"open":true,"testMode":true}`.
+6. Make sure Render's `ALLOWED_ORIGINS` includes the site addresses you buy
+   from (your domain and the Vercel preview pattern, as in section 3b), or the
+   store page can't talk to the server.
+
+### 8b. Try it (test cards)
+
+On a Vercel preview (after this PR is merged and Render shows **Live**):
+1. Sign in, open **Nexium store**. You should see a **Test mode** note and
+   "Buying for (your Legend)".
+2. **Buy** a bundle. Paystack's checkout opens. Pay with the test card
+   `4084 0840 8408 4081`, any future expiry date, CVV `408`. You should see
+   "Payment confirmed: … Nexium added", and the Nexium in the game.
+3. Try a failing payment: Paystack's docs → **Test Payments** list cards that
+   are declined. Use one and then close the checkout: the page says the payment
+   didn't go through; nothing is added.
+4. Open a checkout and just close it: "Checkout closed. Nothing was charged."
+5. In the game, **Bag → Purchases** lists all three with their references.
+   Paystack dashboard → **Transactions** shows the same references.
+6. If something looks wrong: Render → **Logs**, search `[paystack]`. Every
+   credit, duplicate, refusal and bad signature is logged there.
+
+### 8c. Going live (real money)
+
+Only when you're ready to sell:
+1. Finish Paystack's business verification (Paystack → **Settings →
+   Compliance**/**Activate**), so live payments are allowed.
+2. Switch the dashboard to **Live Mode** → **Settings → API Keys &
+   Webhooks** → copy the **Live Secret Key** (starts `sk_live_`).
+3. In the live section of the same page, set the **Live Webhook URL** to the
+   same address: `https://YOUR-SERVER.onrender.com/paystack/webhook` → **Save**.
+4. Render → **Environment** → change `PAYSTACK_SECRET_KEY` to the live key →
+   **Save Changes**.
+5. Check `/store/config` says `{"open":true,"testMode":false}`; the store's
+   "Test mode" note disappears.
+6. Make one small real purchase yourself and check it arrives, then refund it
+   from the Paystack dashboard if you like (a refund in Paystack doesn't remove
+   the Nexium: use the owner tools if you need to).
+
+To close the store again at any time, delete `PAYSTACK_SECRET_KEY` on Render.
+Never paste a secret key into chat, the code, Vercel or a GitHub issue; if one
+leaks, roll it in Paystack (**Settings → API Keys → Generate new**) and update
+Render.

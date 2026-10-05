@@ -143,3 +143,29 @@ test("dates of birth and age blocks are closed to clients, even their owner", as
   await assertFails(getDoc(doc(db, "ageBlocks/abc")));
   await assertFails(deleteDoc(doc(db, "ageBlocks/abc")));
 });
+
+test("purchase receipts: a Legend reads their own, nobody writes them; payments and transfers stay server-only", async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, "receipts/ava/items/EN-test-1"), { reference: "EN-test-1", status: "paid", nexium: 500, amountKobo: 50000 });
+    await setDoc(doc(db, "payments/EN-test-1"), { uid: "ava", status: "paid" });
+    await setDoc(doc(db, "transfers/tr-1"), { from: "ava", to: "bram", amount: 100 });
+    await setDoc(doc(db, "progress/ava/transfers/tr-1"), { from: "ava", to: "bram", amount: 100 });
+  });
+  const ava = as("ava");
+  await assertSucceeds(getDoc(doc(ava, "receipts/ava/items/EN-test-1")));
+  await assertFails(getDoc(doc(as("bram"), "receipts/ava/items/EN-test-1")));
+  await assertFails(getDoc(doc(unconfirmed("ava"), "receipts/ava/items/EN-test-1")));
+  await assertFails(setDoc(doc(ava, "receipts/ava/items/EN-fake"), { reference: "EN-fake", status: "paid", nexium: 6500 }));
+  await assertFails(updateDoc(doc(ava, "receipts/ava/items/EN-test-1"), { status: "pending" }));
+  await assertFails(deleteDoc(doc(ava, "receipts/ava/items/EN-test-1")));
+  await assertFails(getDoc(doc(ava, "payments/EN-test-1")));
+  await assertFails(setDoc(doc(ava, "payments/EN-fake"), { uid: "ava", status: "paid" }));
+  await assertFails(getDoc(doc(ava, "transfers/tr-1")));
+  await assertFails(setDoc(doc(ava, "transfers/tr-2"), { from: "bram", to: "ava", amount: 9999 }));
+  await assertFails(getDoc(doc(ava, "progress/ava/transfers/tr-1")));
+  await assertFails(setDoc(doc(ava, "progress/ava/transfers/tr-3"), { from: "bram", to: "ava", amount: 9999 }));
+  // Friends and the owner-tool log are server-only too.
+  await assertFails(getDoc(doc(ava, "adminLog/x")));
+  await assertFails(setDoc(doc(ava, "friends/ava"), { friends: [{ uid: "bram", name: "Bram" }] }));
+});

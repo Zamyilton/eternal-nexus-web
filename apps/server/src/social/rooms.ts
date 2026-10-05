@@ -7,6 +7,7 @@
 import type { Client, Room } from "@colyseus/core";
 import {
   MISSION_MESSAGES,
+  NEXIUM_MESSAGES,
   SOCIAL_MESSAGES,
   type ChatLine,
   type ChatResponse,
@@ -15,11 +16,13 @@ import {
   type NameRequest,
   type PartyChatRequest,
   type ReportResponse,
+  type SendNexiumRequest,
   type SocialResponse,
   type WhisperRequest,
 } from "@eternal-nexus/shared";
 import { filterChat } from "../chat/filter";
 import { CHAT_LIMITS, RateLimiter } from "../chat/limits";
+import { nexiumHistory, nexiumStatus, sendNexium } from "../economy/transfers";
 import { trackMissions } from "../missions";
 import { getServices } from "../services";
 import { socialHub } from "./hub";
@@ -231,6 +234,38 @@ export function registerSocialHandlers(room: Room, uidOf: (client: Client) => st
     SOCIAL_MESSAGES.friendRemove,
     guard<NameRequest>((uid, m) => hub.friendRemove(uid, m.name)),
   );
+  // Nexium transfers to friends and party members, and the Bag's history.
+  const sending = new Set<string>();
+  room.onMessage(NEXIUM_MESSAGES.status, async (client) => {
+    const uid = uidOf(client);
+    if (!uid) return { ok: false, error: "Not connected." };
+    return { ok: true, status: await nexiumStatus(uid) };
+  });
+  room.onMessage(NEXIUM_MESSAGES.send, async (client, m: SendNexiumRequest) => {
+    const uid = uidOf(client);
+    if (!uid) return { ok: false, error: "Not connected." };
+    // One transfer at a time per Legend.
+    if (sending.has(uid)) return { ok: false, error: "Still sending your last transfer." };
+    sending.add(uid);
+    try {
+      return await sendNexium(uid, m);
+    } catch (e) {
+      console.error("transfer failed", e);
+      return { ok: false, error: "The server couldn't send that. Try again." };
+    } finally {
+      sending.delete(uid);
+    }
+  });
+  room.onMessage(NEXIUM_MESSAGES.history, async (client) => {
+    const uid = uidOf(client);
+    if (!uid) return { ok: false, error: "Not connected." };
+    try {
+      return { ok: true, ...(await nexiumHistory(uid)) };
+    } catch (e) {
+      console.error("history failed", e);
+      return { ok: false, error: "Couldn't load your history. Try again." };
+    }
+  });
   // Today's missions (drawn after midnight WAT on first ask).
   room.onMessage(MISSION_MESSAGES.get, async (client) => {
     const uid = uidOf(client);

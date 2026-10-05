@@ -452,9 +452,9 @@ export function Shots({ conn, fxApi }: { conn: TerraConnection; fxApi: RefObject
       m4.makeScale(r * pulse, r * pulse, r * pulse).setPosition(p.x, y, p.z);
       c.setMatrixAt(i, m4);
       q.setFromAxisAngle(Y, Math.atan2(s.vx, s.vz));
-      const stretch = 1 + Math.min(2.2, speed * 0.12);
+      const stretch = 1 + Math.min(0.9, speed * 0.06);
       pos.set(p.x - (s.vx / Math.max(speed, 1e-3)) * r * (stretch - 1) * 0.9, y, p.z - (s.vz / Math.max(speed, 1e-3)) * r * (stretch - 1) * 0.9);
-      m4.compose(pos, q, scl.set(r * 2, r * 2, r * 2 * stretch));
+      m4.compose(pos, q, scl.set(r * 1.6, r * 1.6, r * 1.6 * stretch));
       h.setMatrixAt(i, m4);
       color.set(hex);
       c.setColorAt(i, color);
@@ -496,7 +496,7 @@ export function Shots({ conn, fxApi }: { conn: TerraConnection; fxApi: RefObject
       </instancedMesh>
       <instancedMesh ref={halo} args={[undefined, undefined, MAX_SHOTS]} frustumCulled={false}>
         <sphereGeometry args={[1, 10, 8]} />
-        <meshBasicMaterial color="#FFFFFF" transparent opacity={0.4} depthWrite={false} blending={THREE.AdditiveBlending} />
+        <meshBasicMaterial color="#FFFFFF" transparent opacity={0.3} depthWrite={false} blending={THREE.AdditiveBlending} />
       </instancedMesh>
     </>
   );

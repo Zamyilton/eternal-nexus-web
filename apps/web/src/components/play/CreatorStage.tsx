@@ -31,7 +31,12 @@ export default function CreatorStage({ recipe, classId }: { recipe: AppearanceRe
       <mesh position={[0, -0.06, 0]} material={toon("#2A2240")}>
         <cylinderGeometry args={[0.95, 1.05, 0.12, 40]} />
       </mesh>
-      <MagicCircle style={{ color: glow, accent: "#EDE6D6", points: 6, step: 2, runes: 18, spin: 0.6 }} size={1.75} position={[0, 0.004, 0]} opacity={0.9} />
+      <MagicCircle
+        style={{ color: glow, accent: "#EDE6D6", points: 6, step: 2, runes: 18, spin: 0.6 }}
+        size={1.75}
+        position={[0, 0.004, 0]}
+        opacity={0.9}
+      />
 
       <Orbit target={[0, 0.8, 0]} minDistance={2.4} maxDistance={6} minPolar={0.6} maxPolar={1.62} />
     </Canvas>

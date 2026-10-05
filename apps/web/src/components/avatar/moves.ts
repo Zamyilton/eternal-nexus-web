@@ -120,16 +120,7 @@ export type MoveName =
   | "reach";
 
 /** Stances held for a while (blended in and out): guarding, a monster's wind-up, a Denizen's habits. */
-export type StanceName =
-  | "guarding"
-  | "ready"
-  | "fists"
-  | "handsBehind"
-  | "armsCrossed"
-  | "windHeavy"
-  | "windAim"
-  | "windCast"
-  | "windClaw";
+export type StanceName = "guarding" | "ready" | "fists" | "handsBehind" | "armsCrossed" | "windHeavy" | "windAim" | "windCast" | "windClaw";
 
 const R = (x: number, y = 0, z = 0): Rot => [x, y, z];
 
@@ -197,7 +188,11 @@ export const MOVES: Record<MoveName, MoveDef> = {
         lift: -0.15,
         flip: 330,
       },
-      { at: 0.48, bones: { spine: R(10), "upperleg.l": R(-20), "upperleg.r": R(-20), "lowerleg.l": R(30), "lowerleg.r": R(30) }, flip: 360 },
+      {
+        at: 0.48,
+        bones: { spine: R(10), "upperleg.l": R(-20), "upperleg.r": R(-20), "lowerleg.l": R(30), "lowerleg.r": R(30) },
+        flip: 360,
+      },
     ],
   },
 
@@ -240,7 +235,14 @@ export const MOVES: Record<MoveName, MoveDef> = {
       },
       {
         at: 0.27,
-        bones: { spine: R(8, 36), chest: R(4, 22), "upperarm.r": R(-60, 100, 20), "lowerarm.r": R(-20), "upperleg.r": R(-10), "lowerleg.l": R(8) },
+        bones: {
+          spine: R(8, 36),
+          chest: R(4, 22),
+          "upperarm.r": R(-60, 100, 20),
+          "lowerarm.r": R(-20),
+          "upperleg.r": R(-10),
+          "lowerleg.l": R(8),
+        },
         lunge: 0.2,
         lift: -0.05,
       },
@@ -295,7 +297,14 @@ export const MOVES: Record<MoveName, MoveDef> = {
     keys: [
       {
         at: 0.11,
-        bones: { spine: R(-6, -18), "upperarm.r": R(30, 0, -25), "lowerarm.r": R(-95), "wrist.r": R(90), "upperarm.l": R(-40, 0, 30), "upperleg.r": R(12) },
+        bones: {
+          spine: R(-6, -18),
+          "upperarm.r": R(30, 0, -25),
+          "lowerarm.r": R(-95),
+          "wrist.r": R(90),
+          "upperarm.l": R(-40, 0, 30),
+          "upperleg.r": R(12),
+        },
         lunge: -0.08,
       },
       {
@@ -315,7 +324,12 @@ export const MOVES: Record<MoveName, MoveDef> = {
         lunge: 0.4,
         lift: -0.12,
       },
-      { at: 0.32, bones: { spine: R(10, 6), "upperarm.r": R(-75), "wrist.r": R(120), "upperleg.l": R(-25), "lowerleg.l": R(18) }, lunge: 0.35, lift: -0.08 },
+      {
+        at: 0.32,
+        bones: { spine: R(10, 6), "upperarm.r": R(-75), "wrist.r": R(120), "upperleg.l": R(-25), "lowerleg.l": R(18) },
+        lunge: 0.35,
+        lift: -0.08,
+      },
     ],
   },
   // Rising Slash: drop low, then rip the blade up through the foe and rise with it.
@@ -356,7 +370,12 @@ export const MOVES: Record<MoveName, MoveDef> = {
         lift: 0.3,
         lunge: 0.35,
       },
-      { at: 0.42, bones: { spine: R(-8, 10), head: R(-8), "upperarm.r": R(-160, 20, -10), "wrist.r": R(140), "upperarm.l": R(-5, 0, 45) }, lift: 0.12, lunge: 0.35 },
+      {
+        at: 0.42,
+        bones: { spine: R(-8, 10), head: R(-8), "upperarm.r": R(-160, 20, -10), "wrist.r": R(140), "upperarm.l": R(-5, 0, 45) },
+        lift: 0.12,
+        lunge: 0.35,
+      },
       { at: 0.58, bones: { spine: R(-2), "upperarm.r": R(-60, 10), "lowerarm.r": R(-30), "wrist.r": R(40) }, lunge: 0.3 },
     ],
   },
@@ -383,7 +402,14 @@ export const MOVES: Record<MoveName, MoveDef> = {
       },
       {
         at: 0.4,
-        bones: { spine: R(6), "upperarm.r": R(-45, 30, -10), "lowerarm.r": R(-70), "wrist.r": R(90), "upperarm.l": R(-50, -35, 15), "lowerarm.l": R(-75) },
+        bones: {
+          spine: R(6),
+          "upperarm.r": R(-45, 30, -10),
+          "lowerarm.r": R(-70),
+          "wrist.r": R(90),
+          "upperarm.l": R(-50, -35, 15),
+          "lowerarm.l": R(-75),
+        },
         lift: -0.06,
       },
     ],
@@ -398,13 +424,27 @@ export const MOVES: Record<MoveName, MoveDef> = {
     keys: [
       {
         at: 0.08,
-        bones: { spine: R(-5, -12), "upperarm.r": R(-15, 0, -15), "lowerarm.r": R(-55), "wrist.r": R(50), "upperarm.l": R(-55, -30, 25), "lowerarm.l": R(-40) },
+        bones: {
+          spine: R(-5, -12),
+          "upperarm.r": R(-15, 0, -15),
+          "lowerarm.r": R(-55),
+          "wrist.r": R(50),
+          "upperarm.l": R(-55, -30, 25),
+          "lowerarm.l": R(-40),
+        },
         lunge: -0.05,
       },
       {
         at: 0.14,
         ease: "snap",
-        bones: { spine: R(10, 8), "upperarm.r": R(-70, 10, 0), "lowerarm.r": R(-15), "wrist.r": R(125), "upperarm.l": R(-30, 0, 30), "lowerarm.l": R(-20) },
+        bones: {
+          spine: R(10, 8),
+          "upperarm.r": R(-70, 10, 0),
+          "lowerarm.r": R(-15),
+          "wrist.r": R(125),
+          "upperarm.l": R(-30, 0, 30),
+          "lowerarm.l": R(-20),
+        },
         lunge: 0.12,
       },
       { at: 0.28, bones: { spine: R(4, 4), "upperarm.r": R(-55, 5), "lowerarm.r": R(-20), "wrist.r": R(95) }, lunge: 0.06 },
@@ -448,7 +488,11 @@ export const MOVES: Record<MoveName, MoveDef> = {
         lunge: 0.2,
         lift: -0.08,
       },
-      { at: 0.42, bones: { spine: R(-4), "upperarm.r": R(-60, 10), "lowerarm.r": R(-20), "wrist.r": R(100), "upperarm.l": R(-50, -10, 15) }, lunge: 0.05 },
+      {
+        at: 0.42,
+        bones: { spine: R(-4), "upperarm.r": R(-60, 10), "lowerarm.r": R(-20), "wrist.r": R(100), "upperarm.l": R(-50, -10, 15) },
+        lunge: 0.05,
+      },
     ],
   },
   // Arcane Ward: the staff raised high, the free hand spread.
@@ -458,16 +502,36 @@ export const MOVES: Record<MoveName, MoveDef> = {
     keys: [
       {
         at: 0.16,
-        bones: { spine: R(10), head: R(10), "upperarm.r": R(-30, 0, -10), "lowerarm.r": R(-80), "wrist.r": R(90), "upperarm.l": R(-30, 0, 20), "lowerarm.l": R(-70) },
+        bones: {
+          spine: R(10),
+          head: R(10),
+          "upperarm.r": R(-30, 0, -10),
+          "lowerarm.r": R(-80),
+          "wrist.r": R(90),
+          "upperarm.l": R(-30, 0, 20),
+          "lowerarm.l": R(-70),
+        },
         lift: -0.08,
       },
       {
         at: 0.3,
         ease: "snap",
-        bones: { spine: R(-10), head: R(-18), "upperarm.r": R(-150, 0, -10), "lowerarm.r": R(-5), "wrist.r": R(150), "upperarm.l": R(-20, 0, 80), "lowerarm.l": R(-10) },
+        bones: {
+          spine: R(-10),
+          head: R(-18),
+          "upperarm.r": R(-150, 0, -10),
+          "lowerarm.r": R(-5),
+          "wrist.r": R(150),
+          "upperarm.l": R(-20, 0, 80),
+          "lowerarm.l": R(-10),
+        },
         lift: 0.06,
       },
-      { at: 0.6, bones: { spine: R(-6), head: R(-10), "upperarm.r": R(-140, 0, -10), "wrist.r": R(140), "upperarm.l": R(-15, 0, 65) }, lift: 0.03 },
+      {
+        at: 0.6,
+        bones: { spine: R(-6), head: R(-10), "upperarm.r": R(-140, 0, -10), "wrist.r": R(140), "upperarm.l": R(-15, 0, 65) },
+        lift: 0.03,
+      },
     ],
   },
   // Spell practice (Thalorin): the staff raised, the circle formed above it.
@@ -477,14 +541,41 @@ export const MOVES: Record<MoveName, MoveDef> = {
     duration: 1.6,
     impact: 0.8,
     keys: [
-      { at: 0.4, bones: { spine: R(-6), head: R(-10), "upperarm.r": R(-100, 10, -10), "lowerarm.r": R(-30), "wrist.r": R(125), "upperarm.l": R(-60, -20, 30) } },
+      {
+        at: 0.4,
+        bones: {
+          spine: R(-6),
+          head: R(-10),
+          "upperarm.r": R(-100, 10, -10),
+          "lowerarm.r": R(-30),
+          "wrist.r": R(125),
+          "upperarm.l": R(-60, -20, 30),
+        },
+      },
       {
         at: 0.85,
         ease: "snap",
-        bones: { spine: R(-10), head: R(-20), "upperarm.r": R(-150, 0, -10), "lowerarm.r": R(-5), "wrist.r": R(150), "upperarm.l": R(-40, 0, 60) },
+        bones: {
+          spine: R(-10),
+          head: R(-20),
+          "upperarm.r": R(-150, 0, -10),
+          "lowerarm.r": R(-5),
+          "wrist.r": R(150),
+          "upperarm.l": R(-40, 0, 60),
+        },
         lift: 0.04,
       },
-      { at: 1.3, bones: { spine: R(-4), head: R(-8), "upperarm.r": R(-90, 0, -10), "lowerarm.r": R(-30), "wrist.r": R(115), "upperarm.l": R(-20, 0, 30) } },
+      {
+        at: 1.3,
+        bones: {
+          spine: R(-4),
+          head: R(-8),
+          "upperarm.r": R(-90, 0, -10),
+          "lowerarm.r": R(-30),
+          "wrist.r": R(115),
+          "upperarm.l": R(-20, 0, 30),
+        },
+      },
     ],
   },
   /* ---------- Merchant ---------- */
@@ -496,15 +587,35 @@ export const MOVES: Record<MoveName, MoveDef> = {
     keys: [
       {
         at: 0.09,
-        bones: { spine: R(0, -10), "upperarm.r": R(-85, 5, 0), "lowerarm.r": R(-5), "wrist.r": R(88), "upperarm.l": R(-55, -35, 20), "lowerarm.l": R(-50), head: R(5, -8) },
+        bones: {
+          spine: R(0, -10),
+          "upperarm.r": R(-85, 5, 0),
+          "lowerarm.r": R(-5),
+          "wrist.r": R(88),
+          "upperarm.l": R(-55, -35, 20),
+          "lowerarm.l": R(-50),
+          head: R(5, -8),
+        },
       },
       {
         at: 0.12,
         ease: "snap",
-        bones: { spine: R(-8, -10), "upperarm.r": R(-105, 5, 0), "lowerarm.r": R(-10), "wrist.r": R(80), "upperarm.l": R(-50, -35, 20), "lowerarm.l": R(-50), head: R(0, -8) },
+        bones: {
+          spine: R(-8, -10),
+          "upperarm.r": R(-105, 5, 0),
+          "lowerarm.r": R(-10),
+          "wrist.r": R(80),
+          "upperarm.l": R(-50, -35, 20),
+          "lowerarm.l": R(-50),
+          head: R(0, -8),
+        },
         lunge: -0.08,
       },
-      { at: 0.24, bones: { spine: R(-2, -6), "upperarm.r": R(-80), "lowerarm.r": R(-10), "wrist.r": R(80), "upperarm.l": R(-40, -25, 20) }, lunge: -0.05 },
+      {
+        at: 0.24,
+        bones: { spine: R(-2, -6), "upperarm.r": R(-80), "lowerarm.r": R(-10), "wrist.r": R(80), "upperarm.l": R(-40, -25, 20) },
+        lunge: -0.05,
+      },
     ],
   },
   // Lucky Shot: a flourish of the crossbow, a careful aim, a hard kick.
@@ -512,7 +623,17 @@ export const MOVES: Record<MoveName, MoveDef> = {
     duration: 0.8,
     impact: 0.38,
     keys: [
-      { at: 0.12, bones: { spine: R(-6, 20), "upperarm.r": R(-150, 0, -30), "lowerarm.r": R(-40), "wrist.r": R(0, 0, 90), "upperarm.l": R(-10, 0, 30) }, lift: 0.05 },
+      {
+        at: 0.12,
+        bones: {
+          spine: R(-6, 20),
+          "upperarm.r": R(-150, 0, -30),
+          "lowerarm.r": R(-40),
+          "wrist.r": R(0, 0, 90),
+          "upperarm.l": R(-10, 0, 30),
+        },
+        lift: 0.05,
+      },
       {
         at: 0.24,
         ease: "snap",
@@ -542,7 +663,13 @@ export const MOVES: Record<MoveName, MoveDef> = {
         },
         lift: -0.06,
       },
-      { at: 0.41, ease: "snap", bones: { spine: R(-14, -10), head: R(-5), "upperarm.r": R(-125, 5, 0), "wrist.r": R(80), "upperarm.l": R(-60, -45, 10) }, lunge: -0.22, lift: -0.02 },
+      {
+        at: 0.41,
+        ease: "snap",
+        bones: { spine: R(-14, -10), head: R(-5), "upperarm.r": R(-125, 5, 0), "wrist.r": R(80), "upperarm.l": R(-60, -45, 10) },
+        lunge: -0.22,
+        lift: -0.02,
+      },
       { at: 0.6, bones: { spine: R(-4), "upperarm.r": R(-60), "wrist.r": R(50) }, lunge: -0.18 },
     ],
   },
@@ -586,8 +713,18 @@ export const MOVES: Record<MoveName, MoveDef> = {
     duration: 0.45,
     impact: 0.1,
     keys: [
-      { at: 0.1, ease: "snap", bones: { spine: R(20, 25), "upperarm.r": R(-80, 70, -10), "lowerarm.r": R(-20), "upperarm.l": R(-60, 20, 20) }, lunge: 0.35 },
-      { at: 0.22, ease: "snap", bones: { spine: R(20, -20), "upperarm.l": R(-80, -70, 10), "lowerarm.l": R(-20), "upperarm.r": R(-50, 10, -20) }, lunge: 0.4 },
+      {
+        at: 0.1,
+        ease: "snap",
+        bones: { spine: R(20, 25), "upperarm.r": R(-80, 70, -10), "lowerarm.r": R(-20), "upperarm.l": R(-60, 20, 20) },
+        lunge: 0.35,
+      },
+      {
+        at: 0.22,
+        ease: "snap",
+        bones: { spine: R(20, -20), "upperarm.l": R(-80, -70, 10), "lowerarm.l": R(-20), "upperarm.r": R(-50, 10, -20) },
+        lunge: 0.4,
+      },
     ],
   },
   // A guardian's slam: both arms down into the floor.
@@ -598,10 +735,33 @@ export const MOVES: Record<MoveName, MoveDef> = {
       {
         at: 0.12,
         ease: "snap",
-        bones: { spine: R(40), chest: R(15), head: R(-10), "upperarm.r": R(-40, 0, 20), "upperarm.l": R(-40, 0, -20), "upperleg.l": R(-40), "lowerleg.l": R(50), "upperleg.r": R(-40), "lowerleg.r": R(50) },
+        bones: {
+          spine: R(40),
+          chest: R(15),
+          head: R(-10),
+          "upperarm.r": R(-40, 0, 20),
+          "upperarm.l": R(-40, 0, -20),
+          "upperleg.l": R(-40),
+          "lowerleg.l": R(50),
+          "upperleg.r": R(-40),
+          "lowerleg.r": R(50),
+        },
         lift: -0.3,
       },
-      { at: 0.45, bones: { spine: R(25), chest: R(8), "upperarm.r": R(-30, 0, 15), "upperarm.l": R(-30, 0, -15), "upperleg.l": R(-20), "lowerleg.l": R(25), "upperleg.r": R(-20), "lowerleg.r": R(25) }, lift: -0.15 },
+      {
+        at: 0.45,
+        bones: {
+          spine: R(25),
+          chest: R(8),
+          "upperarm.r": R(-30, 0, 15),
+          "upperarm.l": R(-30, 0, -15),
+          "upperleg.l": R(-20),
+          "lowerleg.l": R(25),
+          "upperleg.r": R(-20),
+          "lowerleg.r": R(25),
+        },
+        lift: -0.15,
+      },
     ],
   },
 
@@ -628,7 +788,13 @@ export const MOVES: Record<MoveName, MoveDef> = {
       {
         at: 0.11,
         ease: "snap",
-        bones: { spine: R(6, -22), "upperarm.l": R(-90, -20, 0), "lowerarm.l": R(25), "upperarm.r": R(-40, 20, -15), "lowerarm.r": R(-110) },
+        bones: {
+          spine: R(6, -22),
+          "upperarm.l": R(-90, -20, 0),
+          "lowerarm.l": R(25),
+          "upperarm.r": R(-40, 20, -15),
+          "lowerarm.r": R(-110),
+        },
         lunge: 0.15,
       },
     ],
@@ -713,25 +879,63 @@ export const STANCES: Record<StanceName, Pose> = {
     lift: -0.03,
   },
   handsBehind: {
-    bones: { spine: R(-3), head: R(-4), "upperarm.r": R(35, 0, 8), "lowerarm.r": R(-80, 85, 0), "upperarm.l": R(35, 0, -8), "lowerarm.l": R(-80, -85, 0) },
+    bones: {
+      spine: R(-3),
+      head: R(-4),
+      "upperarm.r": R(35, 0, 8),
+      "lowerarm.r": R(-80, 85, 0),
+      "upperarm.l": R(35, 0, -8),
+      "lowerarm.l": R(-80, -85, 0),
+    },
   },
   armsCrossed: {
     bones: { "upperarm.r": R(-25, 40, 5), "lowerarm.r": R(-100), "upperarm.l": R(-25, -40, -5), "lowerarm.l": R(-100) },
   },
   // Monsters' wind-ups, held until the strike (the telegraph on the floor fills meanwhile).
   windHeavy: {
-    bones: { spine: R(-18, -15), chest: R(-8), "upperarm.r": R(-170, 20, -10), "lowerarm.r": R(-30), "upperarm.l": R(-150, -20, 10), "lowerarm.l": R(-30), "upperleg.r": R(15) },
+    bones: {
+      spine: R(-18, -15),
+      chest: R(-8),
+      "upperarm.r": R(-170, 20, -10),
+      "lowerarm.r": R(-30),
+      "upperarm.l": R(-150, -20, 10),
+      "lowerarm.l": R(-30),
+      "upperleg.r": R(15),
+    },
     lunge: -0.12,
   },
   windAim: {
-    bones: { spine: R(2, -10), "upperarm.r": R(-88, 5, 0), "lowerarm.r": R(-5), "wrist.r": R(88), "upperarm.l": R(-60, -40, 15), "lowerarm.l": R(-45), head: R(8, -8) },
+    bones: {
+      spine: R(2, -10),
+      "upperarm.r": R(-88, 5, 0),
+      "lowerarm.r": R(-5),
+      "wrist.r": R(88),
+      "upperarm.l": R(-60, -40, 15),
+      "lowerarm.l": R(-45),
+      head: R(8, -8),
+    },
   },
   windCast: {
-    bones: { spine: R(-8), head: R(-12), "upperarm.r": R(-150, 0, -10), "lowerarm.r": R(-10), "wrist.r": R(150), "upperarm.l": R(-70, -20, 40), "lowerarm.l": R(-20) },
+    bones: {
+      spine: R(-8),
+      head: R(-12),
+      "upperarm.r": R(-150, 0, -10),
+      "lowerarm.r": R(-10),
+      "wrist.r": R(150),
+      "upperarm.l": R(-70, -20, 40),
+      "lowerarm.l": R(-20),
+    },
     lift: 0.03,
   },
   windClaw: {
-    bones: { spine: R(-10), "upperarm.r": R(-120, -30, -30), "lowerarm.r": R(-40), "upperarm.l": R(-120, 30, 30), "lowerarm.l": R(-40), "upperleg.r": R(15) },
+    bones: {
+      spine: R(-10),
+      "upperarm.r": R(-120, -30, -30),
+      "lowerarm.r": R(-40),
+      "upperarm.l": R(-120, 30, 30),
+      "lowerarm.l": R(-40),
+      "upperleg.r": R(15),
+    },
     lunge: -0.08,
   },
 };

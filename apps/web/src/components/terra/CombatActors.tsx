@@ -453,7 +453,11 @@ export function Shots({ conn, fxApi }: { conn: TerraConnection; fxApi: RefObject
       c.setMatrixAt(i, m4);
       q.setFromAxisAngle(Y, Math.atan2(s.vx, s.vz));
       const stretch = 1 + Math.min(0.9, speed * 0.06);
-      pos.set(p.x - (s.vx / Math.max(speed, 1e-3)) * r * (stretch - 1) * 0.9, y, p.z - (s.vz / Math.max(speed, 1e-3)) * r * (stretch - 1) * 0.9);
+      pos.set(
+        p.x - (s.vx / Math.max(speed, 1e-3)) * r * (stretch - 1) * 0.9,
+        y,
+        p.z - (s.vz / Math.max(speed, 1e-3)) * r * (stretch - 1) * 0.9,
+      );
       m4.compose(pos, q, scl.set(r * 1.6, r * 1.6, r * 1.6 * stretch));
       h.setMatrixAt(i, m4);
       color.set(hex);
@@ -792,7 +796,14 @@ export interface SwingFx {
    * left (forehand), -1 left to right; `vertical` for an upward cut; `delay` waits for the
    * move's impact.
    */
-  show: (x: number, z: number, angle: number, range: number, arc: number, opts?: { dir?: 1 | -1; vertical?: boolean; delay?: number; color?: string }) => void;
+  show: (
+    x: number,
+    z: number,
+    angle: number,
+    range: number,
+    arc: number,
+    opts?: { dir?: 1 | -1; vertical?: boolean; delay?: number; color?: string },
+  ) => void;
 }
 
 const arcVertex = /* glsl */ `

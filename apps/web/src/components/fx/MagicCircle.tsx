@@ -279,7 +279,13 @@ export function MagicCircle({
   });
   return (
     <group position={position} rotation={rotation}>
-      <mesh ref={mesh} geometry={PLANE} material={material} rotation={upright ? [0, 0, 0] : [-Math.PI / 2, 0, 0]} renderOrder={renderOrder} />
+      <mesh
+        ref={mesh}
+        geometry={PLANE}
+        material={material}
+        rotation={upright ? [0, 0, 0] : [-Math.PI / 2, 0, 0]}
+        renderOrder={renderOrder}
+      />
     </group>
   );
 }

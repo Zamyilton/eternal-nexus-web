@@ -22,7 +22,16 @@ const rgb = (hex: string) => {
  * One magic circle at (cx, cy), `r` pixels across the outer ring. `turn`
  * spins it, `form` 0 → 1 draws its layers round in turn (as in 3D).
  */
-export function drawCircle2D(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, style: CircleStyle, turn: number, form: number, alpha: number) {
+export function drawCircle2D(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  style: CircleStyle,
+  turn: number,
+  form: number,
+  alpha: number,
+) {
   if (alpha <= 0.01 || form <= 0.01 || r < 3) return;
   const detail = quality().circleDetail;
   const col = rgb(style.color);

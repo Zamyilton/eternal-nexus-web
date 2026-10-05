@@ -200,21 +200,50 @@ function Floor({ conn, recipe, classId, controls, input, floatLayer, onLoaded, o
           case "loot":
             if (e.id === mine) {
               floats.current?.add(`+${e.amount} ◈`, e.x, 1.4, e.z, "loot");
-              fxl?.burst({ at: { x: e.x, y: 0.6, z: e.z }, color: "#E8C46A", color2: "#FFF3D6", count: e.bonus ? 30 : 10, speed: 2.4, life: 0.7, size: 0.1, gravity: 3, up: 1 });
+              fxl?.burst({
+                at: { x: e.x, y: 0.6, z: e.z },
+                color: "#E8C46A",
+                color2: "#FFF3D6",
+                count: e.bonus ? 30 : 10,
+                speed: 2.4,
+                life: 0.7,
+                size: 0.1,
+                gravity: 3,
+                up: 1,
+              });
             }
             break;
           case "heal":
             if (e.id === mine && body.current) {
               floats.current?.add(`+${e.amount}`, body.current.position.x, 2.3, body.current.position.z, "heal");
               const p = body.current.position;
-              fxl?.burst({ at: { x: p.x, y: 0.3, z: p.z }, color: "#7CF2B0", count: 16, speed: 1.1, life: 0.9, size: 0.11, gravity: -2.2, drag: 1 });
+              fxl?.burst({
+                at: { x: p.x, y: 0.3, z: p.z },
+                color: "#7CF2B0",
+                count: 16,
+                speed: 1.1,
+                life: 0.9,
+                size: 0.11,
+                gravity: -2.2,
+                drag: 1,
+              });
             }
             break;
           case "banked":
             if (e.id === mine && body.current) {
               const p = body.current.position;
               fxl?.ring({ at: { x: p.x, y: 0.06, z: p.z }, color: "#E8C46A", radius: 3, life: 0.6 });
-              fxl?.burst({ at: { x: p.x, y: 0.4, z: p.z }, color: "#E8C46A", color2: "#FFF3D6", count: 40, speed: 2.5, life: 1.1, size: 0.12, gravity: -1.2, up: 1 });
+              fxl?.burst({
+                at: { x: p.x, y: 0.4, z: p.z },
+                color: "#E8C46A",
+                color2: "#FFF3D6",
+                count: 40,
+                speed: 2.5,
+                life: 1.1,
+                size: 0.12,
+                gravity: -1.2,
+                up: 1,
+              });
               screenFlash(screen, "rgba(232,196,106,0.6)", 0.35, 500, true);
             }
             break;
@@ -265,7 +294,14 @@ function Floor({ conn, recipe, classId, controls, input, floatLayer, onLoaded, o
         play(move);
         const p = body.current?.position;
         if (!p) return;
-        castFx(fxApi.current, attackId, move, { x: p.x, z: p.z, aim, lift: (body.current?.userData.lift as number) ?? 0, hand: handPos }, floatLayer.current, true);
+        castFx(
+          fxApi.current,
+          attackId,
+          move,
+          { x: p.x, z: p.z, aim, lift: (body.current?.userData.lift as number) ?? 0, hand: handPos },
+          floatLayer.current,
+          true,
+        );
         if (melee)
           swing.current?.show(p.x, p.z, aim, melee.range, melee.arc, {
             dir: move === "slashBack" ? -1 : 1,
@@ -308,7 +344,17 @@ function Floor({ conn, recipe, classId, controls, input, floatLayer, onLoaded, o
           if (!moving) return;
           play("dodge");
           const p = body.current?.position;
-          if (p) fxApi.current?.burst({ at: { x: p.x, y: 0.1, z: p.z }, color: "#C8B89A", count: 10, speed: 1.5, life: 0.5, size: 0.16, gravity: 1, drag: 2.5 });
+          if (p)
+            fxApi.current?.burst({
+              at: { x: p.x, y: 0.1, z: p.z },
+              color: "#C8B89A",
+              count: 10,
+              speed: 1.5,
+              life: 0.5,
+              size: 0.16,
+              gravity: 1,
+              drag: 2.5,
+            });
         }}
       />
       <Shields conn={conn} body={body} />

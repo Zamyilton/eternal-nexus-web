@@ -93,13 +93,29 @@ export function castFx(fx: FxApi | null, attackId: string, move: MoveName, c: Ca
   const ahead = (d: number, y: number) => v(c.x + f.x * d, y + lift, c.z + f.z * d);
   const tip = () => {
     const h = c.hand?.();
-    return h ? h.clone().addScaledVector(f, 0.35).setY(h.y + 0.2) : ahead(0.75, 1.15);
+    return h
+      ? h
+          .clone()
+          .addScaledVector(f, 0.35)
+          .setY(h.y + 0.2)
+      : ahead(0.75, 1.15);
   };
 
   switch (attackId) {
     case "sword-strike":
       later(impact, () => {
-        fx.burst({ at: ahead(1.2, 1), color: "#FFF3D6", color2: GOLD, count: 10, speed: 4, life: 0.3, size: 0.12, gravity: 4, dir: f, spread: 0.9 });
+        fx.burst({
+          at: ahead(1.2, 1),
+          color: "#FFF3D6",
+          color2: GOLD,
+          count: 10,
+          speed: 4,
+          life: 0.3,
+          size: 0.12,
+          gravity: 4,
+          dir: f,
+          spread: 0.9,
+        });
       });
       break;
     case "rising-slash":
@@ -125,14 +141,32 @@ export function castFx(fx: FxApi | null, attackId: string, move: MoveName, c: Ca
       later(impact, () => fx.ring({ at: v(c.x, 0.06, c.z), color: GOLD, radius: 1.4, life: 0.35 }));
       break;
     case "staff-bolt":
-      fx.circle({ style: CIRCLES.staffBolt, size: 0.75, at: tip, facing: facingAim(c.aim), formIn: impact, hold: 0.06, fadeOut: 0.2, turn: 4 });
+      fx.circle({
+        style: CIRCLES.staffBolt,
+        size: 0.75,
+        at: tip,
+        facing: facingAim(c.aim),
+        formIn: impact,
+        hold: 0.06,
+        fadeOut: 0.2,
+        turn: 4,
+      });
       later(impact, () => {
         fx.flash({ at: tip(), color: LILAC, size: 0.9, life: 0.14 });
         fx.burst({ at: tip(), color: LILAC, color2: "#FFFFFF", count: 8, speed: 3, life: 0.3, size: 0.1, gravity: 0, dir: f, spread: 0.7 });
       });
       break;
     case "mana-bolt":
-      fx.circle({ style: CIRCLES.manaBolt, size: 1.5, at: () => tip(), facing: facingAim(c.aim), formIn: impact, hold: 0.12, fadeOut: 0.3, turn: 3 });
+      fx.circle({
+        style: CIRCLES.manaBolt,
+        size: 1.5,
+        at: () => tip(),
+        facing: facingAim(c.aim),
+        formIn: impact,
+        hold: 0.12,
+        fadeOut: 0.3,
+        turn: 3,
+      });
       fx.circle({ style: CIRCLES.manaBolt, size: 2.2, at: v(c.x, 0.05, c.z), formIn: impact, hold: 0.15, fadeOut: 0.4, turn: -1 });
       later(impact * 0.4, () => fx.burst({ at: chest(), color: VOID, count: 10, speed: 1.4, life: 0.45, size: 0.1, gravity: -1, drag: 3 }));
       later(impact, () => {
@@ -159,8 +193,19 @@ export function castFx(fx: FxApi | null, attackId: string, move: MoveName, c: Ca
       break;
     case "lucky-shot":
       // A flourish of gold, then a lucky circle and a hard shot.
-      later(0.08, () => fx.burst({ at: chest(), color: GOLD, color2: "#FFFFFF", count: 12, speed: 1.6, life: 0.5, size: 0.11, gravity: -1, drag: 2 }));
-      fx.circle({ style: CIRCLES.lucky, size: 1.2, at: () => tip(), facing: facingAim(c.aim), formIn: impact, hold: 0.1, fadeOut: 0.3, turn: 5 });
+      later(0.08, () =>
+        fx.burst({ at: chest(), color: GOLD, color2: "#FFFFFF", count: 12, speed: 1.6, life: 0.5, size: 0.11, gravity: -1, drag: 2 }),
+      );
+      fx.circle({
+        style: CIRCLES.lucky,
+        size: 1.2,
+        at: () => tip(),
+        facing: facingAim(c.aim),
+        formIn: impact,
+        hold: 0.1,
+        fadeOut: 0.3,
+        turn: 5,
+      });
       later(impact, () => {
         fx.flash({ at: tip(), color: GOLD, size: 1.5, life: 0.2 });
         fx.burst({ at: tip(), color: GOLD, color2: EMBER, count: 18, speed: 5, life: 0.45, size: 0.12, gravity: 2, dir: f, spread: 0.5 });
@@ -168,16 +213,36 @@ export function castFx(fx: FxApi | null, attackId: string, move: MoveName, c: Ca
       });
       break;
     case "snare-trap":
-      later(impact, () => fx.burst({ at: ahead(0.4, 0.15), color: HEAL, color2: GOLD, count: 12, speed: 1.6, life: 0.5, size: 0.1, gravity: 2 }));
+      later(impact, () =>
+        fx.burst({ at: ahead(0.4, 0.15), color: HEAL, color2: GOLD, count: 12, speed: 1.6, life: 0.5, size: 0.1, gravity: 2 }),
+      );
       break;
   }
 }
 
 /** A hit landing on something: sparks in its colour, a flash, a bigger show for crits. */
-export function impactFx(fx: FxApi | null, x: number, y: number, z: number, crit: boolean, color: string, screen: HTMLElement | null, mine: boolean) {
+export function impactFx(
+  fx: FxApi | null,
+  x: number,
+  y: number,
+  z: number,
+  crit: boolean,
+  color: string,
+  screen: HTMLElement | null,
+  mine: boolean,
+) {
   if (!fx) return;
   const at = v(x, y, z);
-  fx.burst({ at, color, color2: "#FFFFFF", count: crit ? 22 : 9, speed: crit ? 6 : 3.5, life: crit ? 0.5 : 0.32, size: crit ? 0.15 : 0.11, gravity: 6 });
+  fx.burst({
+    at,
+    color,
+    color2: "#FFFFFF",
+    count: crit ? 22 : 9,
+    speed: crit ? 6 : 3.5,
+    life: crit ? 0.5 : 0.32,
+    size: crit ? 0.15 : 0.11,
+    gravity: 6,
+  });
   fx.flash({ at, color, size: crit ? 1.6 : 0.8, life: crit ? 0.2 : 0.12 });
   if (crit) {
     fx.ring({ at: v(x, 0.06, z), color: GOLD, radius: 1.3, life: 0.3 });
@@ -188,7 +253,17 @@ export function impactFx(fx: FxApi | null, x: number, y: number, z: number, crit
 /** A monster falls: a burst of its glow, rising motes, a faint circle. */
 export function deathFx(fx: FxApi | null, x: number, z: number, glow: string, big: boolean) {
   if (!fx) return;
-  fx.burst({ at: v(x, 0.8, z), color: glow, color2: "#FFFFFF", count: big ? 60 : 18, speed: big ? 5 : 2.5, life: big ? 1.2 : 0.8, size: 0.13, gravity: -1.5, drag: 1.5 });
+  fx.burst({
+    at: v(x, 0.8, z),
+    color: glow,
+    color2: "#FFFFFF",
+    count: big ? 60 : 18,
+    speed: big ? 5 : 2.5,
+    life: big ? 1.2 : 0.8,
+    size: 0.13,
+    gravity: -1.5,
+    drag: 1.5,
+  });
   fx.ring({ at: v(x, 0.06, z), color: glow, radius: big ? 4 : 1.4, life: big ? 0.7 : 0.45 });
   if (big) fx.flash({ at: v(x, 1.4, z), color: glow, size: 5, life: 0.4 });
 }
@@ -196,5 +271,13 @@ export function deathFx(fx: FxApi | null, x: number, z: number, glow: string, bi
 /** A monster rising from the floor: a summoning circle in its colour. */
 export function spawnFx(fx: FxApi | null, x: number, z: number, glow: string, size: number) {
   if (!fx) return;
-  fx.circle({ style: { ...CIRCLES.hostile, color: glow, accent: "#FFFFFF" }, size, at: v(x, 0.05, z), formIn: 0.45, hold: 0.5, fadeOut: 0.5, turn: -1.2 });
+  fx.circle({
+    style: { ...CIRCLES.hostile, color: glow, accent: "#FFFFFF" },
+    size,
+    at: v(x, 0.05, z),
+    formIn: 0.45,
+    hold: 0.5,
+    fadeOut: 0.5,
+    turn: -1.2,
+  });
 }

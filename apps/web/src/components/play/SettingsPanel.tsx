@@ -55,7 +55,13 @@ export function SettingsPanel({ onClose, combat = false }: { onClose: () => void
         <div className="settings-modes" role="radiogroup" aria-label="Graphics quality">
           {QUALITIES.map((q) => (
             <label key={q.id} className={`settings-mode${s.quality === q.id ? " is-on" : ""}`}>
-              <input type="radio" name="graphics-quality" value={q.id} checked={s.quality === q.id} onChange={() => setSettings({ quality: q.id })} />
+              <input
+                type="radio"
+                name="graphics-quality"
+                value={q.id}
+                checked={s.quality === q.id}
+                onChange={() => setSettings({ quality: q.id })}
+              />
               <span className="settings-mode-name">{q.label}</span>
               <span className="settings-mode-note">{q.note}</span>
             </label>

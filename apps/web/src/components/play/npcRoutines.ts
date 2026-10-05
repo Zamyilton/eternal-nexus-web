@@ -24,7 +24,11 @@ export type Act =
   | { kind: "say"; pool: "idle" | "call" };
 
 /** Effects that go with a move (Thalorin's spells, Kaelan's hits on the dummy). */
-export type ActFx = { kind: "conjure"; element: Element } | { kind: "groundCircle"; element: Element } | { kind: "dummyHit" } | { kind: "bladeArc"; dir: 1 | -1 };
+export type ActFx =
+  | { kind: "conjure"; element: Element }
+  | { kind: "groundCircle"; element: Element }
+  | { kind: "dummyHit" }
+  | { kind: "bladeArc"; dir: 1 | -1 };
 
 const pick = <T>(list: readonly T[], rng: () => number) => list[Math.floor(rng() * list.length)]!;
 const between = (a: number, b: number, rng: () => number) => a + (b - a) * rng();
@@ -41,7 +45,10 @@ export function nextRoutine(id: NpcId, rng: () => number, dummy?: { side: number
         // Sword forms: a run of cuts, each finished cleanly.
         const forms: MoveName[] = ["slash", "slashBack", "thrust", "slash", "slashBack", "rising", "guard"];
         const start = Math.floor(rng() * 3);
-        const acts: Act[] = [{ kind: "face", turn: between(-0.25, 0.25, rng) }, { kind: "idle", secs: 0.6, stance: "ready" }];
+        const acts: Act[] = [
+          { kind: "face", turn: between(-0.25, 0.25, rng) },
+          { kind: "idle", secs: 0.6, stance: "ready" },
+        ];
         for (const name of forms.slice(start, start + 3 + Math.floor(rng() * 3))) {
           acts.push({
             kind: "move",
@@ -58,10 +65,20 @@ export function nextRoutine(id: NpcId, rng: () => number, dummy?: { side: number
         // Sparring: step up to the dummy and work it over.
         const d = Math.hypot(dummy.side, dummy.ahead);
         const k = (d - SPAR_DISTANCE) / d;
-        const acts: Act[] = [{ kind: "walk", side: dummy.side * k, ahead: dummy.ahead * k }, { kind: "faceDummy" }, { kind: "idle", secs: 0.5, stance: "ready" }];
+        const acts: Act[] = [
+          { kind: "walk", side: dummy.side * k, ahead: dummy.ahead * k },
+          { kind: "faceDummy" },
+          { kind: "idle", secs: 0.5, stance: "ready" },
+        ];
         const swings: MoveName[] = ["slash", "slashBack", "slash", "thrust", "slashBack", "rising"];
         for (let i = 0; i < 3 + Math.floor(rng() * 3); i++) {
-          acts.push({ kind: "move", name: swings[i % swings.length]!, after: between(0.35, 0.6, rng), stance: "ready", fx: { kind: "dummyHit" } });
+          acts.push({
+            kind: "move",
+            name: swings[i % swings.length]!,
+            after: between(0.35, 0.6, rng),
+            stance: "ready",
+            fx: { kind: "dummyHit" },
+          });
         }
         acts.push({ kind: "idle", secs: 1, stance: "ready" }, { kind: "walk", side: 0, ahead: 0, stance: null }, { kind: "face", turn: 0 });
         return acts;
@@ -76,7 +93,12 @@ export function nextRoutine(id: NpcId, rng: () => number, dummy?: { side: number
       if (roll < 0.5) {
         const acts: Act[] = [{ kind: "face", turn: between(-0.4, 0.4, rng) }];
         for (let i = 0; i < 1 + Math.floor(rng() * 2); i++) {
-          acts.push({ kind: "move", name: "conjure", after: between(0.8, 1.4, rng), fx: { kind: "conjure", element: i === 0 ? element : pick(["fire", "frost", "storm", "stone"], rng) } });
+          acts.push({
+            kind: "move",
+            name: "conjure",
+            after: between(0.8, 1.4, rng),
+            fx: { kind: "conjure", element: i === 0 ? element : pick(["fire", "frost", "storm", "stone"], rng) },
+          });
         }
         acts.push({ kind: "idle", secs: between(1.5, 2.5, rng) });
         return acts;
@@ -105,16 +127,26 @@ export function nextRoutine(id: NpcId, rng: () => number, dummy?: { side: number
           acts.push(
             { kind: "walk", side: between(-1.4, 1.4, rng), ahead: between(-1.2, 1.4, rng), stance: "handsBehind" },
             { kind: "face", turn: between(-1.5, 1.5, rng) },
-            rng() < 0.5 ? { kind: "move", name: "reach", after: 0.4, stance: null } : { kind: "move", name: "nod", after: 0.8, stance: "handsBehind" },
+            rng() < 0.5
+              ? { kind: "move", name: "reach", after: 0.4, stance: null }
+              : { kind: "move", name: "nod", after: 0.8, stance: "handsBehind" },
           );
         }
-        acts.push({ kind: "walk", side: 0, ahead: 0, stance: "handsBehind" }, { kind: "face", turn: 0 }, { kind: "idle", secs: 1, stance: "handsBehind" });
+        acts.push(
+          { kind: "walk", side: 0, ahead: 0, stance: "handsBehind" },
+          { kind: "face", turn: 0 },
+          { kind: "idle", secs: 1, stance: "handsBehind" },
+        );
         return acts;
       }
       if (roll < 0.75) {
         // Punch drill, the way he wants recruits to do it.
-        const acts: Act[] = [{ kind: "face", turn: between(-0.3, 0.3, rng) }, { kind: "idle", secs: 0.5, stance: "fists" }];
-        for (let i = 0; i < 4 + Math.floor(rng() * 4); i++) acts.push({ kind: "move", name: i % 2 ? "punchLeft" : "punch", after: between(0.28, 0.42, rng), stance: "fists" });
+        const acts: Act[] = [
+          { kind: "face", turn: between(-0.3, 0.3, rng) },
+          { kind: "idle", secs: 0.5, stance: "fists" },
+        ];
+        for (let i = 0; i < 4 + Math.floor(rng() * 4); i++)
+          acts.push({ kind: "move", name: i % 2 ? "punchLeft" : "punch", after: between(0.28, 0.42, rng), stance: "fists" });
         acts.push({ kind: "idle", secs: 0.8, stance: "fists" }, { kind: "idle", secs: 0.6, stance: null });
         return acts;
       }

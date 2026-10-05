@@ -214,3 +214,23 @@ Paystack transaction on the server and credits only from Paystack's signed
 webhook (`POST /paystack/webhook`), once per reference. Setup and going live:
 docs/setup.md §8.
 
+
+## Living Denizens, talking to them, combat animation and magic
+
+- **Talking to Denizens**: each Denizen's questions, answers, greetings and
+  ambient lines are data files in `packages/shared/src/dialogue/` (how to edit
+  them: **`docs/dialogue.md`**). The game server answers (`apps/server/src/npc/talk.ts`)
+  through a `DialogueEngine` interface: the scripted keyword matcher today,
+  replaceable later without touching the client. The Talk tab is
+  `apps/web/src/components/play/NpcTalk.tsx`.
+- **Living Denizens**: `play/Denizens.tsx` runs each Denizen's habits
+  (`play/npcRoutines.ts`), turns them toward a Legend who comes to talk, and shows
+  their lines in speech bubbles (`lib/npcSpeech.ts`).
+- **Moves**: `avatar/moves.ts` keyframes sword swings, casts, shots, dodges,
+  hit flinches, monster wind-ups and Denizens' gestures over the KayKit clips;
+  `LegendAvatar.tsx` layers them on each frame.
+- **Magic and effects**: `fx/MagicCircle.tsx` (the shader circles),
+  `fx/FxLayer.tsx` (sparks, shockwaves, flashes, short-lived circles),
+  `fx/spells.ts` (which move, circle and impact each attack or skill gets),
+  `fx/screen.ts` (screen tints), `fx/fx2d.ts` (the 2D view's versions) and
+  `fx/quality.ts` (what Settings → Graphics: Low / Medium / High allows).

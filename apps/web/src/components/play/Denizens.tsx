@@ -46,7 +46,9 @@ export function Denizens({
 }) {
   // Kaelan's sparring dummy (townLayout.ts dressing).
   const dummy = useMemo(() => {
-    const t = layout.objects.find((o) => o.model === "target" && layout.npcs.some((n) => n.id === "kaelan" && Math.hypot(n.x - o.x, n.z - o.z) < 4));
+    const t = layout.objects.find(
+      (o) => o.model === "target" && layout.npcs.some((n) => n.id === "kaelan" && Math.hypot(n.x - o.x, n.z - o.z) < 4),
+    );
     return t ? { x: t.x, z: t.z } : null;
   }, [layout]);
   return (
@@ -139,7 +141,10 @@ function Denizen({
   // The post's frame: `side` metres to the Denizen's left, `ahead` metres forward.
   const fwd = useMemo(() => ({ x: Math.sin(stand.rotY), z: Math.cos(stand.rotY) }), [stand.rotY]);
   const left = useMemo(() => ({ x: Math.cos(stand.rotY), z: -Math.sin(stand.rotY) }), [stand.rotY]);
-  const toWorld = (side: number, ahead: number) => ({ x: stand.x + left.x * side + fwd.x * ahead, z: stand.z + left.z * side + fwd.z * ahead });
+  const toWorld = (side: number, ahead: number) => ({
+    x: stand.x + left.x * side + fwd.x * ahead,
+    z: stand.z + left.z * side + fwd.z * ahead,
+  });
   /** A straight walk from `from` to `to` that touches no building, tent, tree or prop (their own post doesn't count). */
   const clearPath = (from: { x: number; z: number }, to: { x: number; z: number }) => {
     for (const bl of layout.blockers) {
@@ -194,8 +199,25 @@ function Denizen({
         const style = CIRCLES[fx.element];
         const impact = MOVES.conjure.impact;
         // A circle forms above the raised staff, then looses an orb that bursts overhead.
-        api.circle({ style, size: 1.6, at: new THREE.Vector3(b.x + Math.sin(b.yaw) * 0.25, 2.55, b.z + Math.cos(b.yaw) * 0.25), formIn: impact, hold: 0.45, fadeOut: 0.45, turn: 1.5 });
-        api.burst({ at: { x: b.x, y: 1.6, z: b.z }, color: style.color, count: 10, speed: 1, life: 0.9, size: 0.1, gravity: -1.8, drag: 1.5 });
+        api.circle({
+          style,
+          size: 1.6,
+          at: new THREE.Vector3(b.x + Math.sin(b.yaw) * 0.25, 2.55, b.z + Math.cos(b.yaw) * 0.25),
+          formIn: impact,
+          hold: 0.45,
+          fadeOut: 0.45,
+          turn: 1.5,
+        });
+        api.burst({
+          at: { x: b.x, y: 1.6, z: b.z },
+          color: style.color,
+          count: 10,
+          speed: 1,
+          life: 0.9,
+          size: 0.1,
+          gravity: -1.8,
+          drag: 1.5,
+        });
         b.fxTimer = window.setTimeout(() => {
           const at = { x: b.x + Math.sin(b.yaw) * 0.3, y: 3.6, z: b.z + Math.cos(b.yaw) * 0.3 };
           api.flash({ at, color: style.color, size: 1.6, life: 0.25 });
@@ -208,7 +230,17 @@ function Denizen({
         const style = CIRCLES[fx.element];
         api.circle({ style, size: 3.4, at: new THREE.Vector3(b.x, 0.06, b.z), formIn: 1.1, hold: 1.4, fadeOut: 0.7, turn: 0.5 });
         b.fxTimer = window.setTimeout(() => {
-          api.burst({ at: { x: b.x, y: 0.2, z: b.z }, color: style.color, color2: style.accent, count: 30, speed: 1.4, life: 1.4, size: 0.12, gravity: -2, drag: 1 });
+          api.burst({
+            at: { x: b.x, y: 0.2, z: b.z },
+            color: style.color,
+            color2: style.accent,
+            count: 30,
+            speed: 1.4,
+            life: 1.4,
+            size: 0.12,
+            gravity: -2,
+            drag: 1,
+          });
           api.ring({ at: { x: b.x, y: 0.08, z: b.z }, color: style.color, radius: 2.2, life: 0.6 });
         }, 1100);
         break;
@@ -216,7 +248,16 @@ function Denizen({
       case "dummyHit":
         if (dummy)
           b.fxTimer = window.setTimeout(() => {
-            api.burst({ at: { x: dummy.x, y: 1.05, z: dummy.z }, color: "#D8B56A", color2: "#FFF3D6", count: 8, speed: 2.4, life: 0.5, size: 0.1, gravity: 7 });
+            api.burst({
+              at: { x: dummy.x, y: 1.05, z: dummy.z },
+              color: "#D8B56A",
+              color2: "#FFF3D6",
+              count: 8,
+              speed: 2.4,
+              life: 0.5,
+              size: 0.1,
+              gravity: 7,
+            });
             api.flash({ at: { x: dummy.x, y: 1.1, z: dummy.z }, color: "#FFF3D6", size: 0.7, life: 0.1 });
           }, 140);
         break;

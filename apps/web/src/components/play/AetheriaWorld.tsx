@@ -101,7 +101,17 @@ function PortalVeil({ layout, fxApi }: { layout: TownLayout; fxApi: RefObject<Fx
       const r = 0.6 + Math.random() * 1.5;
       const cx = portal.x + front.x * 0.95 * S;
       const cz = portal.z + front.z * 0.95 * S;
-      api.mote(cx + Math.cos(a) * r, 0.1, cz + Math.sin(a) * r, Math.random() < 0.7 ? "#A98BFF" : "#E8C46A", 0.12, 1.6, 0, 0.9 + Math.random() * 0.6, 0);
+      api.mote(
+        cx + Math.cos(a) * r,
+        0.1,
+        cz + Math.sin(a) * r,
+        Math.random() < 0.7 ? "#A98BFF" : "#E8C46A",
+        0.12,
+        1.6,
+        0,
+        0.9 + Math.random() * 0.6,
+        0,
+      );
     }
   });
   return (

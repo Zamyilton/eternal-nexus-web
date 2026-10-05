@@ -3,6 +3,7 @@
 //
 // Files come from tools/models/build.mjs; keep the mesh names in sync with it.
 
+import type { MoveName } from "./moves";
 import {
   colorOf,
   HAIR_COLORS,
@@ -34,12 +35,29 @@ export const ANIMS_URL = "/models/legend-anims.glb";
  * landing; "dead" falls and stays down; "spawn" rises from the ground (monsters).
  */
 export type AnimationName = "idle" | "walk" | "run" | "air" | "dead" | "spawn";
-/** Short actions played over the current state, then back to it (combat). */
-export type OneShotName = "attack" | "cast" | "hit";
+/** Short actions played over the current state, then back to it (combat, Denizens' routines): moves.ts. */
+export type OneShotName = MoveName;
 /** Every clip the avatar uses, by internal name. */
-export type ClipName = "idle" | "walk" | "run" | "jumpStart" | "jumpAir" | "jumpLand" | "attack" | "cast" | "hit" | "dead" | "spawn";
+export type ClipName =
+  | "idle"
+  | "idleB"
+  | "walk"
+  | "run"
+  | "jumpStart"
+  | "jumpAir"
+  | "jumpLand"
+  | "attack"
+  | "cast"
+  | "hit"
+  | "hitB"
+  | "dead"
+  | "deadB"
+  | "spawn"
+  | "interact"
+  | "pickUp";
 export const CLIP_NAMES: Record<ClipName, string> = {
   idle: "Idle_A",
+  idleB: "Idle_B",
   walk: "Walking_A",
   run: "Running_A",
   jumpStart: "Jump_Start",
@@ -49,8 +67,12 @@ export const CLIP_NAMES: Record<ClipName, string> = {
   attack: "Throw",
   cast: "Use_Item",
   hit: "Hit_A",
+  hitB: "Hit_B",
   dead: "Death_A",
+  deadB: "Death_B",
   spawn: "Spawn_Ground",
+  interact: "Interact",
+  pickUp: "PickUp",
 };
 
 /**
@@ -174,7 +196,8 @@ const BUILD_SCALES: ReadonlyArray<[number, number, number]> = [
   [1.14, 1.02, 1.1], // Sturdy
 ];
 
-export function layoutFor(recipe: AppearanceRecipe, classId: ClassId): LegendLayout {
+/** `unarmed`: no weapon in hand (Commander Rorik teaches unarmed combat). */
+export function layoutFor(recipe: AppearanceRecipe, classId: ClassId, unarmed = false): LegendLayout {
   const head = HEADS[recipe.hs] ?? HEADS[0]!;
   const outfit = OUTFITS[recipe.of] ?? OUTFITS[0]!;
   const outfitParts: MeshPart[] = ["Body", "ArmLeft", "ArmRight", "LegLeft", "LegRight", ...(outfit.cape ? ["Cape"] : [])].map((p) => ({
@@ -183,7 +206,7 @@ export function layoutFor(recipe: AppearanceRecipe, classId: ClassId): LegendLay
     role: "outfit" as const,
   }));
   const parts = [head.head, ...(head.hat ? [head.hat] : []), ...outfitParts];
-  const gear = GEAR[classId];
+  const gear = unarmed ? [] : GEAR[classId];
   const bundles = [...new Set([...parts.map((p) => p.bundle), ...gear.map((g) => g.bundle)])];
   return {
     parts,

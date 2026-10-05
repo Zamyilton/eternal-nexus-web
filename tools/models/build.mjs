@@ -62,8 +62,14 @@ const CLIPS = new Set([
   "Throw",
   "Use_Item",
   "Hit_A",
+  "Hit_B",
   "Death_A",
+  "Death_B",
   "Spawn_Ground",
+  // Denizens' routines in Aetheria (and placing a trap): reaching out, picking up, a second idle.
+  "Interact",
+  "PickUp",
+  "Idle_B",
 ]);
 
 await MeshoptEncoder.ready;
@@ -270,8 +276,11 @@ async function buildAnims() {
 
 await mkdir(OUT, { recursive: true });
 const files = [];
-for (const [id, bundle] of Object.entries(BUNDLES)) files.push(await buildBundle(id, bundle));
-files.push(await buildSkeletons());
+// `node build.mjs --anims` rebuilds only legend-anims.glb (after changing CLIPS).
+if (!process.argv.includes("--anims")) {
+  for (const [id, bundle] of Object.entries(BUNDLES)) files.push(await buildBundle(id, bundle));
+  files.push(await buildSkeletons());
+}
 await buildAnims();
 files.push("legend-anims.glb");
 for (const f of files) {

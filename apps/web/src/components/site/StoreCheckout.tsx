@@ -3,12 +3,16 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  FIRST_PURCHASE,
   NEXIUM_BUNDLES,
+  bonusPercent,
   formatNaira,
+  purchaseCredit,
   type CheckoutResponse,
   type NexiumBundle,
   type PurchaseStatusResponse,
   type StoreConfig,
+  type StoreOfferResponse,
 } from "@eternal-nexus/shared";
 import { GAME_SERVER_URL } from "@/lib/hub";
 import { useAuth } from "../play/AuthProvider";
@@ -81,6 +85,23 @@ export function StoreCheckout() {
   const user = signedIn ? state.user : null;
   const open = Boolean(config?.open);
 
+  // Whether this Legend's next purchase is their first (doubled). Unknown (null) until signed in.
+  const [first, setFirst] = useState<boolean | null>(null);
+  const checkOffer = useCallback(async () => {
+    if (!user || !SERVER) return;
+    try {
+      const res = (await (
+        await fetch(`${SERVER}/store/offer`, { headers: { Authorization: `Bearer ${await user.getIdToken()}` } })
+      ).json()) as StoreOfferResponse;
+      if (live.current && res.ok) setFirst(res.firstPurchase);
+    } catch {
+      // Leave it unknown: the cards show the plain amounts.
+    }
+  }, [user]);
+  useEffect(() => {
+    if (open && legend) void checkOffer();
+  }, [open, legend, checkOffer]);
+
   /** Waits for the game server to confirm (it credits only on Paystack's signed webhook). */
   const follow = useCallback(
     async (reference: string, closed: boolean) => {
@@ -103,9 +124,12 @@ export function StoreCheckout() {
         if (p.status === "paid") {
           setNote({
             kind: "ok",
-            text: `Payment confirmed: ${p.nexium.toLocaleString("en-NG")} Nexium added to ${legend?.name ?? "your Legend"}.`,
+            text: `Payment confirmed: ${p.nexium.toLocaleString("en-NG")} Nexium added to ${legend?.name ?? "your Legend"}${
+              p.firstPurchaseBonus ? ` (doubled: your first purchase)` : ""
+            }.`,
             reference,
           });
+          setFirst(false);
           return;
         }
         if (p.status === "failed") {
@@ -212,6 +236,7 @@ export function StoreCheckout() {
       </p>
     );
 
+  const doubled = open && first === true;
   return (
     <>
       {open ? (
@@ -223,38 +248,60 @@ export function StoreCheckout() {
         )
       ) : (
         <p>
-          <span className="coming-soon">Coming soon</span> The store isn&apos;t open yet. Nothing can be bought and no payment details are
-          collected on this page.
+          <span className="coming-soon">Closed for now</span> The store isn&apos;t taking payments at the moment. Nothing can be bought
+          and no payment details are collected on this page.
         </p>
       )}
+
+      <div className={`first-purchase${doubled ? " is-yours" : ""}`} role="note">
+        <span className="first-purchase-x">×{FIRST_PURCHASE.multiplier}</span>
+        <span>
+          <strong>Double Nexium on your first purchase.</strong>{" "}
+          {doubled
+            ? "Whichever bundle you pick first, you get twice the Nexium. Once per Legend."
+            : first === false
+              ? "Already used on this Legend: thanks for your support."
+              : "Every Legend's first bundle comes with twice the Nexium. Once per Legend."}
+        </span>
+      </div>
+
       {gate}
 
       <ul className="bundles" aria-label="Nexium bundles">
-        {NEXIUM_BUNDLES.map((b) => (
-          <li key={b.id} className="bundle">
-            {!open && <span className="coming-soon badge">Coming soon</span>}
-            <span className="bundle-name">{b.name}</span>
-            <span className="bundle-amount">{b.nexium.toLocaleString("en-NG")}</span>
-            <span className="bundle-unit">Nexium</span>
-            <span className="bundle-bonus">{b.bonus > 0 ? `includes ${b.bonus.toLocaleString("en-NG")} bonus` : " "}</span>
-            <span className="bundle-price">{formatNaira(b.priceKobo)}</span>
-            {open ? (
-              <button
-                type="button"
-                className="btn btn-small btn-gold"
-                disabled={!legend || busy !== null}
-                onClick={() => void buy(b)}
-                aria-label={`Buy ${b.name} for ${formatNaira(b.priceKobo)}`}
-              >
-                {busy === b.id ? "Opening Paystack…" : `Buy · ${formatNaira(b.priceKobo)}`}
-              </button>
-            ) : (
-              <button type="button" className="btn btn-small" disabled aria-disabled="true">
-                Coming soon
-              </button>
-            )}
-          </li>
-        ))}
+        {NEXIUM_BUNDLES.map((b) => {
+          const credit = purchaseCredit(b.nexium, doubled);
+          return (
+            <li key={b.id} className={`bundle${b.tag ? " has-tag" : ""}${doubled ? " is-doubled" : ""}`}>
+              {b.tag && <span className="bundle-tag">{b.tag}</span>}
+              <span className="bundle-name">{b.name}</span>
+              <span className="bundle-amount">
+                {doubled && <s className="bundle-was">{b.nexium.toLocaleString("en-NG")}</s>}
+                {credit.nexium.toLocaleString("en-NG")}
+              </span>
+              <span className="bundle-unit">Nexium</span>
+              <span className="bundle-bonus">
+                {b.bonus > 0 ? `+${b.bonus.toLocaleString("en-NG")} bonus (+${bonusPercent(b)}%)` : "\u00a0"}
+                {doubled && <span className="bundle-double">×2 first purchase</span>}
+              </span>
+              <span className="bundle-price">{formatNaira(b.priceKobo)}</span>
+              {open ? (
+                <button
+                  type="button"
+                  className="btn btn-small btn-gold"
+                  disabled={!legend || busy !== null}
+                  onClick={() => void buy(b)}
+                  aria-label={`Buy the ${b.name}: ${credit.nexium.toLocaleString("en-NG")} Nexium for ${formatNaira(b.priceKobo)}`}
+                >
+                  {busy === b.id ? "Opening…" : "Buy"}
+                </button>
+              ) : (
+                <button type="button" className="btn btn-small" disabled aria-disabled="true">
+                  Closed
+                </button>
+              )}
+            </li>
+          );
+        })}
       </ul>
       {note && (
         <div className={`store-note is-${note.kind}`} role="status">

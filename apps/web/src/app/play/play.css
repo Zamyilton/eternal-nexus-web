@@ -3748,3 +3748,113 @@
     animation-iteration-count: 1;
   }
 }
+
+/* "Get Nexium" next to the balance (opens the store in a new tab) */
+.hud-nexium-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 6px;
+}
+.hud-nexium-row .hud-nexium {
+  margin-top: 0;
+}
+.get-nexium {
+  flex: none;
+  padding: 4px 11px 5px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: var(--abyss);
+  font-weight: 700;
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+  box-shadow: 0 0 0 1px rgba(14, 11, 26, 0.6), 0 0 14px rgba(232, 196, 106, 0.35);
+}
+.get-nexium:hover,
+.get-nexium:focus-visible {
+  background: #f3d58c;
+}
+.get-nexium.is-compact {
+  padding: 2px 9px 3px;
+  font-size: 0.75rem;
+}
+@media (max-width: 720px), (max-height: 520px) {
+  .hud-nexium-row {
+    margin-top: 3px;
+  }
+  .get-nexium {
+    font-size: 0.72rem;
+    padding: 3px 8px 4px;
+  }
+}
+
+/* Revival Charm on the "You fell" panel */
+.revival {
+  margin: 12px 0 10px;
+  padding: 12px 14px;
+  border: 1px solid rgba(232, 196, 106, 0.5);
+  border-left: 4px solid var(--gold);
+  border-radius: 4px;
+  background: linear-gradient(90deg, rgba(232, 196, 106, 0.14), rgba(14, 11, 26, 0.4));
+  text-align: left;
+}
+.revival-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.revival-name {
+  font-family: var(--display);
+  font-size: 1.3rem;
+  color: var(--gold);
+}
+.revival-time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: var(--ember);
+}
+.revival-text {
+  margin: 4px 0 10px;
+  font-size: 0.95rem;
+}
+.revival-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.revival-short {
+  margin: 8px 0 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.9rem;
+  color: var(--ink-dim);
+}
+
+/* Bigger bag button in the Bag */
+.bag-growth {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 10px;
+}
+.mission-swap {
+  margin-left: 10px;
+  padding: 1px 9px 2px;
+  border: 1px solid var(--gold);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--gold);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.mission-swap:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

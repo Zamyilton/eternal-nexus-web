@@ -327,6 +327,8 @@ export interface MaterialDefinition {
   description: string;
   /** Market price, or null when it only drops. */
   price: number | null;
+  /** Level needed to buy it at the market (1 if absent). */
+  level?: number;
   /** Shallowest floor it drops on. */
   fromFloor: number;
   sellValue: number;
@@ -349,8 +351,8 @@ export const MATERIALS: Record<string, MaterialDefinition> = Object.fromEntries(
       {
         id: "etherite-shard",
         name: "Etherite Shard",
-        description: "A splinter of mana-bright crystal from Terra. Needed for upgrades past +3.",
-        price: null,
+        description: "A splinter of mana-bright crystal from Terra. Needed for upgrades past +3. Sold at the market; found everywhere in Terra.",
+        price: 40,
         fromFloor: 1,
         sellValue: 6,
         color: "#7CF2B0",
@@ -358,8 +360,9 @@ export const MATERIALS: Record<string, MaterialDefinition> = Object.fromEntries(
       {
         id: "starmetal-ingot",
         name: "Starmetal Ingot",
-        description: "Dense metal from below floor 25. Needed for upgrades past +6.",
-        price: null,
+        description: "Dense metal from below floor 25. Needed for upgrades past +6. Sold at the market from level 20.",
+        price: 150,
+        level: 20,
         fromFloor: 26,
         sellValue: 20,
         color: "#A98BFF",
@@ -367,7 +370,7 @@ export const MATERIALS: Record<string, MaterialDefinition> = Object.fromEntries(
       {
         id: "void-crystal",
         name: "Void Crystal",
-        description: "A dark crystal from the Elite floors and their guardians. Needed for upgrades past +8.",
+        description: "A dark crystal from the Elite floors and their guardians. Needed for upgrades past +8. Never sold: it only drops.",
         price: null,
         fromFloor: 51,
         sellValue: 60,

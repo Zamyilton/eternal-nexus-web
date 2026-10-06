@@ -7,6 +7,11 @@
 import {
   GROWTH_MESSAGES,
   MISSION_MESSAGES,
+  MISSION_REROLL_COST,
+  REQUEST_ID_PATTERN,
+  rerollMission,
+  type RerollRequest,
+  type RerollResponse,
   missionXp,
   applyMissionEvents,
   drawMissions,
@@ -110,4 +115,38 @@ export async function trackMissions(uid: string, events: MissionEvent[]): Promis
     console.error("mission tracking failed", e);
     return null;
   }
+}
+
+/** Swaps one of today's missions for Nexium (once per mission per day). Runs inside the store's transaction. */
+export function rerollRule(uid: string, missionId: string, now: number) {
+  return (current: ProgressDoc): Outcome => {
+    const day = watDay(now);
+    if (current.daily?.day !== day) return { ok: false, error: "Today's missions have changed. Open them again." };
+    if (current.nexium < MISSION_REROLL_COST) return { ok: false, error: `Swapping a mission costs ${MISSION_REROLL_COST} Nexium.` };
+    const out = rerollMission(uid, current.daily, missionId, current.checkpointFloor);
+    if (!out.ok) return out;
+    const p = structuredClone(current);
+    p.daily = out.daily;
+    p.nexium -= MISSION_REROLL_COST;
+    return {
+      ok: true,
+      progress: p,
+      changed: true,
+      entry: { kind: "reroll", ref: `${day}:${missionId}`, quantity: 1, nexium: -MISSION_REROLL_COST, balanceAfter: p.nexium },
+    };
+  };
+}
+
+/** The reroll request from either room: charge, swap, and send the Legend their new missions and balance. */
+export async function rerollDailyMission(uid: string, m: RerollRequest): Promise<RerollResponse> {
+  if (typeof m?.missionId !== "string" || m.missionId.length > 8 || typeof m.requestId !== "string" || !REQUEST_ID_PATTERN.test(m.requestId))
+    return { ok: false, error: "Bad request." };
+  const now = Date.now();
+  const out = await getServices().store.mutate(uid, `reroll-${m.requestId}`, rerollRule(uid, m.missionId, now));
+  if (!out.ok) return { ok: false, error: out.error };
+  const state = missionsState(out.progress, now);
+  socialHub().sendTo(uid, MISSION_MESSAGES.state, state);
+  socialHub().sendTo(uid, GROWTH_MESSAGES.progress, { progress: out.progress } satisfies ProgressMessage);
+  for (const listen of progressListeners) listen(uid, out.progress);
+  return { ok: true, state };
 }

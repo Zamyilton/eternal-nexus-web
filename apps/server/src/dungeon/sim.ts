@@ -138,6 +138,10 @@ export interface SimPlayer {
   away: boolean;
   /** Nexium earned this run, not yet banked. Lost on death. */
   uncollected: number;
+  /** What a fallen Legend had uncollected, held while a Revival Charm could still bring it back (null otherwise). */
+  fallen: { at: number; uncollected: number; loot: LootDrop[]; xpPending: number } | null;
+  /** Used this run's Revival Charm. */
+  revived: boolean;
   /** Damage dealt to monsters this run, and on the current floor (with kills), for the party's panel and floor summary. */
   damage: number;
   floorDamage: number;
@@ -450,6 +454,8 @@ export class DungeonSim {
       | "air"
       | "alive"
       | "uncollected"
+      | "fallen"
+      | "revived"
       | "invulnerableUntil"
       | "guardUntil"
       | "guardReduction"
@@ -488,6 +494,8 @@ export class DungeonSim {
       alive: true,
       away: false,
       uncollected: 0,
+      fallen: null,
+      revived: false,
       damage: 0,
       floorDamage: 0,
       floorKills: 0,
@@ -789,6 +797,8 @@ export class DungeonSim {
       p.alive = false;
       const lost = p.uncollected;
       const items = p.loot.length;
+      // Held aside: a Revival Charm can still bring it back until the Legend is sent home (forfeitFallen).
+      p.fallen = { at: this.time, uncollected: p.uncollected, loot: p.loot, xpPending: p.xpPending };
       p.uncollected = 0;
       p.loot = [];
       p.xpPending = 0;
@@ -802,6 +812,33 @@ export class DungeonSim {
       });
       this.hooks.onFell?.(p, lost);
     }
+  }
+
+  /**
+   * A Revival Charm: a fallen Legend gets up where they fell with part of
+   * their HP and mana, untouchable for a moment, and their uncollected rewards
+   * back. Once per run. The room charges for it first.
+   */
+  revive(playerId: string, restore: number, invulnerableSeconds: number): boolean {
+    const p = this.players.get(playerId);
+    if (!p || p.alive || p.away || p.revived || !p.fallen || this.phase === "sealed") return false;
+    p.alive = true;
+    p.revived = true;
+    p.hp = Math.max(1, Math.ceil(p.maxHp * restore));
+    p.mana = Math.max(p.mana, Math.ceil(p.maxMana * restore));
+    p.uncollected += p.fallen.uncollected;
+    p.loot = [...p.fallen.loot, ...p.loot];
+    p.xpPending += p.fallen.xpPending;
+    p.fallen = null;
+    p.invulnerableUntil = this.time + invulnerableSeconds;
+    this.emit({ t: "revive", id: p.id, x: p.x, z: p.z });
+    return true;
+  }
+
+  /** The fallen Legend's held rewards are gone for good (sent home, left, or the offer ran out). */
+  forfeitFallen(playerId: string) {
+    const p = this.players.get(playerId);
+    if (p) p.fallen = null;
   }
 
   /* ---------- Monsters ---------- */

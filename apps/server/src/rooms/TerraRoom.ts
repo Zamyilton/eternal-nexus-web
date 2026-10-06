@@ -35,8 +35,10 @@ import {
   PLAYER_COMBAT,
   PORTAL_FEE_TERRA,
   RECONNECT_SECONDS,
+  REVIVAL_CHARM,
   REJOIN_SECONDS,
   allowedStartFloors,
+  revivalCost,
   atExit,
   buildOf,
   gearLookOf,
@@ -55,6 +57,8 @@ import {
   type ChatSendRequest,
   type CombatEvent,
   type CooldownMessage,
+  type RevivalOffer,
+  type ReviveResponse,
   type DescendResponse,
   type DungeonWelcome,
   type LeaveResponse,
@@ -84,7 +88,7 @@ import {
 } from "@eternal-nexus/shared";
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin } from "../admin/tools";
 import { trackMissions } from "../missions";
-import { bankRun, chargePortal, consumePotion, readOnly } from "../economy/rules";
+import { bankRun, chargePortal, consumePotion, readOnly, refundRevive, reviveRule } from "../economy/rules";
 import { allocatePoints, awardXp, grantLevels } from "../economy/growth";
 import { progressListeners, type ProgressListener } from "./live";
 import { allowBurst, checkMove, newMoveTracker, resetMoveTracker, type MoveTracker } from "../movement";
@@ -255,6 +259,10 @@ interface Session {
   ready: boolean;
   /** Told their part in the run is over (fell). */
   sentHome: boolean;
+  /** Fallen and said no to the Revival Charm (or can't be offered one). */
+  declined: boolean;
+  /** Paying for a Revival Charm right now: nobody is sent home meanwhile. */
+  reviving: boolean;
   lastEmoteAt: number;
   welcome: DungeonWelcome;
 }
@@ -324,6 +332,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     this.sim = new DungeonSim(
       {
         onCheckpoint: (floor) => void this.checkpoint(floor),
+        onFell: (p) => this.offerRevival(p),
         onCooldown: (playerId, id, seconds) => this.sendTo(playerId, DUNGEON_MESSAGES.cooldown, { id, seconds } satisfies CooldownMessage),
         onKill: (kind, credited) => {
           const type = MONSTERS[kind]?.canonType;
@@ -383,6 +392,11 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     registerSocialHandlers(this, (client) => this.sessions.get(client.sessionId)?.uid);
     registerControlsHandlers(this, (client) => this.sessions.get(client.sessionId)?.uid);
     this.onMessage(DUNGEON_MESSAGES.emote, (client, m: EmoteRequest) => this.handleEmote(client, m));
+    this.onMessage(DUNGEON_MESSAGES.revive, (client) => this.handleRevive(client));
+    this.onMessage(DUNGEON_MESSAGES.decline, (client) => {
+      const s = this.sessions.get(client.sessionId);
+      if (s && !this.sim.players.get(s.playerId)?.alive) s.declined = true;
+    });
     this.onMessage(DUNGEON_MESSAGES.dodge, (client, m: DodgeMessage) => {
       const me = this.player(client);
       if (!me || !isDodgeKind(m?.kind) || !Number.isFinite(m?.dir)) return;
@@ -612,6 +626,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       done: false,
       ready: false,
       sentHome: false,
+      declined: false,
+      reviving: false,
       lastEmoteAt: 0,
       welcome: { ...welcome, controls: auth.controls },
     });
@@ -778,6 +794,11 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       this.sendHomeAt = 0;
       return;
     }
+    // Someone may still get up with a Revival Charm: wait for them to decide.
+    if (fallen.some(([, s]) => this.deciding(s))) {
+      this.sendHomeAt = 0;
+      return;
+    }
     const allDown = this.sim.alivePlayers().length === 0;
     if (!allDown && !this.sim.canLeave()) return;
     this.sendHomeAt ||= Date.now() + SEND_HOME_MS;
@@ -785,6 +806,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     this.sendHomeAt = 0;
     for (const [sessionId, s] of fallen) {
       s.sentHome = true;
+      this.sim.forfeitFallen(s.playerId);
       this.markWhereabouts(s.uid, { leftBy: "fell" });
       this.clients
         .getById(sessionId)
@@ -1017,6 +1039,73 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     this.mirror();
   }
 
+  /* ---------- Revival Charm (economy.ts REVIVAL_CHARM) ---------- */
+
+  /** Still deciding whether to use a Revival Charm: fallen, offered one, and the offer hasn't run out. */
+  private deciding(s: Session): boolean {
+    const p = this.sim.players.get(s.playerId);
+    if (!p || p.alive || !p.fallen || p.revived) return false;
+    if (s.reviving) return true;
+    if (s.declined || !this.clients.getById(this.sessionIdOf(s))) return false;
+    return this.sim.time - p.fallen.at < REVIVAL_CHARM.decideSeconds;
+  }
+
+  private sessionIdOf(s: Session): string {
+    for (const [id, x] of this.sessions) if (x === s) return id;
+    return "";
+  }
+
+  /** A Legend fell: offer the Revival Charm (once per run) with what it costs and what it saves. */
+  private offerRevival(p: SimPlayer) {
+    const s = [...this.sessions.values()].find((x) => x.playerId === p.id);
+    if (!s || p.revived || !p.fallen || this.sim.phase === "sealed") {
+      if (s) s.declined = true;
+      return;
+    }
+    s.declined = false;
+    this.sendTo(p.id, DUNGEON_MESSAGES.revivalOffer, {
+      cost: revivalCost(this.sim.floor),
+      uncollected: p.fallen.uncollected,
+      items: p.fallen.loot.length,
+      seconds: REVIVAL_CHARM.decideSeconds,
+      banked: s.welcome.progress.nexium,
+    } satisfies RevivalOffer);
+  }
+
+  /** Pays for the Revival Charm from the bank, then gets the Legend up where they fell with their rewards. */
+  private async handleRevive(client: Client): Promise<ReviveResponse> {
+    const s = this.sessions.get(client.sessionId);
+    const p = s && this.sim.players.get(s.playerId);
+    if (!s || !p || !s.ready || s.done || s.sentHome) return { ok: false, error: "Not now." };
+    if (p.alive) return { ok: false, error: "You're still standing." };
+    if (p.revived) return { ok: false, error: "You've used your Revival Charm on this run." };
+    if (!p.fallen || !this.deciding(s)) return { ok: false, error: "Too late: your rewards are gone." };
+    if (s.busy || s.reviving) return { ok: false, error: "Still working on your last request." };
+    const floor = this.sim.floor;
+    const cost = revivalCost(floor);
+    s.busy = true;
+    s.reviving = true;
+    try {
+      const out = await getServices().store.mutate(s.uid, `revive-${this.runId}-${s.playerId}`, (current) => reviveRule(current, cost, `${this.runId}:${floor}`));
+      if (!out.ok) return { ok: false, error: out.error };
+      if (out.duplicate) return { ok: false, error: "You've used your Revival Charm on this run." };
+      if (!this.sim.revive(p.id, REVIVAL_CHARM.restore, REVIVAL_CHARM.invulnerableSeconds)) {
+        // Can't happen while `reviving` holds the send-home, but never keep Nexium for nothing.
+        await getServices().store.mutate(s.uid, `revive-refund-${this.runId}-${s.playerId}`, (current) => refundRevive(current, cost, `${this.runId}:${floor}`));
+        return { ok: false, error: "Couldn't get you up. Your Nexium was returned." };
+      }
+      this.syncProgress(s, out.progress);
+      this.mirror();
+      return { ok: true, progress: out.progress };
+    } catch (e) {
+      console.error("revive failed", e);
+      return { ok: false, error: "The server couldn't do that. Try again." };
+    } finally {
+      s.busy = false;
+      s.reviving = false;
+    }
+  }
+
   private handleDescend(client: Client): DescendResponse {
     const me = this.player(client);
     if (!me || !me.p.alive) return { ok: false, error: "Can't go down now." };
@@ -1025,10 +1114,13 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     if (this.sim.floor >= BUILT_FLOORS) return { ok: false, error: "The way down isn't open yet." };
     if (!atExit(this.sim.arena, me.p.x, me.p.z)) return { ok: false, error: "Walk to the open doorway." };
     if (this.party && this.runLeader() !== me.s.playerId) return { ok: false, error: "Your party leader leads the way down." };
+    const deciding = [...this.sessions.values()].find((s) => !s.sentHome && this.deciding(s));
+    if (deciding) return { ok: false, error: `Wait a moment: ${deciding.name} is deciding whether to get back up.` };
     // Fallen members don't come along: they go home now if they haven't already.
     for (const [sessionId, s] of this.sessions) {
       if (!this.sim.players.get(s.playerId)?.alive && !s.sentHome) {
         s.sentHome = true;
+        this.sim.forfeitFallen(s.playerId);
         this.markWhereabouts(s.uid, { leftBy: "fell" });
         this.clients.getById(sessionId)?.send(DUNGEON_MESSAGES.sentHome, { reason: "fell" } satisfies SentHomeMessage);
       }

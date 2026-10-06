@@ -59,6 +59,7 @@ function firestoreStore(): LegendStore {
     bundleId: p.bundleId,
     bundleName: p.bundleName,
     nexium: p.nexium,
+    ...(p.firstPurchaseBonus ? { firstPurchaseBonus: p.firstPurchaseBonus } : {}),
     amountKobo: p.amountKobo,
     currency: p.currency,
     status: p.status,
@@ -259,18 +260,25 @@ function firestoreStore(): LegendStore {
         }
         const out = rule(normalizeProgress(snap.data()), p);
         if (!out.ok) return { ok: false as const, error: out.error };
+        const credited: PaymentRecord = { ...paid, nexium: out.credited };
+        if (out.firstPurchaseBonus > 0) credited.firstPurchaseBonus = out.firstPurchaseBonus;
         const at = FieldValue.serverTimestamp();
         tx.set(progressRef, { ...out.progress, updatedAt: at });
         if (out.entry) tx.create(ledgerRef, { ...out.entry, at });
-        tx.set(payRef, paid);
-        tx.set(receiptRef(paid), receipt(paid));
-        return { ok: true as const, credited: true, payment: paid, progress: out.progress };
+        tx.set(payRef, credited);
+        tx.set(receiptRef(credited), receipt(credited));
+        return { ok: true as const, credited: true, payment: credited, progress: out.progress };
       });
     },
 
     async loadReceipts(uid, limit) {
       const snap = await db.collection(COLLECTIONS.receipts).doc(uid).collection("items").orderBy("createdAt", "desc").limit(limit).get();
       return snap.docs.map((d) => ({ ...(d.data() as Omit<PaymentRecord, "uid" | "legendName">), uid, legendName: "" }));
+    },
+
+    async hasPaidPurchase(uid, except) {
+      const snap = await db.collection(COLLECTIONS.receipts).doc(uid).collection("items").where("status", "==", "paid").limit(2).get();
+      return snap.docs.some((d) => d.id !== except);
     },
 
     async saveReport(report: ChatReport) {

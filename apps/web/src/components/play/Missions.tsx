@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { MISSION_REROLL_COST } from "@eternal-nexus/shared";
 import type { SocialClient } from "@/lib/social";
 import { Panel } from "./HubUi";
 import { useSocial } from "./Social";
@@ -19,6 +20,16 @@ export function MissionsPanel({ social, onClose }: { social: SocialClient | null
   useSocial(social);
   const [now, setNow] = useState(() => Date.now());
   const m = social?.missions ?? null;
+  const [swapping, setSwapping] = useState<string | null>(null);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const swap = async (id: string) => {
+    if (!social) return;
+    setSwapping(id);
+    setNote(null);
+    const res = await social.rerollMission(id);
+    setSwapping(null);
+    setNote(res.ok ? { ok: true, text: "Mission swapped." } : { ok: false, text: res.error });
+  };
   useEffect(() => {
     void social?.refreshMissions();
   }, [social]);
@@ -56,10 +67,27 @@ export function MissionsPanel({ social, onClose }: { social: SocialClient | null
                 </div>
                 <div className="mission-count">
                   {x.progress} / {x.target}
+                  {!x.done && !x.rerolled && (
+                    <button
+                      type="button"
+                      className="mission-swap"
+                      disabled={swapping !== null || !social?.online}
+                      onClick={() => void swap(x.id)}
+                      title="Swap this mission for another one (once per mission each day)"
+                    >
+                      {swapping === x.id ? "Swapping…" : `Swap · ${MISSION_REROLL_COST} ◈`}
+                    </button>
+                  )}
+                  {x.rerolled && !x.done && <span className="muted small"> · swapped</span>}
                 </div>
               </li>
             ))}
           </ul>
+          {note && (
+            <p className={`hub-msg ${note.ok ? "hub-msg-ok" : "hub-msg-err"}`} role="status">
+              {note.text}
+            </p>
+          )}
           <p className="muted small">
             New missions in {untilReset(m.resetsAt, now)} (midnight, Nigerian time). Rewards go straight to your bank when a mission is
             done.

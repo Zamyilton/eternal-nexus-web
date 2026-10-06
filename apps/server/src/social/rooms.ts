@@ -7,6 +7,8 @@
 import type { Client, Room } from "@colyseus/core";
 import {
   MISSION_MESSAGES,
+  type RerollRequest,
+  type RerollResponse,
   NEXIUM_MESSAGES,
   SOCIAL_MESSAGES,
   type ChatLine,
@@ -23,7 +25,7 @@ import {
 import { filterChat } from "../chat/filter";
 import { CHAT_LIMITS, RateLimiter } from "../chat/limits";
 import { nexiumHistory, nexiumStatus, sendNexium } from "../economy/transfers";
-import { trackMissions } from "../missions";
+import { rerollDailyMission, trackMissions } from "../missions";
 import { getServices } from "../services";
 import { socialHub } from "./hub";
 import { ABUSE_ERROR, allowEconomy, allowRead, allowSocial, publicChat } from "../security/limits";
@@ -277,5 +279,17 @@ export function registerSocialHandlers(room: Room, uidOf: (client: Client) => st
     if (!uid) return { ok: false, error: "Not connected." };
     if (!allowRead(uid)) return { ok: false, error: ABUSE_ERROR };
     return (await trackMissions(uid, [])) ?? { ok: false, error: "Couldn't load your missions. Try again." };
+  });
+  // Swap one of today's missions for Nexium.
+  room.onMessage(MISSION_MESSAGES.reroll, async (client, m: RerollRequest): Promise<RerollResponse> => {
+    const uid = uidOf(client);
+    if (!uid) return { ok: false, error: "Not connected." };
+    if (!allowEconomy(uid)) return { ok: false, error: ABUSE_ERROR };
+    try {
+      return await rerollDailyMission(uid, m);
+    } catch (e) {
+      console.error("mission reroll failed", e);
+      return { ok: false, error: "The server couldn't swap that mission. Try again." };
+    }
   });
 }

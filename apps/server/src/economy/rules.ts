@@ -132,3 +132,19 @@ export function adminGrant(current: ProgressDoc, amount: number, byUid: string):
 
 /** Reads progress without changing it. */
 export const readOnly = (current: ProgressDoc): Outcome => ({ ok: true, progress: current, changed: false });
+
+/** A Revival Charm in Terra: its price comes out of the bank (economy.ts revivalCost). */
+export function reviveRule(current: ProgressDoc, cost: number, ref: string): Outcome {
+  if (current.nexium < cost)
+    return refuse(`A Revival Charm costs ${cost.toLocaleString()} Nexium here; you have ${current.nexium.toLocaleString()} banked.`);
+  const p = clone(current);
+  p.nexium -= cost;
+  return { ok: true, progress: p, changed: true, entry: { kind: "revive", ref, quantity: 1, nexium: -cost, balanceAfter: p.nexium } };
+}
+
+/** Gives a Revival Charm's price back (the Legend couldn't be got up after paying). */
+export function refundRevive(current: ProgressDoc, cost: number, ref: string): Outcome {
+  const p = clone(current);
+  p.nexium += cost;
+  return { ok: true, progress: p, changed: true, entry: { kind: "revive", ref: `${ref}:refund`, quantity: 1, nexium: cost, balanceAfter: p.nexium } };
+}

@@ -9,7 +9,10 @@
 // placed point for a fee that grows with level (canon).
 
 import {
+  BAG_UPGRADE,
   ECONOMY_TUNING,
+  bagCapacity,
+  bagUpgradePrice,
   GEAR,
   GEAR_SLOTS,
   ITEMS,
@@ -164,7 +167,7 @@ export function buyGear(current: ProgressDoc, classId: ClassId, baseId: string, 
   if (!isRarity(rarity) || !RARITY[rarity].inShops) return refuse("Elite and Legendary gear only drops in Terra.");
   if (base.classId && base.classId !== classId) return refuse("Only its own class can wield that.");
   if (current.level < gradeLevel(base.grade)) return refuse(`Reach level ${gradeLevel(base.grade)} to buy this.`);
-  if (current.gear.length >= ECONOMY_TUNING.gearCapacity) return refuse("Your gear bag is full. Sell something first.");
+  if (current.gear.length >= bagCapacity(current)) return refuse("Your gear bag is full. Sell something first, or make it bigger from the Bag.");
   const price = marketPrice({ price: gearPrice(base, rarity) }, buildOf(current).stats);
   if (current.nexium < price) return refuse("Not enough Nexium.");
   const p = clone(current);
@@ -178,7 +181,7 @@ export function buyGear(current: ProgressDoc, classId: ClassId, baseId: string, 
   };
 }
 
-/** Buy a stackable: potions, or Rune Dust (the only material for sale). */
+/** Buy a stackable: potions, or the upgrade materials the market sells (Void Crystals only drop). */
 export function buyStackable(current: ProgressDoc, itemId: string, quantity: number): Outcome {
   const item = ITEMS[itemId];
   const material = MATERIALS[itemId];
@@ -186,7 +189,8 @@ export function buyStackable(current: ProgressDoc, itemId: string, quantity: num
   if (price === null || (!item && !material)) return refuse("That isn't sold here.");
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > ECONOMY_TUNING.maxPerPurchase * (material ? 10 : 1))
     return refuse(`Choose a quantity from 1 to ${ECONOMY_TUNING.maxPerPurchase * (material ? 10 : 1)}.`);
-  if (item && current.level < item.level) return refuse(`Reach level ${item.level} to buy this.`);
+  const level = item?.level ?? material?.level ?? 1;
+  if (current.level < level) return refuse(`Reach level ${level} to buy this.`);
   const owned = current.inventory[itemId] ?? 0;
   if (item && owned + quantity > item.maxStack) return refuse(`You can carry at most ${item.maxStack}.`);
   const unit = marketPrice({ price }, buildOf(current).stats);
@@ -196,6 +200,22 @@ export function buyStackable(current: ProgressDoc, itemId: string, quantity: num
   p.nexium -= total;
   p.inventory[itemId] = owned + quantity;
   return { ok: true, progress: p, changed: true, entry: { kind: "item", ref: itemId, quantity, nexium: -total, balanceAfter: p.nexium } };
+}
+
+/** More gear bag space: the next step of BAG_UPGRADE, for its price. */
+export function buyBagSlots(current: ProgressDoc): Outcome {
+  const price = bagUpgradePrice(current);
+  if (price === null) return refuse("Your bag is as big as it gets.");
+  if (current.nexium < price) return refuse(`The next ${BAG_UPGRADE.slots} slots cost ${price.toLocaleString()} Nexium.`);
+  const p = clone(current);
+  p.nexium -= price;
+  p.bagSlots = (p.bagSlots ?? 0) + BAG_UPGRADE.slots;
+  return {
+    ok: true,
+    progress: p,
+    changed: true,
+    entry: { kind: "bag", ref: `+${BAG_UPGRADE.slots}:${bagCapacity(p)}`, quantity: BAG_UPGRADE.slots, nexium: -price, balanceAfter: p.nexium },
+  };
 }
 
 /** Value the market pays for a stackable (each). */
@@ -315,7 +335,7 @@ export function addLoot(p: ProgressDoc, drops: LootDrop[]): number {
     if (d.kind === "gear") {
       if (!GEAR[d.item.base]) continue;
       const inst: GearInstance = { id: "", base: d.item.base, rarity: d.item.rarity, plus: 0, ...(d.item.bound ? { bound: true } : {}) };
-      if (p.gear.length >= ECONOMY_TUNING.gearCapacity) {
+      if (p.gear.length >= bagCapacity(p)) {
         sold += Math.round(gearSellValue(inst) * bonus);
         continue;
       }
@@ -350,7 +370,7 @@ export function testKitRule(current: ProgressDoc, classId: ClassId, level: numbe
   p.statPoints = 0;
   p.equipped = {};
   for (const g of typicalGear(expectedFloorForLevel(level), classId)) {
-    if (p.gear.length >= ECONOMY_TUNING.gearCapacity) break;
+    if (p.gear.length >= bagCapacity(p)) break;
     const id = newGearId(p);
     p.gear.push({ id, base: g.base, rarity: g.rarity, plus: g.plus });
     p.equipped[GEAR[g.base]!.slot] = id;

@@ -417,3 +417,49 @@ Canon gives no calendar, day names, day length or weather. Every number below is
 ### 2D fallback (simplified)
 - **The capital**: your own Legend acts out emotes on the postcard (a rock for a wave, a hop for a cheer, a squat for sitting, tipped over for lying down), with a "Stand up" button for held ones; what other Legends do scrolls past in a short feed ("Bram waves"). The 2D capital has no walking, so no benches there.
 - **The dungeon**: rolls (with the same cooldown and server checks) leave a short streak, crouching shows a smaller marker, and emotes show as a word under the Legend's name ("waves", "sits").
+
+## Live launch: domain, store, new Nexium uses, legal pages (2026-10-06)
+
+The game is live with real payments, so every change here leaves existing balances, items and purchases exactly as they were.
+
+### Domain and sharing
+- **https://eternalnexus.app** is the canonical address: metadata base, canonical links, `sitemap.xml` and `robots.txt` all use it (from `apps/web/src/lib/siteInfo.ts`). Vercel preview addresses stay allowed for testing; their pages still point search engines and share cards at eternalnexus.app.
+- `robots.txt` keeps the game screens (`/play/…`) out of search results; the home, store and legal pages are listed in the sitemap.
+- **Share card**: a 1200 × 630 picture (`app/opengraph-image.jpg`, `twitter-image.jpg`, about 80 KB so WhatsApp shows it large) with the emblem, the title in Grenze Gotisch and "Play free in your browser · No download · 18+", laid out in the middle so square crops (WhatsApp thumbnails, Instagram DMs) keep the title. It's rendered from `tools/share-image/share.html` (fonts kept beside it so the render needs no network). Every page carries the picture, a title and a description.
+- **Home page**: "Play free in your browser" on every Play button, with "Free to play · In your browser · No download · 18+" under each; the gate says the same. The Terra step no longer says "in development" (it's playable).
+
+### Nexium bundles and the first purchase
+- **New bundles** (`packages/shared/src/store.ts`), about 1 Nexium per naira with more bonus the bigger the bundle: Pouch ₦500 → 500 · Satchel ₦1,000 → 1,100 (+10%) · Chest ₦2,500 → 3,000 (+20%) · Coffer ₦5,000 → 6,500 (+30%) · Vault ₦10,000 → 14,000 (+40%). The rate at ₦500, ₦1,000 and ₦5,000 matches the earlier bundles, so nobody who already bought got a worse deal than a newcomer; the new sizes fill the gaps and add a top bundle.
+- **New bundle ids** (`nx-500` …): purchases of the earlier bundles (`pouch`, `satchel`, `chest`, `vault`) keep the amount and price recorded when they were bought, because the server always credits from the payment record made at checkout, never from today's table. A payment still pending for an old bundle credits what was bought.
+- **Double Nexium on a Legend's first ever purchase**, whatever the bundle. Decided when the payment is credited, inside the same transaction: a flag in the Legend's progress (`grants.firstPurchase`) makes it once only even if two payments land together, and a Legend who bought before the flag existed (any paid receipt) doesn't get it. The store page asks the server (`GET /store/offer`) and shows the doubled amounts only to a Legend who still has it. The receipt records the bonus; bought Nexium (bonus included) is locked against transfers for 7 days as before.
+- **Refunds and the bonus**: purchases stay final once delivered. If the owner ever does refund a delivered purchase (fraud, a double charge), the Nexium that purchase credited, bonus included, is what comes back off the account.
+
+### New things to spend Nexium on (all server-checked)
+- **Revival Charm** (Terra): when a Legend falls, their uncollected Nexium, finds and floor XP are held aside instead of being wiped at once. For 20 seconds (or until they say no, or a party member's floor is cleared and they're sent home) they can pay to get up where they fell with half their HP and mana, untouchable for 3 seconds, everything kept. **Once per run**, paid from the bank, priced by depth: 40 on floor 1, 90 on floor 10, 270 on floor 30, 540 on floor 50, 1,610 on floor 99 (`revivalCost` in `economy.ts`). Canon's rule (dying forfeits uncollected rewards) still holds: the charm is a paid exception the player chooses, and the run's second fall forfeits for good. Nobody is sent home or taken down a floor while someone is still deciding.
+- **Bigger bag**: the gear bag holds 60 pieces; +10 slots at a time from the Bag in Aetheria, 300, 600, 900 … 1,800 Nexium, up to 120 in all.
+- **Daily mission swap**: 30 Nexium swaps one of today's missions for another from the pool (never a kind already on the list), once per mission per day, not once it's done. The new mission is chosen by account, day and mission, so swapping can't be retried for a better one.
+- **Upgrade materials at the market**: Etherite Shards (40) and, from level 20, Starmetal Ingots (150) are now sold beside Rune Dust (6). **Void Crystals, needed past +8, still only drop** on the Elite floors and from their guardians, so the top upgrades stay earned.
+
+### Nexium price review
+Earning, for scale: floors 1–10 pay about 630 Nexium on a first pass, floors 1–30 about 4,000, floors 1–70 about 30,000; a day's missions pay 150–330.
+
+| Use | Price (Nexium) | Change | Why |
+|---|---|---|---|
+| Health / Mana Potion | 25 (Greater 90, Superior 260) | none | A ₦500 Pouch is 20 potions; free players earn that on floors 1–3. |
+| Training-ground skills | 120 / 180 | none | Affordable after the first few floors. |
+| Portal Gate to Terra | 10 (waived if broke) | none | Token fee from canon. |
+| Shop gear (Common/Rare, grades 1–8) | 100 × slot × grade² (Rare ×2.5) | none | Scales with what a floor pays at that level; changing it would change what owned gear sells for. |
+| Upgrades | 15% of the piece's price × level, plus materials | none | Never fail; materials gate the top. |
+| Stat reallocation | 50 + 10 × level^1.5 | none | |
+| Revival Charm | 40–1,610 | new | A small share of what a run at that depth puts at stake. |
+| Bag +10 slots | 300–1,800 | new | |
+| Mission swap | 30 | new | A quarter to a half of a mission's reward. |
+| Etherite Shard / Starmetal Ingot | 40 / 150 | newly sold | Saves farming; Void Crystals stay drop-only. |
+| Transfers between players | 10% tax burned, daily limits, bought Nexium locked 7 days | none | Discourages selling Nexium for money off the platform. |
+
+Still never for sale: Elite and Legendary gear (drop only), 1-of-1 weapons and Legendary Skills (can't be bought, traded or transferred), Void Crystals. Nothing paid is random.
+
+### Legal pages
+- **Short, plain and final**: terms, privacy and refund pages rewritten in plain language with no placeholders, brackets, owner notes or "draft" banners. They say what's true today: 18+ with self-declared age; what data is collected and why (account, age, Legend, progress, purchases, chat reports, technical logs) and that players can ask for deletion by email; Nexium has no cash value, can't be withdrawn, no gambling or paid random rewards; purchases are final once delivered, and a payment that goes through without Nexium arriving is credited or refunded; cheating, harassment and real-money trading can lead to bans.
+- **Who runs it**: Console Villa, an independent game studio based in Nigeria, business registration in progress; contact hello@eternalnexus.app. No CAC number or address is shown. All of it lives in `siteInfo.ts`: when registration comes through, setting `registration` (and `address`, if wanted) is a one-line change that appears on the contact and terms pages.
+- Closing an account is by email (the owner runs the close-account script), so the pages say that rather than pointing at a Settings button that doesn't exist.

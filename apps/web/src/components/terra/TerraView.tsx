@@ -21,6 +21,7 @@ import {
   type FloorSummaryRow,
   type PanelState,
   type ProgressDoc,
+  type RevivalOffer,
 } from "@eternal-nexus/shared";
 import { Sky2D } from "../sky/Sky2D";
 import { cinematicMoment } from "../fx/look";
@@ -45,6 +46,7 @@ import { Dungeon2D } from "./Dungeon2D";
 import { EmoteWheel } from "../play/EmoteWheel";
 import { KeyLabel } from "../play/KeyLabel";
 import { addTypingCheck, held, installInput, onPress } from "@/lib/input";
+import { RevivalCharm } from "./RevivalCharm";
 import { ActionBar, Banner, BossBar, TerraPlate, actionSlots, readSnapshot, type ActionSlot, type TerraSnapshot } from "./TerraHud";
 
 // A run of the Architect's dungeon on Planet Terra, reached through the
@@ -85,6 +87,9 @@ export function TerraView() {
   const [banner, setBanner] = useState<{ title: string; sub: string; key: number } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [fell, setFell] = useState<Fell | null>(null);
+  /** A Revival Charm on offer since falling (and until when). */
+  const [offer, setOffer] = useState<(RevivalOffer & { until: number }) | null>(null);
+  const [reviving, setReviving] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [confirmAbandon, setConfirmAbandon] = useState(false);
   const [inventory, setInventory] = useState<Record<string, number>>({});
@@ -202,6 +207,11 @@ export function TerraView() {
               : `Checkpoint saved. Your next run can start on floor ${e.checkpoint}.`,
           );
         } else if (e.t === "fell" && e.id === mine) setFell({ lost: e.lost, by: e.by, floor: conn.state?.floor ?? 0, items: e.items ?? 0 });
+        else if (e.t === "revive" && e.id === mine) {
+          setFell(null);
+          setOffer(null);
+          setToast("Back on your feet. The Revival Charm kept everything you'd collected.");
+        }
         else if (e.t === "summary") setSummary({ floor: e.floor, rows: e.rows });
         else if (e.t === "xp" && e.id === mine) setToast(`Floor cleared: +${e.amount.toLocaleString()} XP.`);
         else if (e.t === "drop" && e.id === mine) {
@@ -438,6 +448,30 @@ export function TerraView() {
     conn?.close();
     router.push("/play/aetheria?arrive=portal");
   };
+
+  // The Revival Charm: offered when the Legend falls (once per run).
+  useEffect(() => {
+    if (!conn) return;
+    conn.onRevivalOffer = (m) => setOffer({ ...m, until: Date.now() + m.seconds * 1000 });
+    return () => {
+      conn.onRevivalOffer = null;
+    };
+  }, [conn]);
+  const takeCharm = async () => {
+    if (!conn || reviving) return;
+    setReviving(true);
+    const res = await conn.revive();
+    setReviving(false);
+    if (!res.ok) setToast(res.error);
+  };
+  const declineCharm = () => {
+    conn?.declineRevive();
+    setOffer(null);
+  };
+  const charm =
+    fell && offer && offer.until > Date.now() ? (
+      <RevivalCharm offer={offer} banked={progress?.nexium ?? offer.banked} busy={reviving} onUse={() => void takeCharm()} onDecline={declineCharm} />
+    ) : null;
 
   // A fallen party member watches until the floor is cleared; then the server sends them home.
   const leaveRef = useRef(leave);
@@ -840,13 +874,14 @@ export function TerraView() {
             Struck down by {fell.by}.{" "}
             {fell.lost > 0 ? (
               <>
-                Your <strong>{fell.lost.toLocaleString()} unbanked Nexium</strong> is lost.
+                Your <strong>{fell.lost.toLocaleString()} unbanked Nexium</strong> {charm ? "will be lost" : "is lost"}.
               </>
             ) : (
               "You carried nothing unbanked."
             )}{" "}
             Watching <strong>{snap!.othersStanding[0]}</strong>: you return to Aetheria when the floor is cleared.
           </p>
+          {charm}
           <button type="button" className="btn btn-small" disabled={leaving} onClick={leave}>
             {leaving ? "Returning…" : "Return now"}
           </button>
@@ -862,7 +897,7 @@ export function TerraView() {
               <>
                 {fell.lost > 0 && (
                   <>
-                    The <strong>{fell.lost.toLocaleString()} Nexium</strong> you hadn&apos;t banked is lost
+                    The <strong>{fell.lost.toLocaleString()} Nexium</strong> you hadn&apos;t banked {charm ? "will be lost" : "is lost"}
                   </>
                 )}
                 {fell.lost > 0 && fell.items > 0 ? ", with " : fell.items > 0 ? "Lost: " : ""}
@@ -878,6 +913,7 @@ export function TerraView() {
             )}{" "}
             Banked Nexium, gear, XP and your checkpoint are safe. You wake in Aetheria&apos;s capital.
           </p>
+          {charm}
           <button type="button" className="btn btn-gold btn-small" disabled={leaving} onClick={leave}>
             {leaving ? "Returning…" : "Return to Aetheria"}
           </button>

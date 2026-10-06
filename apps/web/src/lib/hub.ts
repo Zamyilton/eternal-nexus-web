@@ -18,6 +18,7 @@ import {
   parseGearLook,
   isClassId,
   type AllocateRequest,
+  type BagRequest,
   type BuyGearRequest,
   type ClassChangedMessage,
   type GearLookRecipe,
@@ -462,6 +463,11 @@ export class HubConnection {
 
   sell(gear: string[], items: Record<string, number> = {}) {
     return this.ask(GROWTH_MESSAGES.sell, { gear, items, requestId: newRequestId() } satisfies SellRequest);
+  }
+
+  /** More gear bag space (economy.ts BAG_UPGRADE), paid in Nexium. */
+  growBag() {
+    return this.ask(GROWTH_MESSAGES.bag, { requestId: newRequestId() } satisfies BagRequest);
   }
 
   upgrade(gearId: string) {

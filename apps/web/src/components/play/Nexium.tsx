@@ -207,6 +207,9 @@ export function NexiumHistoryList({ social, version }: { social: SocialClient | 
               </span>
               <span className="nexium-amount">
                 {p.status === "paid" ? `+${p.nexium.toLocaleString()}` : ""}
+                {p.status === "paid" && p.firstPurchaseBonus ? (
+                  <span className="nexium-status">doubled: first purchase</span>
+                ) : null}
                 <span className="nexium-status">{PURCHASE_STATUS[p.status]}</span>
               </span>
             </li>

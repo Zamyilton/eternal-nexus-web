@@ -7,6 +7,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
+  BAG_UPGRADE,
   CLASSES,
   GEAR,
   GEAR_SLOT_NAMES,
@@ -49,7 +50,10 @@ import {
   type Rarity,
   type StatBlock,
   type StatId,
+  bagCapacity,
+  bagUpgradePrice,
 } from "@eternal-nexus/shared";
+import { GetNexium } from "./GetNexium";
 
 /* ---------- Small pieces ---------- */
 
@@ -511,7 +515,7 @@ export function StackShop({
     ...(npcId === "market-trader"
       ? Object.values(MATERIALS)
           .filter((m) => m.price !== null)
-          .map((m) => ({ id: m.id, name: m.name, desc: m.description, price: m.price!, level: 1, max: Infinity }))
+          .map((m) => ({ id: m.id, name: m.name, desc: m.description, price: m.price!, level: m.level ?? 1, max: Infinity }))
       : []),
   ];
   return (
@@ -520,7 +524,8 @@ export function StackShop({
         {rows.map((r) => {
           const owned = progress.inventory[r.id] ?? 0;
           const price = marketPrice({ price: r.price }, stats);
-          const qty = r.max === Infinity ? 10 : 1;
+          // Cheap materials (Rune Dust) come ten at a time; dearer ones one at a time.
+          const qty = r.max === Infinity && r.price < 30 ? 10 : 1;
           const tooLow = progress.level < r.level;
           return (
             <li key={r.id} className="hub-row">
@@ -825,11 +830,14 @@ export function Inventory({
   progress,
   disabled,
   equip,
+  growBag,
 }: {
   classId: ClassId;
   progress: ProgressDoc;
   disabled: boolean;
   equip: (request: { gearId: string } | { slot: GearSlot; gearId: null }) => Promise<HubResponse>;
+  /** Buy more bag space (Aetheria only). */
+  growBag?: () => Promise<HubResponse>;
 }) {
   const [sort, setSort] = useState<GearSort>("slot");
   const [open, setOpen] = useState<string | null>(null);
@@ -877,7 +885,7 @@ export function Inventory({
 
       <div className="gear-filters">
         <h3 className="hub-sub">
-          Gear <span className="muted small">({progress.gear.length} / 60)</span>
+          Gear <span className="muted small">({progress.gear.length} / {bagCapacity(progress)})</span>
         </h3>
         <label className="muted small">
           Sort{" "}
@@ -889,6 +897,7 @@ export function Inventory({
           </select>
         </label>
       </div>
+      {growBag && <BagGrowth progress={progress} disabled={disabled || busy !== null} grow={() => void run("bag", growBag, (p) => `Your bag holds ${bagCapacity(p)} pieces now.`)} />}
       {bag.length === 0 ? (
         <p className="muted small">Nothing in the bag. Trainers sell weapons, the Market Trader armour; Terra drops the rest.</p>
       ) : (
@@ -979,6 +988,21 @@ export function LevelUpBanner({
         HP and mana restored{points > 0 ? ` · ${points} stat point${points === 1 ? "" : "s"} to place` : ""}
       </div>
       {children}
+    </div>
+  );
+}
+
+/** "Bigger bag (+10 slots) · 300 Nexium": the next step of BAG_UPGRADE. */
+function BagGrowth({ progress, disabled, grow }: { progress: ProgressDoc; disabled: boolean; grow: () => void }) {
+  const price = bagUpgradePrice(progress);
+  if (price === null) return <p className="muted small bag-growth">Your bag is as big as it gets.</p>;
+  const short = progress.nexium < price;
+  return (
+    <div className="bag-growth">
+      <button type="button" className="btn btn-small" disabled={disabled || short} onClick={grow}>
+        Bigger bag (+{BAG_UPGRADE.slots} slots) · {price.toLocaleString()} Nexium
+      </button>
+      {short && <GetNexium compact />}
     </div>
   );
 }

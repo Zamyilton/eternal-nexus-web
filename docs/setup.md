@@ -28,8 +28,8 @@ any tools on your Mac — it's all done in web dashboards.
    saving a look fails until the new rules are published.)
 7. **Authorized domains (for Google sign-in):** **Authentication → Settings →
    Authorized domains → Add domain**. Add:
-   - your production domain, e.g. `eternal-nexus-web.vercel.app` (and your own
-     domain later, if you add one);
+   - the game's domain, `eternalnexus.app` (and `www.eternalnexus.app` if you
+     use it);
    - the branch preview address you test on, e.g.
      `eternal-nexus-web-git-claude-intelligent-wozniak-wcachj-<your-team>.vercel.app`
      (copy it from the Vercel deployment page; Firebase doesn't accept
@@ -104,12 +104,9 @@ town still loads, but the HUD says "Offline" and the shops are closed.
      (⌘A), copy (⌘C), and paste it as the value. It starts with `{` and ends
      with `}`.
    - **`ALLOWED_ORIGINS`**: the web addresses allowed to connect, separated by
-     commas. Use your Vercel production address plus a pattern for previews:
+     commas. Use the game's domain plus a pattern for Vercel previews:
 
-     `https://eternal-nexus-web.vercel.app,https://eternal-nexus-web-*.vercel.app`
-
-     (Use your real production address from Vercel → your project →
-     Domains. Add your own domain later, e.g. `,https://yourdomain.com`.)
+     `https://eternalnexus.app,https://www.eternalnexus.app,https://eternal-nexus-web-*.vercel.app`
 4. Click **Apply** (or **Deploy Blueprint**). The first build takes a few
    minutes. Render runs these for you, and you don't need to type them:
    - build: `npm ci --include=dev --workspace=@eternal-nexus/server && npm run build --workspace=@eternal-nexus/server`
@@ -168,19 +165,18 @@ it again into Firestore → **Rules** → **Publish**, as in step 1.6.
 ## 5. Legal pages, contact details and the store
 
 The site footer links to `/store`, `/terms`, `/privacy`, `/refunds` and
-`/contact`. The legal pages are **drafts**: have them reviewed by a Nigerian
-lawyer before you rely on them.
+`/contact`. The legal pages are final, short and in plain language.
 
-1. Open `apps/web/src/lib/siteInfo.ts` on GitHub (✏️ edit) and replace every
-   value in `[square brackets]`: registered business name, CAC RC/BN number,
-   address, contact email, data protection email, the court location for
-   disputes and the "last updated" date. Unfilled values show highlighted in
-   orange on the site.
-2. Search the three legal pages for "Owner to decide" (purple boxes) and the
-   remaining orange `[brackets]` (time limits, minimum age) and settle each.
-   The pages are in `apps/web/src/app/(info)/`.
-3. When the drafts are final, remove `<DraftNotice />` from each page.
-4. Bundle sizes and prices are in `packages/shared/src/store.ts`.
+- Every business detail (studio name, contact email, country, registration,
+  address, the "last updated" date) lives in `apps/web/src/lib/siteInfo.ts`.
+  When the business registration comes through, open that file on GitHub
+  (✏️ edit) and change one line, e.g.
+  `registration: "CAC RC 1234567",` (and `address: "…",` if you want it shown).
+  The contact and terms pages pick it up; until then they say "Business
+  registration in progress."
+- When you change a legal page, update `lastUpdated` in the same file.
+- Make sure `hello@eternalnexus.app` receives email (see 6d).
+- Bundle sizes and prices are in `packages/shared/src/store.ts`.
 
 ## 6. The Terra dungeon (floors 1–100)
 
@@ -235,6 +231,23 @@ Nothing to configure. The game server keeps one clock for everyone (a game day i
 ### 6c. Emotes, key bindings and saved positions
 
 Nothing to configure. Two new Firestore collections are written only by the game server: `prefs/{uid}` (each player's key bindings, so they follow them to any device) and `whereabouts/{uid}` (the zone a Legend was last in and where they stood in the capital). The Firestore rules already keep clients out of both (nothing to republish), and closing an account deletes them. To try it on a preview: press **G** for the emote wheel (or the **Emote** button on a phone), walk up to a bench and press **E** to sit, **Q** to roll, **C** to crouch, and change any key in **Settings → Controls**. Leave Aetheria, come back, and you're where you left off.
+
+### 6d. Going live on eternalnexus.app (domain, email, store)
+
+Do these once, in this order. Nothing here needs a code change.
+
+1. **Point the domain at Vercel.** Vercel → your project → **Settings → Domains → Add** → type `eternalnexus.app` → **Add**. Vercel shows one or two DNS records (an `A` record for `eternalnexus.app`, and a `CNAME` for `www`). At the company where you bought the domain, open its **DNS** settings and add exactly those records. Back in Vercel, also add `www.eternalnexus.app` and choose **Redirect to eternalnexus.app**. It can take up to an hour before Vercel shows a green tick.
+2. **Let the game server accept the new address.** Render → your game server → **Environment** → edit **`ALLOWED_ORIGINS`** so it reads:
+   `https://eternalnexus.app,https://www.eternalnexus.app,https://eternal-nexus-web-*.vercel.app`
+   → **Save changes** (Render restarts the server). Without this, players on eternalnexus.app can't connect.
+3. **Let Google sign-in work there.** Firebase console → **Authentication → Settings → Authorized domains → Add domain** → `eternalnexus.app`, then again for `www.eternalnexus.app`.
+4. **Make hello@eternalnexus.app receive mail.** The site, the legal pages and the refund policy all give this address. Set up a mailbox or forwarding for it with your email provider (for example Zoho Mail, Google Workspace, or a free forwarder such as ImprovMX that forwards to your Gmail). They'll give you `MX` (and usually `TXT`) records to add in the same DNS settings as step 1. Send yourself a test email.
+5. **Tell Paystack your website.** Paystack dashboard → **Settings → Business** (or Profile) → set the website to `https://eternalnexus.app`. The webhook address stays the game server's (section 8); don't change it.
+6. **Redeploy the game server** after merging this PR (Render does it from `main`): the new bundles, the first-purchase double, the Revival Charm, bag space, mission swaps and the materials all run on the server. The website alone isn't enough.
+7. **Check a share.** Send `https://eternalnexus.app` to yourself on WhatsApp: you should see the gold emblem card with "Eternal Nexus: Echoes — play free in your browser". (WhatsApp remembers a link's preview for a while; if you shared it before, add `?v=2` to see the new one.)
+8. *(Optional)* **Google Search Console** → add `eternalnexus.app` → verify with the DNS record it gives you → **Sitemaps** → submit `https://eternalnexus.app/sitemap.xml`.
+
+The store's bundles and the prices of everything Nexium buys are in `packages/shared/src/store.ts` and `packages/shared/src/economy.ts` (see `docs/decisions.md` → "Live launch"). Purchases already made are never touched by changing them.
 
 ## 7. The 18+ age check
 

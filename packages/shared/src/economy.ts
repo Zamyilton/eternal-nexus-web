@@ -302,6 +302,53 @@ export const ECONOMY_TUNING = {
   gearCapacity: 60,
 } as const;
 
+/* ---------- Nexium services (server-checked; docs/decisions.md "Nexium prices") ---------- */
+
+/** Extra gear bag space, bought in steps from the Bag; each step costs more than the last. */
+export const BAG_UPGRADE = {
+  /** Slots added per step. */
+  slots: 10,
+  /** Most extra slots a Legend can buy (60 + 60 = 120 in all). */
+  maxExtra: 60,
+  /** Price of the first step; the nth step costs n times this. */
+  price: 300,
+} as const;
+
+/** Gear pieces this Legend's bag holds. */
+export function bagCapacity(p: { bagSlots?: number }): number {
+  return ECONOMY_TUNING.gearCapacity + Math.min(BAG_UPGRADE.maxExtra, p.bagSlots ?? 0);
+}
+
+/** Price of the next bag step, or null once the bag is as big as it gets. */
+export function bagUpgradePrice(p: { bagSlots?: number }): number | null {
+  const bought = Math.floor((p.bagSlots ?? 0) / BAG_UPGRADE.slots);
+  if ((bought + 1) * BAG_UPGRADE.slots > BAG_UPGRADE.maxExtra) return null;
+  return BAG_UPGRADE.price * (bought + 1);
+}
+
+/**
+ * Revival Charm: in Terra, a fallen Legend can get back up where they fell and
+ * keep their uncollected rewards, once per run, if they pay before the run
+ * ends for them. The price grows with depth (deeper floors put more at stake).
+ */
+export const REVIVAL_CHARM = {
+  /** Share of max HP and mana restored. */
+  restore: 0.5,
+  /** Untouchable for this long after getting up, seconds. */
+  invulnerableSeconds: 3,
+  /** How long a solo Legend has to decide before the run ends, seconds. */
+  decideSeconds: 20,
+} as const;
+
+/** Nexium for a Revival Charm on this floor (rounded to 10): 40 on floor 1, about 270 on floor 30, 1,610 on floor 99. */
+export function revivalCost(floor: number): number {
+  const f = Math.max(1, Math.floor(floor));
+  return Math.max(40, Math.round((40 + 4 * f + 0.12 * f * f) / 10) * 10);
+}
+
+/** Swapping one of today's daily missions for another, once per mission per day. */
+export const MISSION_REROLL_COST = 30;
+
 export function maxVitals(stats: StatBlock): { hp: number; mana: number } {
   return maxVitalsOf(stats);
 }

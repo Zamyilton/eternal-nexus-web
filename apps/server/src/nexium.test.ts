@@ -37,6 +37,7 @@ import {
   type SocialNotice,
   type SocialState,
   type StoreConfig,
+  type StoreOfferResponse,
 } from "@eternal-nexus/shared";
 import { memoryServices } from "./memoryStore";
 import { makeServer } from "./server";
@@ -59,6 +60,8 @@ const PLAYERS: Record<string, { name: string; classId: ClassId; checkpoint: numb
   oro: { name: "Orolund", classId: "swordsman", checkpoint: 10 },
   boss: { name: "Overseer", classId: "mage", checkpoint: 10 },
   buyer: { name: "Buyerin", classId: "merchant", checkpoint: 10 },
+  veteran: { name: "Vetteran", classId: "swordsman", checkpoint: 10 },
+  twin: { name: "Twinnet", classId: "mage", checkpoint: 10 },
 };
 for (const [uid, p] of Object.entries(PLAYERS)) {
   mem.legends.set(uid, { name: p.name, classId: p.classId, appearance: DEFAULT_APPEARANCE });
@@ -336,19 +339,19 @@ const statusOf = async (ref: string, uid = "buyer") =>
 test("Store: closed without the key; the server makes the transaction; signed webhooks only; credit once", async () => {
   delete process.env.PAYSTACK_SECRET_KEY;
   assert.deepEqual(await (await fetch(`${BASE}/store/config`)).json(), { open: false, testMode: false } satisfies StoreConfig);
-  assert.equal((await post("/store/checkout", { bundleId: "pouch" }, "test:buyer")).status, 503);
+  assert.equal((await post("/store/checkout", { bundleId: "nx-500" }, "test:buyer")).status, 503);
   process.env.PAYSTACK_SECRET_KEY = SECRET;
   assert.deepEqual(await (await fetch(`${BASE}/store/config`)).json(), { open: true, testMode: true });
 
   // Signed in and 18+ only; real bundles only.
-  assert.equal((await post("/store/checkout", { bundleId: "pouch" })).status, 401);
+  assert.equal((await post("/store/checkout", { bundleId: "nx-500" })).status, 401);
   mem.unconfirmed.add("buyer");
-  assert.equal((await post("/store/checkout", { bundleId: "pouch" }, "test:buyer")).status, 403);
+  assert.equal((await post("/store/checkout", { bundleId: "nx-500" }, "test:buyer")).status, 403);
   mem.unconfirmed.delete("buyer");
   assert.equal((await post("/store/checkout", { bundleId: "free-stuff" }, "test:buyer")).status, 400);
 
-  const pouch = NEXIUM_BUNDLES.find((b) => b.id === "pouch")!;
-  const [co, concurrent] = await Promise.all([checkout("pouch"), checkout("pouch")]);
+  const pouch = NEXIUM_BUNDLES.find((b) => b.id === "nx-500")!;
+  const [co, concurrent] = await Promise.all([checkout("nx-500"), checkout("nx-500")]);
   assert.ok(co.ok, JSON.stringify(co));
   assert.ok(concurrent.ok);
   assert.equal(concurrent.reference, co.reference, "concurrent requests reuse one transaction");
@@ -358,7 +361,13 @@ test("Store: closed without the key; the server makes the transaction; signed we
   assert.deepEqual([tx.amount, tx.currency, tx.email, tx.metadata.uid], [pouch.priceKobo, "NGN", "buyer@test.example", "buyer"]);
   assert.equal(mem.payments.get(co.reference)!.status, "pending");
   // Opening the same bundle again reuses the open transaction.
-  assert.equal(((await checkout("pouch")) as { reference: string }).reference, co.reference);
+  assert.equal(((await checkout("nx-500")) as { reference: string }).reference, co.reference);
+
+  // Never bought before: the first purchase will be doubled, and the store says so.
+  const offer = async (uid = "buyer") =>
+    (await (await fetch(`${BASE}/store/offer`, { headers: { authorization: `Bearer test:${uid}` } })).json()) as StoreOfferResponse;
+  assert.deepEqual(await offer(), { ok: true, firstPurchase: true });
+  assert.equal((await fetch(`${BASE}/store/offer`)).status, 401);
 
   const start = nexium("buyer");
   // Unsigned, wrongly signed, or signed with another key: refused, nothing credited.
@@ -379,48 +388,52 @@ test("Store: closed without the key; the server makes the transaction; signed we
   assert.equal(nexium("buyer"), start);
 
   const buyer = await town("buyer");
-  // The signed webhook credits, once, even delivered three times.
+  // The signed webhook credits, once, even delivered three times. First purchase: doubled.
   for (let i = 0; i < 3; i++) assert.equal((await webhook(success(co.reference, pouch.priceKobo))).status, 200);
-  assert.equal(nexium("buyer"), start + pouch.nexium);
+  assert.equal(nexium("buyer"), start + 2 * pouch.nexium);
+  assert.equal(mem.progress.get("buyer")!.grants.firstPurchase, true);
+  assert.deepEqual(await offer(), { ok: true, firstPurchase: false });
   assert.equal(mem.ledgerEntries.get("buyer")!.filter((e) => e.kind === "purchase").length, 1);
   assert.equal(mem.payments.get(co.reference)!.status, "paid");
-  await waitFor(() => buyer.notices.some((n) => /Payment received: 500 Nexium/.test(n)), 3000, "buyer notice");
+  await waitFor(() => buyer.notices.some((n) => /Payment received: 1,000 Nexium added to your Legend \(doubled: first purchase\)/.test(n)), 3000, "buyer notice");
   const done = await statusOf(co.reference);
   assert.ok(done.ok && done.purchase.status === "paid" && done.purchase.paidAt);
+  assert.equal(done.ok && done.purchase.nexium, 1000);
+  assert.equal(done.ok && done.purchase.firstPurchaseBonus, 500);
   // Someone else can't see it.
   assert.equal((await statusOf(co.reference, "kai")).ok, false);
   // Bought Nexium is locked against transfers for 7 days.
-  assert.equal((await status(buyer)).locked, pouch.nexium);
+  assert.equal((await status(buyer)).locked, 2 * pouch.nexium);
 
   // Receipts in the Bag's history.
   const h = (await buyer.room.request(NEXIUM_MESSAGES.history)) as NexiumHistory;
   assert.deepEqual(
     h.purchases.map((p) => `${p.bundleName}:${p.status}:${p.nexium}`),
-    ["Pouch of Nexium:paid:500"],
+    ["Pouch:paid:1000"],
   );
   await buyer.room.leave();
 });
 
 test("Store: wrong amount or currency, failed, abandoned (closed popup), late webhooks, unknown references", async () => {
-  const chest = NEXIUM_BUNDLES.find((b) => b.id === "chest")!;
-  const vault = NEXIUM_BUNDLES.find((b) => b.id === "vault")!;
+  const chest = NEXIUM_BUNDLES.find((b) => b.id === "nx-2500")!;
+  const vault = NEXIUM_BUNDLES.find((b) => b.id === "nx-10000")!;
   const start = nexium("buyer");
 
   // Paid the wrong amount, or in dollars: not credited, held for the owner to check.
-  const a = (await checkout("chest")) as { reference: string };
+  const a = (await checkout("nx-2500")) as { reference: string };
   assert.equal((await webhook(success(a.reference, chest.priceKobo - 100))).status, 200);
   assert.equal(mem.payments.get(a.reference)!.status, "review");
-  const b = (await checkout("vault")) as { reference: string };
+  const b = (await checkout("nx-10000")) as { reference: string };
   assert.equal((await webhook(success(b.reference, vault.priceKobo, "USD"))).status, 200);
   assert.equal(mem.payments.get(b.reference)!.status, "review");
   // Someone else's account in the metadata: not credited either.
-  const c = (await checkout("satchel")) as { reference: string };
+  const c = (await checkout("nx-1000")) as { reference: string };
   assert.equal((await webhook(success(c.reference, NEXIUM_BUNDLES[1]!.priceKobo, "NGN", "kai"))).status, 200);
   assert.equal(mem.payments.get(c.reference)!.status, "review");
   assert.equal(nexium("buyer"), start);
 
   // A declined card: Paystack reports failed; nothing credited.
-  const d = (await checkout("pouch")) as { reference: string };
+  const d = (await checkout("nx-500")) as { reference: string };
   paystack.get(d.reference)!.status = "failed";
   mem.payments.get(d.reference)!.createdAt -= 10_000;
   const failed = await statusOf(d.reference);
@@ -431,7 +444,7 @@ test("Store: wrong amount or currency, failed, abandoned (closed popup), late we
   const closed = await statusOf(d.reference);
   assert.ok(closed.ok && closed.purchase.status === "abandoned");
   assert.equal(nexium("buyer"), start);
-  // …then they came back and paid after all: the late webhook still credits.
+  // …then they came back and paid after all: the late webhook still credits (not doubled: not their first purchase).
   assert.equal((await webhook(success(d.reference, NEXIUM_BUNDLES[0]!.priceKobo))).status, 200);
   assert.equal(mem.payments.get(d.reference)!.status, "paid");
   assert.equal(nexium("buyer"), start + NEXIUM_BUNDLES[0]!.nexium);
@@ -446,7 +459,7 @@ test("Store: wrong amount or currency, failed, abandoned (closed popup), late we
 
   // Paystack down when starting: the payment is marked failed, nothing charged.
   paystackDown = true;
-  const down = await checkout("chest");
+  const down = await checkout("nx-2500");
   paystackDown = false;
   assert.equal(down.ok, false);
   assert.ok([...mem.payments.values()].some((p) => p.status === "failed" && p.note === "Couldn't start the payment"));
@@ -454,10 +467,71 @@ test("Store: wrong amount or currency, failed, abandoned (closed popup), late we
   // Too many checkouts in a row.
   let limited = false;
   for (let i = 0; i < 12 && !limited; i++) {
-    const r = await post("/store/checkout", { bundleId: "pouch" }, "test:kai");
+    const r = await post("/store/checkout", { bundleId: "nx-500" }, "test:kai");
     limited = r.status === 429;
     // Closed each time, so the next one is a new checkout rather than the same one reopened.
     for (const p of mem.payments.values()) if (p.uid === "kai" && p.status === "pending") p.status = "abandoned";
   }
   assert.ok(limited, "rate limited");
+});
+
+test("Store: the first purchase is doubled exactly once; purchases of earlier bundles keep their amounts", async () => {
+  const offer = async (uid: string) =>
+    (await (await fetch(`${BASE}/store/offer`, { headers: { authorization: `Bearer test:${uid}` } })).json()) as StoreOfferResponse;
+  const record = (reference: string, uid: string, bundleId: string, nexium: number, amountKobo: number, status: "paid" | "pending") => {
+    const now = Date.now();
+    mem.payments.set(reference, {
+      reference,
+      uid,
+      legendName: PLAYERS[uid]!.name,
+      bundleId,
+      bundleName: `${bundleId} (earlier bundle)`,
+      nexium,
+      amountKobo,
+      currency: "NGN",
+      status,
+      createdAt: now - 60_000,
+      paidAt: status === "paid" ? now - 50_000 : null,
+      updatedAt: now - 50_000,
+    });
+  };
+
+  // A Legend who bought before the first-purchase bonus existed (no flag in their progress): no bonus now.
+  record("EN-veteran-old-paid", "veteran", "pouch", 500, 500_00, "paid");
+  assert.deepEqual(await offer("veteran"), { ok: true, firstPurchase: false });
+  // A payment for a bundle that's no longer sold (the old Vault: ₦5,000 for 6,500) still credits what was bought.
+  record("EN-veteran-old-vault", "veteran", "vault", 6_500, 5_000_00, "pending");
+  const before = nexium("veteran");
+  assert.equal((await webhook(success("EN-veteran-old-vault", 5_000_00, "NGN", "veteran"))).status, 200);
+  assert.equal(nexium("veteran"), before + 6_500);
+  assert.equal(mem.payments.get("EN-veteran-old-vault")!.firstPurchaseBonus, undefined);
+  // The old paid purchase is untouched.
+  assert.deepEqual(
+    [mem.payments.get("EN-veteran-old-paid")!.status, mem.payments.get("EN-veteran-old-paid")!.nexium],
+    ["paid", 500],
+  );
+
+  // Two purchases confirmed at the same moment: only one is doubled.
+  const satchel = NEXIUM_BUNDLES.find((b) => b.id === "nx-1000")!;
+  const pouch = NEXIUM_BUNDLES.find((b) => b.id === "nx-500")!;
+  const a = (await checkout("nx-500", "twin")) as { reference: string };
+  const b = (await checkout("nx-1000", "twin")) as { reference: string };
+  const start = nexium("twin");
+  await Promise.all([
+    webhook(success(a.reference, pouch.priceKobo, "NGN", "twin")),
+    webhook(success(b.reference, satchel.priceKobo, "NGN", "twin")),
+  ]);
+  const credited = [mem.payments.get(a.reference)!, mem.payments.get(b.reference)!];
+  assert.deepEqual(
+    credited.map((p) => p.status),
+    ["paid", "paid"],
+  );
+  assert.equal(credited.filter((p) => p.firstPurchaseBonus).length, 1, "one doubled");
+  const bonus = credited.find((p) => p.firstPurchaseBonus)!.firstPurchaseBonus!;
+  assert.equal(nexium("twin"), start + pouch.nexium + satchel.nexium + bonus);
+  assert.equal(
+    mem.ledgerEntries.get("twin")!.filter((e) => e.kind === "purchase").reduce((n, e) => n + (e.nexium ?? 0), 0),
+    pouch.nexium + satchel.nexium + bonus,
+  );
+  assert.deepEqual(await offer("twin"), { ok: true, firstPurchase: false });
 });

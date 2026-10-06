@@ -5,6 +5,7 @@
 //   POST /store/checkout             signed-in 18+ Legend picks a bundle; the server
 //                                    makes the reference and the Paystack transaction
 //   GET  /store/purchases/:reference where a purchase stands (the buyer only)
+//   GET  /store/offer                offers the signed-in Legend can still get (first purchase doubled)
 //   POST /paystack/webhook           Paystack's signed events; the only path that credits
 
 import { randomBytes } from "node:crypto";
@@ -14,14 +15,16 @@ import {
   STORE_CURRENCY,
   TRANSFER_RULES,
   bundleById,
+  purchaseCredit,
   type CheckoutResponse,
   type ProgressDoc,
   type PurchaseStatusResponse,
   type StoreConfig,
+  type StoreOfferResponse,
 } from "@eternal-nexus/shared";
-import type { Outcome } from "../economy/rules";
+import { readOnly } from "../economy/rules";
 import { purchaseView } from "../economy/transfers";
-import { getServices, type PaymentRecord, type VerifiedUser } from "../services";
+import { getServices, type CreditOutcome, type PaymentRecord, type VerifiedUser } from "../services";
 import { socialHub } from "../social/hub";
 import { initializeTransaction, storeOpen, testMode, validSignature } from "./paystack";
 import { settlePending } from "./settle";
@@ -39,23 +42,43 @@ const recentCheckouts = new KeyedRateLimiter(CHECKOUT_LIMIT, CHECKOUT_WINDOW_MS)
 const openCheckouts = new Map<string, { reference: string; accessCode: string; at: number }>();
 const checkoutRequests = new Map<string, Promise<unknown>>();
 
-/** Adds the purchased Nexium (and locks it against transfers for a week). Runs inside the store's transaction. */
-export function creditRule(now: number) {
-  return (current: ProgressDoc, payment: PaymentRecord): Outcome => {
+/**
+ * Adds the purchased Nexium (and locks it against transfers for a week). Runs
+ * inside the store's transaction. A Legend's first ever purchase is doubled:
+ * the progress flag (set by every credit, in the same transaction) makes that
+ * happen once, and `paidBefore` covers purchases from before the flag existed.
+ * The amount comes from the payment record made at checkout, so purchases of
+ * bundles no longer sold credit what they were bought for.
+ */
+export function creditRule(now: number, paidBefore = false) {
+  return (current: ProgressDoc, payment: PaymentRecord): CreditOutcome => {
     const p = structuredClone(current);
-    p.nexium += payment.nexium;
+    const first = !p.grants.firstPurchase && !paidBefore;
+    const { nexium, firstPurchaseBonus } = purchaseCredit(payment.nexium, first);
+    p.nexium += nexium;
+    p.grants = { ...p.grants, firstPurchase: true };
     const lockMs = TRANSFER_RULES.purchaseLockDays * DAY_MS;
     p.purchaseLots = [
       ...(p.purchaseLots ?? []).filter((l) => now - l.at < lockMs),
-      { ref: payment.reference, nexium: payment.nexium, at: now },
+      { ref: payment.reference, nexium, at: now },
     ];
     return {
       ok: true,
       progress: p,
       changed: true,
-      entry: { kind: "purchase", ref: payment.reference, quantity: 1, nexium: payment.nexium, balanceAfter: p.nexium },
+      credited: nexium,
+      firstPurchaseBonus,
+      entry: { kind: "purchase", ref: payment.reference, quantity: 1, nexium, balanceAfter: p.nexium },
     };
   };
+}
+
+/** Can this Legend still get the first-purchase bonus? */
+export async function firstPurchaseOpen(uid: string): Promise<boolean> {
+  const { store } = getServices();
+  const read = await store.mutate(uid, null, readOnly);
+  if (!read.ok || read.progress.grants.firstPurchase) return false;
+  return !(await store.hasPaidPurchase(uid));
 }
 
 /** A signed Paystack event. Returns the HTTP status to answer with (500 makes Paystack retry later). */
@@ -85,15 +108,22 @@ export async function handlePaystackEvent(event: unknown): Promise<number> {
       await store.updatePayment(reference, { status: "review", note });
       return 200;
     }
-    const out = await store.creditPayment(reference, creditRule(Date.now()));
+    const paidBefore = await store.hasPaidPurchase(payment.uid, reference);
+    const out = await store.creditPayment(reference, creditRule(Date.now(), paidBefore));
     if (!out.ok) {
       console.error(`[paystack] ${reference} credit failed: ${out.error}`);
       return 500;
     }
     if (out.credited) {
-      console.info(`[paystack] ${reference} credited ${payment.nexium} Nexium to ${payment.uid}`);
+      const { nexium, firstPurchaseBonus } = out.payment;
+      console.info(`[paystack] ${reference} credited ${nexium} Nexium to ${payment.uid}${firstPurchaseBonus ? " (first purchase, doubled)" : ""}`);
       const hub = socialHub();
-      hub.notice(payment.uid, `Payment received: ${payment.nexium.toLocaleString()} Nexium added to your Legend.`);
+      hub.notice(
+        payment.uid,
+        firstPurchaseBonus
+          ? `Payment received: ${nexium.toLocaleString()} Nexium added to your Legend (doubled: first purchase).`
+          : `Payment received: ${nexium.toLocaleString()} Nexium added to your Legend.`,
+      );
       if (out.progress) hub.sendTo(payment.uid, NEXIUM_MESSAGES.progress, { progress: out.progress });
     } else {
       console.info(`[paystack] ${reference} already credited (duplicate event)`);
@@ -201,6 +231,32 @@ export function registerStoreRoutes(app: Application, originAllowed: (origin: st
   app.get("/store/config", (req, res) => {
     cors(req, res, "GET, OPTIONS");
     res.json({ open: storeOpen(), testMode: testMode() } satisfies StoreConfig);
+  });
+
+  app.options("/store/offer", (req, res) => {
+    cors(req, res, "GET, OPTIONS");
+    res.sendStatus(204);
+  });
+  app.get("/store/offer", async (req, res) => {
+    cors(req, res, "GET, OPTIONS");
+    res.setHeader("Cache-Control", "no-store");
+    let user: VerifiedUser;
+    try {
+      user = await getServices().verifyToken(bearer(req));
+    } catch {
+      res.status(401).json({ ok: false, error: "Sign in again." } satisfies StoreOfferResponse);
+      return;
+    }
+    if (!allowRead(user.uid)) {
+      res.status(429).json({ ok: false, error: ABUSE_ERROR } satisfies StoreOfferResponse);
+      return;
+    }
+    try {
+      res.json({ ok: true, firstPurchase: await firstPurchaseOpen(user.uid) } satisfies StoreOfferResponse);
+    } catch (e) {
+      console.error("store offer failed", e);
+      res.status(500).json({ ok: false, error: "Couldn't check offers." } satisfies StoreOfferResponse);
+    }
   });
 
   app.options("/store/checkout", (req, res) => {

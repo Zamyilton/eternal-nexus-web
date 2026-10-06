@@ -1,6 +1,4 @@
-import type { ReactNode } from "react";
 import { MINIMUM_AGE } from "@eternal-nexus/shared";
-import { isPlaceholder } from "@/lib/siteInfo";
 
 // Small building blocks for the store, legal and contact pages.
 
@@ -41,26 +39,14 @@ export function AdultsOnly({ text = false }: { text?: boolean }) {
   );
 }
 
-/** A loud banner on legal text that hasn't been reviewed yet. */
-export function DraftNotice() {
+/** "Free in your browser · No download · 18+": under every Play button on the home page. */
+export function FreeToPlay() {
   return (
-    <div className="draft-notice" role="note">
-      <strong>Draft for review</strong>
-      <span>
-        This text is a draft prepared for Console Villa to review with a qualified Nigerian lawyer. It is not legal advice, may be
-        incomplete, and is not yet in force. Highlighted items in [brackets] still need to be filled in.
-      </span>
-    </div>
+    <p className="free-to-play">
+      <span>Free to play</span>
+      <span>In your browser</span>
+      <span>No download</span>
+      <AdultsOnly />
+    </p>
   );
-}
-
-/** Shows a business detail, highlighted while it's still a placeholder. */
-export function Fill({ value, href }: { value: string; href?: string }) {
-  if (isPlaceholder(value)) return <mark className="placeholder">{value}</mark>;
-  return href ? <a href={href}>{value}</a> : <>{value}</>;
-}
-
-/** A note for the owner inside a draft (shown highlighted; remove once decided). */
-export function OwnerNote({ children }: { children: ReactNode }) {
-  return <span className="owner-note">Owner to decide: {children}</span>;
 }

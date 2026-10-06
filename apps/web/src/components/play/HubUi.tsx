@@ -31,6 +31,7 @@ import { NexiumHistoryList, SendNexium } from "./Nexium";
 import { NpcTalk } from "./NpcTalk";
 import { useSocial } from "./Social";
 import type { HubConnection, HubStatus } from "@/lib/hub";
+import { GetNexium } from "./GetNexium";
 
 // Aetheria's HTML overlays: the HUD, Denizen panels (training and the market),
 // the bag, and the places list. Every button asks the server; nothing here
@@ -67,8 +68,11 @@ export function Hud({
       <div className="hud-xp" role="meter" aria-label="Experience" aria-valuemin={0} aria-valuemax={xp.needed} aria-valuenow={xp.into}>
         <span className="hud-xp-fill" style={{ width: `${Math.round(xp.fraction * 100)}%` }} />
       </div>
-      <div className="hud-nexium" title="Nexium">
-        <span aria-hidden="true">◈</span> {progress.nexium.toLocaleString()} Nexium
+      <div className="hud-nexium-row">
+        <div className="hud-nexium" title="Nexium">
+          <span aria-hidden="true">◈</span> {progress.nexium.toLocaleString()} Nexium
+        </div>
+        <GetNexium />
       </div>
       <SkyClock zone="aetheria" />
       <ConnectionLine status={status} othersOnline={othersOnline} />
@@ -358,7 +362,7 @@ export function BagPanel({
   const offline = !hub || !online;
   return (
     <Panel title="Bag" kicker="Your Legend" onClose={onClose}>
-      <Inventory classId={classId} progress={progress} disabled={offline} equip={(r) => hub!.equip(r)} />
+      <Inventory classId={classId} progress={progress} disabled={offline} equip={(r) => hub!.equip(r)} growBag={() => hub!.growBag()} />
 
       <h3 className="hub-sub">Skills</h3>
       {progress.skills.length === 0 ? (

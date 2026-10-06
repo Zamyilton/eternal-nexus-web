@@ -15,12 +15,13 @@ import { createHash } from "node:crypto";
 import express, { type Application, type Request, type Response } from "express";
 import { AGE_BLOCK_DAYS, isAdult, parseDateOfBirth, type AgeDeclarationMethod, type AgeDeclarationResponse } from "@eternal-nexus/shared";
 import { getServices } from "../services";
+import { KeyedRateLimiter } from "../security/limits";
 
 const METHODS: AgeDeclarationMethod[] = ["signup", "first-sign-in", "existing-account"];
 /** Requests per account per window (stops someone hammering dates). */
 const LIMIT = 5;
 const WINDOW_MS = 10 * 60 * 1000;
-const recent = new Map<string, number[]>();
+const recent = new KeyedRateLimiter(LIMIT, WINDOW_MS);
 
 export function emailHash(email: string): string {
   return createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
@@ -36,10 +37,7 @@ export async function declareAge(token: string, body: unknown, now = new Date())
     return { code: 401, body: { status: "error", error: "Your sign-in has expired. Sign in again." } };
   }
 
-  const times = (recent.get(user.uid) ?? []).filter((t) => now.getTime() - t < WINDOW_MS);
-  if (times.length >= LIMIT) return { code: 429, body: { status: "error", error: "Too many tries. Wait a few minutes." } };
-  times.push(now.getTime());
-  recent.set(user.uid, times);
+  if (!recent.allow(user.uid, now.getTime())) return { code: 429, body: { status: "error", error: "Too many tries. Wait a few minutes." } };
 
   const { dateOfBirth, method } = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
   if (!parseDateOfBirth(dateOfBirth) || typeof dateOfBirth !== "string" || dateOfBirth > now.toISOString().slice(0, 10)) {
@@ -95,6 +93,7 @@ export function registerAccountRoutes(app: Application, originAllowed: (origin: 
   });
   app.post("/account/age", express.json({ limit: "2kb" }), async (req, res) => {
     cors(req, res);
+    res.setHeader("Cache-Control", "no-store");
     const auth = req.headers.authorization ?? "";
     const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
     if (!token) {

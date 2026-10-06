@@ -21,10 +21,12 @@ import {
 } from "@eternal-nexus/shared";
 import type { Outcome } from "../economy/rules";
 import { purchaseView } from "../economy/transfers";
-import { getServices, type PaymentRecord } from "../services";
+import { getServices, type PaymentRecord, type VerifiedUser } from "../services";
 import { socialHub } from "../social/hub";
 import { initializeTransaction, storeOpen, testMode, validSignature } from "./paystack";
 import { settlePending } from "./settle";
+import { ABUSE_ERROR, KeyedRateLimiter, allowEconomy, allowRead } from "../security/limits";
+import { serial } from "../security/serial";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Checkouts per account per window (stops someone flooding Paystack with transactions). */
@@ -33,8 +35,9 @@ const CHECKOUT_WINDOW_MS = 10 * 60 * 1000;
 /** Opening the same bundle again within this time reuses the open transaction instead of making another. */
 const REUSE_MS = 20 * 60 * 1000;
 
-const recentCheckouts = new Map<string, number[]>();
+const recentCheckouts = new KeyedRateLimiter(CHECKOUT_LIMIT, CHECKOUT_WINDOW_MS);
 const openCheckouts = new Map<string, { reference: string; accessCode: string; at: number }>();
+const checkoutRequests = new Map<string, Promise<unknown>>();
 
 /** Adds the purchased Nexium (and locks it against transfers for a week). Runs inside the store's transaction. */
 export function creditRule(now: number) {
@@ -116,7 +119,7 @@ export async function purchaseStatus(uid: string, reference: string): Promise<Pu
 /** Starts a purchase: checks the buyer, makes the reference and the Paystack transaction. */
 export async function checkout(token: string, body: unknown): Promise<{ code: number; body: CheckoutResponse }> {
   if (!storeOpen()) return { code: 503, body: { ok: false, error: "The store isn't open yet." } };
-  const { verifyToken, store } = getServices();
+  const { verifyToken } = getServices();
   let user;
   try {
     user = await verifyToken(token);
@@ -124,6 +127,12 @@ export async function checkout(token: string, body: unknown): Promise<{ code: nu
     return { code: 401, body: { ok: false, error: "Your sign-in has expired. Sign in again." } };
   }
   if (!user.adult) return { code: 403, body: { ok: false, error: "Confirm your age first: the store is for adults only." } };
+  if (!allowEconomy(user.uid)) return { code: 429, body: { ok: false, error: ABUSE_ERROR } };
+  return serial(checkoutRequests, user.uid, () => checkoutForUser(user, body));
+}
+
+async function checkoutForUser(user: VerifiedUser, body: unknown): Promise<{ code: number; body: CheckoutResponse }> {
+  const { store } = getServices();
   const bundle = bundleById((body as { bundleId?: unknown } | null)?.bundleId);
   if (!bundle) return { code: 400, body: { ok: false, error: "That bundle isn't for sale." } };
   const legend = await store.loadLegend(user.uid);
@@ -137,10 +146,7 @@ export async function checkout(token: string, body: unknown): Promise<{ code: nu
     const p = await store.loadPayment(open.reference);
     if (p?.status === "pending") return { code: 200, body: { ok: true, reference: open.reference, accessCode: open.accessCode } };
   }
-  const times = (recentCheckouts.get(user.uid) ?? []).filter((t) => now - t < CHECKOUT_WINDOW_MS);
-  if (times.length >= CHECKOUT_LIMIT) return { code: 429, body: { ok: false, error: "Too many checkouts. Wait a few minutes." } };
-  times.push(now);
-  recentCheckouts.set(user.uid, times);
+  if (!recentCheckouts.allow(user.uid, now)) return { code: 429, body: { ok: false, error: "Too many checkouts. Wait a few minutes." } };
 
   const reference = `EN-${now.toString(36)}-${randomBytes(6).toString("hex")}`;
   // The record exists before Paystack does, so a payment can never arrive for a reference we don't know.
@@ -166,7 +172,8 @@ export async function checkout(token: string, body: unknown): Promise<{ code: nu
       reference,
       metadata: { uid: user.uid, bundleId: bundle.id, legend: legend.name },
     });
-    openCheckouts.set(key, { reference, accessCode, at: now });
+    for (const [id, value] of openCheckouts) if (now - value.at >= REUSE_MS) openCheckouts.delete(id);
+    if (openCheckouts.size < 10_000) openCheckouts.set(key, { reference, accessCode, at: now });
     return { code: 200, body: { ok: true, reference, accessCode } };
   } catch (e) {
     console.error(`[paystack] initialize ${reference} failed`, e);
@@ -202,6 +209,7 @@ export function registerStoreRoutes(app: Application, originAllowed: (origin: st
   });
   app.post("/store/checkout", express.json({ limit: "2kb" }), async (req, res) => {
     cors(req, res, "POST, OPTIONS");
+    res.setHeader("Cache-Control", "no-store");
     const token = bearer(req);
     if (!token) {
       res.status(401).json({ ok: false, error: "Sign in first." } satisfies CheckoutResponse);
@@ -222,8 +230,17 @@ export function registerStoreRoutes(app: Application, originAllowed: (origin: st
   });
   app.get("/store/purchases/:reference", async (req, res) => {
     cors(req, res, "GET, OPTIONS");
+    res.setHeader("Cache-Control", "no-store");
     try {
       const user = await getServices().verifyToken(bearer(req));
+      if (!user.adult) {
+        res.status(403).json({ ok: false, error: "Confirm your age first." });
+        return;
+      }
+      if (!allowRead(user.uid)) {
+        res.status(429).json({ ok: false, error: ABUSE_ERROR });
+        return;
+      }
       res.json(await purchaseStatus(user.uid, String(req.params.reference)));
     } catch {
       res.status(401).json({ ok: false, error: "Sign in again." } satisfies PurchaseStatusResponse);

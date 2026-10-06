@@ -25,7 +25,11 @@ service cloud.firestore {
 
     // Signed in and confirmed 18 or over.
     function adult() {
-      return signedIn() && request.auth.token.adult == true;
+      // Firebase ID tokens can outlive revocation/deletion. The server-owned
+      // declaration must still exist and must not be undergoing closure.
+      let account = /databases/$(database)/documents/accounts/$(request.auth.uid);
+      return signedIn() && request.auth.token.adult == true
+        && exists(account) && get(account).data.get('closed', false) == false;
     }
 
     function isUser(uid) {

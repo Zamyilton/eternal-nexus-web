@@ -22,6 +22,9 @@ beforeEach(async () => {
   // What the game server would have written.
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
+    for (const uid of ["ava", "bram"]) {
+      await setDoc(doc(db, `accounts/${uid}`), { dateOfBirth: "1990-01-01", method: "signup" });
+    }
     await setDoc(doc(db, "progress/ava"), {
       level: 1,
       nexium: 500,
@@ -63,6 +66,28 @@ test("the purchase ledger is closed to clients", async () => {
   const db = as("ava");
   await assertFails(getDoc(doc(db, "progress/ava/ledger/initial-spawn")));
   await assertFails(setDoc(doc(db, "progress/ava/ledger/fake"), { kind: "grant", nexium: 100000 }));
+});
+
+test("stale adult tokens cannot access data or recreate a Legend during/after account closure", async () => {
+  const stale = as("ava");
+  await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), "accounts/ava"), { closed: true }));
+  await assertFails(getDoc(doc(stale, "progress/ava")));
+  await assertFails(getDoc(doc(stale, "legends/ava")));
+  await assertFails(updateDoc(doc(stale, "legends/ava"), { appearance, updatedAt: serverTimestamp() }));
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await deleteDoc(doc(db, "accounts/ava"));
+    await deleteDoc(doc(db, "legends/ava"));
+    await deleteDoc(doc(db, "names/ava"));
+  });
+  await assertFails(getDoc(doc(stale, "progress/ava")));
+  const batch = writeBatch(stale);
+  batch.set(doc(stale, "names/ava"), { uid: "ava" });
+  batch.set(doc(stale, "legends/ava"), {
+    uid: "ava", name: "Ava", classId: "swordsman", race: "human", appearance,
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  });
+  await assertFails(batch.commit());
 });
 
 test("chat reports are closed to clients", async () => {

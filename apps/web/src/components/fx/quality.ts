@@ -20,12 +20,56 @@ export interface QualityParams {
   screen: number;
   /** Expanding shockwave rings on impacts. */
   shockwaves: boolean;
+  /** Sun and moon shadow map size (0: no real shadows, soft blobs only). */
+  shadowMap: number;
+  /** Raindrops falling at once in a downpour. */
+  rain: number;
+  /** Dust motes drifting in the light. */
+  motes: number;
+  /** Grass tufts swaying in the wind (capital). */
+  grass: number;
 }
 
 export const QUALITY: Record<GraphicsQuality, QualityParams> = {
-  low: { maxDpr: 1, particles: 160, burst: 0.35, trailRate: 12, circleDetail: 0, screen: 0.5, shockwaves: false },
-  medium: { maxDpr: 1.5, particles: 480, burst: 0.7, trailRate: 30, circleDetail: 1, screen: 0.85, shockwaves: true },
-  high: { maxDpr: 1.75, particles: 1200, burst: 1, trailRate: 60, circleDetail: 2, screen: 1, shockwaves: true },
+  low: {
+    maxDpr: 1,
+    particles: 160,
+    burst: 0.35,
+    trailRate: 12,
+    circleDetail: 0,
+    screen: 0.5,
+    shockwaves: false,
+    shadowMap: 0,
+    rain: 350,
+    motes: 0,
+    grass: 0,
+  },
+  medium: {
+    maxDpr: 1.5,
+    particles: 480,
+    burst: 0.7,
+    trailRate: 30,
+    circleDetail: 1,
+    screen: 0.85,
+    shockwaves: true,
+    shadowMap: 1024,
+    rain: 1400,
+    motes: 140,
+    grass: 900,
+  },
+  high: {
+    maxDpr: 1.75,
+    particles: 1200,
+    burst: 1,
+    trailRate: 60,
+    circleDetail: 2,
+    screen: 1,
+    shockwaves: true,
+    shadowMap: 2048,
+    rain: 4000,
+    motes: 360,
+    grass: 2200,
+  },
 };
 
 /** The current quality's numbers (for per-frame code). */

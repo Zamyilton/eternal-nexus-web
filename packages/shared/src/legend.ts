@@ -108,7 +108,12 @@ export interface ProgressDoc {
   /** Deepest Terra floor ever cleared (first clears pay a discovery bonus). */
   deepestFloor: number;
   /** One-time grants already paid out, so they are never paid twice. levelGrant: levels for checkpoints reached before levels existed. */
-  grants: { initialSpawn?: boolean; levelGrant?: boolean };
+  /**
+   * One-time things. controlsCard: false while a brand-new Legend's
+   * first-visit controls card is still to be closed, true once it has been
+   * (absent for Legends from before the card existed: they never see it).
+   */
+  grants: { initialSpawn?: boolean; levelGrant?: boolean; controlsCard?: boolean };
   /** Today's daily missions (missions.ts); written by the server only. */
   daily?: DailyMissions;
   /** Nexium sent and received today (transfers.ts), for the daily limits. */
@@ -251,6 +256,7 @@ export function normalizeProgress(data: unknown): ProgressDoc {
     grants: {
       ...(grants.initialSpawn === true ? { initialSpawn: true } : {}),
       ...(grants.levelGrant === true ? { levelGrant: true } : {}),
+      ...(typeof grants.controlsCard === "boolean" ? { controlsCard: grants.controlsCard } : {}),
     },
     ...(daily ? { daily } : {}),
     ...(transfers ? { transfers } : {}),

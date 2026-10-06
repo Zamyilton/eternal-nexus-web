@@ -20,6 +20,9 @@ import {
   type PanelState,
   type ProgressDoc,
 } from "@eternal-nexus/shared";
+import { Sky2D } from "../sky/Sky2D";
+import { cinematicMoment } from "../fx/look";
+import { MomentBars } from "../fx/MomentBars";
 import { playLevelUp, playRareFind } from "@/lib/sound";
 import { LevelUpBanner, StatsPanel } from "../play/Growth";
 import { TerraConnection, type TerraStatus } from "@/lib/terra";
@@ -27,7 +30,7 @@ import { useAuth } from "../play/AuthProvider";
 import { createControls, isTouchPrimary } from "../play/controls";
 import { No3DNotice } from "../play/No3DNotice";
 import { FirebaseMissing, PlayLoading } from "../play/PlayStatus";
-import { SettingsPanel, WalkHint } from "../play/SettingsPanel";
+import { SettingsPanel } from "../play/SettingsPanel";
 import { ChatPanel, loadMuted, saveMuted } from "../play/ChatPanel";
 import { FriendsPanel } from "../play/Friends";
 import { MissionsPanel } from "../play/Missions";
@@ -87,6 +90,8 @@ export function TerraView() {
   const [is2d, setIs2d] = useState(false);
   const [showNo3d, setShowNo3d] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** Settings opened from Menu → Controls or the H key: scrolled to the controls. */
+  const [settingsFocus, setSettingsFocus] = useState<"controls" | undefined>(undefined);
   const [side, setSide] = useState<"friends" | "missions" | "admin" | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [summary, setSummary] = useState<{ floor: number; rows: FloorSummaryRow[] } | null>(null);
@@ -241,6 +246,7 @@ export function TerraView() {
         setTimeout(() => {
           setLevelUp({ level, key: ++n });
           playLevelUp();
+          cinematicMoment("levelup");
         }, 1600);
       }
     };
@@ -352,6 +358,13 @@ export function TerraView() {
         return;
       }
       if (e.code === "KeyJ" || e.code === "KeyF") input.attackHeld = true;
+      // H shows the controls (Settings, scrolled to them).
+      if (e.code === "KeyH" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        setSide(null);
+        setMenuOpen(false);
+        setSettingsFocus("controls");
+        setSettingsOpen((o) => !o);
+      }
       if ((e.key === "Enter" || e.key === "/") && !e.repeat && t?.tagName !== "BUTTON" && t?.tagName !== "A") {
         e.preventDefault();
         setChatOpen(true);
@@ -481,6 +494,7 @@ export function TerraView() {
                 statsPanel={panelState}
                 speedMult={build ? moveSpeedOf(build.stats) : 1}
               />
+              <Sky2D zone="terra" underground />
               {showNo3d && (
                 <div className="no3d-dock">
                   <No3DNotice reason={reason} onRetry={retry} compact />
@@ -507,6 +521,7 @@ export function TerraView() {
         </Scene3D>
       )}
       <div ref={floatLayer} className="float-layer" aria-hidden="true" />
+      <MomentBars />
       {hurtKey > 0 && <div key={`hurt-${hurtKey}`} className="hurt-edge" aria-hidden="true" />}
 
       {status.kind === "connecting" && (
@@ -582,7 +597,6 @@ export function TerraView() {
           }}
         />
       )}
-      {!touch && !fell && !(sealed && snap?.atDoor) && !settingsOpen && !chatOpen && <WalkHint combat />}
 
       {phase === "fight" && (snap?.gathering ?? 0) > 0 && (
         <div className="terra-gathering" role="status">
@@ -641,11 +655,26 @@ export function TerraView() {
           onClick={() => {
             setMenuOpen(false);
             setSide(null);
+            setSettingsFocus(undefined);
             setSettingsOpen((o) => !o);
           }}
           aria-expanded={settingsOpen}
         >
           Settings
+        </button>
+        <button
+          type="button"
+          className="btn btn-small hud-menu-item"
+          title="Controls (H)"
+          onClick={() => {
+            setMenuOpen(false);
+            setSide(null);
+            setSettingsFocus("controls");
+            setSettingsOpen((o) => !o);
+          }}
+        >
+          Controls
+          {!touch && <kbd className="btn-key">H</kbd>}
         </button>
         {(["friends", "missions"] as const).map((k) => (
           <button
@@ -763,7 +792,7 @@ export function TerraView() {
         </div>
       )}
 
-      {settingsOpen && <SettingsPanel combat onClose={() => setSettingsOpen(false)} />}
+      {settingsOpen && <SettingsPanel combat touch={touch} focus={settingsFocus} onClose={() => setSettingsOpen(false)} />}
       {side === "friends" && <FriendsPanel social={social} ownName={legend.name} onWhisper={whisperTo} onClose={() => setSide(null)} />}
       {side === "missions" && <MissionsPanel social={social} onClose={() => setSide(null)} />}
       {side === "admin" && social?.isAdmin && <AdminPanel social={social} where="terra" onClose={() => setSide(null)} />}

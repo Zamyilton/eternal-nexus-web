@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { NPCS, defaultProgress, gearLookOf, type NpcId, type PanelState, type PeekResponse, type ProgressDoc } from "@eternal-nexus/shared";
+import { cinematicMoment } from "../fx/look";
+import { MomentBars } from "../fx/MomentBars";
 import { playLevelUp } from "@/lib/sound";
 import { watchProgress, type Legend } from "@/lib/legends";
 import { Scene3D } from "../three/Scene3D";
@@ -19,7 +21,7 @@ import { BagPanel, Hud, NpcPanel, PlacesPanel, PortalPanel } from "./HubUi";
 import { LevelUpBanner, PeekPanel, StatsPanel } from "./Growth";
 import { No3DNotice } from "./No3DNotice";
 import { FirebaseMissing, PlayLoading } from "./PlayStatus";
-import { SettingsPanel, WalkHint } from "./SettingsPanel";
+import { ControlsCard, SettingsPanel } from "./SettingsPanel";
 import { TouchControls } from "./TouchControls";
 import { useHub } from "./useHub";
 
@@ -28,7 +30,7 @@ type OpenPanel =
   | { kind: "bag"; sendTo?: string }
   | { kind: "places" }
   | { kind: "portal" }
-  | { kind: "settings" }
+  | { kind: "settings"; focus?: "controls" }
   | { kind: "friends" }
   | { kind: "missions" }
   | { kind: "admin" }
@@ -49,6 +51,7 @@ export function AetheriaView() {
   const router = useRouter();
   const [progress, setProgress] = useState<ProgressDoc>(defaultProgress);
   const [bannerOpen, setBannerOpen] = useState(true);
+  const [controlsClosed, setControlsClosed] = useState(false);
   const [nearNpc, setNearNpc] = useState<NpcId | null>(null);
   const [nearPortal, setNearPortal] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -157,6 +160,7 @@ export function AetheriaView() {
     if (lastLevel.current && progress.level > lastLevel.current) {
       setLevelUp({ level: progress.level, at: performance.now() });
       playLevelUp();
+      cinematicMoment("levelup");
     }
     lastLevel.current = progress.level;
   }, [progress.level]);
@@ -219,6 +223,11 @@ export function AetheriaView() {
       const t = e.target as HTMLElement | null;
       if (t?.tagName === "INPUT" || t?.tagName === "TEXTAREA" || controls.typing) return;
       if (e.code === "KeyE" && (nearNpc || nearPortal) && !panel) talk();
+      // H shows the controls (Settings, scrolled to them).
+      if (e.code === "KeyH" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        setMenuOpen(false);
+        setPanel((p) => (p?.kind === "settings" && p.focus === "controls" ? null : { kind: "settings", focus: "controls" }));
+      }
       if ((e.key === "Enter" || e.key === "/") && !e.repeat && t?.tagName !== "BUTTON" && t?.tagName !== "A") {
         e.preventDefault(); // don't type the "/" into the box
         openChat(true);
@@ -276,9 +285,6 @@ export function AetheriaView() {
           statsPanel={panelState}
           levelUpAt={levelUp?.at ?? 0}
         />
-        {!touch && !bannerOpen && !panel && !nearNpc && !nearPortal && !chatOpen && (
-          <WalkHint />
-        )}
         {touch && !bannerOpen && !panel && (
           <TouchControls
             controls={controls}
@@ -289,6 +295,7 @@ export function AetheriaView() {
           />
         )}
       </Scene3D>
+      <MomentBars />
 
       <Hud name={legend.name} classId={legend.classId} progress={progress} status={status} othersOnline={othersOnline} />
 
@@ -336,7 +343,7 @@ export function AetheriaView() {
       {panel?.kind === "npc" && (
         <NpcPanel npcId={panel.id} classId={legend.classId} progress={progress} hub={hub} online={online} onClose={() => setPanel(null)} />
       )}
-      {panel?.kind === "settings" && <SettingsPanel onClose={() => setPanel(null)} />}
+      {panel?.kind === "settings" && <SettingsPanel touch={touch} focus={panel.focus} onClose={() => setPanel(null)} />}
       {panel?.kind === "friends" && <FriendsPanel social={social} ownName={legend.name} onWhisper={whisperTo} onClose={() => setPanel(null)} />}
       {panel?.kind === "missions" && <MissionsPanel social={social} onClose={() => setPanel(null)} />}
       {panel?.kind === "admin" && social?.isAdmin && (
@@ -456,10 +463,22 @@ export function AetheriaView() {
           className="btn btn-small hud-menu-item"
           onClick={() => {
             setMenuOpen(false);
-            setPanel(panel?.kind === "settings" ? null : { kind: "settings" });
+            setPanel(panel?.kind === "settings" && !panel.focus ? null : { kind: "settings" });
           }}
         >
           Settings
+        </button>
+        <button
+          type="button"
+          className="btn btn-small hud-menu-item"
+          title="Controls (H)"
+          onClick={() => {
+            setMenuOpen(false);
+            setPanel(panel?.kind === "settings" && panel.focus === "controls" ? null : { kind: "settings", focus: "controls" });
+          }}
+        >
+          Controls
+          {!touch && <kbd className="btn-key">H</kbd>}
         </button>
         {social?.isAdmin && (
           <button
@@ -491,6 +510,17 @@ export function AetheriaView() {
         </button>
       </nav>
 
+      {/* A brand-new Legend's first visit: the controls, once (the server remembers it was closed). */}
+      {!bannerOpen && progress.grants.controlsCard === false && !controlsClosed && (
+        <ControlsCard
+          touch={touch}
+          onClose={(more) => {
+            setControlsClosed(true);
+            void hub?.controlsSeen();
+            if (more) setPanel({ kind: "settings", focus: "controls" });
+          }}
+        />
+      )}
       {bannerOpen && (
         <div className="arrival">
           <div className="kicker">PLANET AETHERIA</div>

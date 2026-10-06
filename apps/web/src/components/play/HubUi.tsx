@@ -24,6 +24,7 @@ import {
   type PartyView,
   type ProgressDoc,
 } from "@eternal-nexus/shared";
+import { SkyClock } from "../sky/SkyClock";
 import { ForgePanel, GearShop, Inventory, ReallocTab, SellList, StackShop } from "./Growth";
 import type { SocialClient } from "@/lib/social";
 import { NexiumHistoryList, SendNexium } from "./Nexium";
@@ -69,6 +70,7 @@ export function Hud({
       <div className="hud-nexium" title="Nexium">
         <span aria-hidden="true">◈</span> {progress.nexium.toLocaleString()} Nexium
       </div>
+      <SkyClock zone="aetheria" />
       <ConnectionLine status={status} othersOnline={othersOnline} />
     </div>
   );

@@ -40,10 +40,13 @@ import { memoryServices } from "./memoryStore";
 import { missionRule } from "./missions";
 import { makeServer } from "./server";
 import { setServices } from "./services";
+import { sky } from "./world/sky";
 
 const PORT = 25679;
 const mem = memoryServices();
 setServices(mem);
+// Daytime: the night bonus would make these checks depend on the hour they run (sky.test.ts covers night).
+sky().forceNight = false;
 const server = makeServer();
 
 const PLAYERS: Record<string, { name: string; classId: ClassId }> = {

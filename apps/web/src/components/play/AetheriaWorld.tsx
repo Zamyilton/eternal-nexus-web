@@ -22,6 +22,7 @@ import { ContextLossWatcher } from "../three/ContextLossWatcher";
 import { AetheriaTown } from "../town/AetheriaTown";
 import type { Controls } from "./controls";
 import { FollowCamera, type Clearance } from "./FollowCamera";
+import { SkySystem } from "../sky/SkySystem";
 import { FxLayer, type FxApi } from "../fx/FxLayer";
 import { MagicCircle } from "../fx/MagicCircle";
 import { useQuality } from "../fx/quality";
@@ -32,32 +33,6 @@ import { WalkingLegend, type Teleport } from "./WalkingLegend";
 
 // Aetheria's capital: the KayKit Medieval Hexagon town (packages/shared
 // townLayout.ts) with the Legend, the Denizens and every other Legend online.
-
-function SkyDome() {
-  const geo = useMemo(() => {
-    const radius = 320;
-    const g = new THREE.SphereGeometry(radius, 24, 16);
-    const top = new THREE.Color("#5A8FD8");
-    const mid = new THREE.Color("#9CC4EC");
-    const horizon = new THREE.Color("#F6D9B0");
-    const colors: number[] = [];
-    const pos = g.attributes.position as THREE.BufferAttribute;
-    const c = new THREE.Color();
-    for (let i = 0; i < pos.count; i++) {
-      const h = pos.getY(i) / radius;
-      if (h > 0.2) c.copy(mid).lerp(top, Math.min(1, (h - 0.2) / 0.6));
-      else c.copy(horizon).lerp(mid, Math.max(0, (h + 0.05) / 0.25));
-      colors.push(c.r, c.g, c.b);
-    }
-    g.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-    return g;
-  }, []);
-  return (
-    <mesh geometry={geo}>
-      <meshBasicMaterial vertexColors side={THREE.BackSide} fog={false} />
-    </mesh>
-  );
-}
 
 /** The gate's circles: a great one on the ground before it, and a smaller one standing in the doorway. */
 const PORTAL_CIRCLE = { color: "#A98BFF", accent: "#E8C46A", points: 7, step: 3, runes: 28, spin: 0.8 };
@@ -243,11 +218,10 @@ export default function AetheriaWorld({
       dpr={[1, q.maxDpr]}
       camera={{ position: [spawn.x, 5.5, spawn.z + 11], fov: 45, far: 900 }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
+      shadows={q.shadowMap > 0}
     >
-      <SkyDome />
-      <fog attach="fog" args={["#CFE0EE", 45, 150]} />
-      <hemisphereLight args={["#FFFFFF", "#6E7F58", 1.55]} />
-      <directionalLight position={[-30, 50, 25]} intensity={1.9} color="#FFF6EA" />
+      {/* First: the sky sets the light, wind and wetness everything else reads this frame. */}
+      <SkySystem layout={layout} focus={body} />
 
       <ContextLossWatcher />
       <AetheriaTown layout={layout} />

@@ -109,7 +109,7 @@ export type CombatEvent =
   /** Nexium for one Legend (`bonus`: the killing blow's bonus roll on a boss). */
   | { t: "loot"; amount: number; x: number; z: number; id: string; bonus?: boolean }
   | { t: "heal"; id: string; amount: number }
-  | { t: "banner"; title: string; sub: string }
+  | { t: "banner"; title: string; sub: string; /** A third line (the night bonus). */ note?: string }
   | { t: "shake"; amount: number }
   /** A Legend fell: their uncollected rewards (Nexium, `items` pieces of loot, the floor's XP) are lost. */
   | { t: "fell"; id: string; lost: number; by: string; items?: number }

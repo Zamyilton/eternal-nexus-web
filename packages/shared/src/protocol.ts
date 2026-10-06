@@ -138,6 +138,8 @@ export const HUB_MESSAGES = {
   chat: "chat",
   chatLine: "chatLine",
   report: "report",
+  /** A new Legend closed their first-visit controls card: never show it again. */
+  controlsSeen: "controlsSeen",
 } as const;
 
 /** Request ids: 8–64 URL-safe characters. */

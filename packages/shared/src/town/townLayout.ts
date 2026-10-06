@@ -136,7 +136,23 @@ export interface TownLayout {
   spawn: { x: number; z: number; rotY: number };
   /** The Portal Gate to Planet Terra (canon: travel between planets is by Portal Gate). */
   portal: PortalGate;
+  /** Street lanterns and wall torches: lit from dusk to dawn. */
+  lamps: Lamp[];
 }
+
+/** A light in the capital. Lanterns stand on posts by the roads; torches hang on walls at height `y`. */
+export interface Lamp {
+  kind: "lantern" | "torch";
+  x: number;
+  z: number;
+  /** Torches: height of the flame. */
+  y?: number;
+  /** Torches: the way the wall faces. */
+  rotY?: number;
+}
+
+/** A lantern post's footprint (solid, like a small post). */
+export const LAMP_RADIUS = 0.18;
 
 export interface PortalGate {
   /** Centre of the gate, and the way its face points. */
@@ -504,8 +520,47 @@ export function buildTown(): TownLayout {
     return { x, z, rotY, stand: { x: x + Math.sin(rotY) * d, z: z + Math.cos(rotY) * d, rotY } };
   })();
 
+  /* Lamps: a lantern on the verge of every other road tile (on a side with no road), two by the well, torches on the gate. */
+  const lamps: Lamp[] = [];
+  const clearOf = (x: number, z: number, gap: number) =>
+    blockers.every((b) => Math.hypot(b.x - x, b.z - z) > b.r + gap) && lamps.every((l) => Math.hypot(l.x - x, l.z - z) > 3 * S * 0.6);
+  for (const [key, mask] of connections) {
+    const [q, r] = key.split(",").map(Number) as [number, number];
+    const h: Axial = [q, r];
+    const plaza = q === 0 && r === 0;
+    if (!plaza && ((q - r) % 2 === 0 || hexDistance(h) > WALK_RADIUS)) continue;
+    const [x, z] = hexToWorld(h);
+    for (let e = 0; e < 6; e++) {
+      if (mask.has(e)) continue;
+      const [nx, nz] = hexToWorld(neighbour(h, e));
+      const len = Math.hypot(nx - x, nz - z);
+      // On the verge: out from the road, short of the next tile.
+      const out = (plaza ? 0.44 : 0.3) * S;
+      const lx = x + ((nx - x) / len) * out;
+      const lz = z + ((nz - z) / len) * out;
+      if (!clearOf(lx, lz, 0.8)) continue;
+      lamps.push({ kind: "lantern", x: lx, z: lz });
+      blockers.push({ x: lx, z: lz, r: LAMP_RADIUS, h: 0 });
+      if (!plaza) break;
+    }
+  }
+  {
+    // Torches either side of the Portal Gate's doorway, on the face towards the road.
+    const fx = Math.sin(portal.rotY);
+    const fz = Math.cos(portal.rotY);
+    for (const side of [-0.52, 0.52]) {
+      lamps.push({
+        kind: "torch",
+        x: portal.x + Math.cos(portal.rotY) * side * S + fx * 0.16 * S,
+        z: portal.z - Math.sin(portal.rotY) * side * S + fz * 0.16 * S,
+        y: 0.62 * S,
+        rotY: portal.rotY,
+      });
+    }
+  }
+
   const [sx, sz] = hexToWorld(PLAZA);
-  return { tiles, objects, landmarks, blockers, npcs, spawn: { x: sx, z: sz + 0.45 * S, rotY: Math.PI }, portal };
+  return { tiles, objects, landmarks, blockers, npcs, spawn: { x: sx, z: sz + 0.45 * S, rotY: Math.PI }, portal, lamps };
 }
 
 let shared: TownLayout | null = null;

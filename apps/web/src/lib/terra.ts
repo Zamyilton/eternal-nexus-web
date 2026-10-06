@@ -31,7 +31,10 @@ import {
   type PeekResponse,
   type ProgressMessage,
   type StatId,
+  SKY_MESSAGES,
+  type SkyState,
 } from "@eternal-nexus/shared";
+import { applySkyState } from "./sky";
 import { GAME_SERVER_URL, newRequestId } from "./hub";
 import { SocialClient } from "./social";
 
@@ -127,6 +130,8 @@ export interface TerraStateView {
   wave: number;
   waves: number;
   exitOpen: boolean;
+  /** This floor began at night: stronger monsters, richer rewards. */
+  night: boolean;
   bossId: string;
   legends: ReadMap<LegendState>;
   monsters: ReadMap<MonsterState>;
@@ -229,6 +234,8 @@ export class TerraConnection {
       }
       this.room = room;
       room.onMessage(DUNGEON_MESSAGES.fx, (events: CombatEvent[]) => this.fxListeners.forEach((fn) => fn(events)));
+      // The sky the server owns: its clock and this zone's weather.
+      room.onMessage(SKY_MESSAGES.state, (m: SkyState) => applySkyState(m));
       room.onMessage(DUNGEON_MESSAGES.cooldown, (m: CooldownMessage) => this.readyAt.set(m.id, performance.now() + m.seconds * 1000));
       room.onMessage(DUNGEON_MESSAGES.snap, (m: SnapMessage) => {
         this.lastSent = null;

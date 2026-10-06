@@ -3,6 +3,8 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
+import { worldUniforms } from "../sky/wind";
+import { visualTimeScale } from "../fx/look";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { AppearanceRecipe, ClassId, GearLookRecipe, PanelState } from "@eternal-nexus/shared";
 import { LevelUpAura, StatsHologram, glowSprite } from "./GrowthFx";
@@ -35,6 +37,35 @@ import { acquireRecolored, releaseRecolored, type TintGroup } from "./recolor";
 export const LEGEND_SCALE = 0.68;
 
 const bone = (name: string) => THREE.PropertyBinding.sanitizeNodeName(name);
+
+/**
+ * Wind on a cape: its lower edge lifts back and ripples sideways, more the
+ * stronger the wind (sky/wind.ts). Done in the vertex shader before skinning,
+ * so it follows every pose and costs the CPU nothing.
+ */
+function capeInWind(material: THREE.MeshLambertMaterial, geometry: THREE.BufferGeometry) {
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  const box = geometry.boundingBox!;
+  const top = box.max.y.toFixed(4);
+  const height = Math.max(1e-4, box.max.y - box.min.y).toFixed(4);
+  const depth = Math.max(1e-4, box.max.y - box.min.y).toFixed(4);
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = worldUniforms.uWindTime;
+    shader.uniforms.uWind = worldUniforms.uWind;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nuniform float uWindTime;\nuniform float uWind;")
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+float capeK = clamp((${top} - transformed.y) / ${height}, 0.0, 1.0);
+capeK *= capeK;
+float capeWave = sin(uWindTime * (3.0 + 4.0 * uWind) + transformed.y * 9.0 + transformed.x * 4.0);
+transformed.z -= capeK * ${depth} * (0.06 + 0.22 * uWind) * (0.8 + 0.2 * capeWave);
+transformed.x += capeK * ${depth} * 0.05 * uWind * capeWave;`,
+      );
+  };
+  material.customProgramCacheKey = () => `cape:${top}:${height}`;
+}
 
 interface BuiltLegend {
   root: THREE.Object3D;
@@ -118,10 +149,14 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
         if (!(o as THREE.Mesh).isMesh || !parentBone) return;
         const piece = (o as THREE.Mesh).clone();
         piece.material = material();
+        piece.castShadow = true;
         parentBone.add(piece);
         return;
       }
-      const mesh = new THREE.SkinnedMesh(sm.geometry, material());
+      const mat = material();
+      // Capes stream back and ripple in the wind (and a little more in a gale).
+      if (/_Cape$/.test(sm.name) && mat instanceof THREE.MeshLambertMaterial) capeInWind(mat, sm.geometry);
+      const mesh = new THREE.SkinnedMesh(sm.geometry, mat);
       mesh.name = sm.name;
       mesh.position.copy(sm.position);
       mesh.quaternion.copy(sm.quaternion);
@@ -133,6 +168,8 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
       mesh.bind(skeleton, sm.bindMatrix);
       // Skinned bounds don't follow the animation; never cull the Legend.
       mesh.frustumCulled = false;
+      // The sun and moon cast the Legend's shadow (on Medium and High graphics).
+      mesh.castShadow = true;
       rig.add(mesh);
     });
   }
@@ -175,6 +212,7 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
     item.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
+      m.castShadow = true;
       const mat = materialFor(
         (m.material as THREE.MeshStandardMaterial).map,
         `${g.bundle}|gear`,
@@ -438,7 +476,8 @@ export function LegendAvatar({
     if (shown) {
       const scratch = (posed.current ??= poseScratch());
       restorePose(scratch);
-      shown.mixer.update(dt);
+      // Slowed for a beat in an epic moment: only how it looks here, never where anyone is.
+      shown.mixer.update(dt * visualTimeScale());
       const dead = animationRef.current === "dead" || animationRef.current === "spawn";
       // Stances blend in and out over ~0.2 s; a new stance replaces the old once it has faded.
       const st = stanceState.current;

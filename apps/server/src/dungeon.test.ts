@@ -49,6 +49,7 @@ import { DungeonSim } from "./dungeon/sim";
 import { memoryServices } from "./memoryStore";
 import { makeServer } from "./server";
 import { setServices } from "./services";
+import { sky } from "./world/sky";
 
 /* ---------- The fight on its own ---------- */
 
@@ -429,6 +430,8 @@ test("Skills are class-locked, must be learned, and cost mana", () => {
 const PORT = 25674;
 const mem = memoryServices();
 setServices(mem);
+// Daytime: the night bonus would make these checks depend on the hour they run (sky.test.ts covers night).
+sky().forceNight = false;
 const server = makeServer();
 
 before(async () => {

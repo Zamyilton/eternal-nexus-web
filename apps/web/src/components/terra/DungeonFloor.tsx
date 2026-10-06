@@ -6,6 +6,7 @@ import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { DUNGEON_SCALE, TILE, bandOf, type Arena, type WallSide } from "@eternal-nexus/shared";
 import { loadGLTF } from "../three/gltf";
+import { wetMaterial, worldUniforms } from "../sky/wind";
 import { buildInstances } from "../town/AetheriaTown";
 import { architectGlyphs, drawGlyphs } from "./glyphs";
 
@@ -47,7 +48,8 @@ export function DungeonFloor({ arena, gltf, exitOpen }: { arena: Arena; gltf: GL
   const camera = useThree((s) => s.camera);
   const built = useMemo(() => {
     const map = packTexture(gltf);
-    const solid = new THREE.MeshLambertMaterial({ map, flatShading: true });
+    // Damp stone after rain above: a sheen on the floor (sky/Underground.tsx sets how wet).
+    const solid = wetMaterial(new THREE.MeshLambertMaterial({ map, flatShading: true }));
     const group = new THREE.Group();
     group.add(buildInstances(gltf, [...arena.tiles, ...arena.props], solid, DUNGEON_SCALE));
     // Walls by side, each with its own material so the near side can fade.
@@ -129,7 +131,9 @@ function Torches({ torches, color }: { torches: Arena["props"]; color: string })
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
     sprites.current.forEach((s, i) => {
-      const k = 0.85 + Math.sin(t * 9 + i * 1.7) * 0.08 + Math.sin(t * 23 + i) * 0.05;
+      // Draughts (cold air from above) make the flames gutter harder.
+      const gust = worldUniforms.uWind.value;
+      const k = 0.85 + Math.sin(t * 9 + i * 1.7) * (0.08 + gust * 0.12) + Math.sin(t * 23 + i) * (0.05 + gust * 0.08);
       s.scale.set(0.55 * k, 0.75 * k, 1);
     });
   });

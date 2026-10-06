@@ -38,10 +38,13 @@ import type { AetheriaRoom } from "./rooms/AetheriaRoom";
 import type { TerraRoom } from "./rooms/TerraRoom";
 import { makeServer } from "./server";
 import { setServices } from "./services";
+import { sky } from "./world/sky";
 
 const PORT = 25678;
 const mem = memoryServices();
 setServices(mem);
+// Daytime: the night bonus would make these checks depend on the hour they run (sky.test.ts covers night).
+sky().forceNight = false;
 const server = makeServer();
 
 const PLAYERS: Record<string, { name: string; classId: ClassId }> = {

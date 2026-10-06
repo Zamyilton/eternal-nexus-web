@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { SENSITIVITY_RANGE, setSettings, useDetectedPointer, useSettings, type ControlMode, type GraphicsQuality } from "@/lib/settings";
 import { Panel } from "./HubUi";
 
@@ -18,9 +19,25 @@ const QUALITIES: Array<{ id: GraphicsQuality; label: string; note: string }> = [
   { id: "high", label: "High", note: "Every glow and spark" },
 ];
 
-export function SettingsPanel({ onClose, combat = false }: { onClose: () => void; combat?: boolean }) {
+export function SettingsPanel({
+  onClose,
+  combat = false,
+  touch = false,
+  focus,
+}: {
+  onClose: () => void;
+  combat?: boolean;
+  /** A touch screen: the touch controls come first in the list. */
+  touch?: boolean;
+  /** Open scrolled to a section (the Controls entry and the H key open "controls"). */
+  focus?: "controls";
+}) {
   const s = useSettings();
   const detected = useDetectedPointer();
+  const controlsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focus === "controls") controlsRef.current?.scrollIntoView({ block: "start" });
+  }, [focus]);
   return (
     <Panel title="Settings" kicker="Controls & graphics" onClose={onClose}>
       <fieldset className="settings-group">
@@ -74,7 +91,7 @@ export function SettingsPanel({ onClose, combat = false }: { onClose: () => void
         <legend>Sound</legend>
         <label className="settings-row settings-check">
           <input type="checkbox" checked={s.sound} onChange={(e) => setSettings({ sound: e.target.checked })} />
-          <span>Game sounds (the level-up chime and rare finds)</span>
+          <span>Game sounds (the level-up chime, rare finds, rain and thunder)</span>
         </label>
       </fieldset>
 
@@ -99,18 +116,98 @@ export function SettingsPanel({ onClose, combat = false }: { onClose: () => void
         </label>
       </fieldset>
 
-      <div className="settings-group">
+      <div className={`settings-group${focus === "controls" ? " is-focused" : ""}`} ref={controlsRef} id="settings-controls">
         <h3>Controls</h3>
-        <ControlsHelp combat={combat} />
+        <ControlsHelp combat={combat} touch={touch} />
       </div>
     </Panel>
   );
 }
 
-/** The full controls list (also in the Settings panel). */
-export function ControlsHelp({ combat = false }: { combat?: boolean }) {
+/**
+ * A brand-new Legend's first look at the controls: the essentials only, shown
+ * once on their first visit to Aetheria. "Got it" closes it for good (the
+ * server remembers); the full list stays in Settings (Menu → Controls, or H).
+ */
+export function ControlsCard({ touch, onClose }: { touch: boolean; onClose: (showAll: boolean) => void }) {
+  return (
+    <div className="controls-card" role="dialog" aria-label="Controls">
+      <div className="kicker">YOUR FIRST STEPS</div>
+      <h2>Controls</h2>
+      {touch ? (
+        <dl className="controls-help">
+          <dt>Left thumb</dt>
+          <dd>The stick moves you</dd>
+          <dt>Drag · pinch</dt>
+          <dd>Look around · zoom</dd>
+          <dt>Sprint · Jump</dt>
+          <dd>Buttons on the right</dd>
+          <dt>Talk</dt>
+          <dd>Appears next to a Denizen or the Portal Gate</dd>
+        </dl>
+      ) : (
+        <dl className="controls-help">
+          <dt>
+            <kbd>W</kbd>
+            <kbd>A</kbd>
+            <kbd>S</kbd>
+            <kbd>D</kbd>
+          </dt>
+          <dd>Move (or click the ground)</dd>
+          <dt>
+            <kbd>Shift</kbd> · <kbd>Space</kbd>
+          </dt>
+          <dd>Sprint · jump</dd>
+          <dt>Right-drag · wheel</dt>
+          <dd>Look around · zoom (arrow keys and + − too)</dd>
+          <dt>
+            <kbd>E</kbd> · <kbd>Enter</kbd>
+          </dt>
+          <dd>Talk to a Denizen · chat</dd>
+        </dl>
+      )}
+      <p className="muted small">
+        {touch ? "Find them again any time in Menu → Controls." : "Find them again any time: press H, or Menu → Controls."}
+      </p>
+      <div className="controls-card-actions">
+        <button type="button" className="btn btn-gold btn-small" onClick={() => onClose(false)}>
+          Got it
+        </button>
+        <button type="button" className="btn btn-small" onClick={() => onClose(true)}>
+          All controls
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The full controls list (in the Settings panel; Menu → Controls or H opens it there). */
+export function ControlsHelp({ combat = false, touch = false }: { combat?: boolean; touch?: boolean }) {
   return (
     <dl className="controls-help">
+      {touch && (
+        <>
+          <dt>Left thumb</dt>
+          <dd>The stick moves your Legend</dd>
+          <dt>Drag the scene</dt>
+          <dd>Turn and tilt the camera (pinch to zoom)</dd>
+          <dt>Sprint · Jump</dt>
+          <dd>Sprint stays on until you tap it again{combat ? "; a running jump is a dodge roll" : ""}</dd>
+          {combat ? (
+            <>
+              <dt>Attack</dt>
+              <dd>Hold to keep attacking; the skill and potion buttons sit around it</dd>
+            </>
+          ) : (
+            <>
+              <dt>Tap the ground</dt>
+              <dd>Walk there; the Talk button appears next to a Denizen or the gate</dd>
+            </>
+          )}
+          <dt className="controls-help-split">With a keyboard</dt>
+          <dd className="controls-help-split" />
+        </>
+      )}
       <dt>
         <kbd>W</kbd>
         <kbd>A</kbd>
@@ -174,6 +271,10 @@ export function ControlsHelp({ combat = false }: { combat?: boolean }) {
       <dt>{combat ? "Click a Legend's name tag" : "Click a Legend"}</dt>
       <dd>Whisper, invite to your party, mute or block (or click their name in chat or the party panel)</dd>
       <dt>
+        <kbd>H</kbd>
+      </dt>
+      <dd>Show these controls</dd>
+      <dt>
         <kbd>Enter</kbd> or <kbd>/</kbd>
       </dt>
       <dd>
@@ -181,29 +282,5 @@ export function ControlsHelp({ combat = false }: { combat?: boolean }) {
         invites
       </dd>
     </dl>
-  );
-}
-
-/** The one-line hint at the bottom of the screen, matching the chosen control mode. */
-export function WalkHint({ combat = false }: { combat?: boolean }) {
-  const s = useSettings();
-  const detected = useDetectedPointer();
-  const trackpad = s.controlMode === "trackpad" || (s.controlMode === "auto" && detected === "trackpad");
-  return (
-    <div className={`walk-hint${combat ? " terra-hint" : ""}`}>
-      <kbd>WASD</kbd> move · <kbd>Shift</kbd> sprint · <kbd>Space</kbd> jump · <kbd>←</kbd>
-      <kbd>→</kbd>
-      <kbd>↑</kbd>
-      <kbd>↓</kbd> camera · <kbd>+</kbd>
-      <kbd>−</kbd> zoom · {trackpad ? "two-finger swipe to look · pinch to zoom" : "right-drag to look · scroll to zoom"}
-      {combat ? (
-        <>
-          {" "}
-          · <kbd>Click</kbd>/<kbd>J</kbd> attack · <kbd>1</kbd>–<kbd>4</kbd> skills &amp; potions
-        </>
-      ) : (
-        " · click to walk"
-      )}
-    </div>
   );
 }

@@ -74,16 +74,18 @@ import {
   type SocialResponse,
   type TravelRequest,
   type WelcomeMessage,
+  SKY_MESSAGES,
 } from "@eternal-nexus/shared";
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin, testKit } from "../admin/tools";
 import { trackMissions } from "../missions";
-import { buyItem, grantStartingNexium, learnSkill, readOnly } from "../economy/rules";
+import { buyItem, grantStartingNexium, learnSkill, markControlsSeen, readOnly } from "../economy/rules";
 import { allocatePoints, buyGear, equipGear, grantLevels, reallocatePoints, sellToMarket, upgradeGear } from "../economy/growth";
 import { classChangeListeners, progressListeners, type ClassChangeListener, type ProgressListener } from "./live";
 import { checkMove, MOVE_BUDGET_CAP, resetMoveTracker } from "../movement";
 import { forgetTalker, talk } from "../npc/talk";
 import { getServices, type LegendIdentity, type MutationResult } from "../services";
 import { socialHub } from "../social/hub";
+import { sky, type SkyListener } from "../world/sky";
 import { RoomChat, registerSocialHandlers } from "../social/rooms";
 
 export const LegendPresence = schema(
@@ -163,7 +165,13 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   private chat = new RoomChat(this, HUB_MESSAGES.chatLine);
 
   override onCreate() {
-    this.onMessage(HUB_MESSAGES.hello, (client) => this.sessions.get(client.sessionId)?.welcome ?? null);
+    sky().listeners.add(this.onSky);
+    this.onMessage(HUB_MESSAGES.hello, (client) => {
+      const welcome = this.sessions.get(client.sessionId)?.welcome ?? null;
+      // The sky (clock and weather) once the client is listening; changes follow as they happen.
+      if (welcome) client.send(SKY_MESSAGES.state, sky().state("aetheria"));
+      return welcome;
+    });
     this.onMessage(HUB_MESSAGES.move, (client, message: MoveMessage) => this.handleMove(client, message));
 
     this.onMessage(HUB_MESSAGES.learn, (client, message: LearnSkillRequest) =>
@@ -190,6 +198,10 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         if (out.ok) void trackMissions(s.uid, [{ kind: "purchase" }]);
         return out;
       }),
+    );
+
+    this.onMessage(HUB_MESSAGES.controlsSeen, (client) =>
+      this.economy(client, (s) => getServices().store.mutate(s.uid, null, markControlsSeen)),
     );
 
     this.onMessage(HUB_MESSAGES.equip, (client, message: EquipRequest) =>
@@ -316,8 +328,13 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
 
   private onClassChange: ClassChangeListener = () => {};
   private onProgress: ProgressListener = () => {};
+  /** The sky: everyone in the capital sees the same clock and weather. */
+  private onSky: SkyListener = (zone, state) => {
+    if (zone === "aetheria") this.broadcast(SKY_MESSAGES.state, state);
+  };
 
   override onDispose() {
+    sky().listeners.delete(this.onSky);
     classChangeListeners.delete(this.onClassChange);
     progressListeners.delete(this.onProgress);
   }

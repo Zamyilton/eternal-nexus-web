@@ -21,6 +21,11 @@ import {
   type AdminGrantRequest,
   type AdminResponse,
   type AdminReverseRequest,
+  type AdminSkyRequest,
+  SKY_PHASES,
+  SKY_ZONES,
+  WEATHER_LOOK,
+  WEATHERS,
   type AdminTransfersRequest,
   type AdminTransfersResponse,
 } from "@eternal-nexus/shared";
@@ -31,6 +36,7 @@ import { reverseRule, transferView } from "../economy/transfers";
 import type { Client, Room } from "@colyseus/core";
 import { getServices, type AdminLogEntry } from "../services";
 import { socialHub } from "../social/hub";
+import { sky } from "../world/sky";
 
 export interface AdminActor {
   uid: string;
@@ -199,10 +205,38 @@ export function registerAdminAccountHandlers(room: Room, actorOf: (client: Clien
   room.onMessage(ADMIN_MESSAGES.classChange, (client, m: AdminClassChangeRequest) =>
     runAdmin(actorOf(client), "classChange", classChangeDetails(m), where(), () => changeClass(m)),
   );
+  room.onMessage(ADMIN_MESSAGES.sky, (client, m: AdminSkyRequest) =>
+    runAdmin(actorOf(client), "sky", skyDetails(m), where(), () => changeSky(m)),
+  );
   room.onMessage(ADMIN_MESSAGES.reverse, (client, m: AdminReverseRequest) => {
     const actor = actorOf(client);
     return runAdmin(actor, "reverse", { transferId: String(m?.transferId ?? "").slice(0, 64) }, where(), () =>
       reverseTransfer(actor!, m?.transferId),
     );
   });
+}
+
+/* ---------- The sky (testing day, night and every weather) ---------- */
+
+function skyDetails(m: AdminSkyRequest | undefined) {
+  return {
+    zone: String(m?.zone ?? "").slice(0, 16),
+    ...(m?.weather ? { weather: String(m.weather).slice(0, 16) } : {}),
+    ...(m?.phase ? { phase: String(m.phase).slice(0, 8) } : {}),
+  };
+}
+
+/** Changes a zone's weather now, or moves everyone's clock to the start of dawn, day, dusk or night. */
+export function changeSky(m: AdminSkyRequest | undefined): AdminResponse {
+  if (!m || !SKY_ZONES.includes(m.zone)) return { ok: false, error: "Pick Aetheria or Terra." };
+  if (m.weather === undefined && m.phase === undefined) return { ok: false, error: "Pick a weather or a time of day." };
+  if (m.weather !== undefined && !WEATHERS.includes(m.weather)) return { ok: false, error: "No such weather." };
+  if (m.phase !== undefined && m.phase !== "noon" && !SKY_PHASES.includes(m.phase)) return { ok: false, error: "No such time of day." };
+  if (m.weather) sky().setWeather(m.zone, m.weather);
+  if (m.phase) sky().skipTo(m.phase);
+  const what = [
+    m.weather ? `${WEATHER_LOOK[m.weather].name} over ${m.zone === "terra" ? "Terra" : "Aetheria"}` : null,
+    m.phase ? `${m.phase} for everyone` : null,
+  ];
+  return { ok: true, note: `${what.filter(Boolean).join(", ")}.` };
 }

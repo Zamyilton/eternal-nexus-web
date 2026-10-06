@@ -323,3 +323,47 @@ Canon (docs/canon.md → Stats System, Leveling System, Dungeon Rewards, Equipme
 ### Other placeholders and adaptations
 - The new Denizens' names, titles, posts, looks, routines and every line of their dialogue (`reallocator.ts`, `blacksmith.ts`) are placeholders.
 - The Stat Reallocator and the Blacksmith carry no weapons; the Reallocator's habit is reading a stats panel, the Blacksmith hammers at the anvil.
+
+## Sky, weather and atmosphere
+
+Canon gives no calendar, day names, day length or weather. Every number below is a **placeholder**, kept in `packages/shared/src/world/sky.ts` (clock, sun and moon, weather looks and odds, the night bonus).
+
+### The game clock
+- **One clock for everyone, owned by the game server.** It is real time (the server's clock, so every screen agrees) plus any shift the owner makes from Admin → Sky. Rooms send it when a Legend arrives and whenever it changes.
+- **A game day lasts 100 real minutes**: 10 of dawn, 60 of day, 10 of dusk, 20 of night. 100 doesn't divide a real day, so the hour a Legend plays drifts through the cycle from one real day to the next.
+- **HUD clock**: dawn runs 05:00–07:00, day 07:00–18:00, dusk 18:00–20:00 and night 20:00–05:00, so the clock reads like a normal day. Canon has no day or month names, so the HUD shows the time, the part of the day and the weather, and no date.
+- **Sun and moon**: the sun rises in the middle of dawn, crosses from east to west a little to the south and sets in the middle of dusk, so shadows swing round and stretch towards evening. The moon rises as the sun sets. Its phase takes 8 game days (placeholder).
+- **Light**: a clear midday is exactly the capital's original light and colours. The light warms from late afternoon into a golden dusk, then turns to a dark blue night with stars and moonlight, and back through dawn. Real sun and moon shadows run on Medium and High graphics (a 1024 or 2048 shadow map that follows the Legend); Low keeps the soft blob shadows only.
+- **Night in the capital**: street lanterns (13, along the roads and by the well) light one after another from dusk and go out at dawn, two torches burn on the Portal Gate, and windows glow warm. The few lanterns nearest the Legend cast real light (4 on High, 2 on Medium, none on Low); the rest glow cheaply. The lamps are part of the shared town layout, so they're solid for the server's movement checks too. Their models are simple shapes in the KayKit palette, because the hexagon pack has no lamps.
+
+### Weather
+- **Six weathers**: clear, overcast, rain, thunderstorm, fog and Harmattan haze. The server sets each zone's weather (Aetheria, and Terra above its dungeon), holds each spell for 14–36 minutes (storms 6–12) and changes it over 1½–3 minutes, so nothing ever snaps.
+- **What follows what** (placeholder odds): storms grow out of rain or heavy cloud and clear back through rain, fog lifts to clear skies, and fog is likelier at dawn. From November to February, the real West African dry season, Harmattan haze is far more common and rain and storms are rarer.
+- **Rain**: streaks slanted by the wind, splashes on the ground, puddles that gather on the roads and dry slowly afterwards (they mirror the sky and ripple), surfaces that darken with a sheen from the sun, moon or lamps, and the hiss of rain.
+- **Thunderstorms**: lightning flickers two or three times, and thunder follows 0.6–4 seconds later (softer when further away). Thunder and rain are synthesised, so there are no sound files to download, and they follow Settings → Sound.
+- **Fog and haze** close in how far a Legend can see. Fog is grey; the Harmattan is a dusty gold that also tints the light.
+- **Wind** sways the trees, ripples the flags from their poles, bends the new grass tufts on the lawns and lifts capes. It gusts and strengthens with the weather.
+
+### Light gameplay effects
+- **How far a Legend can see** shrinks with the weather: clear 150 m, overcast 130, rain 75, Harmattan 55, storm 48, fog 34, and a quarter less at night. In the 2D views the fog closes in from the edges instead.
+- **Night in the wilds**: the capital has no monsters, so the night bonus applies in Terra. A floor that **begins** at night has monsters with +12% health and +10% damage, and pays +25% Nexium and +15% XP. It's decided as the floor begins, so a fight never changes strength halfway through. The floor banner and the HUD say so.
+
+### Underground (Terra)
+- **Terra's dungeon lies under Terra's own weather**, which arrives as atmosphere: clear → still air with dust in the torchlight; overcast → cold draughts (flames gutter); rain → water dripping from above, a low mist and damp stone; storm → tremors (a muffled rumble and a small shake every 9–21 s, never enough to spoil aim); fog → ground mist; Harmattan → fine golden dust.
+- Shafts of light fall through cracks overhead: daylight by day, golden at dawn and dusk, moonlight at night, flickering with lightning above. Night above also dims the halls a little (the torches carry on).
+
+### The cinematic look (removed)
+- The owner saw side-by-side screenshots of a Zack Snyder-style grade (desaturated, high contrast, teal and orange, bloom, light shafts, film grain, vignette) and chose to **keep the original bright KayKit look**. The grade, its post-processing and its Settings toggle were removed. Dust motes catching the light stay; they are ordinary particles.
+- **Epic moments** (a level-up, a guardian rising on a boss floor, a boss falling) still get a beat on the local screen only: the camera pushes in, letterbox bars slide in, and effects and animations slow for a moment. The game never slows. Canon has dragons only on Planet Tempest and none exists in the game yet, so the "dragon's arrival" will use the same arrival moment when one is added.
+
+### Graphics quality
+- **Low**: no shadow maps, no grass, no dust motes, a light rain budget (350 drops), no real lamp lights.
+- **Medium**: 1024 shadows, 900 grass tufts, 1,400 raindrops, 140 motes, 2 real lamp lights.
+- **High**: 2048 shadows, 2,200 grass tufts, 4,000 raindrops, 360 motes, 4 real lamp lights.
+
+### Controls help
+- The on-screen controls hint bar is gone from Aetheria and Terra, on desktop and phones. The full list lives in Settings. **Menu → Controls** (desktop and phone) or the **H** key opens Settings scrolled to it, and on touch screens the list starts with the touch controls.
+- **First-visit controls card**: a brand-new Legend sees a short card on their first visit to Aetheria (touch or keyboard essentials), after the welcome banner. "Got it" closes it for good; the server remembers (`progress.grants.controlsCard`), so another device doesn't bring it back. Legends from before the card never see it.
+
+### Owner tools
+- **Admin → Sky** changes a zone's weather (over 20 seconds, held for 20 minutes) or moves everyone's clock forward to dawn, day, midday, dusk or night. It's logged like the other owner tools. A server restart rolls fresh weather and drops the clock shift.

@@ -70,6 +70,7 @@ import {
   type SkillResponse,
   type SnapMessage,
   type TerraJoinOptions,
+  SKY_MESSAGES,
 } from "@eternal-nexus/shared";
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin } from "../admin/tools";
 import { trackMissions } from "../missions";
@@ -79,6 +80,7 @@ import { progressListeners, type ProgressListener } from "./live";
 import { checkMove, newMoveTracker, resetMoveTracker, type MoveTracker } from "../movement";
 import { getServices, type LegendIdentity } from "../services";
 import { DungeonSim, type FloorXpAward, type SimPlayer } from "../dungeon/sim";
+import { sky, type SkyListener } from "../world/sky";
 import { socialHub, type RunTicket } from "../social/hub";
 import { RoomChat, registerSocialHandlers } from "../social/rooms";
 
@@ -188,6 +190,8 @@ export const TerraState = schema(
     wave: t.uint8(),
     waves: t.uint8(),
     exitOpen: t.boolean(),
+    /** This floor began at night: stronger monsters, richer rewards (world/sky.ts NIGHT_BONUS). */
+    night: t.boolean(),
     bossId: t.string(),
     legends: t.map(DungeonLegend),
     monsters: t.map(DungeonMonster),
@@ -306,6 +310,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
           for (const p of credited) this.missionEvent(p.id, { kind: "chest", count });
         },
         onFloorXp: (awards) => void this.saveFloorXp(awards),
+        isNight: () => sky().isNight(),
         onFloorCleared: (boss, standing) => {
           const party = this.sim.players.size > 1;
           for (const p of standing) {
@@ -318,6 +323,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       },
       Math.floor(Math.random() * 2 ** 31),
     );
+    // Terra's weather reaches the dungeon as its atmosphere; the clock decides night.
+    sky().listeners.add(this.onSky);
     this.sim.startFloor(this.party ? this.party.start : (validStart(options?.start) ?? 1));
     this.mirror();
 
@@ -327,6 +334,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       if (!s) return null;
       s.ready = true;
       this.firstReadyAt ||= Date.now();
+      // Terra's sky (the clock, and the weather that becomes the dungeon's atmosphere), now the client listens.
+      client.send(SKY_MESSAGES.state, sky().state("terra"));
       return s.welcome;
     });
     this.onMessage(DUNGEON_MESSAGES.move, (client, m: MoveMessage) => this.handleMove(client, m));
@@ -653,7 +662,12 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     if (this.sessions.size === 0 && this.away.size === 0) void this.disconnect();
   }
 
+  private onSky: SkyListener = (zone, state) => {
+    if (zone === "terra") this.broadcast(SKY_MESSAGES.state, state);
+  };
+
   override onDispose() {
+    sky().listeners.delete(this.onSky);
     progressListeners.delete(this.onProgress);
     for (const id of [...this.missionEvents.keys()]) this.flushMissions(id);
     for (const a of this.away.values()) clearTimeout(a.timer);
@@ -746,6 +760,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     st.wave = sim.wave;
     st.waves = sim.plan.waves.length;
     st.exitOpen = sim.exitOpen;
+    st.night = sim.night;
     st.bossId = sim.bossId ?? "";
     st.leaderId = this.runLeader();
 

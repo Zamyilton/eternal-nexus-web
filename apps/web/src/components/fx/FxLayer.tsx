@@ -3,6 +3,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
+import { visualTimeScale } from "./look";
 import { TransientCircles, type CircleSpawn, type CirclesApi } from "./MagicCircle";
 import { quality } from "./quality";
 
@@ -359,7 +360,8 @@ export function FxLayer({ api }: { api: RefObject<FxApi | null> }) {
   );
 
   useFrame(({ size, viewport }, rawDt) => {
-    const dt = Math.min(rawDt, 0.05);
+    // Effects slow for a beat in an epic moment (on this screen only).
+    const dt = Math.min(rawDt, 0.05) * visualTimeScale();
     // Sprite size in pixels for a 1 m particle at 1 m away.
     (points.material as THREE.ShaderMaterial).uniforms.uScale!.value = (size.height * viewport.dpr) / 1.6;
     const cap = Math.min(MAX_PARTICLES, quality().particles);

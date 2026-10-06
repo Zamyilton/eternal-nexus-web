@@ -28,12 +28,22 @@ export function grantStartingNexium(current: ProgressDoc): Outcome {
   const p = clone(current);
   p.nexium += STARTING_NEXIUM;
   p.grants.initialSpawn = true;
+  // A brand-new Legend: show the controls card on this first visit, until they close it.
+  p.grants.controlsCard = false;
   return {
     ok: true,
     progress: p,
     changed: true,
     entry: { kind: "grant", ref: "initial-spawn", quantity: 1, nexium: STARTING_NEXIUM, balanceAfter: p.nexium },
   };
+}
+
+/** The first-visit controls card was closed: it never shows again. */
+export function markControlsSeen(current: ProgressDoc): Outcome {
+  if (current.grants.controlsCard !== false) return { ok: true, progress: current, changed: false };
+  const p = clone(current);
+  p.grants.controlsCard = true;
+  return { ok: true, progress: p, changed: true };
 }
 
 export function learnSkill(current: ProgressDoc, classId: ClassId, skillId: string): Outcome {

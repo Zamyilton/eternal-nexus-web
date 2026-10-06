@@ -30,7 +30,7 @@ export interface PlaySettings {
   sensitivity: number;
   /** Up and down swapped for tilting the camera. */
   invertY: boolean;
-  /** Game sounds (the level-up chime, rare finds). */
+  /** Game sounds (the level-up chime, rare finds, thunder and rain). */
   sound: boolean;
 }
 

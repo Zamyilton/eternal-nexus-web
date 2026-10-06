@@ -62,6 +62,7 @@ import { memoryServices } from "./memoryStore";
 import { missionRule } from "./missions";
 import { makeServer } from "./server";
 import { setServices } from "./services";
+import { sky } from "./world/sky";
 import { PARTY_XP } from "@eternal-nexus/shared";
 
 const fresh = (over: Partial<ProgressDoc> = {}): ProgressDoc => ({
@@ -349,6 +350,8 @@ test("Class change: old-class skills refunded, class weapons converted, points r
 const PORT = 25684;
 const mem = memoryServices();
 setServices(mem);
+// Daytime: the night bonus would make these checks depend on the hour they run (sky.test.ts covers night).
+sky().forceNight = false;
 const server = makeServer();
 
 const PLAYERS: Record<string, { name: string; classId: ClassId }> = {

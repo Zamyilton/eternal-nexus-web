@@ -8,7 +8,9 @@ import {
   clearDistance,
   HEX_W,
   INTERACT_RADIUS,
+  SEAT_REACH,
   isWalkable,
+  type Seat,
   WALK_RADIUS,
   type AppearanceRecipe,
   type ClassId,
@@ -173,6 +175,46 @@ function NpcProximity({
   return null;
 }
 
+/** Tells the page about the nearest free seat the Legend could sit on (none while sitting). */
+function SeatProximity({
+  layout,
+  body,
+  hub,
+  controls,
+  onNearSeat,
+}: {
+  layout: TownLayout;
+  body: RefObject<THREE.Group | null>;
+  hub: HubConnection | null;
+  controls: Controls;
+  onNearSeat: (seat: Seat | null) => void;
+}) {
+  const current = useRef<Seat | null>(null);
+  useFrame(() => {
+    const b = body.current;
+    if (!b) return;
+    let near: Seat | null = null;
+    if (!controls.seat) {
+      // A little inside the server's reach, so a press that shows the prompt always works.
+      let best = SEAT_REACH - 0.3;
+      const taken = new Set<string>();
+      hub?.others.forEach((o) => o.seat && taken.add(o.seat));
+      for (const seat of layout.seats) {
+        const d = Math.hypot(seat.x - b.position.x, seat.z - b.position.z);
+        if (d < best && !taken.has(seat.id)) {
+          best = d;
+          near = seat;
+        }
+      }
+    }
+    if (near !== current.current) {
+      current.current = near;
+      onNearSeat(near);
+    }
+  });
+  return null;
+}
+
 export default function AetheriaWorld({
   recipe,
   classId,
@@ -182,10 +224,13 @@ export default function AetheriaWorld({
   onNearNpc,
   onNearPortal,
   onSelectLegend,
+  onNearSeat,
   gear,
   statsPanel = 0,
   levelUpAt = 0,
 }: {
+  /** The nearest free seat (or null). */
+  onNearSeat: (seat: Seat | null) => void;
   recipe: AppearanceRecipe;
   classId: ClassId;
   /** This Legend's equipped gear look. */
@@ -237,6 +282,8 @@ export default function AetheriaWorld({
         groundRadius={(WALK_RADIUS + 1) * HEX_W}
         controls={controls}
         onMove={hub ? (m) => hub.sendMove(m) : undefined}
+        onDodge={hub ? (dir, kind) => hub.dodge(dir, kind) : undefined}
+        onStand={hub ? () => hub.stand() : undefined}
         teleportRef={teleport}
         bubble={hub ? () => (hub.sessionId ? hub.bubbles.get(hub.sessionId) : undefined) : undefined}
       />
@@ -244,6 +291,7 @@ export default function AetheriaWorld({
       {hub && <OtherLegends hub={hub} muted={muted} onSelect={onSelectLegend} />}
       {hub && <ServerPlacement hub={hub} teleport={teleport} controls={controls} />}
       <NpcProximity layout={layout} body={body} onNearNpc={onNearNpc} onNearPortal={onNearPortal} />
+      <SeatProximity layout={layout} body={body} hub={hub} controls={controls} onNearSeat={onNearSeat} />
       <PortalVeil layout={layout} fxApi={fxApi} />
       <FxLayer api={fxApi} />
       <SwingArcs api={swing} />

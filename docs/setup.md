@@ -232,6 +232,10 @@ refunded for free). Both are logged in `adminLog` like the other tools.
 
 Nothing to configure. The game server keeps one clock for everyone (a game day is 100 real minutes) and rolls each zone's weather. The client draws the sky from what the server sends. To see a particular time or weather on a preview, sign in with your admin account and use **Admin → Sky**: pick a weather (it changes over 20 seconds) or Dawn / Day / Midday / Dusk / Night, which moves the clock forward for everyone online. Thunder and rain sounds follow **Settings → Sound**. The numbers (day length, weather odds, how far you can see, the night bonus) are placeholders in `packages/shared/src/world/sky.ts` (see `docs/decisions.md` → "Sky, weather and atmosphere").
 
+### 6c. Emotes, key bindings and saved positions
+
+Nothing to configure. Two new Firestore collections are written only by the game server: `prefs/{uid}` (each player's key bindings, so they follow them to any device) and `whereabouts/{uid}` (the zone a Legend was last in and where they stood in the capital). The Firestore rules already keep clients out of both (nothing to republish), and closing an account deletes them. To try it on a preview: press **G** for the emote wheel (or the **Emote** button on a phone), walk up to a bench and press **E** to sit, **Q** to roll, **C** to crouch, and change any key in **Settings → Controls**. Leave Aetheria, come back, and you're where you left off.
+
 ## 7. The 18+ age check
 
 The game is for adults only. Every account gives a date of birth once (at

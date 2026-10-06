@@ -138,7 +138,41 @@ export interface TownLayout {
   portal: PortalGate;
   /** Street lanterns and wall torches: lit from dusk to dawn. */
   lamps: Lamp[];
+  /** Benches along the roads and around the plaza (two seats each). */
+  benches: Bench[];
+  /** Every place a Legend can sit, by id. */
+  seats: Seat[];
 }
+
+/** A wooden bench: its middle, and the way its seats face. */
+export interface Bench {
+  id: string;
+  x: number;
+  z: number;
+  rotY: number;
+}
+
+/**
+ * A place to sit. (x, z) is where the Legend's feet go while seated (the
+ * seat itself is a little behind them), facing `rotY`; (standX, standZ) is a
+ * clear spot just in front, where they stand up to.
+ */
+export interface Seat {
+  id: string;
+  benchId: string;
+  x: number;
+  z: number;
+  rotY: number;
+  standX: number;
+  standZ: number;
+}
+
+/**
+ * Bench size in metres. The seat height matches the pack's sitting clip
+ * (Sit_Chair_Idle) at the Legends' scale; a seated Legend's feet are
+ * `feetAhead` in front of the seat's middle.
+ */
+export const BENCH = { length: 1.5, depth: 0.38, seatHeight: 0.28, seatOffset: 0.38, feetAhead: 0.27, standAhead: 0.5 } as const;
 
 /** A light in the capital. Lanterns stand on posts by the roads; torches hang on walls at height `y`. */
 export interface Lamp {
@@ -559,8 +593,75 @@ export function buildTown(): TownLayout {
     }
   }
 
+  /* Benches: on road verges (sides with no road) and around the plaza, facing the road, clear of everything. */
+  const benches: Bench[] = [];
+  const seats: Seat[] = [];
+  {
+    const MAX_BENCHES = 12;
+    const homes = [...connections.keys()]
+      .map((key) => key.split(",").map(Number) as [number, number])
+      .filter((h) => hexDistance(h) <= WALK_RADIUS - 1)
+      .sort((a, b) => hexDistance(a) - hexDistance(b) || a[0] - b[0] || a[1] - b[1]);
+    for (const h of homes) {
+      if (benches.length >= MAX_BENCHES) break;
+      const mask = connections.get(hexKey(h))!;
+      const plaza = h[0] === 0 && h[1] === 0;
+      const [x, z] = hexToWorld(h);
+      for (let e = 0; e < 6; e++) {
+        if (mask.has(e) || benches.length >= MAX_BENCHES) continue;
+        const [nx, nz] = hexToWorld(neighbour(h, e));
+        const len = Math.hypot(nx - x, nz - z);
+        const out = (plaza ? 0.5 : 0.34) * S;
+        const bx = x + ((nx - x) / len) * out;
+        const bz = z + ((nz - z) / len) * out;
+        // Facing back across the road (towards the hex's middle).
+        const rotY = Math.atan2(x - bx, z - bz);
+        const fx = Math.sin(rotY);
+        const fz = Math.cos(rotY);
+        const ax = Math.cos(rotY); // along the bench
+        const az = -Math.sin(rotY);
+        const ends = [-1, 1].map((k) => ({ x: bx + ax * k * BENCH.seatOffset, z: bz + az * k * BENCH.seatOffset }));
+        const clear =
+          blockers.every((b) => Math.hypot(b.x - bx, b.z - bz) > b.r + BENCH.length / 2 + 0.6) &&
+          npcs.every((n) => Math.hypot(n.x - bx, n.z - bz) > 4) &&
+          Math.hypot(portal.x - bx, portal.z - bz) > 2.2 * S &&
+          benches.every((b) => Math.hypot(b.x - bx, b.z - bz) > (plaza ? 3 : 7)) &&
+          ends.every((p) => hexDistance(worldToHex(p.x + fx * BENCH.standAhead, p.z + fz * BENCH.standAhead)) <= WALK_RADIUS);
+        if (!clear) continue;
+        const id = `bench-${benches.length + 1}`;
+        benches.push({ id, x: bx, z: bz, rotY });
+        // Solid: two posts' worth of circle along its length (low, so the camera ignores it).
+        for (const p of ends) blockers.push({ x: p.x, z: p.z, r: 0.34, h: 0 });
+        ends.forEach((p, i) => {
+          const sx = p.x + fx * BENCH.feetAhead;
+          const sz = p.z + fz * BENCH.feetAhead;
+          seats.push({
+            id: `${id}-${i === 0 ? "a" : "b"}`,
+            benchId: id,
+            x: sx,
+            z: sz,
+            rotY,
+            standX: p.x + fx * (BENCH.feetAhead + BENCH.standAhead),
+            standZ: p.z + fz * (BENCH.feetAhead + BENCH.standAhead),
+          });
+        });
+      }
+    }
+  }
+
   const [sx, sz] = hexToWorld(PLAZA);
-  return { tiles, objects, landmarks, blockers, npcs, spawn: { x: sx, z: sz + 0.45 * S, rotY: Math.PI }, portal, lamps };
+  return {
+    tiles,
+    objects,
+    landmarks,
+    blockers,
+    npcs,
+    spawn: { x: sx, z: sz + 0.45 * S, rotY: Math.PI },
+    portal,
+    lamps,
+    benches,
+    seats,
+  };
 }
 
 let shared: TownLayout | null = null;

@@ -3,6 +3,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { Benches } from "./Benches";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { TOWN_SCALE, type Landmark, type Placement, type TownLayout } from "@eternal-nexus/shared";
 import { loadGLTF } from "../three/gltf";
@@ -157,6 +158,7 @@ export function AetheriaTown({ layout }: { layout: TownLayout }) {
   return (
     <group>
       <primitive object={town.group} />
+      <Benches layout={layout} />
       <Clouds gltf={gltf} />
       {layout.landmarks.map((l) => (
         <LandmarkLabel key={l.id} landmark={l} />

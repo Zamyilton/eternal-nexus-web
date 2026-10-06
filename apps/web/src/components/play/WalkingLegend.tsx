@@ -4,10 +4,15 @@ import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
 import {
+  CROUCH_SPEED,
+  DODGE,
+  EMOTES,
   GRAVITY,
   JUMP_VELOCITY,
   SPRINT_SPEED,
   WALK_SPEED,
+  dodgeKindOf,
+  type DodgeKind,
   type AppearanceRecipe,
   type ChatLine,
   type ClassId,
@@ -18,27 +23,30 @@ import {
 } from "@eternal-nexus/shared";
 import { LegendAvatar } from "../avatar/LegendAvatar";
 import type { StanceName } from "../avatar/moves";
-import type { AnimationName, OneShotName } from "../avatar/legendParts";
+import { getUpSeconds, type AnimationName, type OneShotName, type PostureName } from "../avatar/legendParts";
+import { DODGE_MOVE, EMOTE_MOVE } from "../avatar/emoteMoves";
+import { getControlPrefs } from "@/lib/controlPrefs";
+import { addTypingCheck, held, installInput, onPress, releaseAll } from "@/lib/input";
 import { SpeechBubble } from "../three/SpeechBubble";
 import type { Controls } from "./controls";
 import { Follow, TAG_Y } from "./HubPeople";
 
-// The player's Legend in the capital, Roblox-style:
-//  - WASD moves relative to where the camera faces (the arrow keys belong to
-//    the camera, FollowCamera.tsx); the Legend turns to face the way they walk;
+// The player's Legend in the capital (and in Terra), Roblox-style:
+//  - the move keys (WASD unless rebound, lib/input.ts) move relative to where
+//    the camera faces; the Legend turns to face the way they walk;
 //  - the on-screen joystick does the same on phones;
-//  - Left Shift held (or the Sprint toggle) sprints; Space (or Jump) jumps;
-//  - clicking or tapping the ground still walks there.
+//  - sprint (held or toggled, the player's choice), jump, crouch (sneaking
+//    slowly) and the dodge roll (a quick burst with a short cooldown);
+//  - clicking or tapping the ground still walks there;
+//  - emotes: a quick one plays over standing still; a held one (sitting,
+//    lying down, push-ups) lasts until the Legend moves, and then they get
+//    up first. Sitting on a bench works the same way.
 // Buildings and woods block the way (even mid-jump) and the Legend slides
 // along them. The position goes to the server through onMove, which checks
 // it and can put the Legend back through `teleportRef`.
 
-const KEYS: Record<string, [number, number]> = {
-  KeyW: [0, 1],
-  KeyS: [0, -1],
-  KeyA: [-1, 0],
-  KeyD: [1, 0],
-};
+/** A dodge pressed this long before it's possible (landing, getting up) still happens. */
+const DODGE_BUFFER_MS = 150;
 /** A jump pressed this long before landing still happens on landing. */
 const JUMP_BUFFER_MS = 150;
 
@@ -75,11 +83,6 @@ function tryMove(pos: THREE.Vector3, step: THREE.Vector3, walkable: Walkable): b
 export type Walkable = (x: number, z: number) => boolean;
 export type Teleport = (spot: { x: number; z: number; rotY?: number }) => void;
 
-function isTypingTarget(e: KeyboardEvent) {
-  const t = e.target as HTMLElement | null;
-  return t?.tagName === "INPUT" || t?.tagName === "TEXTAREA" || Boolean(t?.isContentEditable);
-}
-
 export function WalkingLegend({
   recipe,
   classId,
@@ -98,6 +101,8 @@ export function WalkingLegend({
   stance,
   handRef,
   onJump,
+  onDodge,
+  onStand,
   gear,
   statsPanel = 0,
   levelUpAt = 0,
@@ -138,19 +143,35 @@ export function WalkingLegend({
   stance?: StanceName | null;
   /** Receives the weapon hand, for spell effects. */
   handRef?: RefObject<THREE.Object3D | null>;
-  /** The Legend jumped (`moving`: while running, which the dungeon turns into a dodge roll). */
+  /** The Legend jumped. */
   onJump?: (moving: boolean) => void;
+  /** The Legend rolled (world direction, and which way relative to their facing): tell the server. */
+  onDodge?: (dir: number, kind: DodgeKind) => void;
+  /** Got up from a seat: tell the server (it moves them to the spot in front of it). */
+  onStand?: () => void;
 }) {
   const destination = useRef<THREE.Vector3 | null>(null);
   const marker = useRef<THREE.Mesh>(null);
-  const pressed = useRef(new Set<string>());
-  const shiftHeld = useRef(false);
   const lift = useRef(0);
   const vy = useRef(0);
   const speedMultRef = useRef(speedMult);
   speedMultRef.current = speedMult;
   const animRef = useRef<AnimationName>("idle");
   const [animation, setAnimation] = useState<AnimationName>("idle");
+  // Moves played once: the parent's (combat) and this controller's own (emotes, rolls), one counter between them.
+  const [shot, setShot] = useState<{ name: OneShotName; key: number } | null>(null);
+  const playShot = (name: OneShotName) => setShot((o) => ({ name, key: (o?.key ?? 0) + 1 }));
+  useEffect(() => {
+    if (oneShot) playShot(oneShot.name);
+  }, [oneShot?.key]);
+  /** A roll under way. */
+  const roll = useRef<{ dir: number; start: number } | null>(null);
+  /** Holding an emote's pose (sitting, lying down…), or a seat. */
+  const posture = useRef<PostureName | null>(null);
+  const lastEmoteSeq = useRef(0);
+  /** Getting up (no walking until then), and from where to where (a seat's spot to the one in front of it). */
+  const rising = useRef<{ until: number; start: number; from?: { x: number; z: number }; to?: { x: number; z: number } } | null>(null);
+  const crouched = useRef(false);
 
   useEffect(() => {
     if (!teleportRef) return;
@@ -162,40 +183,28 @@ export function WalkingLegend({
       lift.current = 0;
       vy.current = 0;
       destination.current = null;
+      roll.current = null;
+      rising.current = null;
     };
     return () => {
       teleportRef.current = null;
     };
   }, [teleportRef, bodyRef]);
 
+  // Pressed actions; held ones (moving, sprinting, crouching) are read every frame.
   useEffect(() => {
-    const down = (e: KeyboardEvent) => {
-      if (controls.typing || isTypingTarget(e)) return;
-      if (e.code === "ShiftLeft" || e.code === "ShiftRight") shiftHeld.current = true;
-      if (e.code === "Space") {
-        e.preventDefault(); // no page scroll, no re-pressing a focused button
-        if (!e.repeat) controls.jumpQueuedAt = performance.now();
-        return;
-      }
-      if (!KEYS[e.code]) return;
-      pressed.current.add(e.code);
-      e.preventDefault();
-    };
-    const up = (e: KeyboardEvent) => {
-      if (e.code === "ShiftLeft" || e.code === "ShiftRight") shiftHeld.current = false;
-      pressed.current.delete(e.code);
-    };
-    const clear = () => {
-      pressed.current.clear();
-      shiftHeld.current = false;
-    };
-    window.addEventListener("keydown", down);
-    window.addEventListener("keyup", up);
-    window.addEventListener("blur", clear);
+    installInput();
+    const offTyping = addTypingCheck(() => controls.typing);
+    const off = onPress((action) => {
+      const prefs = getControlPrefs();
+      if (action === "jump") controls.jumpQueuedAt = performance.now();
+      else if (action === "dodge") controls.dodgeQueuedAt = performance.now();
+      else if (action === "sprint" && prefs.sprintMode === "toggle") controls.sprintToggle = !controls.sprintToggle;
+      else if (action === "crouch" && prefs.crouchMode === "toggle") controls.crouchToggle = !controls.crouchToggle;
+    });
     return () => {
-      window.removeEventListener("keydown", down);
-      window.removeEventListener("keyup", up);
-      window.removeEventListener("blur", clear);
+      off();
+      offTyping();
     };
   }, [controls]);
 
@@ -203,31 +212,100 @@ export function WalkingLegend({
     const body = bodyRef.current;
     if (!body) return;
     const dt = Math.min(rawDelta, 0.1);
+    const now = performance.now();
     // Typing in chat (or fallen): the keys aren't for moving.
-    if (controls.typing || dead) {
-      pressed.current.clear();
-      shiftHeld.current = false;
-    }
+    const keysOff = controls.typing || dead;
+    if (keysOff) releaseAll();
+    const prefs = getControlPrefs();
 
     // Direction from keys (full speed) or the joystick (how far it's pushed).
-    let ix = 0;
-    let iy = 0;
-    pressed.current.forEach((code) => {
-      ix += KEYS[code]![0];
-      iy += KEYS[code]![1];
-    });
+    let ix = keysOff ? 0 : (held("right") ? 1 : 0) - (held("left") ? 1 : 0);
+    let iy = keysOff ? 0 : (held("forward") ? 1 : 0) - (held("back") ? 1 : 0);
     let amount = ix || iy ? 1 : 0;
     if (!amount && !dead) {
       ix = controls.stick.x;
       iy = controls.stick.y;
       amount = Math.min(1, Math.hypot(ix, iy));
     }
-    if (dead) destination.current = null;
-    const sprinting = shiftHeld.current || controls.sprintToggle;
-    const speed = (sprinting ? SPRINT_SPEED : WALK_SPEED) * speedMultRef.current;
+    if (dead) {
+      destination.current = null;
+      posture.current = null;
+      roll.current = null;
+    }
+    const sprinting = !keysOff && ((prefs.sprintMode === "hold" && held("sprint")) || controls.sprintToggle);
+    const crouchWanted = !keysOff && (prefs.crouchMode === "hold" ? held("crouch") : controls.crouchToggle);
+    const crouching = crouchWanted && !sprinting && lift.current <= 0;
+    crouched.current = crouching;
+    const speed = (crouching ? CROUCH_SPEED : sprinting ? SPRINT_SPEED : WALK_SPEED) * speedMultRef.current;
+
+    // Emotes: a new one from the wheel (or a key) plays now; a held one becomes the pose.
+    const em = controls.emote;
+    if (em && em.seq !== lastEmoteSeq.current) {
+      lastEmoteSeq.current = em.seq;
+      const def = EMOTES[em.id];
+      destination.current = null;
+      controls.crouchToggle = false;
+      if (def.kind === "hold" && def.posture) {
+        posture.current = def.posture;
+      } else {
+        const move = EMOTE_MOVE[em.id];
+        if (move) playShot(move);
+        controls.emote = null;
+      }
+    }
+    // Sitting down on a seat: there at once, facing out from the bench.
+    if (controls.seat && posture.current !== "sitChair") {
+      body.position.set(controls.seat.x, 0, controls.seat.z);
+      body.rotation.y = controls.seat.rotY;
+      posture.current = "sitChair";
+      destination.current = null;
+    }
+
+    // Wanting to move while holding a pose: get up first.
+    const wantsMove =
+      amount > 0.05 ||
+      destination.current !== null ||
+      controls.standQueued ||
+      now - controls.jumpQueuedAt < JUMP_BUFFER_MS ||
+      now - controls.dodgeQueuedAt < DODGE_BUFFER_MS;
+    controls.standQueued = false;
+    if (posture.current && wantsMove && !rising.current) {
+      const from = posture.current;
+      const seat = controls.seat;
+      posture.current = null;
+      controls.emote = null;
+      controls.seat = null;
+      const secs = getUpSeconds(from);
+      rising.current = {
+        start: now,
+        until: now + secs * 1000,
+        ...(seat ? { from: { x: seat.x, z: seat.z }, to: { x: seat.standX, z: seat.standZ } } : {}),
+      };
+      if (seat) onStand?.();
+    }
+    const risingNow = rising.current;
+    if (risingNow) {
+      // A seat's spot is right against the bench: step forward to the spot in front while getting up.
+      if (risingNow.from && risingNow.to) {
+        const k = Math.min(1, (now - risingNow.start) / Math.max(1, risingNow.until - risingNow.start));
+        body.position.set(
+          risingNow.from.x + (risingNow.to.x - risingNow.from.x) * k,
+          0,
+          risingNow.from.z + (risingNow.to.z - risingNow.from.z) * k,
+        );
+      }
+      if (now >= risingNow.until) rising.current = null;
+    }
+    const still = Boolean(posture.current || rising.current);
 
     step.set(0, 0, 0);
-    if (amount > 0.05) {
+    if (still) {
+      // Holding a pose or getting up: no walking yet (a jump or roll pressed now still happens once up).
+      if (posture.current) {
+        controls.jumpQueuedAt = -Infinity;
+        controls.dodgeQueuedAt = -Infinity;
+      }
+    } else if (amount > 0.05) {
       destination.current = null;
       // Relative to the camera: forward is away from it, along the ground.
       const { yaw } = controls.camera;
@@ -242,13 +320,37 @@ export function WalkingLegend({
       else step.setLength(Math.min(dist, speed * dt));
     }
 
+    // The dodge roll: the way they're heading (or facing), a quick burst, a short cooldown.
+    const grounded0 = lift.current <= 0 && vy.current <= 0;
+    if (!still && !dead && !roll.current && grounded0 && now - controls.dodgeQueuedAt < DODGE_BUFFER_MS && now >= controls.dodgeReadyAt) {
+      controls.dodgeQueuedAt = -Infinity;
+      const dir = step.lengthSq() > 0 ? Math.atan2(step.x, step.z) : body.rotation.y;
+      const kind = dodgeKindOf(body.rotation.y, dir);
+      roll.current = { dir, start: now };
+      controls.dodgeReadyAt = now + DODGE.cooldown * 1000;
+      controls.crouchToggle = false;
+      destination.current = null;
+      playShot(DODGE_MOVE[kind]);
+      onDodge?.(dir, kind);
+    }
+    const r = roll.current;
+    if (r) {
+      const t = (now - r.start) / 1000;
+      if (t >= DODGE.seconds) roll.current = null;
+      else {
+        // Fast at first, easing off at the end (the same distance overall).
+        const k = 2 * (1 - t / DODGE.seconds);
+        step.set(Math.sin(r.dir), 0, Math.cos(r.dir)).multiplyScalar((DODGE.distance / DODGE.seconds) * k * dt);
+      }
+    }
+
     let isMoving = step.lengthSq() > 0;
     if (isMoving && !tryMove(body.position, step, walkable)) {
       // Walked into a wall: give up on the tapped destination.
       destination.current = null;
       isMoving = false;
     }
-    if (isMoving) {
+    if (isMoving && !roll.current) {
       // Turn smoothly toward the direction of travel (the model faces +Z).
       const yaw = Math.atan2(step.x, step.z);
       let diff = yaw - body.rotation.y;
@@ -258,7 +360,7 @@ export function WalkingLegend({
 
     // Jumping: a simple arc with gravity. Landing is always on the ground (the town is flat).
     const grounded = lift.current <= 0 && vy.current <= 0;
-    if (grounded && !dead && performance.now() - controls.jumpQueuedAt < JUMP_BUFFER_MS) {
+    if (grounded && !dead && !still && !roll.current && now - controls.jumpQueuedAt < JUMP_BUFFER_MS) {
       vy.current = JUMP_VELOCITY;
       controls.jumpQueuedAt = -Infinity;
       onJump?.(isMoving);
@@ -280,12 +382,30 @@ export function WalkingLegend({
       marker.current.visible = destination.current !== null;
       if (destination.current) marker.current.position.set(destination.current.x, 0.03, destination.current.z);
     }
-    const anim: AnimationName = dead ? "dead" : air ? "air" : gait === 2 ? "run" : gait === 1 ? "walk" : "idle";
+    const anim: AnimationName = dead
+      ? "dead"
+      : posture.current
+        ? posture.current
+        : air
+          ? "air"
+          : roll.current || rising.current
+            ? "idle"
+            : crouching
+              ? gait
+                ? "sneak"
+                : "crouch"
+              : gait === 2
+                ? "run"
+                : gait === 1
+                  ? "walk"
+                  : "idle";
     if (anim !== animRef.current) {
       animRef.current = anim;
       setAnimation(anim);
     }
-    if (!dead) onMove?.({ x: body.position.x, z: body.position.z, y: lift.current, rotY: body.rotation.y, gait, air });
+    // On a seat, or getting up from one, the server already knows where they are (the seat, then the spot in front of it).
+    const onSeat = posture.current === "sitChair" || Boolean(rising.current?.from);
+    if (!dead && !onSeat) onMove?.({ x: body.position.x, z: body.position.z, y: lift.current, rotY: body.rotation.y, gait, air, crouch: crouching });
   });
 
   const onGround = (e: ThreeEvent<MouseEvent>) => {
@@ -311,7 +431,7 @@ export function WalkingLegend({
           classId={classId}
           animation={animation}
           liftRef={lift}
-          oneShot={oneShot}
+          oneShot={shot}
           flashAt={flashAt}
           stance={stance}
           handRef={handRef}

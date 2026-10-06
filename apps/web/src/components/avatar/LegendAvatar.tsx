@@ -9,9 +9,11 @@ import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.j
 import type { AppearanceRecipe, ClassId, GearLookRecipe, PanelState } from "@eternal-nexus/shared";
 import { LevelUpAura, StatsHologram, glowSprite } from "./GrowthFx";
 import { blobShadowTexture } from "../three/toon";
-import { useLegendAssets, type LegendAssets } from "./legendAssets";
+import { useExtraAnims, useLegendAssets, type LegendAssets } from "./legendAssets";
 import {
   CLIP_NAMES,
+  POSTURES,
+  isPosture,
   DYE_CELLS,
   HAIR_CELL,
   layoutFor,
@@ -22,8 +24,20 @@ import {
   type MeshPart,
   type OneShotName,
   type PartRole,
+  type PostureName,
 } from "./legendParts";
-import { MOVES, POSE_BONES, STANCES, addPose, emptyPose, sampleMove, type BoneName, type SampledPose, type StanceName } from "./moves";
+import {
+  MOVES,
+  POSE_BONES,
+  STANCES,
+  addPose,
+  emptyPose,
+  playableMove,
+  sampleMove,
+  type BoneName,
+  type SampledPose,
+  type StanceName,
+} from "./moves";
 import { acquireRecolored, releaseRecolored, type TintGroup } from "./recolor";
 
 // A Legend built from the KayKit Adventurers pack: parts picked by the
@@ -187,7 +201,7 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
     if (clip) actions[name] = mixer.clipAction(clip);
   }
   // One-shot clips hold their last pose until the next clip takes over.
-  for (const once of ["jumpStart", "jumpLand", "attack", "cast", "hit", "hitB", "dead", "deadB", "spawn", "interact", "pickUp"] as const) {
+  for (const once of ONCE_CLIPS) {
     actions[once]?.setLoop(THREE.LoopOnce, 1);
     if (actions[once]) actions[once].clampWhenFinished = true;
   }
@@ -275,6 +289,68 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
   };
 }
 
+/** Clips played once (they hold their last pose until something else takes over); the rest loop. */
+const ONCE_CLIPS = new Set<ClipName>([
+  "jumpStart",
+  "jumpLand",
+  "attack",
+  "cast",
+  "hit",
+  "hitB",
+  "blockHit",
+  "dead",
+  "deadB",
+  "deadC",
+  "spawn",
+  "interact",
+  "pickUp",
+  "idleB",
+  "idleC",
+  "dodgeForward",
+  "dodgeBack",
+  "dodgeLeft",
+  "dodgeRight",
+  "wave",
+  "cheer",
+  "taunt",
+  "kick",
+  "sitFloorDown",
+  "sitFloorUp",
+  "sitChairDown",
+  "sitChairUp",
+  "lieDown",
+  "lieUp",
+]);
+
+/** Adds the extra clips (emotes, postures, Denizens at work) to a built Legend once they've arrived. */
+function addExtraClips(built: BuiltLegend, clips: THREE.AnimationClip[]) {
+  for (const [name, clipName] of Object.entries(CLIP_NAMES) as Array<[ClipName, string]>) {
+    if (built.actions[name]) continue;
+    const clip = clips.find((a) => a.name === clipName);
+    if (!clip) continue;
+    const action = built.mixer.clipAction(clip);
+    if (ONCE_CLIPS.has(name)) {
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = true;
+    }
+    built.actions[name] = action;
+  }
+}
+
+/** Without the extra clips (still loading), a posture borrows a core clip that looks close enough. */
+const POSTURE_STANDIN: Record<PostureName, ClipName> = {
+  sitFloor: "crouch",
+  sitChair: "crouch",
+  lie: "deadB",
+  pushUps: "crouch",
+  sitUps: "crouch",
+  hammering: "idle",
+  working: "idle",
+};
+
+/** Standing still this long (seconds, a random span) brings an idle variation: a look around, a stretch. */
+const FIDGET_AFTER: [number, number] = [7, 16];
+
 export interface LegendAvatarProps {
   recipe: AppearanceRecipe;
   classId: ClassId;
@@ -293,8 +369,10 @@ export interface LegendAvatarProps {
   stance?: StanceName | null;
   /** No weapon in hand. */
   unarmed?: boolean;
-  /** Which fall to play when dead (monsters vary). */
-  deathStyle?: "A" | "B";
+  /** Which fall to play when dead (monsters vary; C is the skeletons' collapse). */
+  deathStyle?: "A" | "B" | "C";
+  /** Idle variations now and then while standing still (on by default). */
+  fidget?: boolean;
   /** Receives the right hand's weapon slot (where a staff or crossbow is), for effects. */
   handRef?: RefObject<THREE.Object3D | null>;
   /** Monster look: tint, glow and opacity over the parts' colours. */
@@ -327,6 +405,7 @@ export function LegendAvatar({
   stance = null,
   unarmed = false,
   deathStyle = "A",
+  fidget = true,
   handRef,
   gear,
   statsPanel = 0,
@@ -345,6 +424,10 @@ export function LegendAvatar({
   const lastBuilt = useRef<BuiltLegend | null>(null);
   const built = useMemo(() => (ready ? buildLegend(assets, layout) : null), [ready, assets, layout]);
   const shown = built ?? lastBuilt.current;
+  // The extra clips (emotes, sitting, lying down, working) join once they've downloaded.
+  const extra = useExtraAnims();
+  const extraReady = Boolean(shown && extra);
+  if (shown && extra && !shown.actions.wave) addExtraClips(shown, extra.animations);
 
   useEffect(() => {
     if (!built) return;
@@ -364,36 +447,70 @@ export function LegendAvatar({
   );
 
   // Start or cross-fade the requested animation. "air" plays Jump_Start, then
-  // loops Jump_Idle; landing into "idle" plays Jump_Land first.
+  // loops Jump_Idle; landing into "idle" plays Jump_Land first. A posture
+  // (sitting, lying down…) plays its way down, then holds; leaving it plays
+  // its way up first.
   const current = useRef<THREE.AnimationAction | null>(null);
   const wasAir = useRef(false);
+  const prevAnimation = useRef<AnimationName | null>(null);
   /** The looping clip to return to after a one-shot. */
   const baseRef = useRef<THREE.AnimationAction | null>(null);
   const animationRef = useRef(animation);
   animationRef.current = animation;
+  /** When the current state began (idle variations wait for a while of standing still). */
+  const idleSince = useRef(performance.now());
   useEffect(() => {
     if (!shown) return;
     const { actions, mixer } = shown;
-    const fadeTo = (next: THREE.AnimationAction | undefined, time = 0.2) => {
+    const fadeTo = (next: THREE.AnimationAction | undefined, time = 0.2, speed = 1) => {
       if (!next) return;
       const prev = current.current;
       if (prev === next) return;
-      next.reset().play();
+      next.reset().setEffectiveTimeScale(speed).play();
       if (prev && prev.getMixer() === mixer) next.crossFadeFrom(prev, time, false);
       current.current = next;
     };
-    const ground = actions[animation === "air" ? "idle" : animation] ?? actions.idle;
+    /** The looping clip for a state (postures: their hold, or a stand-in until the extra clips arrive). */
+    const loopFor = (a: AnimationName): THREE.AnimationAction | undefined => {
+      if (isPosture(a)) return actions[POSTURES[a].loop] ?? actions[POSTURE_STANDIN[a]] ?? actions.idle;
+      if (a === "air") return actions.idle;
+      if (a === "crouch") return actions.crouch ?? actions.idle;
+      if (a === "sneak") return actions.sneak ?? actions.walk;
+      return actions[a as ClipName] ?? actions.idle;
+    };
+    const ground = loopFor(animation);
     let onFinished: ((e: { action: THREE.AnimationAction }) => void) | null = null;
     baseRef.current = ground ?? null;
+    const before = prevAnimation.current;
+    const first = before === null;
+    prevAnimation.current = animation;
+    idleSince.current = performance.now();
 
     if (animation === "dead") {
-      fadeTo((deathStyle === "B" && actions.deadB) || actions.dead, 0.1);
+      fadeTo((deathStyle === "B" && actions.deadB) || (deathStyle === "C" && actions.deadC) || actions.dead, 0.1);
     } else if (animation === "spawn") {
       fadeTo(actions[animation], 0.1);
     } else if (animation === "air") {
       fadeTo(actions.jumpStart ?? actions.jumpAir, 0.08);
       onFinished = (e) => {
         if (e.action === actions.jumpStart) fadeTo(actions.jumpAir, 0.1);
+      };
+    } else if (isPosture(animation)) {
+      // Into a posture: its way down (unless we're only now seeing someone already in it), then the hold.
+      const down = !first && before !== animation ? POSTURES[animation].down : undefined;
+      const way = down && actions[down];
+      if (way) {
+        fadeTo(way, 0.18);
+        onFinished = (e) => {
+          if (e.action === way) fadeTo(ground, 0.15);
+        };
+      } else fadeTo(ground, first ? 0 : 0.3);
+    } else if (before && isPosture(before) && POSTURES[before].up && actions[POSTURES[before].up!]) {
+      // Out of a posture: back on the feet first.
+      const up = actions[POSTURES[before].up!]!;
+      fadeTo(up, 0.12, POSTURES[before].upSpeed ?? 1);
+      onFinished = (e) => {
+        if (e.action === up) fadeTo(ground, 0.2);
       };
     } else if (wasAir.current && animation === "idle" && actions.jumpLand) {
       fadeTo(actions.jumpLand, 0.08);
@@ -410,23 +527,26 @@ export function LegendAvatar({
     };
   }, [shown, animation]);
 
-  // Moves: the keyframed pose starts now; a move with a pack clip plays it over
-  // the current state, then eases back into it.
-  const move = useRef<{ name: OneShotName; start: number } | null>(null);
+  // The extra clips arrived while holding a posture's stand-in: swap in the real hold.
   useEffect(() => {
-    if (!shown || !oneShot) return;
-    if (animationRef.current === "dead" || animationRef.current === "spawn") return;
-    const def = MOVES[oneShot.name];
-    if (!def) return;
-    move.current = { name: oneShot.name, start: performance.now() };
-    if (!def.clip) return;
+    if (!shown || !extraReady || !isPosture(animationRef.current)) return;
+    const loop = shown.actions[POSTURES[animationRef.current].loop];
+    const prev = current.current;
+    if (!loop || prev === loop) return;
+    loop.reset().play();
+    if (prev) loop.crossFadeFrom(prev, 0.3, false);
+    current.current = loop;
+    baseRef.current = loop;
+  }, [shown, extraReady]);
+
+  /** Plays a clip once over the current state, then eases back into it. Returns a cleanup. */
+  const playOver = (action: THREE.AnimationAction, speed: number, fade = 0.06) => {
+    if (!shown) return () => {};
     const { actions, mixer } = shown;
-    const action = actions[def.clip];
-    if (!action) return;
-    action.setEffectiveTimeScale(def.clipSpeed ?? 1);
+    action.setEffectiveTimeScale(speed);
     const prev = current.current;
     action.reset().play();
-    if (prev && prev !== action) action.crossFadeFrom(prev, 0.06, false);
+    if (prev && prev !== action) action.crossFadeFrom(prev, fade, false);
     current.current = action;
     const onFinished = (e: { action: THREE.AnimationAction }) => {
       if (e.action !== action || current.current !== action) return;
@@ -438,6 +558,26 @@ export function LegendAvatar({
     };
     mixer.addEventListener("finished", onFinished);
     return () => mixer.removeEventListener("finished", onFinished);
+  };
+  const fidgetCleanup = useRef<(() => void) | null>(null);
+  const nextFidget = useRef(FIDGET_AFTER[0] + Math.random() * (FIDGET_AFTER[1] - FIDGET_AFTER[0]));
+
+  // Moves: the keyframed pose starts now; a move with a pack clip plays it over
+  // the current state, then eases back into it. A move whose clip hasn't
+  // downloaded yet plays its simpler stand-in.
+  const move = useRef<{ name: OneShotName; start: number } | null>(null);
+  useEffect(() => {
+    if (!shown || !oneShot) return;
+    if (animationRef.current === "dead" || animationRef.current === "spawn") return;
+    const name = playableMove(oneShot.name, (c) => Boolean(shown.actions[c]));
+    const def = MOVES[name];
+    if (!def) return;
+    move.current = { name, start: performance.now() };
+    idleSince.current = performance.now();
+    if (!def.clip) return;
+    const action = shown.actions[def.clip];
+    if (!action) return;
+    return playOver(action, def.clipSpeed ?? 1);
   }, [shown, oneShot?.key, oneShot?.name]);
 
   // Monster tint: multiply the parts' colours, glow a little, and fade spirits.
@@ -467,7 +607,12 @@ export function LegendAvatar({
   useEffect(() => {
     if (!levelUpAt || levelUpAt === cheered.current || performance.now() - levelUpAt > 1500) return;
     cheered.current = levelUpAt;
-    if (animationRef.current !== "dead") move.current = { name: "cheer", start: performance.now() };
+    if (animationRef.current === "dead" || !shown) return;
+    const name = playableMove("cheer", (c) => Boolean(shown.actions[c]));
+    move.current = { name, start: performance.now() };
+    const clip = MOVES[name].clip;
+    const action = clip && shown.actions[clip];
+    if (action) return playOver(action, MOVES[name].clipSpeed ?? 1);
   }, [levelUpAt]);
   const stanceState = useRef<{ name: StanceName | null; w: number }>({ name: null, w: 0 });
   const posed = useRef<PoseScratch | null>(null);
@@ -479,6 +624,16 @@ export function LegendAvatar({
       // Slowed for a beat in an epic moment: only how it looks here, never where anyone is.
       shown.mixer.update(dt * visualTimeScale());
       const dead = animationRef.current === "dead" || animationRef.current === "spawn";
+      // Standing about: now and then a look around or a stretch (never mid-move or in a stance).
+      if (fidget && animationRef.current === "idle" && !move.current && !stanceRef.current && current.current === baseRef.current) {
+        if ((performance.now() - idleSince.current) / 1000 > nextFidget.current) {
+          const clip = Math.random() < 0.6 ? shown.actions.idleB : shown.actions.idleC;
+          fidgetCleanup.current?.();
+          if (clip) fidgetCleanup.current = playOver(clip, 1, 0.4);
+          idleSince.current = performance.now() + (clip?.getClip().duration ?? 0) * 1000;
+          nextFidget.current = FIDGET_AFTER[0] + Math.random() * (FIDGET_AFTER[1] - FIDGET_AFTER[0]);
+        }
+      }
       // Stances blend in and out over ~0.2 s; a new stance replaces the old once it has faded.
       const st = stanceState.current;
       const want = dead ? null : stanceRef.current;
@@ -490,7 +645,10 @@ export function LegendAvatar({
       pose.lunge = pose.lift = pose.turn = pose.flip = 0;
       let moveEnv = 0;
       const m = move.current;
-      if (m && !dead) {
+      // Walking off ends an emote at once (its clip fades out with the change of animation).
+      const walking = animationRef.current !== "idle" && animationRef.current !== "crouch" && !isPosture(animationRef.current);
+      if (m && walking && MOVES[m.name].stopOnMove) move.current = null;
+      if (m && !dead && move.current) {
         const def = MOVES[m.name];
         const t = (performance.now() - m.start) / 1000;
         if (t >= def.duration) move.current = null;

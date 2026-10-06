@@ -33,8 +33,15 @@ import {
   type StatId,
   SKY_MESSAGES,
   type SkyState,
+  CONTROLS_MESSAGES,
+  type ControlPrefs,
+  type DodgeKind,
+  type EmoteId,
+  type EmoteResponse,
+  type SaveControlsResponse,
 } from "@eternal-nexus/shared";
 import { applySkyState } from "./sky";
+import { connectControlPrefs, disconnectControlPrefs } from "./controlPrefs";
 import { GAME_SERVER_URL, newRequestId } from "./hub";
 import { SocialClient } from "./social";
 
@@ -68,6 +75,10 @@ export interface LegendState {
   gear: string;
   /** Pieces of loot found this run, not yet banked. */
   loot: number;
+  /** The emote they're doing ("" none), a count that changes with each new one, and crouching. */
+  emote?: string;
+  emoteSeq?: number;
+  crouch?: boolean;
 }
 export interface MonsterState {
   kind: string;
@@ -252,6 +263,7 @@ export class TerraConnection {
       room.onLeave((_code, reason) => {
         this.room = null;
         this.social.detach();
+        disconnectControlPrefs(this.saveControlsFn);
         if (this.closed) return;
         const party = this.welcome?.party ?? false;
         this.setStatus({
@@ -281,13 +293,18 @@ export class TerraConnection {
     if (!this.room) return null;
     if (this.welcome) return this.welcome;
     this.welcome = (await this.room.request(DUNGEON_MESSAGES.hello)) as DungeonWelcome | null;
-    if (this.welcome) this.social.seed(this.welcome.recentChat ?? []);
+    if (this.welcome) {
+      this.social.seed(this.welcome.recentChat ?? []);
+      // The account's controls (the newer of it and this browser's copy wins).
+      connectControlPrefs(this.saveControlsFn, this.welcome.controls ?? null);
+    }
     this.emit();
     return this.welcome;
   }
 
   close() {
     this.closed = true;
+    disconnectControlPrefs(this.saveControlsFn);
     void this.room?.leave();
     this.room = null;
   }
@@ -296,7 +313,7 @@ export class TerraConnection {
     if (!this.online || !this.welcome) return;
     const now = performance.now();
     const last = this.lastSent;
-    const stateChanged = !last || last.gait !== m.gait || last.air !== m.air;
+    const stateChanged = !last || last.gait !== m.gait || last.air !== m.air || Boolean(last.crouch) !== Boolean(m.crouch);
     const changed =
       stateChanged ||
       Math.abs(last.x - m.x) > 0.02 ||
@@ -341,6 +358,16 @@ export class TerraConnection {
   setPanel(state: PanelState) {
     if (this.online) this.room!.send(GROWTH_MESSAGES.panel, { state });
   }
+  /** An emote (quick ones any time; sitting or lying down once the floor is clear). */
+  async emote(emote: EmoteId): Promise<EmoteResponse> {
+    return this.ask<EmoteResponse>(DUNGEON_MESSAGES.emote, { emote });
+  }
+  /** A dodge roll: the server makes the Legend untouchable for a moment and starts the cooldown. */
+  dodge(dir: number, kind: DodgeKind) {
+    if (this.online) this.room!.send(DUNGEON_MESSAGES.dodge, { dir, kind });
+  }
+  private saveControlsFn = async (prefs: ControlPrefs): Promise<SaveControlsResponse> =>
+    this.ask<SaveControlsResponse>(CONTROLS_MESSAGES.save, { prefs });
   async peek(id: string): Promise<PeekResponse> {
     return this.ask<PeekResponse>(GROWTH_MESSAGES.peek, { id });
   }

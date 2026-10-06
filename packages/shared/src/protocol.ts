@@ -5,6 +5,8 @@
 import type { NpcId } from "./economy";
 import type { GearSlot } from "./growth/gear";
 import type { ProgressDoc } from "./legend";
+import type { ControlPrefs } from "./controls";
+import type { Arrival } from "./world/zones";
 
 export const AETHERIA_ROOM = "aetheria";
 
@@ -40,6 +42,8 @@ export interface MoveMessage {
   gait: Gait;
   /** In the air (jumping or falling). */
   air: boolean;
+  /** Crouched (standing or sneaking). */
+  crouch?: boolean;
 }
 
 /** Client → server requests (sent with room.request, answered with a {@link HubResponse}). */
@@ -72,6 +76,10 @@ export interface WelcomeMessage {
   progress: ProgressDoc;
   /** The last few chat lines, so a new arrival sees the conversation. */
   recentChat: ChatLine[];
+  /** Why they're standing here: back where they left off, the plaza, or the Portal Gate. */
+  arrival?: Arrival["kind"];
+  /** Their controls saved to the account (null: never saved). */
+  controls?: ControlPrefs | null;
 }
 
 /* ---------- Chat ---------- */
@@ -140,6 +148,13 @@ export const HUB_MESSAGES = {
   report: "report",
   /** A new Legend closed their first-visit controls card: never show it again. */
   controlsSeen: "controlsSeen",
+  /** Start an emote (emotes.ts EmoteRequest). */
+  emote: "emote",
+  /** Sit on a bench seat (SitRequest), or get up ("stand"). */
+  sit: "sit",
+  stand: "stand",
+  /** A dodge roll (DodgeMessage). */
+  dodge: "dodge",
 } as const;
 
 /** Request ids: 8–64 URL-safe characters. */

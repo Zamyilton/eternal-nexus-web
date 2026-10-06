@@ -8,7 +8,13 @@ from `apps/web/public/models/`:
 | File | Contents |
 | --- | --- |
 | `legend-knight.glb`, `legend-mage.glb`, `legend-rogue.glb`, `legend-ranger.glb`, `legend-barbarian.glb` | Heads, headwear, outfit parts and weapons that share that character's texture |
-| `legend-anims.glb` | The shared `Rig_Medium` skeleton and the animation clips the game uses (`CLIPS` in `build.mjs`: idles, walking, running, jumps, hit reactions, deaths, rising from the ground, throwing, using an item, picking up, reaching out), no meshes |
+| `legend-anims.glb` | The shared `Rig_Medium` skeleton and the animation clips every scene needs (`CLIPS` in `build.mjs`: idles and an idle variation, walking, running, jumps, crouching and sneaking, the four dodges, hit reactions, a blow on the guard, deaths, rising from the ground, throwing, using an item, picking up, reaching out), no meshes |
+| `legend-anims-extra.glb` | More clips on the same skeleton, fetched after the scene is up (`EXTRA_CLIPS`: wave, cheer, taunt, sitting on the floor and on a seat, lying down, push-ups, sit-ups, a kick, hammering and working) |
+
+The clips come from the Adventurers pack (`Rig_Medium_General`, `Rig_Medium_MovementBasic`)
+and the KayKit Character Animations 1.1 pack (`source/KayKit_Character_Animations_1.1 4.39.03 PM`,
+eight `Rig_Medium_*` files). `node build.mjs --all-clips` writes every clip of every file to
+`./all-clips.glb` (not shipped) for looking through them.
 
 All skinned parts use the identical `Rig_Medium` skeleton, so the game mixes a
 head from one file with an outfit from another on a single skeleton built from
@@ -54,10 +60,10 @@ cd tools/models
 npm ci
 npm run build        # characters, then the town
 npm run build:town   # town only
-node build.mjs --anims   # only legend-anims.glb (after changing CLIPS)
+node build.mjs --anims   # only the clip files (after changing CLIPS or EXTRA_CLIPS)
 ```
 
-Sword swings, spell casts and dodges aren't in the free packs: the game
+Sword swings, spell casts, the salute and the bow aren't in the packs: the game
 keyframes those itself over these clips (`apps/web/src/components/avatar/moves.ts`).
 
 This folder is deliberately **not** an npm workspace, so Vercel never installs

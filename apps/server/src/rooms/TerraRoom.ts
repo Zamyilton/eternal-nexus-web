@@ -71,13 +71,24 @@ import {
   type SnapMessage,
   type TerraJoinOptions,
   SKY_MESSAGES,
+  DODGE,
+  EMOTES,
+  EMOTE_COOLDOWN_MS,
+  isDodgeKind,
+  isEmoteId,
+  type ControlPrefs,
+  type DodgeMessage,
+  type EmoteRequest,
+  type EmoteResponse,
+  type LeftBy,
 } from "@eternal-nexus/shared";
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin } from "../admin/tools";
 import { trackMissions } from "../missions";
 import { bankRun, chargePortal, consumePotion, readOnly } from "../economy/rules";
 import { allocatePoints, awardXp, grantLevels } from "../economy/growth";
 import { progressListeners, type ProgressListener } from "./live";
-import { checkMove, newMoveTracker, resetMoveTracker, type MoveTracker } from "../movement";
+import { allowBurst, checkMove, newMoveTracker, resetMoveTracker, type MoveTracker } from "../movement";
+import { loadControls, registerControlsHandlers } from "../prefs";
 import { getServices, type LegendIdentity } from "../services";
 import { DungeonSim, type FloorXpAward, type SimPlayer } from "../dungeon/sim";
 import { sky, type SkyListener } from "../world/sky";
@@ -117,6 +128,10 @@ export const DungeonLegend = schema(
     gear: t.string(),
     /** Pieces of loot found this run, not yet banked. */
     loot: t.uint16(),
+    /** The emote they're doing (emotes.ts EmoteId), or "", and a count of emotes started. */
+    emote: t.string(),
+    emoteSeq: t.uint16(),
+    crouch: t.boolean(),
   },
   "DungeonLegend",
 );
@@ -216,6 +231,7 @@ interface AuthData {
   progress: ProgressDoc;
   start: number;
   admin: boolean;
+  controls: ControlPrefs | null;
 }
 
 interface Session {
@@ -235,6 +251,7 @@ interface Session {
   ready: boolean;
   /** Told their part in the run is over (fell). */
   sentHome: boolean;
+  lastEmoteAt: number;
   welcome: DungeonWelcome;
 }
 
@@ -358,6 +375,20 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       (client, m: ReportRequest): Promise<ReportResponse> => this.chat.report(client, m?.messageId, m?.reason),
     );
     registerSocialHandlers(this, (client) => this.sessions.get(client.sessionId)?.uid);
+    registerControlsHandlers(this, (client) => this.sessions.get(client.sessionId)?.uid);
+    this.onMessage(DUNGEON_MESSAGES.emote, (client, m: EmoteRequest) => this.handleEmote(client, m));
+    this.onMessage(DUNGEON_MESSAGES.dodge, (client, m: DodgeMessage) => {
+      const me = this.player(client);
+      if (!me || !isDodgeKind(m?.kind) || !Number.isFinite(m?.dir)) return;
+      if (!this.sim.dodge(me.p.id, m.kind)) return;
+      // The roll covers more ground than running; the next few moves may.
+      allowBurst(me.s.move, DODGE.distance, DODGE.seconds * 1000 + 600);
+      const l = this.state.legends.get(me.p.id);
+      if (l) {
+        l.emote = "";
+        l.crouch = false;
+      }
+    });
 
     // Placing stat points works mid-run too (the fight picks up the new stats at once).
     this.onMessage(GROWTH_MESSAGES.allocate, (client, m: AllocateRequest) => this.handleAllocate(client, m));
@@ -441,7 +472,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       }
     }
     await socialHub().prepare(uid, admin);
-    return { uid, legend, progress, start: start ?? this.sim.floor, admin };
+    const controls = await loadControls(uid);
+    return { uid, legend, progress, start: start ?? this.sim.floor, admin, controls };
   }
 
   override async onJoin(client: Client, _options: unknown, auth: AuthData) {
@@ -450,6 +482,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     if (other && other !== this) other.endRunFor(auth.uid, "You entered Terra from another tab.");
     activeRuns.set(auth.uid, this);
     this.members.add(auth.uid);
+    // Saved positions: they're in Terra now. Unless they come back through the gate (or fall), the capital puts them at the plaza.
+    this.markWhereabouts(auth.uid, { zone: "terra", leftBy: null });
     this.arrived.add(auth.uid);
     this.everJoined = true;
 
@@ -525,6 +559,9 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     legend.level = progress.level;
     legend.panel = 0;
     legend.gear = JSON.stringify(gearLookOf(progress));
+    legend.emote = "";
+    legend.emoteSeq = 0;
+    legend.crouch = false;
     this.state.legends.set(playerId, legend);
     this.addSession(client, auth, playerId, {
       runId: this.runId,
@@ -537,6 +574,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       party: Boolean(this.party),
       rejoined: false,
       recentChat: this.chat.recent(auth.uid, CHAT_ON_ARRIVAL),
+      controls: auth.controls,
     });
     if (this.party) this.chat.system(`${auth.legend.name} came through the Portal Gate.`);
     this.mirror();
@@ -556,7 +594,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       done: false,
       ready: false,
       sentHome: false,
-      welcome,
+      lastEmoteAt: 0,
+      welcome: { ...welcome, controls: auth.controls },
     });
     this.chat.join(client.sessionId, auth.uid, auth.legend.name);
     const p = this.sim.players.get(playerId);
@@ -728,6 +767,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     this.sendHomeAt = 0;
     for (const [sessionId, s] of fallen) {
       s.sentHome = true;
+      this.markWhereabouts(s.uid, { leftBy: "fell" });
       this.clients
         .getById(sessionId)
         ?.send(DUNGEON_MESSAGES.sentHome, { reason: allDown ? "party-fell" : "fell" } satisfies SentHomeMessage);
@@ -859,12 +899,51 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       }
       return;
     }
+    const l = this.state.legends.get(p.id);
+    if (l) {
+      // Walking or jumping ends an emote; crouching comes with the move.
+      if (Math.hypot(m.x - p.x, m.z - p.z) > 0.04 || verdict.gait > 0 || verdict.air) l.emote = "";
+      l.crouch = Boolean(m.crouch) && !verdict.air;
+    }
     p.x = m.x;
     p.z = m.z;
     p.y = verdict.y;
     p.rotY = m.rotY;
     p.gait = verdict.gait;
     p.air = verdict.air;
+  }
+
+  /** Emotes in the dungeon: a quick one any time; sitting or lying down only once the floor is clear. */
+  private handleEmote(client: Client, m: EmoteRequest): EmoteResponse {
+    const me = this.player(client);
+    if (!me || !me.p.alive) return { ok: false, error: "Not now." };
+    const id = m?.emote;
+    if (!isEmoteId(id)) return { ok: false, error: "Unknown emote." };
+    const now = Date.now();
+    if (now - me.s.lastEmoteAt < EMOTE_COOLDOWN_MS) return { ok: false, error: "One at a time." };
+    if (me.p.air) return { ok: false, error: "Not in mid-air." };
+    const def = EMOTES[id];
+    if (def.kind === "hold" && this.sim.phase === "fight") return { ok: false, error: "Not in the middle of a fight." };
+    const l = this.state.legends.get(me.p.id);
+    if (!l) return { ok: false, error: "Not now." };
+    me.s.lastEmoteAt = now;
+    l.emote = id;
+    l.emoteSeq = (l.emoteSeq + 1) % 65536;
+    l.crouch = false;
+    if (def.kind === "once") {
+      const seq = l.emoteSeq;
+      this.clock.setTimeout(() => {
+        if (l.emoteSeq === seq && l.emote === id) l.emote = "";
+      }, def.seconds * 1000);
+    }
+    return { ok: true };
+  }
+
+  /** Saved positions: what the capital should know about this Legend's time in Terra. */
+  private markWhereabouts(uid: string, change: { zone?: "terra"; leftBy: LeftBy }) {
+    void getServices()
+      .store.saveWhereabouts(uid, { ...change, updatedAt: Date.now() })
+      .catch((e: unknown) => console.error("saving whereabouts failed", e));
   }
 
   private async handlePotion(client: Client, m: PotionRequest): Promise<PotionResponse> {
@@ -907,6 +986,11 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   /** Everyone in the run arrives at a floor's entrance (the way down, or an owner's jump). */
   private moveRunTo(floor: number) {
     this.sim.startFloor(floor);
+    // A new floor: everyone on their feet.
+    this.state.legends.forEach((l) => {
+      l.emote = "";
+      l.crouch = false;
+    });
     for (const [sessionId, s] of this.sessions) {
       const p = this.sim.players.get(s.playerId);
       resetMoveTracker(s.move);
@@ -927,6 +1011,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     for (const [sessionId, s] of this.sessions) {
       if (!this.sim.players.get(s.playerId)?.alive && !s.sentHome) {
         s.sentHome = true;
+        this.markWhereabouts(s.uid, { leftBy: "fell" });
         this.clients.getById(sessionId)?.send(DUNGEON_MESSAGES.sentHome, { reason: "fell" } satisfies SentHomeMessage);
       }
     }
@@ -953,6 +1038,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
         return { ok: false, error: out.error };
       }
       s.done = true;
+      // Back through the Portal Gate (or, fallen, waking in the capital).
+      this.markWhereabouts(s.uid, { leftBy: p.alive ? "gate" : "fell" });
       return { ok: true, banked: amount, progress: out.progress };
     } catch (e) {
       p.uncollected += amount;

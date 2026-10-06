@@ -74,6 +74,10 @@ export interface PoseKey extends Pose {
 export interface MoveDef {
   /** A pack clip to play underneath (played once, then back to the base animation). */
   clip?: ClipName;
+  /** If the clip hasn't arrived yet (the extra clips load after the scene), play this move instead. */
+  fallback?: MoveName;
+  /** An emote: walking off ends it at once. */
+  stopOnMove?: boolean;
   clipSpeed?: number;
   duration: number;
   /** When the blow lands or the spell leaves (seconds). */
@@ -89,7 +93,13 @@ export type MoveName =
   // Being hurt and getting out of the way.
   | "hit"
   | "hitHeavy"
+  /** A blow caught on the guard. */
+  | "blockHit"
+  /** The dodge roll: forward (a somersault), back, or to either side. */
   | "dodge"
+  | "dodgeBack"
+  | "dodgeLeft"
+  | "dodgeRight"
   // Swordsman.
   | "slash"
   | "slashBack"
@@ -119,8 +129,17 @@ export type MoveName =
   | "arrange"
   | "reach"
   | "hammer"
-  // Growth: the level-up moment.
-  | "cheer";
+  // Growth: the level-up moment (and the Cheer emote).
+  | "cheer"
+  | "cheerSimple"
+  // Emotes (emotes.ts in shared): waved, saluted, bowed, taunted.
+  | "wave"
+  | "waveSimple"
+  | "salute"
+  | "bow"
+  | "taunt"
+  // Commander Rorik's drills.
+  | "kick";
 
 /** Stances held for a while (blended in and out): guarding, a monster's wind-up, a Denizen's habits. */
 export type StanceName =
@@ -137,6 +156,78 @@ export type StanceName =
   | "presentStats";
 
 const R = (x: number, y = 0, z = 0): Rot => [x, y, z];
+
+/* ---------- Emotes ---------- */
+
+const EMOTE_MOVES = {
+  wave: { clip: "wave", duration: 2.1, impact: 0.4, keys: [], fallback: "waveSimple", stopOnMove: true },
+  // Until the pack's wave has loaded: a hand raised high and swung side to side.
+  waveSimple: {
+    stopOnMove: true,
+    duration: 1.6,
+    impact: 0.3,
+    keys: [
+      { at: 0.25, bones: { head: R(-4), "upperarm.r": R(-20, 0, -150), "lowerarm.r": R(-20), "wrist.r": R(0, 0, -20) } },
+      { at: 0.55, bones: { head: R(-4), "upperarm.r": R(-20, 0, -150), "lowerarm.r": R(-45), "wrist.r": R(0, 0, 20) } },
+      { at: 0.85, bones: { head: R(-4), "upperarm.r": R(-20, 0, -150), "lowerarm.r": R(-20), "wrist.r": R(0, 0, -20) } },
+      { at: 1.15, bones: { head: R(-4), "upperarm.r": R(-20, 0, -150), "lowerarm.r": R(-45), "wrist.r": R(0, 0, 20) } },
+    ],
+  },
+  // Heels together, the right hand snapped up to the brow, held, then down. (Not in the pack: keyframed here.)
+  salute: {
+    stopOnMove: true,
+    duration: 1.7,
+    impact: 0.3,
+    keys: [
+      {
+        at: 0.3,
+        ease: "snap",
+        bones: { spine: R(-4), head: R(-6), "upperarm.r": R(-35, 40, -95), "lowerarm.r": R(-135), "wrist.r": R(0, 0, -25) },
+        lift: 0.02,
+      },
+      {
+        at: 1.25,
+        bones: { spine: R(-4), head: R(-6), "upperarm.r": R(-35, 40, -95), "lowerarm.r": R(-135), "wrist.r": R(0, 0, -25) },
+        lift: 0.02,
+      },
+    ],
+  },
+  // A courtly bow: the right hand to the heart, the left swept back, bending low from the waist.
+  bow: {
+    stopOnMove: true,
+    duration: 1.9,
+    impact: 0.6,
+    keys: [
+      { at: 0.25, bones: { "upperarm.r": R(-30, 45, 5), "lowerarm.r": R(-110), "upperarm.l": R(20, 0, 25) } },
+      {
+        at: 0.65,
+        bones: {
+          spine: R(30),
+          chest: R(14),
+          head: R(16),
+          "upperarm.r": R(-45, 45, 5),
+          "lowerarm.r": R(-110),
+          "upperarm.l": R(35, 0, 35),
+          "upperleg.r": R(-8),
+        },
+      },
+      {
+        at: 1.25,
+        bones: {
+          spine: R(30),
+          chest: R(14),
+          head: R(16),
+          "upperarm.r": R(-45, 45, 5),
+          "lowerarm.r": R(-110),
+          "upperarm.l": R(35, 0, 35),
+          "upperleg.r": R(-8),
+        },
+      },
+    ],
+  },
+  taunt: { clip: "taunt", clipSpeed: 1, duration: 1.0, impact: 0.3, keys: [], fallback: "beckon", stopOnMove: true },
+  kick: { clip: "kick", clipSpeed: 1.2, duration: 0.8, impact: 0.35, keys: [], fallback: "punch" },
+} satisfies Partial<Record<MoveName, MoveDef>>;
 
 export const MOVES: Record<MoveName, MoveDef> = {
   attack: { clip: "attack", clipSpeed: 1.8, duration: 0.6, impact: 0.25, keys: [] },
@@ -161,6 +252,14 @@ export const MOVES: Record<MoveName, MoveDef> = {
       { at: 0.07, ease: "snap", bones: { spine: R(-12, -8), head: R(-12, 10) }, lunge: -0.18 },
       { at: 0.3, bones: { spine: R(-5) }, lunge: -0.14 },
     ],
+  },
+
+  blockHit: {
+    clip: "blockHit",
+    clipSpeed: 1.6,
+    duration: 0.55,
+    impact: 0,
+    keys: [{ at: 0.08, ease: "snap", lunge: -0.1 }],
   },
 
   // A forward roll: tucked, a full turn, back on the feet.
@@ -208,6 +307,29 @@ export const MOVES: Record<MoveName, MoveDef> = {
         flip: 360,
       },
     ],
+  },
+
+  // Dodging back or to the side: the pack's quick hops, low and leaning away.
+  dodgeBack: {
+    clip: "dodgeBack",
+    clipSpeed: 0.9,
+    duration: 0.45,
+    impact: 0.2,
+    keys: [{ at: 0.15, bones: { spine: R(-10), head: R(-8) }, lift: -0.06 }],
+  },
+  dodgeLeft: {
+    clip: "dodgeLeft",
+    clipSpeed: 0.9,
+    duration: 0.45,
+    impact: 0.2,
+    keys: [{ at: 0.15, bones: { spine: R(0, 0, -12) }, lift: -0.06 }],
+  },
+  dodgeRight: {
+    clip: "dodgeRight",
+    clipSpeed: 0.9,
+    duration: 0.45,
+    impact: 0.2,
+    keys: [{ at: 0.15, bones: { spine: R(0, 0, 12) }, lift: -0.06 }],
   },
 
   /* ---------- Swordsman ---------- */
@@ -831,6 +953,7 @@ export const MOVES: Record<MoveName, MoveDef> = {
     ],
   },
   beckon: {
+    stopOnMove: true,
     duration: 1.4,
     impact: 0.3,
     keys: [
@@ -859,8 +982,9 @@ export const MOVES: Record<MoveName, MoveDef> = {
       { at: 0.45, ease: "snap", bones: { spine: R(16, 4), chest: R(6), "upperarm.r": R(-55, 0, -6), "lowerarm.r": R(-25) }, lift: -0.05 },
     ],
   },
-  // Level up: arms flung up, a little hop.
-  cheer: {
+  // Level up (and the Cheer emote): the pack's cheer, or arms flung up with a little hop until it has loaded.
+  cheer: { clip: "cheer", clipSpeed: 1.1, duration: 1.5, impact: 0.35, keys: [], fallback: "cheerSimple", stopOnMove: true },
+  cheerSimple: {
     duration: 1.1,
     impact: 0.35,
     keys: [
@@ -881,7 +1005,14 @@ export const MOVES: Record<MoveName, MoveDef> = {
       { at: 0.8, bones: { spine: R(-6), head: R(-8), "upperarm.r": R(-160, 0, -20), "upperarm.l": R(-160, 0, 20) } },
     ],
   },
+  ...EMOTE_MOVES,
 };
+
+/** The move that actually plays: its fallback if its clip hasn't loaded. */
+export function playableMove(name: MoveName, hasClip: (clip: ClipName) => boolean): MoveName {
+  const def = MOVES[name];
+  return def.clip && def.fallback && !hasClip(def.clip) ? def.fallback : name;
+}
 
 export const STANCES: Record<StanceName, Pose> = {
   guarding: {

@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BASIC_ATTACKS,
+  EMOTES,
+  type EmoteId,
   BUILT_FLOORS,
   RARITY,
   bandOf,
@@ -40,6 +42,9 @@ import { Scene3D } from "../three/Scene3D";
 import { createCombatInput } from "./combatInput";
 import { SEALED_DOOR_TRANSLATION } from "./glyphs";
 import { Dungeon2D } from "./Dungeon2D";
+import { EmoteWheel } from "../play/EmoteWheel";
+import { KeyLabel } from "../play/KeyLabel";
+import { addTypingCheck, held, installInput, onPress } from "@/lib/input";
 import { ActionBar, Banner, BossBar, TerraPlate, actionSlots, readSnapshot, type ActionSlot, type TerraSnapshot } from "./TerraHud";
 
 // A run of the Architect's dungeon on Planet Terra, reached through the
@@ -347,43 +352,68 @@ export function TerraView() {
       ? actionSlots(state.legend.classId, skills, inventory, snap?.mana ?? 0, build ? manaCostOf(build.stats) : 1)
       : [];
 
-  // Keys: 1–4 skills and potions, J attacks (as does a click), Esc closes the abandon prompt.
+  // The player's keys (lib/input.ts): skill and potion slots, attack (held), chat, the controls, the emote wheel.
+  const keyAttack = useRef(false);
   useEffect(() => {
-    const down = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (t?.tagName === "INPUT" || t?.tagName === "TEXTAREA") return;
-      const slot = slots.find((s) => s.key === e.key);
-      if (slot && !e.repeat) {
-        void use(slot);
-        return;
-      }
-      if (e.code === "KeyJ" || e.code === "KeyF") input.attackHeld = true;
-      // H shows the controls (Settings, scrolled to them).
-      if (e.code === "KeyH" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    installInput();
+    const offTyping = addTypingCheck(() => controls.typing);
+    const off = onPress((action) => {
+      const m = /^slot([1-4])$/.exec(action);
+      if (m) {
+        const slot = slots.find((s) => s.key === m[1]);
+        if (slot) void use(slot);
+      } else if (action === "controls") {
+        // The controls (Settings, scrolled to them).
         setSide(null);
         setMenuOpen(false);
         setSettingsFocus("controls");
         setSettingsOpen((o) => !o);
+      } else if (action === "chat") setChatOpen(true);
+      else if (action === "emoteWheel") setWheelOpen((o) => !o);
+    });
+    // Attack while its key is held (read here so a click-held attack isn't cancelled by the key's release).
+    let raf = 0;
+    const poll = () => {
+      raf = requestAnimationFrame(poll);
+      const down = held("attack") && !controls.typing;
+      if (down !== keyAttack.current) {
+        keyAttack.current = down;
+        input.attackHeld = down;
       }
-      if ((e.key === "Enter" || e.key === "/") && !e.repeat && t?.tagName !== "BUTTON" && t?.tagName !== "A") {
-        e.preventDefault();
-        setChatOpen(true);
-      }
+    };
+    raf = requestAnimationFrame(poll);
+    const onKey = (e: KeyboardEvent) => {
       if (e.code === "Escape") {
         setConfirmAbandon(false);
         setCard(null);
+        setWheelOpen(false);
       }
     };
-    const up = (e: KeyboardEvent) => {
-      if (e.code === "KeyJ" || e.code === "KeyF") input.attackHeld = false;
-    };
-    window.addEventListener("keydown", down);
-    window.addEventListener("keyup", up);
+    window.addEventListener("keydown", onKey);
     return () => {
-      window.removeEventListener("keydown", down);
-      window.removeEventListener("keyup", up);
+      off();
+      offTyping();
+      cancelAnimationFrame(raf);
+      window.removeEventListener("keydown", onKey);
     };
-  }, [slots, use, input]);
+  }, [slots, use, input, controls]);
+
+  /** An emote from the wheel: shown at once and sent to the server (which shares it, or says why not). */
+  const [wheelOpen, setWheelOpen] = useState(false);
+  const emoteSeq = useRef(0);
+  const pickEmote = useCallback(
+    (id: EmoteId) => {
+      setWheelOpen(false);
+      if (!conn) return;
+      controls.emote = { id, seq: ++emoteSeq.current };
+      void conn.emote(id).then((res) => {
+        if (res.ok) return;
+        setToast(res.error);
+        if (EMOTES[id].kind === "hold") controls.standQueued = true;
+      });
+    },
+    [conn, controls],
+  );
 
   // Desktop: hold the left mouse button on the scene to keep attacking.
   const onStagePointer = (e: React.PointerEvent, down: boolean) => {
@@ -575,6 +605,7 @@ export function TerraView() {
           talkLabel={null}
           onTalk={() => {}}
           onChat={() => setChatOpen((o) => !o)}
+          onEmote={() => setWheelOpen((o) => !o)}
           chatUnread={Boolean(chatUnread)}
           combat
         />
@@ -595,8 +626,13 @@ export function TerraView() {
             input.attackHeld = down;
             if (down) input.attackQueuedAt = performance.now();
           }}
+          onRoll={() => {
+            controls.dodgeQueuedAt = performance.now();
+          }}
+          rollReadyAt={controls.dodgeReadyAt}
         />
       )}
+      {wheelOpen && !fell && <EmoteWheel onPick={pickEmote} onClose={() => setWheelOpen(false)} />}
 
       {phase === "fight" && (snap?.gathering ?? 0) > 0 && (
         <div className="terra-gathering" role="status">
@@ -665,7 +701,7 @@ export function TerraView() {
         <button
           type="button"
           className="btn btn-small hud-menu-item"
-          title="Controls (H)"
+          title="Controls"
           onClick={() => {
             setMenuOpen(false);
             setSide(null);
@@ -674,7 +710,7 @@ export function TerraView() {
           }}
         >
           Controls
-          {!touch && <kbd className="btn-key">H</kbd>}
+          {!touch && <KeyLabel action="controls" className="btn-key" />}
         </button>
         {(["friends", "missions"] as const).map((k) => (
           <button

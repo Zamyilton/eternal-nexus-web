@@ -3,17 +3,19 @@
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import * as THREE from "three";
-import { CLASSES, GRAVITY, JUMP_VELOCITY } from "@eternal-nexus/shared";
+import { CLASSES, EMOTES, GRAVITY, JUMP_VELOCITY } from "@eternal-nexus/shared";
 import type { HubConnection, RemoteLegend } from "@/lib/hub";
 import { PartyCrest, usePartyNames } from "../three/PartyCrest";
 import { LegendAvatar } from "../avatar/LegendAvatar";
-import type { AnimationName } from "../avatar/legendParts";
+import type { AnimationName, OneShotName } from "../avatar/legendParts";
+import { DODGE_MOVE, EMOTE_MOVE } from "../avatar/emoteMoves";
 import { NamePlate } from "../three/NamePlate";
 import { SpeechBubble } from "../three/SpeechBubble";
 
 // The people of the capital: every other Legend online, drawn from their saved
-// appearance recipes with a name tag, their walk/sprint/jump animations and a
-// speech bubble when they chat. (The Denizens are in Denizens.tsx.)
+// appearance recipes with a name tag, their walk/sprint/jump animations, their
+// emotes, seats, crouching and dodge rolls (all from the server's presence
+// state), and a speech bubble when they chat. (The Denizens are in Denizens.tsx.)
 
 /** Name tags sit just above the tallest headwear. */
 export const TAG_Y = 2.05;
@@ -81,6 +83,9 @@ function OtherLegend({
   const wasAir = useRef(legend.air);
   const animRef = useRef<AnimationName>("idle");
   const [animation, setAnimation] = useState<AnimationName>("idle");
+  const [shot, setShot] = useState<{ name: OneShotName; key: number } | null>(null);
+  // Emotes and rolls already under way when we first see them aren't replayed.
+  const seen = useRef({ emoteSeq: legend.emoteSeq, roll: legend.roll });
   // Their gear, level, class and the stats gesture change rarely: re-render then.
   useSyncExternalStore(
     (fn) => hub.subscribe(fn),
@@ -120,7 +125,30 @@ function OtherLegend({
       vy.current = 0;
     }
 
-    const anim: AnimationName = legend.air ? "air" : legend.gait === 2 ? "run" : legend.gait === 1 ? "walk" : "idle";
+    // A new quick emote or roll plays once.
+    if (legend.emoteSeq !== seen.current.emoteSeq) {
+      seen.current.emoteSeq = legend.emoteSeq;
+      const move = legend.emote ? EMOTE_MOVE[legend.emote] : undefined;
+      if (move) setShot((o) => ({ name: move, key: (o?.key ?? 0) + 1 }));
+    }
+    if (legend.roll !== seen.current.roll) {
+      seen.current.roll = legend.roll;
+      setShot((o) => ({ name: DODGE_MOVE[legend.rollKind], key: (o?.key ?? 0) + 1 }));
+    }
+    const posture = legend.seat ? "sitChair" : legend.emote ? EMOTES[legend.emote].posture : undefined;
+    const anim: AnimationName = posture
+      ? posture
+      : legend.air
+        ? "air"
+        : legend.crouch
+          ? legend.gait
+            ? "sneak"
+            : "crouch"
+          : legend.gait === 2
+            ? "run"
+            : legend.gait === 1
+              ? "walk"
+              : "idle";
     if (anim !== animRef.current) {
       animRef.current = anim;
       setAnimation(anim);
@@ -133,6 +161,7 @@ function OtherLegend({
         recipe={legend.appearance}
         classId={legend.classId}
         animation={animation}
+        oneShot={shot}
         liftRef={lift}
         gear={legend.gear}
         statsPanel={legend.panel}

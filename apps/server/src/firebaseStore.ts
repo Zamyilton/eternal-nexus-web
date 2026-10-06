@@ -3,7 +3,16 @@
 // rules block clients from these documents entirely).
 
 import { FieldValue } from "firebase-admin/firestore";
-import { ADMIN_CLAIM, ADULT_CLAIM, COLLECTIONS, isClassId, normalizeProgress, parseAppearance } from "@eternal-nexus/shared";
+import {
+  ADMIN_CLAIM,
+  ADULT_CLAIM,
+  COLLECTIONS,
+  isClassId,
+  normalizeControlPrefs,
+  normalizeProgress,
+  normalizeWhereabouts,
+  parseAppearance,
+} from "@eternal-nexus/shared";
 import { firestoreAccounts } from "./firebaseAccounts";
 import { adminAuth, adminDb } from "./firebaseAdmin";
 import {
@@ -58,6 +67,24 @@ function firestoreStore(): LegendStore {
       const appearance = parseAppearance(data?.appearance);
       if (!data || typeof data.name !== "string" || !isClassId(data.classId) || !appearance) return null;
       return { name: data.name, classId: data.classId, appearance };
+    },
+
+    async loadControls(uid) {
+      const data = (await db.collection(COLLECTIONS.prefs).doc(uid).get()).data();
+      return data?.controls ? normalizeControlPrefs(data.controls) : null;
+    },
+
+    async saveControls(uid, prefs) {
+      await db.collection(COLLECTIONS.prefs).doc(uid).set({ controls: prefs, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    },
+
+    async loadWhereabouts(uid) {
+      return normalizeWhereabouts((await db.collection(COLLECTIONS.whereabouts).doc(uid).get()).data());
+    },
+
+    async saveWhereabouts(uid, change) {
+      // Merge: fields not given stay as stored, and each zone's spot is kept unless this change has a new one.
+      await db.collection(COLLECTIONS.whereabouts).doc(uid).set(change, { merge: true });
     },
 
     async loadBlocks(uid) {

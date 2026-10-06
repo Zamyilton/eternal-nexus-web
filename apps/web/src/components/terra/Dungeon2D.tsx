@@ -2,8 +2,13 @@
 
 import { useEffect, useRef } from "react";
 import {
+  CROUCH_SPEED,
+  DODGE,
+  EMOTES,
   SPRINT_SPEED,
   WALK_SPEED,
+  dodgeKindOf,
+  isEmoteId,
   arenaFor,
   arenaWalkable,
   bandOf,
@@ -16,6 +21,8 @@ import {
   type Rarity,
 } from "@eternal-nexus/shared";
 import type { TerraConnection } from "@/lib/terra";
+import { getControlPrefs } from "@/lib/controlPrefs";
+import { addTypingCheck, held, installInput, onPress, releaseAll } from "@/lib/input";
 import type { Controls } from "../play/controls";
 import { isActive, runCombatFrame, type CombatInput } from "./combatInput";
 import { architectGlyphs, drawGlyphs } from "./glyphs";
@@ -23,16 +30,23 @@ import { Fx2D, drawCircle2D } from "../fx/fx2d";
 import { CIRCLES } from "../fx/spells";
 
 // Terra for devices that can't run the 3D scene: the same fight, seen from
-// above on a 2D canvas. Same server, same rules, same controls (keys or the
-// joystick to move, click/tap or the Attack button to fight). North is up.
-// No jumping here, so orbs have to be walked around.
+// above on a 2D canvas. Same server, same rules, same controls (the player's
+// move keys or the joystick, click/tap or the Attack button to fight, the
+// dodge roll, crouching). North is up. No jumping here, so orbs have to be
+// walked around. Emotes show as a word under the name ("waves", "sits").
 
-// WASD only, as in 3D (there the arrow keys turn the camera; here there's no camera to turn).
-const KEYS: Record<string, [number, number]> = {
-  KeyW: [0, -1],
-  KeyS: [0, 1],
-  KeyA: [-1, 0],
-  KeyD: [1, 0],
+/** How an emote reads in 2D, under the Legend's name. */
+const EMOTE_WORDS: Record<string, string> = {
+  wave: "waves",
+  cheer: "cheers",
+  salute: "salutes",
+  bow: "bows",
+  beckon: "beckons",
+  taunt: "taunts",
+  sit: "sits",
+  lie: "lies down",
+  pushUps: "does push-ups",
+  sitUps: "does sit-ups",
 };
 
 const SHOT_COLORS: Record<string, string> = {
@@ -155,9 +169,12 @@ export function Dungeon2D({
     if (!cv) return;
     const ctx = cv.getContext("2d");
     if (!ctx) return;
-    const pressed = new Set<string>();
-    let shift = false;
     const pos = { x: 0, z: 0, rotY: Math.PI };
+    /** A roll under way, and this Legend's emote (shown under their name). */
+    let roll: { dir: number; start: number } | null = null;
+    let myEmote: { id: string; until: number; seq: number } | null = null;
+    /** Others' rolls (a streak behind them for a moment). */
+    const rolls = new Map<string, number>();
     let placedFloor = 0;
     let view = { ppm: 20, ox: 0, oy: 0 };
     const floats: Float[] = [];
@@ -171,6 +188,7 @@ export function Dungeon2D({
     const seenMonsters = new Set<string>();
     let raf = 0;
     let last = performance.now();
+    let crouchedNow = false;
 
     conn.onTeleport = (spot) => {
       pos.x = spot.x;
@@ -206,6 +224,10 @@ export function Dungeon2D({
         } else if (e.t === "block") {
           fx.flash(e.x, e.z, 1, "#E8C46A");
           fx.ring(e.x, e.z, 0.9, "#E8C46A", 0.25);
+        } else if (e.t === "roll" && e.id !== mine) {
+          rolls.set(e.id, performance.now());
+          const l = conn.state?.legends.get(e.id);
+          if (l) fx.burst(l.x, l.z, "#C8B89A", 10, 1.6, 0.4);
         } else if (e.t === "dodge") {
           floats.push({ text: "Dodged", x: e.x, z: e.z, born: performance.now(), color: "#7CF2B0" });
           fx.burst(e.x, e.z, "#C8B89A", 8, 1.6, 0.4);
@@ -241,22 +263,15 @@ export function Dungeon2D({
     };
     conn.fxListeners.add(onFx);
 
-    const down = (e: KeyboardEvent) => {
-      if (controls.typing) return;
-      if (e.code === "ShiftLeft" || e.code === "ShiftRight") shift = true;
-      if (KEYS[e.code]) {
-        pressed.add(e.code);
-        e.preventDefault();
-      }
-    };
-    const up = (e: KeyboardEvent) => {
-      if (e.code === "ShiftLeft" || e.code === "ShiftRight") shift = false;
-      pressed.delete(e.code);
-    };
-    const blur = () => {
-      pressed.clear();
-      shift = false;
-    };
+    // The player's keys (lib/input.ts): held ones are read each frame; these are the presses.
+    installInput();
+    const offTyping = addTypingCheck(() => controls.typing);
+    const offPress = onPress((action) => {
+      const prefs = getControlPrefs();
+      if (action === "dodge") controls.dodgeQueuedAt = performance.now();
+      else if (action === "sprint" && prefs.sprintMode === "toggle") controls.sprintToggle = !controls.sprintToggle;
+      else if (action === "crouch" && prefs.crouchMode === "toggle") controls.crouchToggle = !controls.crouchToggle;
+    });
     const click = (e: PointerEvent) => {
       const r = cv.getBoundingClientRect();
       const x = (e.clientX - r.left - view.ox) / view.ppm;
@@ -264,9 +279,6 @@ export function Dungeon2D({
       input.clickAim = { x, z, at: performance.now() };
       input.attackQueuedAt = performance.now();
     };
-    window.addEventListener("keydown", down);
-    window.addEventListener("keyup", up);
-    window.addEventListener("blur", blur);
     cv.addEventListener("pointerdown", click);
 
     const frame = () => {
@@ -295,33 +307,63 @@ export function Dungeon2D({
       }
 
       /* Move (north is up the screen). */
+      if (controls.typing) releaseAll();
+      const em = controls.emote;
+      if (em && em.seq !== myEmote?.seq) {
+        const def = EMOTES[em.id];
+        myEmote = { id: em.id, seq: em.seq, until: def.kind === "hold" ? Infinity : now + def.seconds * 1000 };
+      }
+      if (myEmote && now > myEmote.until) myEmote = null;
       if (me.alive && !controls.typing) {
-        let ix = 0;
-        let iz = 0;
-        pressed.forEach((c) => {
-          ix += KEYS[c]![0];
-          iz += KEYS[c]![1];
-        });
+        const prefs = getControlPrefs();
+        let ix = (held("right") ? 1 : 0) - (held("left") ? 1 : 0);
+        let iz = (held("back") ? 1 : 0) - (held("forward") ? 1 : 0);
         let amount = ix || iz ? 1 : 0;
         if (!amount) {
           ix = controls.stick.x;
           iz = -controls.stick.y;
           amount = Math.min(1, Math.hypot(ix, iz));
         }
-        if (amount > 0.05) {
-          const len = Math.hypot(ix, iz);
-          const sprint = shift || controls.sprintToggle;
-          const step = (sprint ? SPRINT_SPEED : WALK_SPEED) * speedRef.current * amount * dt;
-          const nx = pos.x + (ix / len) * step;
-          const nz = pos.z + (iz / len) * step;
+        const sprint = (prefs.sprintMode === "hold" && held("sprint")) || controls.sprintToggle;
+        const crouch = !sprint && (prefs.crouchMode === "hold" ? held("crouch") : controls.crouchToggle);
+        // The dodge roll: the way they're heading (or facing), a quick burst, a short cooldown.
+        if (controls.standQueued) {
+          controls.standQueued = false;
+          myEmote = null;
+          controls.emote = null;
+        }
+        if (!roll && now - controls.dodgeQueuedAt < 150 && now >= controls.dodgeReadyAt) {
+          controls.dodgeQueuedAt = -Infinity;
+          const dir = amount > 0.05 ? Math.atan2(ix, iz) : pos.rotY;
+          const kind = dodgeKindOf(pos.rotY, dir);
+          roll = { dir, start: now };
+          controls.dodgeReadyAt = now + DODGE.cooldown * 1000;
+          controls.crouchToggle = false;
+          conn.dodge(dir, kind);
+          fx.burst(pos.x, pos.z, "#C8B89A", 10, 1.6, 0.4);
+        }
+        if (roll && (now - roll.start) / 1000 >= DODGE.seconds) roll = null;
+        if (roll || amount > 0.05) {
+          myEmote = null;
+          controls.emote = null;
+          const t = roll ? (now - roll.start) / 1000 : 0;
+          const dirX = roll ? Math.sin(roll.dir) : ix / Math.hypot(ix, iz);
+          const dirZ = roll ? Math.cos(roll.dir) : iz / Math.hypot(ix, iz);
+          const speed = roll
+            ? (DODGE.distance / DODGE.seconds) * 2 * (1 - t / DODGE.seconds)
+            : (crouch ? CROUCH_SPEED : sprint ? SPRINT_SPEED : WALK_SPEED) * speedRef.current * amount;
+          const step = speed * dt;
+          const nx = pos.x + dirX * step;
+          const nz = pos.z + dirZ * step;
           if (arenaWalkable(arena, nx, nz, 0.4)) {
             pos.x = nx;
             pos.z = nz;
           } else if (arenaWalkable(arena, nx, pos.z, 0.4)) pos.x = nx;
           else if (arenaWalkable(arena, pos.x, nz, 0.4)) pos.z = nz;
-          pos.rotY = Math.atan2(ix, iz);
-          conn.sendMove({ x: pos.x, z: pos.z, y: 0, rotY: pos.rotY, gait: sprint ? 2 : 1, air: false });
-        } else conn.sendMove({ x: pos.x, z: pos.z, y: 0, rotY: pos.rotY, gait: 0, air: false });
+          if (!roll) pos.rotY = Math.atan2(ix, iz);
+          conn.sendMove({ x: pos.x, z: pos.z, y: 0, rotY: pos.rotY, gait: roll || sprint ? 2 : 1, air: false, crouch: crouch && !roll });
+        } else conn.sendMove({ x: pos.x, z: pos.z, y: 0, rotY: pos.rotY, gait: 0, air: false, crouch });
+        crouchedNow = crouch && !roll;
       }
       runCombatFrame({
         conn,
@@ -527,9 +569,21 @@ export function Dungeon2D({
         if (id === conn.welcome?.playerId) return;
         // Dropped out: a faint ring where they'll come back.
         ctx.globalAlpha = l.away ? 0.3 : 1;
+        // A roll leaves a short streak; crouching shows them smaller.
+        const rolled = now - (rolls.get(id) ?? -Infinity);
+        if (rolled < DODGE.seconds * 1000) {
+          ctx.strokeStyle = `rgba(200,184,154,${(1 - rolled / (DODGE.seconds * 1000)) * 0.7})`;
+          ctx.lineWidth = 0.6 * ppm;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(X(l.x), Y(l.z));
+          ctx.lineTo(X(l.x - Math.sin(l.rotY) * 1.4), Y(l.z - Math.cos(l.rotY) * 1.4));
+          ctx.stroke();
+          ctx.lineCap = "butt";
+        }
         ctx.fillStyle = l.alive ? "#7CF2B0" : "#555";
         ctx.beginPath();
-        ctx.arc(X(l.x), Y(l.z), 0.45 * ppm, 0, Math.PI * 2);
+        ctx.arc(X(l.x), Y(l.z), (l.crouch ? 0.34 : 0.45) * ppm, 0, Math.PI * 2);
         ctx.fill();
         const look = parseGearLook(l.gear);
         if (look.r && look.r !== "common") {
@@ -545,6 +599,11 @@ export function Dungeon2D({
         ctx.textAlign = "center";
         ctx.fillStyle = "#EDE6D6";
         ctx.fillText(`${l.name} · ${l.level ?? 1}`, X(l.x), Y(l.z) - 0.45 * ppm - 6);
+        if (isEmoteId(l.emote)) {
+          ctx.font = "italic 13px Grenze, serif";
+          ctx.fillStyle = "#E8C46A";
+          ctx.fillText(EMOTE_WORDS[l.emote] ?? "", X(l.x), Y(l.z) + 0.45 * ppm + 14);
+        }
         // Party members: a gold crest above the name (only your party sees it).
         if (party.has(l.name)) {
           const cx = X(l.x);
@@ -565,10 +624,26 @@ export function Dungeon2D({
       });
       // Me.
       const hurt = now - hurtAt < 150;
+      if (roll) {
+        ctx.strokeStyle = "rgba(200,184,154,0.6)";
+        ctx.lineWidth = 0.6 * ppm;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(X(pos.x), Y(pos.z));
+        ctx.lineTo(X(pos.x - Math.sin(roll.dir) * 1.4), Y(pos.z - Math.cos(roll.dir) * 1.4));
+        ctx.stroke();
+        ctx.lineCap = "butt";
+      }
       ctx.fillStyle = !me.alive ? "#555" : hurt ? "#FFFFFF" : "#E8C46A";
       ctx.beginPath();
-      ctx.arc(X(pos.x), Y(pos.z), 0.45 * ppm, 0, Math.PI * 2);
+      ctx.arc(X(pos.x), Y(pos.z), (crouchedNow ? 0.34 : 0.45) * ppm, 0, Math.PI * 2);
       ctx.fill();
+      if (myEmote) {
+        ctx.font = "italic 13px Grenze, serif";
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#E8C46A";
+        ctx.fillText(EMOTE_WORDS[myEmote.id] ?? "", X(pos.x), Y(pos.z) + 0.45 * ppm + 14);
+      }
       ctx.strokeStyle = "#0E0B1A";
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -616,9 +691,8 @@ export function Dungeon2D({
       cancelAnimationFrame(raf);
       conn.fxListeners.delete(onFx);
       conn.onTeleport = null;
-      window.removeEventListener("keydown", down);
-      window.removeEventListener("keyup", up);
-      window.removeEventListener("blur", blur);
+      offPress();
+      offTyping();
       cv.removeEventListener("pointerdown", click);
     };
   }, [conn, classId, controls, input, onSkillError, onHurt]);

@@ -21,6 +21,9 @@ export interface MoveTracker {
   speedMult?: number;
   lastMoveAt: number;
   airSince: number | null;
+  /** Extra distance allowed for a moment (a dodge roll), used before the budget, and when it runs out (ms). */
+  burst?: number;
+  burstUntil?: number;
 }
 
 export function newMoveTracker(now = Date.now()): MoveTracker {
@@ -47,17 +50,29 @@ export function checkMove(
   if (airborne) t.airSince ??= now;
   const flying = m.y < -0.05 || m.y > MAX_HEIGHT || (airborne && now - (t.airSince ?? now) > MAX_AIR_MS);
   const dist = Math.hypot(m.x - from.x, m.z - from.z);
-  if (flying || dist > t.moveBudget || !walkable(m.x, m.z)) {
+  if (t.burst && now > (t.burstUntil ?? 0)) t.burst = 0;
+  const burst = t.burst ?? 0;
+  if (flying || dist > t.moveBudget + burst || !walkable(m.x, m.z)) {
     t.airSince = null;
     return { ok: false };
   }
   if (!airborne) t.airSince = null;
-  t.moveBudget -= dist;
+  // A roll's extra distance is spent first.
+  const fromBurst = Math.min(burst, dist);
+  t.burst = burst - fromBurst;
+  t.moveBudget -= dist - fromBurst;
   return { ok: true, y: Math.max(0, m.y), air: Boolean(m.air) || airborne, gait: m.gait === 1 || m.gait === 2 ? m.gait : 0 };
+}
+
+/** A dodge roll: `distance` more metres allowed over the next `ms` (with slack for the network). */
+export function allowBurst(t: MoveTracker, distance: number, ms: number, now = Date.now()) {
+  t.burst = (t.burst ?? 0) + distance;
+  t.burstUntil = now + ms;
 }
 
 /** After a teleport (travel, new floor): full budget, on the ground. */
 export function resetMoveTracker(t: MoveTracker, now = Date.now()) {
+  t.burst = 0;
   t.moveBudget = MOVE_BUDGET_CAP;
   t.lastMoveAt = now;
   t.airSince = null;

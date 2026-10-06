@@ -4,14 +4,18 @@
 //   Thalorin   practises spells (a circle per element, an orb loosed from it),
 //              draws a great ground circle, ponders;
 //   Rorik      walks his yard inspecting with his hands behind his back, drills
-//              punches, points and barks orders;
-//   the Market Trader arranges the stall, sidesteps along it and calls out to passers-by;
+//              punches and kicks, drops for push-ups, points and barks orders;
+//   the Market Trader arranges the stall, works at the wares, sidesteps along it
+//              and calls out to passers-by;
 //   the Stat Reallocator reads, ponders and nods over the ledger;
-//   the Blacksmith hammers at the anvil, checks the work and calls out.
+//   the Blacksmith hammers at the anvil (the pack's hammering), checks the work and calls out.
+// Held work (push-ups, hammering) uses the pack's extra clips; until they've
+// loaded the Denizen just stands there for that part.
 // Positions are in the Denizen's own frame: `side` metres to their left, `ahead` metres forward of their post.
 
 import type { NpcId } from "@eternal-nexus/shared";
 import type { MoveName, StanceName } from "../avatar/moves";
+import type { PostureName } from "../avatar/legendParts";
 
 export type Element = "fire" | "frost" | "storm" | "stone";
 
@@ -23,6 +27,8 @@ export type Act =
   /** Turn to face the training dummy (Kaelan). */
   | { kind: "faceDummy" }
   | { kind: "move"; name: MoveName; after: number; stance?: StanceName | null; fx?: ActFx }
+  /** Hold a working pose (push-ups, hammering) for a while. */
+  | { kind: "pose"; posture: PostureName; secs: number }
   | { kind: "say"; pool: "idle" | "call" };
 
 /** Effects that go with a move (Thalorin's spells, Kaelan's hits on the dummy). */
@@ -149,8 +155,19 @@ export function nextRoutine(id: NpcId, rng: () => number, dummy?: { side: number
         ];
         for (let i = 0; i < 4 + Math.floor(rng() * 4); i++)
           acts.push({ kind: "move", name: i % 2 ? "punchLeft" : "punch", after: between(0.28, 0.42, rng), stance: "fists" });
+        // And a kick to finish.
+        acts.push({ kind: "move", name: "kick", after: 0.4, stance: null });
         acts.push({ kind: "idle", secs: 0.8, stance: "fists" }, { kind: "idle", secs: 0.6, stance: null });
         return acts;
+      }
+      if (roll < 0.87) {
+        // Showing the recruits how it's done.
+        return [
+          { kind: "face", turn: between(-0.4, 0.4, rng) },
+          { kind: "say", pool: "idle" },
+          { kind: "pose", posture: "pushUps", secs: between(3.5, 6, rng) },
+          { kind: "idle", secs: 1.2, stance: "handsBehind" },
+        ];
       }
       return [
         { kind: "face", turn: between(-0.8, 0.8, rng) },
@@ -172,7 +189,11 @@ export function nextRoutine(id: NpcId, rng: () => number, dummy?: { side: number
         for (let i = 0; i < 2 + Math.floor(rng() * 2); i++) {
           const w = pick(wares, rng);
           acts.push({ kind: "walk", side: w.side, ahead: w.ahead }, { kind: "face", turn: Math.PI + between(-0.3, 0.3, rng) });
-          acts.push({ kind: "move", name: rng() < 0.5 ? "arrange" : "reach", after: between(0.3, 0.8, rng) });
+          acts.push(
+            rng() < 0.35
+              ? { kind: "pose", posture: "working", secs: between(2, 3.5, rng) }
+              : { kind: "move", name: rng() < 0.5 ? "arrange" : "reach", after: between(0.3, 0.8, rng) },
+          );
         }
         acts.push({ kind: "walk", side: 0, ahead: 0 }, { kind: "face", turn: 0 });
         return acts;
@@ -216,6 +237,15 @@ export function nextRoutine(id: NpcId, rng: () => number, dummy?: { side: number
       ];
     }
     case "blacksmith": {
+      if (roll < 0.35) {
+        // A long spell at the anvil (the pack's hammering).
+        return [
+          { kind: "face", turn: between(-0.25, 0.25, rng) },
+          { kind: "pose", posture: "hammering", secs: between(4, 7, rng) },
+          { kind: "move", name: "reach", after: 0.3 },
+          { kind: "idle", secs: between(1, 2, rng) },
+        ];
+      }
       if (roll < 0.6) {
         const acts: Act[] = [{ kind: "face", turn: between(-0.25, 0.25, rng) }];
         for (let i = 0; i < 3 + Math.floor(rng() * 4); i++) acts.push({ kind: "move", name: "hammer", after: between(0.15, 0.35, rng) });

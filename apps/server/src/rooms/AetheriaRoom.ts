@@ -17,6 +17,15 @@
 // - Learning skills, buying items and equipping gear are requests the server
 //   checks (class lock, standing next to the right NPC, enough Nexium) and
 //   saves in a Firestore transaction. The client never writes any of it.
+// - Emotes, crouching, sitting on benches and dodge rolls go through the
+//   server, which checks them (a cooldown, standing near a free seat, not in
+//   the air) and shares them through the presence state.
+// - Saved positions: the server remembers where each Legend stood (every
+//   so often while they move, and when they leave or drop) and puts them back
+//   there next time, if the spot is still walkable (otherwise the nearest
+//   spot that is). Where they arrive is decided by the capital's zone policy
+//   (shared world/zones.ts): back from Terra through the gate, at the gate;
+//   gone from Terra any other way, new, or nothing saved, at the plaza.
 
 import { CloseCode, Room, matchMaker, type AuthContext, type Client } from "@colyseus/core";
 import { schema, t, type SchemaType } from "@colyseus/schema";
@@ -75,13 +84,29 @@ import {
   type TravelRequest,
   type WelcomeMessage,
   SKY_MESSAGES,
+  DODGE,
+  EMOTES,
+  EMOTE_COOLDOWN_MS,
+  SEAT_REACH,
+  ZONE_POLICIES,
+  isDodgeKind,
+  isEmoteId,
+  type ControlPrefs,
+  type DodgeMessage,
+  type EmoteRequest,
+  type EmoteResponse,
+  type SitRequest,
+  type SitResponse,
+  type Whereabouts,
 } from "@eternal-nexus/shared";
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin, testKit } from "../admin/tools";
 import { trackMissions } from "../missions";
 import { buyItem, grantStartingNexium, learnSkill, markControlsSeen, readOnly } from "../economy/rules";
 import { allocatePoints, buyGear, equipGear, grantLevels, reallocatePoints, sellToMarket, upgradeGear } from "../economy/growth";
 import { classChangeListeners, progressListeners, type ClassChangeListener, type ProgressListener } from "./live";
-import { checkMove, MOVE_BUDGET_CAP, resetMoveTracker } from "../movement";
+import { allowBurst, checkMove, MOVE_BUDGET_CAP, resetMoveTracker } from "../movement";
+import { loadControls, registerControlsHandlers } from "../prefs";
+import { aetheriaArrival } from "../world/whereabouts";
 import { forgetTalker, talk } from "../npc/talk";
 import { getServices, type LegendIdentity, type MutationResult } from "../services";
 import { socialHub } from "../social/hub";
@@ -108,6 +133,16 @@ export const LegendPresence = schema(
     panel: t.uint8(),
     /** Equipped gear's look (growth/protocol.ts GearLookRecipe), JSON-encoded. */
     gear: t.string(),
+    /** The emote they're doing (emotes.ts EmoteId), or "". */
+    emote: t.string(),
+    /** Counts emotes started, so the same one twice plays twice. */
+    emoteSeq: t.uint16(),
+    /** The seat they're sitting on (townLayout seats), or "". */
+    seat: t.string(),
+    crouch: t.boolean(),
+    /** Counts dodge rolls (each new value is a roll), and which way the last one went (emotes.ts DodgeKind). */
+    roll: t.uint16(),
+    rollKind: t.string(),
   },
   "LegendPresence",
 );
@@ -125,6 +160,8 @@ interface AuthData {
   uid: string;
   legend: LegendIdentity;
   progress: ProgressDoc;
+  controls: ControlPrefs | null;
+  whereabouts: Whereabouts | null;
 }
 
 /** Per-connection bookkeeping that other players never see. */
@@ -139,6 +176,15 @@ interface Session {
   lastTravelAt: number;
   /** When the Legend left the ground (null on the ground). */
   airSince: number | null;
+  /** A dodge roll's extra distance (movement.ts). */
+  burst?: number;
+  burstUntil?: number;
+  lastEmoteAt: number;
+  /** When the next dodge roll is allowed (ms). */
+  dodgeReadyAt: number;
+  /** Where their position was last saved, and when (saved positions). */
+  savedSpot: { x: number; z: number; rotY: number } | null;
+  savedAt: number;
   /** One economy request at a time per Legend. */
   busy: boolean;
   /** Where they arrived and their progress at join, for the "hello" reply. */
@@ -156,6 +202,9 @@ const TRAVEL_COOLDOWN_MS = 2000;
 
 const town = aetheriaTown();
 const npcStand = (id: NpcId) => town.npcs.find((n) => n.id === id);
+const seatById = new Map(town.seats.map((seat) => [seat.id, seat]));
+/** How often the room looks for positions to save, ms (each Legend's own pace is the zone policy's). */
+const SAVE_SWEEP_MS = 5000;
 
 export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   override maxClients = MAX_LEGENDS;
@@ -163,6 +212,8 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   override state = new AetheriaState();
   private sessions = new Map<string, Session>();
   private chat = new RoomChat(this, HUB_MESSAGES.chatLine);
+  /** Who sits where: seat id → session id. */
+  private seated = new Map<string, string>();
 
   override onCreate() {
     sky().listeners.add(this.onSky);
@@ -173,6 +224,13 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       return welcome;
     });
     this.onMessage(HUB_MESSAGES.move, (client, message: MoveMessage) => this.handleMove(client, message));
+    this.onMessage(HUB_MESSAGES.emote, (client, m: EmoteRequest) => this.handleEmote(client, m));
+    this.onMessage(HUB_MESSAGES.sit, (client, m: SitRequest) => this.handleSit(client, m));
+    this.onMessage(HUB_MESSAGES.stand, (client) => this.handleStand(client));
+    this.onMessage(HUB_MESSAGES.dodge, (client, m: DodgeMessage) => this.handleDodge(client, m));
+    registerControlsHandlers(this, (client) => this.sessions.get(client.sessionId)?.uid);
+    // Saved positions: every few seconds, save the spots of Legends who have moved since (at the zone's pace).
+    this.clock.setInterval(() => this.saveSpots(false), SAVE_SWEEP_MS);
 
     this.onMessage(HUB_MESSAGES.learn, (client, message: LearnSkillRequest) =>
       this.economy(client, async (s) => {
@@ -371,17 +429,34 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     // Levels for checkpoints reached before levels existed, once.
     const granted = await store.mutate(uid, "level-grant", grantLevels);
     await socialHub().prepare(uid, admin);
-    return { uid, legend, progress: granted.progress };
+    // Their controls and where they were last (saved positions); neither is worth refusing entry over.
+    const [controls, whereabouts] = await Promise.all([
+      loadControls(uid),
+      store.loadWhereabouts(uid).catch((e: unknown) => {
+        console.error("loading whereabouts failed", e);
+        return null;
+      }),
+    ]);
+    return { uid, legend, progress: granted.progress, controls, whereabouts };
   }
 
-  override onJoin(client: Client, options: HubJoinOptions | undefined, auth: AuthData) {
-    // One body per Legend: a second tab replaces the first.
+  override onJoin(client: Client, _options: HubJoinOptions | undefined, auth: AuthData) {
+    // One body per Legend: a second tab replaces the first, and takes over where the first one stood.
+    let takeOver: { x: number; z: number; rotY: number } | null = null;
     for (const [sessionId, other] of this.sessions) {
-      if (other.uid === auth.uid) this.clients.getById(sessionId)?.leave(CloseCode.CONSENTED, "Signed in from another tab");
+      if (other.uid !== auth.uid) continue;
+      const p = this.state.legends.get(sessionId);
+      if (p) takeOver = { x: p.x, z: p.z, rotY: p.rotY };
+      this.clients.getById(sessionId)?.leave(CloseCode.CONSENTED, "Signed in from another tab");
     }
 
-    // Back from Terra: arrive at the Portal Gate. Otherwise at the plaza.
-    const spot = options?.arrive === "portal" ? portalSpot() : spawnSpot();
+    // Where they arrive: the capital's zone policy (saved spot, Portal Gate or plaza).
+    const arrived = aetheriaArrival(
+      town,
+      takeOver ? { zone: "aetheria", leftBy: null, spots: { aetheria: { ...takeOver, at: Date.now() } }, updatedAt: Date.now() } : auth.whereabouts,
+      { spawn: spawnSpot, portal: portalSpot },
+    );
+    const spot = { x: arrived.x, z: arrived.z, rotY: arrived.rotY };
     const presence = new LegendPresence();
     presence.name = auth.legend.name;
     presence.classId = auth.legend.classId;
@@ -395,6 +470,12 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     presence.level = auth.progress.level;
     presence.panel = 0;
     presence.gear = JSON.stringify(gearLookOf(auth.progress));
+    presence.emote = "";
+    presence.emoteSeq = 0;
+    presence.seat = "";
+    presence.crouch = false;
+    presence.roll = 0;
+    presence.rollKind = "";
     this.state.legends.set(client.sessionId, presence);
     this.sessions.set(client.sessionId, {
       uid: auth.uid,
@@ -405,10 +486,24 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       lastSnapAt: 0,
       lastTravelAt: 0,
       airSince: null,
+      lastEmoteAt: 0,
+      dodgeReadyAt: 0,
+      savedSpot: arrived.kind === "saved" ? spot : null,
+      savedAt: Date.now(),
       busy: false,
-      welcome: { ...spot, progress: auth.progress, recentChat: this.chat.recent(auth.uid, CHAT_ON_ARRIVAL) },
+      welcome: {
+        ...spot,
+        progress: auth.progress,
+        recentChat: this.chat.recent(auth.uid, CHAT_ON_ARRIVAL),
+        arrival: arrived.kind,
+        controls: auth.controls,
+      },
       progress: auth.progress,
     });
+    // They're in the capital now (Terra's "left by" no longer applies).
+    void getServices()
+      .store.saveWhereabouts(auth.uid, { zone: "aetheria", leftBy: null, updatedAt: Date.now() })
+      .catch((e: unknown) => console.error("saving whereabouts failed", e));
     this.chat.join(client.sessionId, auth.uid, auth.legend.name);
     socialHub().attach({
       uid: auth.uid,
@@ -426,6 +521,10 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
 
   override onLeave(client: Client) {
     const s = this.sessions.get(client.sessionId);
+    const p = this.state.legends.get(client.sessionId);
+    // Saved positions: where they stood as they left (or dropped), seated or not.
+    if (s && p) this.saveSpot(s, p, true);
+    this.leaveSeat(client.sessionId);
     this.state.legends.delete(client.sessionId);
     this.sessions.delete(client.sessionId);
     this.chat.leave(client.sessionId);
@@ -454,12 +553,144 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       }
       return;
     }
+    // Walking, jumping or turning away ends an emote, and gets them up from a seat.
+    const moved = Math.hypot(m.x - p.x, m.z - p.z) > 0.04 || verdict.gait > 0 || verdict.air;
+    if (moved) {
+      this.leaveSeat(client.sessionId);
+      p.emote = "";
+    }
     p.x = m.x;
     p.z = m.z;
     p.y = verdict.y;
     p.rotY = m.rotY;
     p.gait = verdict.gait;
     p.air = verdict.air;
+    // Crouching (not mid-jump, not sitting).
+    p.crouch = Boolean(m.crouch) && !verdict.air && !p.seat;
+  }
+
+  /* ---------- Emotes, seats and the dodge roll ---------- */
+
+  private handleEmote(client: Client, m: EmoteRequest): EmoteResponse {
+    const s = this.sessions.get(client.sessionId);
+    const p = this.state.legends.get(client.sessionId);
+    if (!s || !p) return { ok: false, error: "Not in Aetheria." };
+    const id = m?.emote;
+    if (!isEmoteId(id)) return { ok: false, error: "Unknown emote." };
+    const now = Date.now();
+    if (now - s.lastEmoteAt < EMOTE_COOLDOWN_MS) return { ok: false, error: "One at a time." };
+    if (p.air) return { ok: false, error: "Not in mid-air." };
+    if (p.seat) return { ok: false, error: "Stand up first." };
+    s.lastEmoteAt = now;
+    const def = EMOTES[id];
+    p.emote = id;
+    p.emoteSeq = (p.emoteSeq + 1) % 65536;
+    p.crouch = false;
+    if (def.kind === "once") {
+      // Over by itself: clear it so Legends arriving later don't see it again.
+      const seq = p.emoteSeq;
+      this.clock.setTimeout(() => {
+        if (p.emoteSeq === seq && p.emote === id) p.emote = "";
+      }, def.seconds * 1000);
+    }
+    return { ok: true };
+  }
+
+  private handleSit(client: Client, m: SitRequest): SitResponse {
+    const s = this.sessions.get(client.sessionId);
+    const p = this.state.legends.get(client.sessionId);
+    if (!s || !p) return { ok: false, error: "Not in Aetheria." };
+    const seat = typeof m?.seatId === "string" ? seatById.get(m.seatId) : undefined;
+    if (!seat) return { ok: false, error: "There's no seat there." };
+    if (p.air) return { ok: false, error: "Not in mid-air." };
+    const taker = this.seated.get(seat.id);
+    if (taker && taker !== client.sessionId) return { ok: false, error: "Someone's already sitting there." };
+    if (Math.hypot(p.x - seat.x, p.z - seat.z) > SEAT_REACH) return { ok: false, error: "Walk up to the bench first." };
+    this.leaveSeat(client.sessionId);
+    this.seated.set(seat.id, client.sessionId);
+    p.seat = seat.id;
+    p.emote = "";
+    p.crouch = false;
+    p.x = seat.x;
+    p.z = seat.z;
+    p.rotY = seat.rotY;
+    p.y = 0;
+    p.gait = 0;
+    resetMoveTracker(s);
+    return { ok: true, x: seat.x, z: seat.z, rotY: seat.rotY };
+  }
+
+  /** Up from a seat: onto the clear spot in front of it (the client glides there as they get up). */
+  private handleStand(client: Client) {
+    const s = this.sessions.get(client.sessionId);
+    const p = this.state.legends.get(client.sessionId);
+    const seat = p?.seat ? seatById.get(p.seat) : undefined;
+    this.standUp(client.sessionId);
+    if (!s || !p || !seat) return;
+    p.x = seat.standX;
+    p.z = seat.standZ;
+    resetMoveTracker(s);
+  }
+
+  /** Off the seat (if any) and out of any emote. */
+  private standUp(sessionId: string) {
+    this.leaveSeat(sessionId);
+    const p = this.state.legends.get(sessionId);
+    if (p) p.emote = "";
+  }
+
+  private leaveSeat(sessionId: string) {
+    const p = this.state.legends.get(sessionId);
+    if (p?.seat) {
+      if (this.seated.get(p.seat) === sessionId) this.seated.delete(p.seat);
+      p.seat = "";
+    }
+  }
+
+  /** A dodge roll: allowed once the last one's cooldown is over; the next few moves may cover the extra distance. */
+  private handleDodge(client: Client, m: DodgeMessage) {
+    const s = this.sessions.get(client.sessionId);
+    const p = this.state.legends.get(client.sessionId);
+    if (!s || !p || p.seat || !isDodgeKind(m?.kind) || !Number.isFinite(m?.dir)) return;
+    const now = Date.now();
+    // A little slack: the client times its own cooldown and the network jitters.
+    if (now < s.dodgeReadyAt - 150) return;
+    s.dodgeReadyAt = now + DODGE.cooldown * 1000;
+    allowBurst(s, DODGE.distance, DODGE.seconds * 1000 + 600, now);
+    p.emote = "";
+    p.crouch = false;
+    p.roll = (p.roll + 1) % 65536;
+    p.rollKind = m.kind;
+  }
+
+  /* ---------- Saved positions ---------- */
+
+  /** Saves the spots of Legends who have moved since their last save (at the zone's pace), or all of them (`all`). */
+  private saveSpots(all: boolean) {
+    for (const [sessionId, s] of this.sessions) {
+      const p = this.state.legends.get(sessionId);
+      if (p) this.saveSpot(s, p, all);
+    }
+  }
+
+  private saveSpot(s: Session, p: LegendPresence, force: boolean) {
+    const policy = ZONE_POLICIES.aetheria;
+    if (!policy.remembersPosition) return;
+    const now = Date.now();
+    const last = s.savedSpot;
+    // On leaving, any change at all (they come back exactly there); in between, only a real move.
+    const [far, turn] = force ? [0.01, 0.01] : [0.5, 0.3];
+    const changed =
+      !last ||
+      Math.hypot(last.x - p.x, last.z - p.z) > far ||
+      Math.abs(Math.atan2(Math.sin(last.rotY - p.rotY), Math.cos(last.rotY - p.rotY))) > turn;
+    if (!changed || (!force && now - s.savedAt < policy.saveEveryMs)) return;
+    const spot = { x: p.x, z: p.z, rotY: p.rotY };
+    s.savedSpot = spot;
+    s.savedAt = now;
+    void getServices()
+      .store.saveWhereabouts(s.uid, { spots: { aetheria: { ...spot, at: now } }, updatedAt: now })
+      .catch((e: unknown) => console.error("saving position failed", e));
   }
 
   /** Walk-free trip to a Denizen (used by the 2D view and the "Places" list). */
@@ -475,6 +706,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const spot = visitSpot(town, stand.id);
     if (!spot) return { ok: false, error: "Unknown place." };
     const { x, z } = spot;
+    this.standUp(client.sessionId);
     p.x = x;
     p.z = z;
     p.rotY = spot.rotY;

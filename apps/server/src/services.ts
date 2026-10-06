@@ -2,7 +2,16 @@
 // and reading/writing their Legend. Production uses Firebase (firebaseStore.ts);
 // tests swap in the in-memory version with setServices().
 
-import type { AgeDeclarationMethod, AppearanceRecipe, ClassId, NpcId, ProgressDoc, PurchaseStatus } from "@eternal-nexus/shared";
+import type {
+  AgeDeclarationMethod,
+  AppearanceRecipe,
+  ClassId,
+  ControlPrefs,
+  NpcId,
+  ProgressDoc,
+  PurchaseStatus,
+  Whereabouts,
+} from "@eternal-nexus/shared";
 import type { LedgerDraft, Outcome } from "./economy/rules";
 
 export interface LegendIdentity {
@@ -190,6 +199,13 @@ export interface LegendStore {
   saveAdminLog(entry: AdminLogEntry): Promise<void>;
   /** Records a question typed to a Denizen and its answer. */
   saveNpcChat(entry: NpcChatLog): Promise<void>;
+  /** The player's controls (prefs/{uid}, server only), or null if they never saved any. */
+  loadControls(uid: string): Promise<ControlPrefs | null>;
+  saveControls(uid: string, prefs: ControlPrefs): Promise<void>;
+  /** Where the Legend was last (whereabouts/{uid}, server only). */
+  loadWhereabouts(uid: string): Promise<Whereabouts>;
+  /** Merges a change into it: fields given replace the stored ones; `spots` merges zone by zone. */
+  saveWhereabouts(uid: string, change: Partial<Whereabouts>): Promise<void>;
 
   /**
    * A transfer, atomically: both players' progress (via `rule`), each side's

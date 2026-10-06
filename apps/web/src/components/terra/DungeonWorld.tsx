@@ -33,6 +33,7 @@ import { ContextLossWatcher } from "../three/ContextLossWatcher";
 import type { Controls } from "../play/controls";
 import { FollowCamera } from "../play/FollowCamera";
 import { WalkingLegend, type Teleport } from "../play/WalkingLegend";
+import { DODGE_MOVE } from "../avatar/emoteMoves";
 import {
   Chests,
   FloatingText,
@@ -181,7 +182,8 @@ function Floor({
               myFlash.current = performance.now();
               shake.current += 3;
               const heavy = e.amount >= Math.max(12, (conn.me?.maxHp ?? 100) * 0.15);
-              play(heavy ? "hitHeavy" : "hit");
+              // A blow on the guard is caught on it; otherwise a flinch, bigger for a heavy hit.
+              play(conn.me?.guarding ? "blockHit" : heavy ? "hitHeavy" : "hit");
               onHurt();
             } else {
               const a = fx.get(e.id);
@@ -281,6 +283,14 @@ function Floor({
               screenFlash(screen, "rgba(232,196,106,0.6)", 0.35, 500, true);
             }
             break;
+          case "roll": {
+            // Someone else rolled: their roll, and a puff of dust where they left from.
+            if (e.id === mine) break;
+            fx.get(e.id).play?.(DODGE_MOVE[e.kind]);
+            const l = conn.state?.legends.get(e.id);
+            if (l) dustPuff(fxl, l.x, l.z);
+            break;
+          }
           case "dodge":
             floats.current?.add("Dodged", e.x, 2.2, e.z, "heal");
             fxl?.burst({
@@ -428,22 +438,11 @@ function Floor({
         statsPanel={statsPanel}
         levelUpAt={levelUpAt}
         speedMult={speedMult}
-        onJump={(moving) => {
-          // A running jump in a fight is a dodge roll.
-          if (!moving) return;
-          play("dodge");
+        onDodge={(dir, kind) => {
+          // The dodge roll: the server makes the Legend untouchable for a moment (and times the cooldown).
+          conn.dodge(dir, kind);
           const p = body.current?.position;
-          if (p)
-            fxApi.current?.burst({
-              at: { x: p.x, y: 0.1, z: p.z },
-              color: "#C8B89A",
-              count: 10,
-              speed: 1.5,
-              life: 0.5,
-              size: 0.16,
-              gravity: 1,
-              drag: 2.5,
-            });
+          if (p) dustPuff(fxApi.current, p.x, p.z);
         }}
       />
       <Shields conn={conn} body={body} />
@@ -495,3 +494,8 @@ function BandLighting({ floor }: { floor: number }) {
 }
 
 const BASIC_IDS: Record<string, true> = Object.fromEntries(Object.values(BASIC_ATTACKS).map((a) => [a.id, true]));
+
+/** Dust kicked up by a dodge roll. */
+function dustPuff(fxl: FxApi | null, x: number, z: number) {
+  fxl?.burst({ at: { x, y: 0.1, z }, color: "#C8B89A", count: 10, speed: 1.5, life: 0.5, size: 0.16, gravity: 1, drag: 2.5 });
+}

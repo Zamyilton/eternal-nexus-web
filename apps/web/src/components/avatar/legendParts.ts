@@ -32,18 +32,26 @@ export const BUNDLE_URL: Record<BundleId, string> = {
 };
 /** Skeleton + animation clips; every Legend is built on this rig. */
 export const ANIMS_URL = "/models/legend-anims.glb";
+/** More clips on the same rig (emotes, sitting, lying down, Denizens at work), fetched once the scene is up. */
+export const ANIMS_EXTRA_URL = "/models/legend-anims-extra.glb";
+
+/** A held pose with a way in and a way out (sitting, lying down, exercising), from the extra clips. */
+export type PostureName = "sitFloor" | "sitChair" | "lie" | "pushUps" | "sitUps" | "hammering" | "working";
 
 /**
  * What the Legend is doing; "air" plays the pack's jump start, air loop and
- * landing; "dead" falls and stays down; "spawn" rises from the ground (monsters).
+ * landing; "dead" falls and stays down; "spawn" rises from the ground (monsters);
+ * "crouch" and "sneak" are crouched standing and walking; a posture is held
+ * (it plays its way down first, and its way up when the Legend leaves it).
  */
-export type AnimationName = "idle" | "walk" | "run" | "air" | "dead" | "spawn";
+export type AnimationName = "idle" | "walk" | "run" | "air" | "dead" | "spawn" | "crouch" | "sneak" | PostureName;
 /** Short actions played over the current state, then back to it (combat, Denizens' routines): moves.ts. */
 export type OneShotName = MoveName;
 /** Every clip the avatar uses, by internal name. */
 export type ClipName =
   | "idle"
   | "idleB"
+  | "idleC"
   | "walk"
   | "run"
   | "jumpStart"
@@ -53,14 +61,44 @@ export type ClipName =
   | "cast"
   | "hit"
   | "hitB"
+  | "blockHit"
   | "dead"
   | "deadB"
+  | "deadC"
   | "spawn"
   | "interact"
-  | "pickUp";
+  | "pickUp"
+  | "crouch"
+  | "sneak"
+  | "dodgeForward"
+  | "dodgeBack"
+  | "dodgeLeft"
+  | "dodgeRight"
+  | ExtraClipName;
+/** Clips in the extra file (missing until it arrives; everything must work without them). */
+export type ExtraClipName =
+  | "wave"
+  | "cheer"
+  | "taunt"
+  | "kick"
+  | "sitFloorDown"
+  | "sitFloor"
+  | "sitFloorUp"
+  | "sitChairDown"
+  | "sitChair"
+  | "sitChairUp"
+  | "lieDown"
+  | "lie"
+  | "lieUp"
+  | "pushUps"
+  | "sitUps"
+  | "hammering"
+  | "working";
 export const CLIP_NAMES: Record<ClipName, string> = {
   idle: "Idle_A",
   idleB: "Idle_B",
+  // A slower look around (the Skeletons' idle): one of the idle variations.
+  idleC: "Skeletons_Idle",
   walk: "Walking_A",
   run: "Running_A",
   jumpStart: "Jump_Start",
@@ -71,12 +109,62 @@ export const CLIP_NAMES: Record<ClipName, string> = {
   cast: "Use_Item",
   hit: "Hit_A",
   hitB: "Hit_B",
+  blockHit: "Melee_Block_Hit",
   dead: "Death_A",
   deadB: "Death_B",
+  deadC: "Skeletons_Death",
   spawn: "Spawn_Ground",
   interact: "Interact",
   pickUp: "PickUp",
+  crouch: "Crouching",
+  sneak: "Sneaking",
+  dodgeForward: "Dodge_Forward",
+  dodgeBack: "Dodge_Backward",
+  dodgeLeft: "Dodge_Left",
+  dodgeRight: "Dodge_Right",
+  wave: "Waving",
+  cheer: "Cheering",
+  taunt: "Skeletons_Taunt",
+  kick: "Melee_Unarmed_Attack_Kick",
+  sitFloorDown: "Sit_Floor_Down",
+  sitFloor: "Sit_Floor_Idle",
+  sitFloorUp: "Sit_Floor_StandUp",
+  sitChairDown: "Sit_Chair_Down",
+  sitChair: "Sit_Chair_Idle",
+  sitChairUp: "Sit_Chair_StandUp",
+  lieDown: "Lie_Down",
+  lie: "Lie_Idle",
+  lieUp: "Lie_StandUp",
+  pushUps: "Push_Ups",
+  sitUps: "Sit_Ups",
+  hammering: "Hammering",
+  working: "Working_A",
 };
+
+/**
+ * How each posture is entered, held and left (clips; `down`/`up` are
+ * optional). Speeds quicken the pack's relaxed timing; `upSeconds` is how long
+ * the way up then takes (the clip's length over its speed).
+ */
+export const POSTURES: Record<
+  PostureName,
+  { down?: ExtraClipName; loop: ExtraClipName; up?: ExtraClipName; upSpeed?: number; upSeconds?: number }
+> = {
+  sitFloor: { down: "sitFloorDown", loop: "sitFloor", up: "sitFloorUp", upSpeed: 1.6, upSeconds: 1.13 / 1.6 },
+  sitChair: { down: "sitChairDown", loop: "sitChair", up: "sitChairUp", upSpeed: 1.4, upSeconds: 0.8 / 1.4 },
+  lie: { down: "lieDown", loop: "lie", up: "lieUp", upSpeed: 2.2, upSeconds: 2.33 / 2.2 },
+  pushUps: { loop: "pushUps" },
+  sitUps: { loop: "sitUps" },
+  hammering: { loop: "hammering" },
+  working: { loop: "working" },
+};
+
+/** Seconds the way up takes (the Legend can't walk off until they're on their feet). */
+export function getUpSeconds(p: PostureName): number {
+  return POSTURES[p].upSeconds ?? 0.25;
+}
+
+export const isPosture = (a: AnimationName): a is PostureName => a in POSTURES;
 
 /**
  * How a part's texture is recoloured:

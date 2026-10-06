@@ -157,6 +157,17 @@ export interface LegendStore {
    * repeated opId is a no-op that returns the current progress.
    */
   mutate(uid: string, opId: string | null, rule: (current: ProgressDoc) => Outcome): Promise<MutationResult>;
+  /**
+   * Owner tool: sets the Legend's class (legends/{uid}.classId) and applies
+   * `rule` to their progress in the same transaction, with its ledger entry
+   * under `opId`. `rule` gets the class they had.
+   */
+  changeClass(
+    uid: string,
+    opId: string,
+    to: ClassId,
+    rule: (current: ProgressDoc, from: ClassId) => Outcome,
+  ): Promise<MutationResult & { from?: ClassId }>;
   /** Saves a chat report with the server's timestamp. */
   saveReport(report: ChatReport): Promise<void>;
   /** Who this player blocked (Firestore `blocks/{uid}`, server only). */

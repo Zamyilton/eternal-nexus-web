@@ -14,7 +14,9 @@
 
 import type { AppearanceRecipe } from "./appearance";
 import type { ClassId } from "./classes";
-import { GEAR_SLOTS, ITEMS, SKILLS, type GearSlot } from "./economy";
+import { ITEMS, SKILLS } from "./economy";
+import { GEAR, GEAR_SLOTS, MATERIALS, MAX_UPGRADE, isRarity, type GearInstance, type GearSlot } from "./growth/gear";
+import { emptyAlloc } from "./growth/statMath";
 import type { MartialRankTier } from "./ranks";
 import type { RaceId } from "./races";
 import type { StatBlock } from "./stats";
@@ -80,23 +82,33 @@ export interface NameDoc {
 
 export interface ProgressDoc {
   level: number;
+  /** Total XP ever earned (growth/leveling.ts turns it into a level). */
   xp: number;
   martialRank: MartialRankTier;
   /** Unspent stat points. */
   statPoints: number;
+  /** The Legend's own stats: base, level growth and placed points (growth/statMath.ts deriveStats). Gear is added on top. */
   stats: StatBlock;
+  /** Points placed in each stat by hand (canon: allocation is entirely manual). */
+  alloc: StatBlock;
   /** Banked Nexium. Never written by the client. */
   nexium: number;
   /** Highest checkpoint floor reached on the Terra dungeon (0 = none yet; runs start on floor 1). */
   checkpointFloor: number;
   /** Learned skill ids (economy.ts SKILLS). */
   skills: string[];
-  /** Item id → count carried (economy.ts ITEMS). */
+  /** Stackables carried: potions (economy.ts ITEMS) and upgrade materials (growth/gear.ts MATERIALS), id → count. */
   inventory: Record<string, number>;
-  /** Gear slot → equipped item id. */
+  /** Every piece of gear owned (growth/gear.ts). */
+  gear: GearInstance[];
+  /** Gear slot → equipped gear instance id. */
   equipped: Partial<Record<GearSlot, string>>;
-  /** One-time grants already paid out, so they are never paid twice. */
-  grants: { initialSpawn?: boolean };
+  /** Next number for a new gear instance id. */
+  gearSeq: number;
+  /** Deepest Terra floor ever cleared (first clears pay a discovery bonus). */
+  deepestFloor: number;
+  /** One-time grants already paid out, so they are never paid twice. levelGrant: levels for checkpoints reached before levels existed. */
+  grants: { initialSpawn?: boolean; levelGrant?: boolean };
   /** Today's daily missions (missions.ts); written by the server only. */
   daily?: DailyMissions;
   /** Nexium sent and received today (transfers.ts), for the daily limits. */
@@ -118,7 +130,11 @@ export interface LedgerEntry {
     | "transfer-out"
     | "transfer-in"
     | "transfer-reversal"
-    | "purchase";
+    | "purchase"
+    | "sell"
+    | "upgrade"
+    | "realloc"
+    | "class-change";
   /** Grant name, skill id, item id, portal route or run id. */
   ref: string;
   quantity: number;
@@ -136,14 +152,21 @@ export function defaultProgress(): ProgressDoc {
     martialRank: 1,
     statPoints: 0,
     stats: createBaseStats(),
+    alloc: emptyAlloc(),
     nexium: 0,
     checkpointFloor: 0,
     skills: [],
     inventory: {},
+    gear: [],
     equipped: {},
+    gearSeq: 1,
+    deepestFloor: 0,
     grants: {},
   };
 }
+
+/** Id a piece of pre-rarity gear gets when it's moved into `gear`. */
+export const legacyGearId = (baseId: string) => `g-${baseId}`;
 
 const nonNegativeInt = (v: unknown, fallback: number) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : fallback);
 
@@ -161,20 +184,48 @@ export function normalizeProgress(data: unknown): ProgressDoc {
 
   const rank = nonNegativeInt(d.martialRank, 1);
   const skills = Array.isArray(d.skills) ? [...new Set(d.skills.filter((s): s is string => typeof s === "string" && s in SKILLS))] : [];
+  const alloc = emptyAlloc();
+  const rawAlloc = (d.alloc && typeof d.alloc === "object" ? d.alloc : {}) as Record<string, unknown>;
+  for (const id of STAT_IDS) alloc[id] = nonNegativeInt(rawAlloc[id], 0);
+
+  const gear: GearInstance[] = [];
+  const seen = new Set<string>();
+  const addGear = (g: GearInstance) => {
+    if (seen.has(g.id) || !GEAR[g.base]) return;
+    seen.add(g.id);
+    gear.push(g);
+  };
+  if (Array.isArray(d.gear)) {
+    for (const raw of d.gear as unknown[]) {
+      const g = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+      if (typeof g.id !== "string" || !/^[a-z0-9-]{1,40}$/.test(g.id) || typeof g.base !== "string") continue;
+      addGear({
+        id: g.id,
+        base: g.base,
+        rarity: isRarity(g.rarity) ? g.rarity : "common",
+        plus: Math.min(MAX_UPGRADE, nonNegativeInt(g.plus, 0)),
+        ...(g.bound === true ? { bound: true as const } : {}),
+      });
+    }
+  }
   const inventory: Record<string, number> = {};
   if (d.inventory && typeof d.inventory === "object") {
     for (const [id, n] of Object.entries(d.inventory as Record<string, unknown>)) {
       const count = nonNegativeInt(n, 0);
-      if (id in ITEMS && count > 0) inventory[id] = count;
+      if (count <= 0) continue;
+      if (id in ITEMS || id in MATERIALS) inventory[id] = count;
+      // Gear bought before gear had rarity and upgrades: becomes a Common +0 piece.
+      else if (GEAR[id]) addGear({ id: legacyGearId(id), base: id, rarity: "common", plus: 0 });
     }
   }
   const equipped: Partial<Record<GearSlot, string>> = {};
   if (d.equipped && typeof d.equipped === "object") {
     const raw = d.equipped as Record<string, unknown>;
     for (const slot of GEAR_SLOTS) {
-      const id = raw[slot];
-      const item = typeof id === "string" ? ITEMS[id] : undefined;
-      if (item?.kind === "gear" && item.slot === slot && inventory[item.id]) equipped[slot] = item.id;
+      const v = raw[slot];
+      if (typeof v !== "string") continue;
+      const inst = gear.find((g) => g.id === v) ?? gear.find((g) => g.id === legacyGearId(v));
+      if (inst && GEAR[inst.base]?.slot === slot) equipped[slot] = inst.id;
     }
   }
   const grants = (d.grants && typeof d.grants === "object" ? d.grants : {}) as Record<string, unknown>;
@@ -188,12 +239,19 @@ export function normalizeProgress(data: unknown): ProgressDoc {
     martialRank: (rank >= 1 && rank <= 10 ? rank : 1) as MartialRankTier,
     statPoints: nonNegativeInt(d.statPoints, 0),
     stats,
+    alloc,
     nexium: nonNegativeInt(d.nexium, 0),
     checkpointFloor: nonNegativeInt(d.checkpointFloor, 0),
     skills,
     inventory,
+    gear,
     equipped,
-    grants: grants.initialSpawn === true ? { initialSpawn: true } : {},
+    gearSeq: Math.max(1, nonNegativeInt(d.gearSeq, 1)),
+    deepestFloor: nonNegativeInt(d.deepestFloor, 0),
+    grants: {
+      ...(grants.initialSpawn === true ? { initialSpawn: true } : {}),
+      ...(grants.levelGrant === true ? { levelGrant: true } : {}),
+    },
     ...(daily ? { daily } : {}),
     ...(transfers ? { transfers } : {}),
     ...(purchaseLots ? { purchaseLots } : {}),

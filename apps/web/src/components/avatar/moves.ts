@@ -117,10 +117,24 @@ export type MoveName =
   | "beckon"
   | "nod"
   | "arrange"
-  | "reach";
+  | "reach"
+  | "hammer"
+  // Growth: the level-up moment.
+  | "cheer";
 
 /** Stances held for a while (blended in and out): guarding, a monster's wind-up, a Denizen's habits. */
-export type StanceName = "guarding" | "ready" | "fists" | "handsBehind" | "armsCrossed" | "windHeavy" | "windAim" | "windCast" | "windClaw";
+export type StanceName =
+  | "guarding"
+  | "ready"
+  | "fists"
+  | "handsBehind"
+  | "armsCrossed"
+  | "windHeavy"
+  | "windAim"
+  | "windCast"
+  | "windClaw"
+  // Checking stats in public: the left hand held out, palm up, eyes on it.
+  | "presentStats";
 
 const R = (x: number, y = 0, z = 0): Rot => [x, y, z];
 
@@ -836,6 +850,37 @@ export const MOVES: Record<MoveName, MoveDef> = {
   },
   arrange: { clip: "pickUp", clipSpeed: 1, duration: 1.3, impact: 0.6, keys: [] },
   reach: { clip: "interact", clipSpeed: 1, duration: 1.3, impact: 0.6, keys: [] },
+  // The Blacksmith at the anvil: lift high, bring it down hard.
+  hammer: {
+    duration: 0.75,
+    impact: 0.45,
+    keys: [
+      { at: 0.28, bones: { spine: R(-8, 10), "upperarm.r": R(-165, 0, -8), "lowerarm.r": R(-45) } },
+      { at: 0.45, ease: "snap", bones: { spine: R(16, 4), chest: R(6), "upperarm.r": R(-55, 0, -6), "lowerarm.r": R(-25) }, lift: -0.05 },
+    ],
+  },
+  // Level up: arms flung up, a little hop.
+  cheer: {
+    duration: 1.1,
+    impact: 0.35,
+    keys: [
+      { at: 0.12, bones: { spine: R(10), "upperarm.r": R(-30, 0, -10), "upperarm.l": R(-30, 0, 10) }, lift: -0.08 },
+      {
+        at: 0.35,
+        ease: "snap",
+        bones: {
+          spine: R(-12),
+          head: R(-15),
+          "upperarm.r": R(-170, 0, -25),
+          "lowerarm.r": R(-10),
+          "upperarm.l": R(-170, 0, 25),
+          "lowerarm.l": R(-10),
+        },
+        lift: 0.18,
+      },
+      { at: 0.8, bones: { spine: R(-6), head: R(-8), "upperarm.r": R(-160, 0, -20), "upperarm.l": R(-160, 0, 20) } },
+    ],
+  },
 };
 
 export const STANCES: Record<StanceName, Pose> = {
@@ -890,6 +935,9 @@ export const STANCES: Record<StanceName, Pose> = {
   },
   armsCrossed: {
     bones: { "upperarm.r": R(-25, 40, 5), "lowerarm.r": R(-100), "upperarm.l": R(-25, -40, -5), "lowerarm.l": R(-100) },
+  },
+  presentStats: {
+    bones: { head: R(16, 12), spine: R(4, 8), "upperarm.l": R(-50, -10, 12), "lowerarm.l": R(-50), "wrist.l": R(0, 0, -80) },
   },
   // Monsters' wind-ups, held until the strike (the telegraph on the floor fills meanwhile).
   windHeavy: {

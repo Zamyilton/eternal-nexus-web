@@ -16,13 +16,14 @@ import type { AppearanceRecipe } from "./appearance";
 import type { ClassId } from "./classes";
 import type { StatBlock, StatId } from "./stats";
 import { STAT_IDS } from "./stats";
+import { maxVitalsOf, priceDiscountOf } from "./growth/statMath";
 
 /** Nexium every Legend receives once, from the server ("Initial Spawn"). Placeholder amount. */
 export const STARTING_NEXIUM = 500;
 
 /* ---------- Denizens (NPCs) in the capital ---------- */
 
-export type NpcId = "kaelan" | "thalorin" | "rorik" | "market-trader";
+export type NpcId = "kaelan" | "thalorin" | "rorik" | "market-trader" | "reallocator" | "blacksmith";
 
 export interface NpcDefinition {
   id: NpcId;
@@ -32,7 +33,8 @@ export interface NpcDefinition {
   title: string;
   /** Landmark (townLayout.ts) the NPC stands at. */
   siteId: string;
-  role: "trainer" | "shop";
+  /** trainer: teaches skills (and sells their class's weapons); shop: sells; reallocation: resets stat points; smith: upgrades gear. */
+  role: "trainer" | "shop" | "reallocation" | "smith";
   /** Look, built from the same parts as Legends. */
   appearance: AppearanceRecipe;
   /** Picks the weapon the NPC carries. */
@@ -83,7 +85,32 @@ export const NPCS: Record<NpcId, NpcDefinition> = {
     role: "shop",
     appearance: { v: 2, hd: 0, fc: 0, hs: 5, hc: 1, sk: 3, bd: 1, of: 2, oc: 1 },
     weaponClass: "merchant",
-    intro: "Potions and basic gear for Legends starting out. Merchants with a silver tongue (Charisma) pay less.",
+    intro:
+      "Potions, armour, trinkets and Rune Dust. Buys unwanted gear too. Legends with a silver tongue (Charisma) pay less and get more.",
+  },
+  // Canon: "a Stat Reallocation NPC found in the capital city of Planet Aetheria". Canon gives no name; placeholder title and post.
+  reallocator: {
+    id: "reallocator",
+    name: "Stat Reallocator",
+    title: "Stat Reallocation",
+    siteId: "library",
+    role: "reallocation",
+    appearance: { v: 2, hd: 1, fc: 0, hs: 2, hc: 4, sk: 5, bd: 0, of: 1, oc: 5 },
+    weaponClass: "mage",
+    unarmed: true,
+    intro: "Unbinds the stat points a Legend has placed so they can be placed again, for a Nexium fee that grows with level.",
+  },
+  // Canon names no smith; the Artisan subclass does blacksmithing. A generic Denizen at the capital's smithy, placeholder.
+  blacksmith: {
+    id: "blacksmith",
+    name: "Blacksmith",
+    title: "Gear upgrades",
+    siteId: "smithy",
+    role: "smith",
+    appearance: { v: 2, hd: 2, fc: 0, hs: 4, hc: 2, sk: 6, bd: 2, of: 3, oc: 6 },
+    weaponClass: "swordsman",
+    unarmed: true,
+    intro: "Upgrades gear with Nexium and materials. Every upgrade has a fixed price and never fails.",
   },
 };
 
@@ -176,10 +203,8 @@ export function skillsTaughtBy(npc: NpcId): SkillDefinition[] {
 
 /* ---------- Items (market) ---------- */
 
-export const GEAR_SLOTS = ["head", "body", "feet", "accessory"] as const;
-export type GearSlot = (typeof GEAR_SLOTS)[number];
-
-export const GEAR_SLOT_NAMES: Record<GearSlot, string> = { head: "Head", body: "Body", feet: "Feet", accessory: "Accessory" };
+// Gear lives in growth/gear.ts (instances with rarity and upgrades); materials
+// for upgrades too. ITEMS here are the stackable consumables.
 
 interface ItemBase {
   id: string;
@@ -190,6 +215,8 @@ interface ItemBase {
   /** Most a Legend can carry. */
   maxStack: number;
   seller: NpcId;
+  /** Level needed to buy it. */
+  level: number;
   placeholder?: true;
 }
 
@@ -198,88 +225,55 @@ export interface PotionDefinition extends ItemBase {
   restores: { hp?: number; mana?: number };
 }
 
-export interface GearDefinition extends ItemBase {
-  kind: "gear";
-  slot: GearSlot;
-  /** Stat points added while equipped (canon: Equipment Boosts). */
-  bonus: Partial<StatBlock>;
-}
+export type ItemDefinition = PotionDefinition;
 
-export type ItemDefinition = PotionDefinition | GearDefinition;
+const potion = (
+  id: string,
+  name: string,
+  description: string,
+  price: number,
+  level: number,
+  restores: PotionDefinition["restores"],
+  placeholder?: true,
+): PotionDefinition => ({
+  id,
+  kind: "potion",
+  name,
+  description,
+  price,
+  level,
+  maxStack: 20,
+  seller: "market-trader",
+  restores,
+  ...(placeholder ? { placeholder } : {}),
+});
 
 export const ITEMS: Record<string, ItemDefinition> = Object.fromEntries(
-  (
-    [
-      {
-        id: "health-potion",
-        kind: "potion",
-        name: "Health Potion",
-        description: "Replenishes lost HP. Single use.",
-        price: 25,
-        maxStack: 20,
-        seller: "market-trader",
-        restores: { hp: 50 },
-      },
-      {
-        id: "mana-potion",
-        kind: "potion",
-        name: "Mana Potion",
-        description: "Replenishes depleted mana. Single use.",
-        price: 25,
-        maxStack: 20,
-        seller: "market-trader",
-        restores: { mana: 50 },
-      },
-      {
-        id: "leather-cap",
-        kind: "gear",
-        name: "Leather Cap",
-        description: "Boiled leather that turns a glancing blow.",
-        price: 60,
-        maxStack: 1,
-        seller: "market-trader",
-        slot: "head",
-        bonus: { defense: 1 },
-        placeholder: true,
-      },
-      {
-        id: "padded-jerkin",
-        kind: "gear",
-        name: "Padded Jerkin",
-        description: "Quilted cloth armour for the first floors of Terra.",
-        price: 110,
-        maxStack: 1,
-        seller: "market-trader",
-        slot: "body",
-        bonus: { hp: 2, defense: 1 },
-        placeholder: true,
-      },
-      {
-        id: "travellers-boots",
-        kind: "gear",
-        name: "Traveller's Boots",
-        description: "Light boots for a quicker step.",
-        price: 70,
-        maxStack: 1,
-        seller: "market-trader",
-        slot: "feet",
-        bonus: { agility: 1 },
-        placeholder: true,
-      },
-      {
-        id: "copper-charm",
-        kind: "gear",
-        name: "Copper Charm",
-        description: "A worn charm said to bring a little luck.",
-        price: 90,
-        maxStack: 1,
-        seller: "market-trader",
-        slot: "accessory",
-        bonus: { luck: 1, mana: 1 },
-        placeholder: true,
-      },
-    ] satisfies ItemDefinition[]
-  ).map((i) => [i.id, i]),
+  [
+    potion("health-potion", "Health Potion", "Replenishes lost HP. Single use.", 25, 1, { hp: 50 }),
+    potion("mana-potion", "Mana Potion", "Replenishes depleted mana. Single use.", 25, 1, { mana: 50 }),
+    // Canon: "high-tier potions restore larger amounts". Names, amounts and levels are placeholders.
+    potion("greater-health-potion", "Greater Health Potion", "Replenishes a great deal of HP. Single use.", 90, 15, { hp: 250 }, true),
+    potion("greater-mana-potion", "Greater Mana Potion", "Replenishes a great deal of mana. Single use.", 90, 15, { mana: 250 }, true),
+    potion(
+      "superior-health-potion",
+      "Superior Health Potion",
+      "Replenishes most of a seasoned Legend's HP. Single use.",
+      260,
+      35,
+      { hp: 700 },
+      true,
+    ),
+    potion(
+      "superior-mana-potion",
+      "Superior Mana Potion",
+      "Replenishes most of a seasoned Legend's mana. Single use.",
+      260,
+      35,
+      { mana: 700 },
+      true,
+    ),
+  ].map((i) => [i.id, i]),
 );
 
 export const ITEM_LIST: ItemDefinition[] = Object.values(ITEMS);
@@ -288,42 +282,33 @@ export function itemsSoldBy(npc: NpcId): ItemDefinition[] {
   return ITEM_LIST.filter((i) => i.seller === npc);
 }
 
+/** Best potion of a kind a Legend carries (the dungeon's quick-drink buttons use it). */
+export function bestPotion(inventory: Record<string, number>, restores: "hp" | "mana"): ItemDefinition | null {
+  let best: ItemDefinition | null = null;
+  for (const item of ITEM_LIST) {
+    if (!inventory[item.id] || !item.restores[restores]) continue;
+    if (!best || (item.restores[restores] ?? 0) > (best.restores[restores] ?? 0)) best = item;
+  }
+  return best;
+}
+
 /* ---------- Derived numbers ---------- */
 
-/** Placeholder tuning for the hub economy and vitals. */
+/** Placeholder tuning for the hub economy. */
 export const ECONOMY_TUNING = {
-  /** Max HP and Mana per point of the HP and Mana stats. */
-  vitalsPerPoint: 10,
-  /** Market discount per Charisma point above the base value. */
-  discountPerCharisma: 0.01,
-  /** Cap on the Charisma discount. */
-  maxDiscount: 0.2,
-  /** Base Charisma (no discount at or below this). */
-  baseCharisma: 10,
-  /** Most potions bought in one request. */
+  /** Most potions or materials bought in one request. */
   maxPerPurchase: 10,
+  /** Most pieces of gear a Legend can own. Loot past this is sold on the spot. */
+  gearCapacity: 60,
 } as const;
 
-/** Base stats plus equipped gear bonuses. */
-export function effectiveStats(stats: StatBlock, equipped: Partial<Record<GearSlot, string>>): StatBlock {
-  const out = { ...stats };
-  for (const itemId of Object.values(equipped)) {
-    const item = itemId ? ITEMS[itemId] : undefined;
-    if (item?.kind !== "gear") continue;
-    for (const [stat, bonus] of Object.entries(item.bonus) as Array<[StatId, number]>) out[stat] += bonus;
-  }
-  return out;
-}
-
 export function maxVitals(stats: StatBlock): { hp: number; mana: number } {
-  return { hp: stats.hp * ECONOMY_TUNING.vitalsPerPoint, mana: stats.mana * ECONOMY_TUNING.vitalsPerPoint };
+  return maxVitalsOf(stats);
 }
 
-/** Market price after the Charisma discount (Merchants grow Charisma fastest, so they pay least). */
-export function marketPrice(item: ItemDefinition, stats: StatBlock): number {
-  const t = ECONOMY_TUNING;
-  const discount = Math.min(t.maxDiscount, Math.max(0, (stats.charisma - t.baseCharisma) * t.discountPerCharisma));
-  return Math.max(1, Math.round(item.price * (1 - discount)));
+/** A Denizen's price after the Charisma discount (Merchants grow Charisma fastest, so they pay least). */
+export function marketPrice(item: { price: number }, stats: StatBlock): number {
+  return Math.max(1, Math.round(item.price * (1 - priceDiscountOf(stats))));
 }
 
 export function isStatId(v: unknown): v is StatId {

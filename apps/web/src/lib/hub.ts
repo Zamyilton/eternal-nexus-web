@@ -9,12 +9,25 @@ import type { Room } from "@colyseus/sdk";
 import type { User } from "firebase/auth";
 import {
   AETHERIA_ROOM,
+  GROWTH_MESSAGES,
   HUB_MESSAGES,
   NPC_TALK_MESSAGES,
   MOVE_SEND_RATE,
   MOVE_SEND_RATE_AIR,
   parseAppearance,
+  parseGearLook,
   isClassId,
+  type AllocateRequest,
+  type BuyGearRequest,
+  type ClassChangedMessage,
+  type GearLookRecipe,
+  type PanelState,
+  type PeekResponse,
+  type ProgressMessage,
+  type Rarity,
+  type SellRequest,
+  type StatId,
+  type UpgradeRequest,
   type AppearanceRecipe,
   type BuyItemRequest,
   type ChatLine,
@@ -58,6 +71,13 @@ export interface RemoteLegend {
   rotY: number;
   gait: Gait;
   air: boolean;
+  level: number;
+  /** Stats panel: 0 closed, 1 open, 2 open and shared (they hold out a hand with a glowing panel). */
+  panel: PanelState;
+  /** Equipped gear's look. */
+  gear: GearLookRecipe;
+  /** performance.now() when they were last seen levelling up (for the effect). */
+  levelUpAt: number;
 }
 
 interface PresenceState {
@@ -70,6 +90,9 @@ interface PresenceState {
   rotY: number;
   gait: number;
   air: boolean;
+  level: number;
+  panel: number;
+  gear: string;
 }
 
 /** The slice of Colyseus's state-callbacks API used here (the server owns the schema types). */
@@ -95,6 +118,10 @@ export class HubConnection {
   onTeleport: ((spot: { x: number; z: number; rotY?: number }, reason: "arrive" | "snap" | "travel") => void) | null = null;
   /** Called with fresh progress after every server answer. */
   onProgress: ((p: ProgressDoc) => void) | null = null;
+  /** XP arrived outside a request (daily missions), maybe with level-ups. */
+  onGrowth: ((m: ProgressMessage) => void) | null = null;
+  /** The owner moved this Legend to another class. */
+  onClassChanged: ((m: ClassChangedMessage) => void) | null = null;
   /** Chat of every channel, whispers, party and blocks (lib/social.ts). */
   readonly social: SocialClient;
   /** The latest line said aloud per speaker, for speech bubbles. */
@@ -179,8 +206,13 @@ export class HubConnection {
           rotY: p.rotY,
           gait: (p.gait as Gait) ?? 0,
           air: p.air,
+          level: p.level ?? 1,
+          panel: panelState(p.panel),
+          gear: parseGearLook(p.gear),
+          levelUpAt: 0,
         };
         this.others.set(sessionId, remote);
+        let gearJson = p.gear;
         callbacks.onChange(p, () => {
           remote.x = p.x;
           remote.z = p.z;
@@ -188,6 +220,28 @@ export class HubConnection {
           remote.rotY = p.rotY;
           remote.gait = (p.gait as Gait) ?? 0;
           remote.air = p.air;
+          // Things React shows (the gesture, a new weapon, a level-up) re-render; movement doesn't.
+          let changed = false;
+          if ((p.level ?? 1) > remote.level) {
+            remote.levelUpAt = performance.now();
+            changed = true;
+          }
+          if ((p.level ?? 1) !== remote.level) changed = true;
+          remote.level = p.level ?? 1;
+          if (panelState(p.panel) !== remote.panel) {
+            remote.panel = panelState(p.panel);
+            changed = true;
+          }
+          if (p.gear !== gearJson) {
+            gearJson = p.gear;
+            remote.gear = parseGearLook(p.gear);
+            changed = true;
+          }
+          if (isClassId(p.classId) && p.classId !== remote.classId) {
+            remote.classId = p.classId;
+            changed = true;
+          }
+          if (changed) this.emit();
         });
         this.emit();
       });
@@ -196,6 +250,14 @@ export class HubConnection {
       });
 
       room.onMessage(HUB_MESSAGES.snap, (m: SnapMessage) => this.onTeleport?.(m, "snap"));
+      room.onMessage(GROWTH_MESSAGES.progress, (m: ProgressMessage) => {
+        this.onProgress?.(m.progress);
+        this.onGrowth?.(m);
+      });
+      room.onMessage(GROWTH_MESSAGES.classChanged, (m: ClassChangedMessage) => {
+        this.onProgress?.(m.progress);
+        this.onClassChanged?.(m);
+      });
       this.social.attach(room);
       this.sessionId = room.sessionId;
       room.onDrop(() => this.setStatus({ kind: "reconnecting" }));
@@ -311,6 +373,41 @@ export class HubConnection {
     return this.ask(HUB_MESSAGES.equip, request);
   }
 
+  buyGear(baseId: string, rarity: Rarity) {
+    return this.ask(GROWTH_MESSAGES.buyGear, { baseId, rarity, requestId: newRequestId() } satisfies BuyGearRequest);
+  }
+
+  sell(gear: string[], items: Record<string, number> = {}) {
+    return this.ask(GROWTH_MESSAGES.sell, { gear, items, requestId: newRequestId() } satisfies SellRequest);
+  }
+
+  upgrade(gearId: string) {
+    return this.ask(GROWTH_MESSAGES.upgrade, { gearId, requestId: newRequestId() } satisfies UpgradeRequest);
+  }
+
+  allocate(points: Partial<Record<StatId, number>>) {
+    return this.ask(GROWTH_MESSAGES.allocate, { points, requestId: newRequestId() } satisfies AllocateRequest);
+  }
+
+  reallocate() {
+    return this.ask(GROWTH_MESSAGES.reallocate, { requestId: newRequestId() });
+  }
+
+  /** The stats panel opened, closed or changed sharing (others see the gesture). */
+  setPanel(state: PanelState) {
+    if (this.room && this.online) this.room.send(GROWTH_MESSAGES.panel, { state });
+  }
+
+  /** Another Legend's stats, if they're sharing them. */
+  async peek(sessionId: string): Promise<PeekResponse> {
+    if (!this.room || !this.online) return { ok: false, error: "Not connected to the Aetheria server." };
+    try {
+      return (await this.room.request(GROWTH_MESSAGES.peek, { id: sessionId })) as PeekResponse;
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : "The server didn't answer." };
+    }
+  }
+
   /** A step of a conversation with a Denizen (open, a menu choice, or a typed question). */
   async talk(request: NpcTalkRequest): Promise<NpcTalkResponse> {
     if (!this.room || !this.online) return { ok: false, error: "Not connected to the Aetheria server." };
@@ -336,6 +433,10 @@ export class HubConnection {
       return { ok: false, error: e instanceof Error ? e.message : "The server didn't answer." };
     }
   }
+}
+
+function panelState(n: unknown): PanelState {
+  return n === 1 || n === 2 ? n : 0;
 }
 
 function safeJson(s: string): unknown {

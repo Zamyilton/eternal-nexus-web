@@ -242,6 +242,28 @@ function firestoreStore(): LegendStore {
         .add({ ...report, sentAt: new Date(report.sentAt), reportedAt: FieldValue.serverTimestamp() });
     },
 
+    async changeClass(uid, opId, to, rule) {
+      const ref = db.collection(COLLECTIONS.progress).doc(uid);
+      const ledgerRef = ref.collection(COLLECTIONS.ledger).doc(opId);
+      const legendRef = db.collection(COLLECTIONS.legends).doc(uid);
+      return db.runTransaction(async (tx) => {
+        const [snap, done, legend] = await Promise.all([tx.get(ref), tx.get(ledgerRef), tx.get(legendRef)]);
+        const current = normalizeProgress(snap.data());
+        const from = legend.data()?.classId;
+        if (!legend.exists || !isClassId(from)) return { ok: false, error: "There's no Legend by that name.", progress: current };
+        if (done.exists) return { ok: true, progress: current, from };
+        const out = rule(current, from);
+        if (!out.ok) return { ok: false, error: out.error, progress: current };
+        tx.update(legendRef, { classId: to, updatedAt: FieldValue.serverTimestamp() });
+        tx.set(ref, { ...out.progress, updatedAt: FieldValue.serverTimestamp() });
+        tx.create(ledgerRef, {
+          ...(out.entry ?? { kind: "class-change", ref: `${from}->${to}`, quantity: 1, nexium: 0, balanceAfter: out.progress.nexium }),
+          at: FieldValue.serverTimestamp(),
+        });
+        return { ok: true, progress: out.progress, from };
+      });
+    },
+
     async mutate(uid, opId, rule): Promise<MutationResult> {
       const ref = db.collection(COLLECTIONS.progress).doc(uid);
       const ledgerRef = opId ? ref.collection(COLLECTIONS.ledger).doc(opId) : null;

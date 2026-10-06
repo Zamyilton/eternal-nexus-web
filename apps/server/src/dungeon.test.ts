@@ -24,7 +24,9 @@ import {
   atSealedDoor,
   bandOf,
   defaultProgress,
+  expectedLegend,
   floorPlan,
+  typicalAlloc,
   isCheckpointFloor,
   maxVitals,
   monsterDef,
@@ -39,7 +41,9 @@ import {
   type SkillResponse,
   DungeonBot,
   type BotView,
+  type Build,
 } from "@eternal-nexus/shared";
+import { allocatePoints, awardXp } from "./economy/growth";
 import { SCRIPTED_BOSSES } from "./dungeon/bosses";
 import { DungeonSim } from "./dungeon/sim";
 import { memoryServices } from "./memoryStore";
@@ -48,8 +52,15 @@ import { setServices } from "./services";
 
 /* ---------- The fight on its own ---------- */
 
-function soloSim(classId: ClassId, seed: number, hooks: ConstructorParameters<typeof DungeonSim>[0] = {}, over: Partial<StatBlock> = {}) {
-  const stats = { ...defaultProgress().stats, ...over };
+/** A solo fight. `build`: the Legend's stats and weapon (default: a fresh level 1 Legend), with `over` on top. */
+function soloSim(
+  classId: ClassId,
+  seed: number,
+  hooks: ConstructorParameters<typeof DungeonSim>[0] = {},
+  over: Partial<StatBlock> = {},
+  build: Build & { level: number } = { stats: defaultProgress().stats, power: 0, level: 1 },
+) {
+  const stats = { ...build.stats, ...over };
   const v = maxVitals(stats);
   const skills = SKILL_LIST.filter((s) => s.classId === classId).map((s) => s.id);
   const sim = new DungeonSim(hooks, seed);
@@ -59,6 +70,8 @@ function soloSim(classId: ClassId, seed: number, hooks: ConstructorParameters<ty
     classId,
     appearance: DEFAULT_APPEARANCE,
     stats,
+    power: build.power,
+    level: build.level,
     skills: new Set(skills),
     hp: v.hp,
     maxHp: v.hp,
@@ -152,9 +165,32 @@ test("Tiers, bands, scaling and checkpoints follow the plan", () => {
   assert.deepEqual(allowedStartFloors(100).at(-1), 100);
 });
 
-test("A Legend can fight from floor 1 to the Warden of the First Gate (simulated)", () => {
+test("A fresh Legend fights from floor 1 to the Warden of the First Gate, levelling up on the way (simulated)", () => {
   const checkpoints: number[] = [];
-  const { sim, p, skills } = soloSim("swordsman", 2, { onCheckpoint: (f) => checkpoints.push(f) });
+  // The room's part, done here: each floor's XP is saved, levels add points, the Legend places them by the typical plan.
+  let progress = defaultProgress();
+  const levels: number[] = [];
+  const holder: { sim?: DungeonSim } = {};
+  const onFloorXp = (awards: Array<{ player: { id: string }; xp: number; floor: number }>) => {
+    for (const a of awards) {
+      const out = awardXp(progress, a.xp, a.floor);
+      assert.ok(out.ok);
+      progress = out.progress;
+      if (out.levelsGained) {
+        const want = typicalAlloc("swordsman", progress.level);
+        const add = Object.fromEntries(Object.entries(want).map(([k, n]) => [k, n - progress.alloc[k as keyof StatBlock]]));
+        const placed = allocatePoints(progress, "swordsman", add);
+        assert.ok(placed.ok, "points placed");
+        progress = placed.progress;
+        const stats = progress.stats;
+        holder.sim!.setBuild(a.player.id, { stats, power: 0 }, maxVitals(stats), progress.level);
+        holder.sim!.levelUp(a.player.id, progress.level);
+        levels.push(progress.level);
+      }
+    }
+  };
+  const { sim, p, skills } = soloSim("swordsman", 2, { onCheckpoint: (f) => checkpoints.push(f), onFloorXp });
+  holder.sim = sim;
   sim.startFloor(1);
   const bot = new DungeonBot("swordsman", skills, 6);
   const dt = 1 / 30;
@@ -165,7 +201,7 @@ test("A Legend can fight from floor 1 to the Warden of the First Gate (simulated
   for (let t = 0; t < 900 && !(sim.floor === 10 && sim.phase === "cleared" && [...sim.chests.values()].every((c) => c.opened)); t += dt) {
     const a = bot.think(simView(sim, "p"), dt);
     if (a.move && sim.walkable(a.move.x, a.move.z)) Object.assign(p, { x: a.move.x, z: a.move.z, rotY: a.move.rotY });
-    if (a.potion) sim.heal("p", 50, 0);
+    if (a.potion) sim.heal("p", potionFor(p.level), 0);
     if (a.skill) sim.skill("p", a.skill.id, a.skill.aim);
     if (a.attack !== null) sim.attack("p", a.attack);
     if (a.descend && sim.canDescend()) {
@@ -186,9 +222,21 @@ test("A Legend can fight from floor 1 to the Warden of the First Gate (simulated
   assert.ok(wardenSeen && phase2, "the Warden appeared and reached its second phase");
   assert.deepEqual(checkpoints, [10]);
   assert.ok(banked > 300, `banked ${banked} at the checkpoint`);
+  // XP came from every floor; the Legend levelled several times, each time refilled and stronger.
+  assert.ok(progress.level >= 4, `reached level ${progress.level}`);
+  assert.equal(progress.deepestFloor, 10);
+  assert.equal(progress.statPoints, 0, "every point placed");
+  assert.ok(p.stats.strength > 20 && p.maxHp > 100, "stats grew");
+  assert.deepEqual(
+    levels,
+    [...levels].sort((a, b) => a - b),
+  );
   // Boss drop + killing blow + gold chest are still uncollected until the Legend leaves.
   assert.ok(p.uncollected >= MONSTERS.warden!.nexium + 25 + floorPlan(10).chestNexium, `uncollected ${p.uncollected}`);
 });
+
+/** What the best Health Potion a Legend of this level can buy restores (economy.ts ITEMS). */
+const potionFor = (level: number) => (level >= 35 ? 700 : level >= 15 ? 250 : 50);
 
 /** Plays a solo sim with the scripted Legend until `done`; fails if the Legend falls. */
 function autoplay(sim: DungeonSim, bot: DungeonBot, done: () => boolean, limit: number, onEvent: (e: CombatEvent) => void = () => {}) {
@@ -198,7 +246,7 @@ function autoplay(sim: DungeonSim, bot: DungeonBot, done: () => boolean, limit: 
   for (; t < limit && !done(); t += dt) {
     const a = bot.think(simView(sim, "p"), dt);
     if (a.move && sim.walkable(a.move.x, a.move.z)) Object.assign(p, { x: a.move.x, z: a.move.z, rotY: a.move.rotY });
-    if (a.potion) sim.heal("p", 50, 0);
+    if (a.potion) sim.heal("p", potionFor(p.level), 0);
     if (a.skill) sim.skill("p", a.skill.id, a.skill.aim);
     if (a.attack !== null) sim.attack("p", a.attack);
     if (a.descend && sim.canDescend()) sim.startFloor(sim.floor + 1);
@@ -213,12 +261,8 @@ function autoplay(sim: DungeonSim, bot: DungeonBot, done: () => boolean, limit: 
 const floorDone = (sim: DungeonSim, floor: number) => () =>
   sim.floor === floor && sim.phase === "cleared" && [...sim.chests.values()].every((c) => c.opened);
 
-/** A well-geared Legend for its depth (there are no level-ups yet; gear stands in). */
-const geared = (floor: number): Partial<StatBlock> => {
-  const k = Math.floor(floor / 10);
-  return { hp: 20 + k * 6, defense: 10 + k * 2, strength: 12 + k * 4, intelligence: 12 + k * 4, luck: 12 + k * 4 };
-};
-const endgame: Partial<StatBlock> = { hp: 120, defense: 30, strength: 70, intelligence: 70, luck: 70 };
+/** The Legend a floor is tuned for: its expected level, typical points and gear (growth/balance.ts). */
+const typical = (floor: number, classId: ClassId) => expectedLegend(floor, classId);
 
 test("Floors 11–20: a Legend fights through the Ossuary to the Bone Marshal and banks at the checkpoint (simulated)", () => {
   const checkpoints: number[] = [];
@@ -229,7 +273,7 @@ test("Floors 11–20: a Legend fights through the Ossuary to the Bone Marshal an
     checkpoints.push(f);
     bankedAt20 += holder.sim?.takeUncollected("p") ?? 0;
   };
-  const { sim, p, skills } = soloSim("swordsman", 99, { onCheckpoint }, geared(11));
+  const { sim, p, skills } = soloSim("swordsman", 99, { onCheckpoint }, {}, typical(15, "swordsman"));
   holder.sim = sim;
   sim.startFloor(11);
   const kinds = new Set<string>();
@@ -255,13 +299,13 @@ test("Floors 11–20: a Legend fights through the Ossuary to the Bone Marshal an
 });
 
 test("A floor in each tier plays through to a clear (simulated)", () => {
-  for (const [floor, classId, stats] of [
-    [15, "merchant", geared(15)],
-    [37, "mage", geared(37)],
-    [58, "swordsman", endgame],
-    [84, "swordsman", endgame],
-  ] as Array<[number, ClassId, Partial<StatBlock>]>) {
-    const { sim, skills } = soloSim(classId, floor * 5 + 2, {}, stats);
+  for (const [floor, classId] of [
+    [15, "merchant"],
+    [37, "mage"],
+    [58, "swordsman"],
+    [84, "swordsman"],
+  ] as Array<[number, ClassId]>) {
+    const { sim, skills } = soloSim(classId, floor * 5 + 2, {}, {}, typical(floor, classId));
     sim.startFloor(floor);
     const band = bandOf(floor);
     const allowed = new Set(band.roster.flatMap(([k]) => [k, monsterDef(k).summons ?? k]));
@@ -278,7 +322,7 @@ test("A floor in each tier plays through to a clear (simulated)", () => {
 test("Every boss from floor 20 to 90 telegraphs, enters a second phase, and can be beaten (simulated)", () => {
   for (const floor of [20, 30, 40, 50, 60, 70, 80, 90]) {
     const checkpoints: number[] = [];
-    const { sim, p, skills } = soloSim("mage", floor * 5 + 2, { onCheckpoint: (f) => checkpoints.push(f) }, endgame);
+    const { sim, p, skills } = soloSim("mage", floor * 5 + 2, { onCheckpoint: (f) => checkpoints.push(f) }, {}, typical(floor, "mage"));
     sim.startFloor(floor);
     const boss = floorPlan(floor).boss!;
     const shapes = new Set<string>();
@@ -333,7 +377,7 @@ test("Hazards hurt while you stand in them; summoned monsters drop nothing; a wa
   sim.killMonster(thrall);
   assert.equal(sim.drainEvents().filter((e) => e.t === "loot").length, 0);
 
-  const { sim: s90, p: p90 } = soloSim("swordsman", 6, {}, endgame);
+  const { sim: s90, p: p90 } = soloSim("swordsman", 6, {}, {}, typical(90, "swordsman"));
   s90.startFloor(90);
   for (let i = 0; i < 30 * 5 && !s90.bossId; i++) s90.step(1 / 30);
   for (let i = 0; i < 30 * 2; i++) s90.step(1 / 30);

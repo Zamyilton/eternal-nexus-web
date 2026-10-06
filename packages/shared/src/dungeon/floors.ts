@@ -6,6 +6,7 @@
 // Wave make-up, scaling and reward amounts are placeholders (docs/decisions.md).
 // Floors 1–10 keep their hand-made waves from Phase 3a.
 
+import { growthRatios } from "../growth/balance";
 import { MONSTERS, type CanonMonsterType, type MonsterKind } from "./monsters";
 
 export const DUNGEON_FLOORS = 100;
@@ -318,25 +319,63 @@ export function bandOf(floor: number): DungeonBand {
 
 /* ---------- Scaling ---------- */
 
-const TIER_HP = [1, 1.15, 1.35, 1.6];
-const TIER_DAMAGE = [1, 1.1, 1.2, 1.35];
+// Monsters scale with the Legend each floor is tuned for (growth/balance.ts:
+// the expected level and gear at that depth), times a gentle difficulty ramp
+// so deeper floors stay harder even for a Legend who keeps pace. Past floor
+// 50 the waves themselves get much denser (three waves, more shooters, traps),
+// so the per-monster numbers ease off there to keep fights the same length.
+// Tuned with the scripted Legend (apps/server/src/balance.test.ts). Placeholders.
+const TIER_HP = [1, 1.08, 1.15, 1.25];
+const TIER_DAMAGE = [1, 1.05, 1.1, 1.18];
 const TIER_REWARD = [1, 1.25, 1.6, 2];
+/** The floor 10 Warden's HP: deeper bosses' HP entries are compressed towards it (see bossHpScaleFor). */
+const REFERENCE_BOSS_HP = 900;
 
-/** Monster HP multiplier for a floor (bosses use their own HP). Floors 1–10 match Phase 3a. */
+const tierIndex = (floor: number) => TIER_INDEX[tierOf(floor)];
+/** Past floor 50 the waves get denser; per-monster numbers rise more slowly to make up for it. */
+const deepRelief = (floor: number, perFloor: number) => Math.pow(1 - perFloor, Math.max(0, floor - 50));
+
+const rawHpScale = (floor: number) =>
+  growthRatios(floor).hp * (1 + (floor - 1) * 0.006) * deepRelief(floor, 0.01) * TIER_HP[tierIndex(floor)]!;
+const rawDamageScale = (floor: number) => growthRatios(floor).damage * deepRelief(floor, 0.015) * TIER_DAMAGE[tierIndex(floor)]!;
+
+/** Never lower than the floor above it (a little higher, in fact): deeper is always at least as hard. */
+function rising(cache: number[], raw: (floor: number) => number, floor: number): number {
+  for (let f = cache.length; f <= floor; f++) cache[f] = f <= 1 ? raw(1) : Math.max(raw(f), cache[f - 1]! * 1.002);
+  return cache[floor]!;
+}
+const hpCache: number[] = [];
+const damageCache: number[] = [];
+
+/** Monster HP multiplier for a floor (floor 1 = 1). */
 export function hpScaleFor(floor: number): number {
-  if (floor <= 10) return 1 + (floor - 1) * 0.09;
-  return (1.81 + (floor - 10) * 0.045) * TIER_HP[TIER_INDEX[tierOf(floor)]]!;
+  return rising(hpCache, rawHpScale, Math.max(1, floor));
 }
 
+/** Monster damage multiplier for a floor (floor 1 = 1). Bosses use it too. */
 export function damageScaleFor(floor: number): number {
-  if (floor <= 10) return 1 + (floor - 1) * 0.05;
-  return (1.45 + (floor - 10) * 0.02) * TIER_DAMAGE[TIER_INDEX[tierOf(floor)]]!;
+  return rising(damageCache, rawDamageScale, Math.max(1, floor));
+}
+
+/**
+ * A boss's HP multiplier. Boss entries rise from 900 (Warden) to several
+ * thousand; at matched strength that would make deep fights drag, so the
+ * entry is compressed towards the Warden's ((900 / entry)^0.75), then
+ * scales like every other monster.
+ */
+export function bossHpScaleFor(floor: number, entryHp: number): number {
+  return (
+    growthRatios(floor).hp *
+    Math.pow(REFERENCE_BOSS_HP / Math.max(1, entryHp), 0.75) *
+    (1 + (floor - 10) * 0.002) *
+    TIER_HP[tierIndex(floor)]!
+  );
 }
 
 /** Nexium multiplier for drops, chests and clears. Floors 1–10 match Phase 3a. */
 export function rewardScaleFor(floor: number): number {
   if (floor <= 10) return 1;
-  return (1 + (floor - 10) * 0.04) * TIER_REWARD[TIER_INDEX[tierOf(floor)]]!;
+  return (1 + (floor - 10) * 0.04) * TIER_REWARD[tierIndex(floor)]!;
 }
 
 /* ---------- Floor plans ---------- */
@@ -350,8 +389,10 @@ export interface FloorPlan {
   sealed: boolean;
   /** Each wave spawns once the previous one is cleared. */
   waves: Array<Partial<Record<MonsterKind, number>>>;
-  /** Monster HP and damage multipliers for this depth (a boss's HP is set by its own entry, not scaled). */
+  /** Monster HP and damage multipliers for this depth. */
   hpScale: number;
+  /** The boss's HP multiplier (bossHpScaleFor), 1 on floors without one. */
+  bossHpScale: number;
   damageScale: number;
   /** Multiplier on monster Nexium drops. */
   rewardScale: number;
@@ -464,6 +505,7 @@ export function floorPlan(floor: number): FloorPlan {
     sealed,
     waves: early ? (WAVES[floor] ?? []) : boss || sealed ? [] : generatedWaves(floor, band),
     hpScale: hpScaleFor(floor),
+    bossHpScale: boss ? bossHpScaleFor(floor, MONSTERS[boss]!.hp) : 1,
     damageScale: damageScaleFor(floor),
     rewardScale: reward,
     clearNexium: boss || sealed ? 0 : Math.round((5 + floor) * (early ? 1 : TIER_REWARD[t]!)),

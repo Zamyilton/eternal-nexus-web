@@ -2,7 +2,8 @@
 // The server is authoritative: it checks every request against the Legend's
 // class, position and saved progress before anything is charged or granted.
 
-import type { GearSlot, NpcId } from "./economy";
+import type { NpcId } from "./economy";
+import type { GearSlot } from "./growth/gear";
 import type { ProgressDoc } from "./legend";
 
 export const AETHERIA_ROOM = "aetheria";
@@ -54,7 +55,8 @@ export interface BuyItemRequest {
   requestId: string;
 }
 
-export type EquipRequest = { itemId: string } | { slot: GearSlot; itemId: null };
+/** Equip an owned piece (its slot comes from the piece), or empty a slot. */
+export type EquipRequest = { gearId: string } | { slot: GearSlot; gearId: null };
 
 export interface TravelRequest {
   npcId: NpcId;

@@ -236,7 +236,8 @@ export function buildTown(): TownLayout {
       model: "building_castle_yellow",
       faces: [1, -3],
       footprint: 1.0,
-      landmark: { id: "library", name: "Grand Library of Knowledge", subtitle: "Northern District", height: 4.3 },
+      landmark: { id: "library", name: "Grand Library of Knowledge", subtitle: "Stat Reallocation · Northern District", height: 4.3 },
+      npc: { id: "reallocator", forward: 1.25 },
       dressing: [
         ["flag_yellow", 1.05, 0.55],
         ["flag_yellow", 1.05, -0.55],
@@ -340,7 +341,8 @@ export function buildTown(): TownLayout {
       model: "building_blacksmith_red",
       faces: [2, -1],
       footprint: 0.65,
-      height: 1.3,
+      landmark: { id: "smithy", name: "The Smithy", subtitle: "Blacksmith · gear upgrades", height: 1.6 },
+      npc: { id: "blacksmith", forward: 0.95 },
       dressing: [
         ["resource_lumber", 0.7, 0.55],
         ["barrel", 0.7, -0.5],

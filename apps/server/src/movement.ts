@@ -17,6 +17,8 @@ export const MOVE_BUDGET_CAP = 2.5;
 /** Per-Legend movement bookkeeping. */
 export interface MoveTracker {
   moveBudget: number;
+  /** Agility's speed bonus in Terra (1 = none). */
+  speedMult?: number;
   lastMoveAt: number;
   airSince: number | null;
 }
@@ -39,7 +41,7 @@ export function checkMove(
   now = Date.now(),
 ): MoveVerdict {
   if (!m || ![m.x, m.z, m.y, m.rotY].every(Number.isFinite)) return { ok: false };
-  t.moveBudget = Math.min(MOVE_BUDGET_CAP, t.moveBudget + (MAX_SPEED * (now - t.lastMoveAt)) / 1000);
+  t.moveBudget = Math.min(MOVE_BUDGET_CAP, t.moveBudget + (MAX_SPEED * (t.speedMult ?? 1) * (now - t.lastMoveAt)) / 1000);
   t.lastMoveAt = now;
   const airborne = m.y > 0.05;
   if (airborne) t.airSince ??= now;

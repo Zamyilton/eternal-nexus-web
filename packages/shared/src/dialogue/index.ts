@@ -2,8 +2,10 @@
 // To change what a Denizen says, edit their file in this folder (see types.ts).
 
 import type { NpcId } from "../economy";
+import { BLACKSMITH } from "./blacksmith";
 import { KAELAN } from "./kaelan";
 import { MARKET_TRADER } from "./marketTrader";
+import { REALLOCATOR } from "./reallocator";
 import { RORIK } from "./rorik";
 import { THALORIN } from "./thalorin";
 import type { NpcDialogue } from "./types";
@@ -13,6 +15,8 @@ export const DIALOGUES: Record<NpcId, NpcDialogue> = {
   thalorin: THALORIN,
   rorik: RORIK,
   "market-trader": MARKET_TRADER,
+  reallocator: REALLOCATOR,
+  blacksmith: BLACKSMITH,
 };
 
 export * from "./types";

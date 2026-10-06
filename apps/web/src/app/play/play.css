@@ -2269,6 +2269,11 @@
 .aetheria.is-touch .party-panel.is-empty {
   width: auto;
 }
+/* The open phone Menu runs down the same corner. */
+.aetheria.is-touch.menu-is-open .party-panel,
+.terra.is-touch.menu-is-open .party-panel {
+  visibility: hidden;
+}
 @media (max-height: 500px) {
   .aetheria.is-touch .party-panel,
   .terra.is-touch .party-panel {
@@ -2832,5 +2837,351 @@
   .npc-option {
     flex: 0 0 auto;
     white-space: nowrap;
+  }
+}
+
+/* ---------- Growth: XP, stats, gear, level-ups ---------- */
+
+.hud-xp,
+.xp-bar {
+  position: relative;
+  height: 6px;
+  margin-top: 6px;
+  background: rgba(14, 11, 26, 0.6);
+  border: 1px solid rgba(232, 196, 106, 0.35);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.hud-xp-fill,
+.xp-bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: linear-gradient(90deg, #9c7a2b, var(--gold), #fff3d6);
+  transition: width 0.6s ease;
+}
+.xp-bar {
+  height: 18px;
+  margin: 2px 0 6px;
+}
+.xp-bar-text {
+  position: relative;
+  display: block;
+  text-align: center;
+  font-size: 0.78rem;
+  line-height: 16px;
+  color: var(--ink);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-vitals {
+  margin: 0 0 4px;
+}
+.stats-points {
+  margin: 4px 0 8px;
+  font-size: 0.92rem;
+}
+.stats-points.has-points {
+  color: var(--gold);
+}
+.stats-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.stats-row {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.stats-row:last-child {
+  border-bottom: 0;
+}
+.stats-row-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.stats-name {
+  flex: 1;
+  font-weight: 600;
+}
+.stats-row.is-affinity .stats-name {
+  color: var(--gold);
+}
+.stats-aff {
+  font-size: 0.75rem;
+}
+.stats-value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  min-width: 3.5em;
+  text-align: right;
+}
+.stats-gear {
+  font-weight: 400;
+  font-size: 0.78rem;
+  color: var(--void);
+}
+.stats-added {
+  color: var(--heal);
+}
+.stats-buttons {
+  display: flex;
+  gap: 4px;
+}
+.stats-buttons .btn {
+  min-width: 34px;
+  padding-inline: 0;
+}
+.stats-what {
+  font-size: 0.85rem;
+  color: var(--ink-dim);
+  margin-top: 2px;
+}
+.stats-list-compact .stats-row {
+  padding: 4px 0;
+}
+.stats-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 10px 0 4px;
+}
+.stats-share {
+  margin-top: 8px;
+}
+
+.rarity,
+.gear-title {
+  font-weight: 600;
+}
+.gear-bound {
+  font-weight: 400;
+  font-size: 0.8rem;
+  color: var(--gold);
+}
+.gear-compare {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  font-size: 0.8rem;
+  margin-top: 2px;
+}
+.gear-compare .up {
+  color: var(--heal);
+}
+.gear-compare .down {
+  color: #ff9a9d;
+}
+.gear-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0;
+}
+.gear-filters .npc-tabs {
+  margin: 0;
+}
+.gear-select {
+  background: rgba(14, 11, 26, 0.7);
+  color: var(--ink);
+  border: 1px solid var(--panel-line);
+  border-radius: 4px;
+  padding: 4px 6px;
+  font: inherit;
+  font-size: 0.9rem;
+}
+.hub-row.is-locked .hub-row-name {
+  opacity: 0.6;
+}
+.gear-toggle {
+  all: unset;
+  cursor: pointer;
+  flex: 1;
+  min-width: 0;
+}
+.gear-toggle:focus-visible {
+  outline: 2px solid var(--void);
+}
+.sell-pick {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+.sell-qty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.sell-qty input {
+  width: 4.5em;
+  background: rgba(14, 11, 26, 0.7);
+  color: var(--ink);
+  border: 1px solid var(--panel-line);
+  border-radius: 4px;
+  padding: 3px 5px;
+  font: inherit;
+}
+.forge-pick {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0;
+}
+.forge-card {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--panel-line);
+  border-radius: 4px 12px 4px 4px;
+  background: rgba(232, 196, 106, 0.05);
+}
+.forge-arrow {
+  color: var(--gold);
+  margin: 2px 0;
+}
+.forge-cost {
+  list-style: none;
+  margin: 8px 0 4px;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  font-size: 0.9rem;
+}
+.forge-cost .short {
+  text-decoration: line-through;
+  opacity: 0.75;
+}
+
+.levelup-banner {
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%);
+  z-index: 12;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 16px 30px 18px;
+  text-align: center;
+  pointer-events: none;
+  animation: levelup-in 4.2s ease both;
+}
+.levelup-banner.is-low {
+  top: auto;
+  bottom: calc(150px + var(--safe-b));
+}
+@media (max-width: 640px) {
+  .levelup-banner {
+    padding: 8px 16px 10px;
+  }
+  .levelup-banner .levelup-level {
+    font-size: 2.4rem;
+  }
+  .levelup-banner .levelup-sub {
+    font-size: 0.9rem;
+  }
+  /* Above the touch controls. */
+  .levelup-banner.is-low {
+    bottom: calc(350px + var(--safe-b));
+  }
+}
+.levelup-banner .btn {
+  pointer-events: auto;
+}
+.levelup-rays {
+  position: absolute;
+  inset: -60px -40px;
+  background: radial-gradient(ellipse at center, rgba(232, 196, 106, 0.45), rgba(232, 196, 106, 0) 65%);
+  z-index: -1;
+}
+.levelup-level {
+  font-family: var(--display);
+  font-size: clamp(2.6rem, 9vw, 4.4rem);
+  line-height: 1;
+  color: var(--gold);
+  text-shadow:
+    0 0 18px rgba(232, 196, 106, 0.8),
+    0 2px 0 #6b4f12;
+}
+.levelup-sub {
+  color: var(--ink);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+@keyframes levelup-in {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.7);
+  }
+  8% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1.08);
+  }
+  14% {
+    transform: translateX(-50%) scale(1);
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-12px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .levelup-banner {
+    animation: none;
+  }
+}
+
+.loot-feed {
+  position: absolute;
+  right: 14px;
+  top: calc(140px + var(--safe-t));
+  z-index: 6;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  justify-items: end;
+  pointer-events: none;
+}
+.loot-feed li {
+  padding: 3px 10px;
+  border-radius: 3px 10px 3px 3px;
+  background: rgba(14, 11, 26, 0.75);
+  border: 1px solid rgba(232, 196, 106, 0.25);
+  font-weight: 600;
+  animation: panel-in 0.25s ease both;
+}
+
+.levelup-2d {
+  position: absolute;
+  left: 50%;
+  bottom: 8%;
+  width: min(60vw, 360px);
+  aspect-ratio: 1;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(232, 196, 106, 0.6), rgba(232, 196, 106, 0) 65%);
+  pointer-events: none;
+  animation: levelup-2d 2.4s ease-out both;
+}
+@keyframes levelup-2d {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.4);
+  }
+  20% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-50%) scale(1.3);
   }
 }

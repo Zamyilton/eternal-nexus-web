@@ -9,15 +9,17 @@ import {
   HAIR_COLORS,
   OUTFIT_COLORS,
   SKIN_TONES,
+  RARITY,
   type AppearanceRecipe,
   type ClassId,
+  type GearLookRecipe,
   type MonsterLook,
   type SkeletonBody,
   type SkeletonGear,
 } from "@eternal-nexus/shared";
 
 /** The Adventurers pack's five costumes, and the Skeletons pack (Terra's monsters). */
-export type BundleId = "knight" | "mage" | "rogue" | "ranger" | "barbarian" | "skeleton";
+export type BundleId = "knight" | "mage" | "rogue" | "ranger" | "barbarian" | "skeleton" | "arms";
 
 export const BUNDLE_URL: Record<BundleId, string> = {
   knight: "/models/legend-knight.glb",
@@ -26,6 +28,7 @@ export const BUNDLE_URL: Record<BundleId, string> = {
   ranger: "/models/legend-ranger.glb",
   barbarian: "/models/legend-barbarian.glb",
   skeleton: "/models/legend-skeleton.glb",
+  arms: "/models/legend-arms.glb",
 };
 /** Skeleton + animation clips; every Legend is built on this rig. */
 export const ANIMS_URL = "/models/legend-anims.glb";
@@ -159,6 +162,7 @@ export const DYE_CELLS: Record<BundleId, readonly Cell[]> = {
     [1, 1], // cape, hood
   ],
   ranger: [[0, 1]], // scarf, cape
+  arms: [], // weapons keep their colours
   barbarian: [
     [6, 0], // belt, bracers
     [7, 1], // trousers
@@ -183,6 +187,10 @@ export interface LegendLayout {
   headScale: [number, number, number];
   /** Chest scale for the body build (x, y, z). */
   buildScale: [number, number, number];
+  /** A Rare-or-better weapon glows in its rarity's colour. */
+  weaponGlow?: string;
+  /** The weapon carries a glowing orb (the finest staffs). */
+  weaponOrb?: boolean;
 }
 
 const HEAD_SCALES: ReadonlyArray<[number, number, number]> = [
@@ -196,21 +204,50 @@ const BUILD_SCALES: ReadonlyArray<[number, number, number]> = [
   [1.14, 1.02, 1.1], // Sturdy
 ];
 
-/** `unarmed`: no weapon in hand (Commander Rorik teaches unarmed combat). */
-export function layoutFor(recipe: AppearanceRecipe, classId: ClassId, unarmed = false): LegendLayout {
-  const head = HEADS[recipe.hs] ?? HEADS[0]!;
-  const outfit = OUTFITS[recipe.of] ?? OUTFITS[0]!;
+/** Weapons by model name (growth/gear.ts weaponModel): the starter weapons, and the bigger ones in legend-arms.glb. */
+const WEAPONS: Record<string, GearPart[]> = {
+  sword_1handed: GEAR.swordsman,
+  sword_2handed: [{ bundle: "arms", node: "sword_2handed", slot: "handslot.r", pose: [0.3, 0, 0.25] }],
+  sword_2handed_color: [{ bundle: "arms", node: "sword_2handed_color", slot: "handslot.r", pose: [0.3, 0, 0.25] }],
+  staff: GEAR.mage,
+  "staff+book": [...GEAR.mage, { bundle: "arms", node: "spellbook_open", slot: "handslot.l", pose: [-0.6, 0, 0] }],
+  "staff+orb": [...GEAR.mage, { bundle: "arms", node: "spellbook_open", slot: "handslot.l", pose: [-0.6, 0, 0] }],
+  crossbow_1handed: GEAR.merchant,
+  crossbow_2handed: [
+    { bundle: "arms", node: "crossbow_2handed", slot: "handslot.r", pose: [0, 0, 0] },
+    { bundle: "rogue", node: "smokebomb", slot: "handslot.l", pose: [0, 0, 0] },
+  ],
+};
+
+/** Headgear styles (gear.ts GearLook head): which pack head and headwear show. Index into HEADS. */
+const HEADGEAR: Record<NonNullable<GearLookRecipe["h"]>, number> = { hood: 5, hat: 6, helm: 7 };
+
+/**
+ * `unarmed`: no weapon in hand (Commander Rorik teaches unarmed combat).
+ * `gear`: equipped gear's look; it replaces the class's starter weapon, the
+ * headwear and the outfit where the pack has a matching part (hair colour,
+ * skin and dye stay the Legend's own).
+ */
+export function layoutFor(recipe: AppearanceRecipe, classId: ClassId, unarmed = false, gear: GearLookRecipe = {}): LegendLayout {
+  const head = HEADS[gear.h ? HEADGEAR[gear.h] : recipe.hs] ?? HEADS[0]!;
+  const outfit = OUTFITS[gear.b ?? recipe.of] ?? OUTFITS[0]!;
   const outfitParts: MeshPart[] = ["Body", "ArmLeft", "ArmRight", "LegLeft", "LegRight", ...(outfit.cape ? ["Cape"] : [])].map((p) => ({
     bundle: outfit.bundle,
     mesh: `${outfit.prefix}_${p}`,
     role: "outfit" as const,
   }));
   const parts = [head.head, ...(head.hat ? [head.hat] : []), ...outfitParts];
-  const gear = unarmed ? [] : GEAR[classId];
-  const bundles = [...new Set([...parts.map((p) => p.bundle), ...gear.map((g) => g.bundle)])];
+  const weapon = unarmed ? [] : (gear.w && WEAPONS[gear.w]) || GEAR[classId];
+  // A weapon of another class's kind (a stale look) falls back to the class's own.
+  const fits = weapon.length === 0 || unarmed || weaponFitsClass(gear.w, classId);
+  const arms = fits ? weapon : GEAR[classId];
+  const bundles = [...new Set([...parts.map((p) => p.bundle), ...arms.map((g) => g.bundle)])];
+  const rarity = gear.r && gear.r !== "common" && fits && !unarmed ? RARITY[gear.r].color : undefined;
   return {
+    weaponGlow: rarity,
+    weaponOrb: gear.w === "staff+orb" && fits && !unarmed,
     parts,
-    gear,
+    gear: arms,
     dyeHead: Boolean(head.dyeHead),
     colors: {
       skin: colorOf(SKIN_TONES, recipe.sk),
@@ -221,6 +258,13 @@ export function layoutFor(recipe: AppearanceRecipe, classId: ClassId, unarmed = 
     headScale: HEAD_SCALES[recipe.hd] ?? HEAD_SCALES[0]!,
     buildScale: BUILD_SCALES[recipe.bd] ?? BUILD_SCALES[1]!,
   };
+}
+
+function weaponFitsClass(model: string | undefined, classId: ClassId): boolean {
+  if (!model) return true;
+  if (classId === "swordsman") return model.startsWith("sword");
+  if (classId === "mage") return model.startsWith("staff");
+  return model.startsWith("crossbow");
 }
 
 /* ---------- Terra's monsters: the KayKit Skeletons pack ---------- */

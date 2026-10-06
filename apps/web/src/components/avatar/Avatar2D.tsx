@@ -3,7 +3,8 @@
 // and headwear, costume, colours, head shape, build and class weapon, chosen
 // through the same layout as the 3D avatar (legendParts.ts). No three.js.
 
-import type { AppearanceRecipe, ClassId } from "@eternal-nexus/shared";
+import { useId } from "react";
+import type { AppearanceRecipe, ClassId, GearLookRecipe, PanelState } from "@eternal-nexus/shared";
 import { shade } from "@/lib/color";
 import { layoutFor } from "./legendParts";
 
@@ -28,16 +29,28 @@ interface Palette {
   dyeDark: string;
 }
 
+/** Headgear style → the hair-style drawing that shows it (hood, wizard hat, knight's helm). */
+const HEADGEAR_2D: Record<NonNullable<GearLookRecipe["h"]>, number> = { hood: 5, hat: 6, helm: 7 };
+
 interface Avatar2DProps {
   recipe: AppearanceRecipe;
   classId: ClassId;
+  /** Equipped gear's look. */
+  gear?: GearLookRecipe;
+  /** Checking stats (others see a small glowing panel held up). */
+  statsPanel?: PanelState;
   className?: string;
   /** Accessible description; defaults to a summary of the class. */
   title?: string;
 }
 
-export function Avatar2D({ recipe, classId, className, title }: Avatar2DProps) {
-  const layout = layoutFor(recipe, classId);
+export function Avatar2D({ recipe, classId, className, title, gear, statsPanel = 0 }: Avatar2DProps) {
+  const look = gear ?? {};
+  const glowId = `glow-${useId().replace(/:/g, "")}`;
+  const layout = layoutFor(recipe, classId, false, look);
+  // Equipped headgear and armour show over the Legend's own hair style and outfit (as in 3D).
+  const hs = look.h ? HEADGEAR_2D[look.h] : recipe.hs;
+  const of = look.b ?? recipe.of;
   const { skin, hair, dye } = layout.colors;
   const p: Palette = {
     skin,
@@ -55,14 +68,24 @@ export function Avatar2D({ recipe, classId, className, title }: Avatar2DProps) {
 
   return (
     <svg viewBox="0 -40 200 320" className={className} role="img" aria-label={title ?? `Your Legend, a human ${classId}`}>
+      <defs>
+        <filter id={glowId} x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="10" />
+        </filter>
+      </defs>
       <ellipse cx="100" cy="266" rx={46 * bx} ry="8" fill="#000" opacity="0.35" />
 
       {/* Behind the body */}
-      <Cape outfit={recipe.of} p={p} tw={tw} />
+      <Cape outfit={of} p={p} tw={tw} />
       <g transform={`translate(${HEAD_X} ${HEAD_Y}) scale(${hx} ${hy})`}>
-        <HairBack style={recipe.hs} p={p} />
+        <HairBack style={hs} p={p} />
       </g>
-      {weapons.includes("staff") && <Staff x={100 - shoulder - 10} />}
+      {layout.weaponGlow && (
+        <circle cx={100 - shoulder - 8} cy="150" r="58" fill={layout.weaponGlow} opacity="0.22" filter={`url(#${glowId})`} />
+      )}
+      {weapons.includes("staff") && (
+        <Staff x={100 - shoulder - 10} orb={layout.weaponOrb ? (layout.weaponGlow ?? "#A98BFF") : undefined} glow={glowId} />
+      )}
 
       {/* Legs and boots */}
       {[-1, 1].map((s) => (
@@ -73,24 +96,28 @@ export function Avatar2D({ recipe, classId, className, title }: Avatar2DProps) {
             width="24"
             height="40"
             rx="9"
-            fill={recipe.of === 3 ? p.dyeDark : recipe.of === 4 ? STEEL_DARK : LEATHER_DARK}
+            fill={of === 3 ? p.dyeDark : of === 4 ? STEEL_DARK : LEATHER_DARK}
           />
-          <rect x={100 + s * 15 * bx - 15} y="238" width="30" height="24" rx="9" fill={recipe.of === 4 ? STEEL : BOOT} />
+          <rect x={100 + s * 15 * bx - 15} y="238" width="30" height="24" rx="9" fill={of === 4 ? STEEL : BOOT} />
         </g>
       ))}
 
-      <Torso outfit={recipe.of} p={p} tw={tw} />
+      <Torso outfit={of} p={p} tw={tw} />
 
       {/* Arms: the weapon hand is on the viewer's left */}
       {[-1, 1].map((s) => (
         <g key={s} transform={`translate(${100 + s * shoulder} 158) rotate(${s * -8})`}>
-          <rect x="-10" y="-6" width="20" height="44" rx="10" fill={sleeveColor(recipe.of, p)} />
-          <rect x="-11" y="20" width="22" height="10" rx="4" fill={recipe.of === 4 ? STEEL_DARK : LEATHER} />
+          <rect x="-10" y="-6" width="20" height="44" rx="10" fill={sleeveColor(of, p)} />
+          <rect x="-11" y="20" width="22" height="10" rx="4" fill={of === 4 ? STEEL_DARK : LEATHER} />
           <circle cy="44" r="11" fill={p.skin} />
         </g>
       ))}
       {weapons.includes("sword_1handed") && <Sword x={100 - shoulder - 6} />}
+      {weapons.includes("sword_2handed") && <Sword x={100 - shoulder - 6} big />}
+      {weapons.includes("sword_2handed_color") && <Sword x={100 - shoulder - 6} big gilded />}
       {weapons.includes("crossbow_1handed") && <Crossbow x={100 - shoulder - 4} />}
+      {weapons.includes("crossbow_2handed") && <Crossbow x={100 - shoulder - 4} big />}
+      {weapons.includes("spellbook_open") && <Book x={100 + shoulder + 8} />}
       {weapons.includes("smokebomb") && <SmokeBomb x={100 + shoulder + 6} />}
 
       {/* Head */}
@@ -100,8 +127,10 @@ export function Avatar2D({ recipe, classId, className, title }: Avatar2DProps) {
         ))}
         <rect x={-HW + 6} y={-HH} width={(HW - 6) * 2} height={HH * 2} rx="30" fill={p.skin} />
         <Face p={p} />
-        <HairFront style={recipe.hs} p={p} />
+        <HairFront style={hs} p={p} />
       </g>
+      {/* Checking stats: a small glowing panel held up beside the head (in front of everything). */}
+      {statsPanel > 0 && <StatsCard x={100 + shoulder + 30} shared={statsPanel === 2} glow={glowId} />}
     </svg>
   );
 }
@@ -199,21 +228,60 @@ function Torso({ outfit, p, tw }: { outfit: number; p: Palette; tw: number }) {
 
 /* ---------- Weapons ---------- */
 
-function Sword({ x }: { x: number }) {
+function Sword({ x, big = false, gilded = false }: { x: number; big?: boolean; gilded?: boolean }) {
+  const len = big ? 118 : 82;
+  const w = big ? 10 : 8;
   return (
     <g transform={`translate(${x} 204) rotate(-14)`}>
-      <rect x="-4" y="-4" width="8" height="20" rx="3" fill={LEATHER_DARK} />
-      <circle cy="20" r="6" fill={STEEL_DARK} />
-      <rect x="-16" y="-10" width="32" height="7" rx="3" fill={STEEL_DARK} />
-      <path d="M -8 -10 L -8 -82 L 0 -96 L 8 -82 L 8 -10 Z" fill={STEEL} />
+      <rect x="-4" y="-4" width="8" height={big ? 28 : 20} rx="3" fill={LEATHER_DARK} />
+      <circle cy={big ? 28 : 20} r="6" fill={gilded ? "#E8C46A" : STEEL_DARK} />
+      <rect x={big ? -22 : -16} y="-10" width={big ? 44 : 32} height="7" rx="3" fill={gilded ? "#E8C46A" : STEEL_DARK} />
+      <path d={`M -${w} -10 L -${w} -${len} L 0 -${len + 14} L ${w} -${len} L ${w} -10 Z`} fill={STEEL} />
+      {gilded && <path d={`M -2 -14 L -2 -${len} L 2 -${len} L 2 -14 Z`} fill="#E8C46A" />}
       <path d="M 8 -40 L 3 -46 L 8 -52" fill={STEEL_DARK} />
     </g>
   );
 }
 
-function Staff({ x }: { x: number }) {
+function Book({ x }: { x: number }) {
+  return (
+    <g transform={`translate(${x} 202) rotate(8)`}>
+      <path d="M -18 -10 L 0 -6 L 18 -10 L 18 10 L 0 14 L -18 10 Z" fill="#6B3E8E" />
+      <path d="M -15 -7 L -1 -4 L -1 11 L -15 8 Z M 1 -4 L 15 -7 L 15 8 L 1 11 Z" fill="#F2E8D2" />
+      <path d="M -12 -2 L -4 0 M -12 3 L -4 5 M 4 0 L 12 -2 M 4 5 L 12 3" stroke="#A98BFF" strokeWidth="1.5" />
+    </g>
+  );
+}
+
+/** The small glowing stats panel held up while checking stats (unreadable on purpose). */
+function StatsCard({ x, shared, glow }: { x: number; shared: boolean; glow: string }) {
+  const edge = shared ? "#7CF2B0" : "#E8C46A";
+  return (
+    <g transform={`translate(${x} 150)`} className="stats-card-2d">
+      <circle r="34" fill={edge} opacity="0.18" filter={`url(#${glow})`} />
+      <path d="M -6 46 L 0 22 L 6 46 Z" fill={edge} opacity="0.35" />
+      <rect x="-20" y="-26" width="40" height="50" rx="6" fill="#1A1430" opacity="0.85" stroke={edge} strokeWidth="2.5" />
+      <rect x="-14" y="-20" width="28" height="3" rx="1.5" fill={edge} />
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <rect
+          key={i}
+          x="-14"
+          y={-11 + i * 6}
+          width={10 + ((i * 7) % 16)}
+          height="2.5"
+          rx="1"
+          fill={i % 3 === 0 ? "#A98BFF" : edge}
+          opacity="0.85"
+        />
+      ))}
+    </g>
+  );
+}
+
+function Staff({ x, orb, glow }: { x: number; orb?: string; glow: string }) {
   return (
     <g>
+      {orb && <circle cx={x} cy="30" r="12" fill={orb} opacity="0.8" filter={`url(#${glow})`} />}
       <rect x={x - 4} y="62" width="8" height="198" rx="4" fill="#A9674D" />
       <rect x={x - 6} y="150" width="12" height="16" rx="3" fill="#2B7D81" />
       <rect x={x - 7} y="70" width="14" height="8" rx="2" fill={STEEL} />
@@ -224,9 +292,9 @@ function Staff({ x }: { x: number }) {
   );
 }
 
-function Crossbow({ x }: { x: number }) {
+function Crossbow({ x, big = false }: { x: number; big?: boolean }) {
   return (
-    <g transform={`translate(${x} 202)`}>
+    <g transform={`translate(${x} 202)${big ? " scale(1.3)" : ""}`}>
       <rect x="-6" y="-4" width="12" height="20" rx="3" fill={LEATHER} />
       <rect x="-30" y="-8" width="60" height="6" rx="3" fill={STEEL} />
       <path d="M -30 -5 L 0 12 L 30 -5" fill="none" stroke={STEEL_DARK} strokeWidth="2" />

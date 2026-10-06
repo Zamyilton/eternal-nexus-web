@@ -4,7 +4,8 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
-import type { AppearanceRecipe, ClassId } from "@eternal-nexus/shared";
+import type { AppearanceRecipe, ClassId, GearLookRecipe, PanelState } from "@eternal-nexus/shared";
+import { LevelUpAura, StatsHologram, glowSprite } from "./GrowthFx";
 import { blobShadowTexture } from "../three/toon";
 import { useLegendAssets, type LegendAssets } from "./legendAssets";
 import {
@@ -90,11 +91,13 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
     return m;
   };
 
-  const materialFor = (map: THREE.Texture | null, key: string, groups: TintGroup[]) => {
+  /** Weapon materials: kept out of `materials` so hit flashes and tints don't wash out a rarity glow. */
+  const gearMaterials: THREE.MeshLambertMaterial[] = [];
+  const materialFor = (map: THREE.Texture | null, key: string, groups: TintGroup[], list = materials) => {
     const tex = map ? acquireRecolored(map, key, groups) : null;
     if (map) textureKeys.push(key);
     const m = new THREE.MeshLambertMaterial({ map: tex });
-    materials.push(m);
+    list.push(m);
     return m;
   };
 
@@ -162,7 +165,8 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
   mixer.update(0);
   root.updateMatrixWorld(true);
   const slotWorld = new THREE.Quaternion();
-  for (const g of layout.gear) {
+  const glowSprites: THREE.Sprite[] = [];
+  for (const [index, g] of layout.gear.entries()) {
     const src = assets.bundles[g.bundle]?.scene.getObjectByName(bone(g.node));
     const slot = bones.get(bone(g.slot));
     if (!src || !slot) continue;
@@ -171,8 +175,34 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
     item.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
-      m.material = materialFor((m.material as THREE.MeshStandardMaterial).map, `${g.bundle}|gear`, []);
+      const mat = materialFor(
+        (m.material as THREE.MeshStandardMaterial).map,
+        `${g.bundle}|gear`,
+        [],
+        index === 0 ? gearMaterials : materials,
+      );
+      // Rare and better weapons glow softly in their rarity's colour.
+      if (index === 0 && layout.weaponGlow) {
+        mat.emissive.set(layout.weaponGlow);
+        mat.emissiveIntensity = 0.35;
+      }
+      m.material = mat;
     });
+    if (index === 0 && layout.weaponGlow) {
+      const halo = glowSprite(layout.weaponGlow, 1.6);
+      halo.position.set(0, 0.6, 0);
+      item.add(halo);
+      glowSprites.push(halo);
+    }
+    if (index === 0 && layout.weaponOrb) {
+      const orb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.11, 16, 12),
+        new THREE.MeshBasicMaterial({ color: "#E9DCFF", toneMapped: false }),
+      );
+      orb.position.set(0, 1.55, 0);
+      orb.add(glowSprite(layout.weaponGlow ?? "#A98BFF", 1.1));
+      item.add(orb);
+    }
     const holder = new THREE.Object3D();
     holder.name = `${g.node}_holder`;
     const wanted = new THREE.Quaternion().setFromEuler(new THREE.Euler(...g.pose));
@@ -199,7 +229,9 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
       mixer.stopAllAction();
       mixer.uncacheRoot(root);
       materials.forEach((m) => m.dispose());
+      gearMaterials.forEach((m) => m.dispose());
       glows.forEach((m) => m.dispose());
+      glowSprites.forEach((sp) => sp.material.dispose());
       textureKeys.forEach(releaseRecolored);
     },
   };
@@ -231,6 +263,12 @@ export interface LegendAvatarProps {
   tint?: AvatarTint;
   /** performance.now() of the last hit taken, for a quick white flash. */
   flashAt?: RefObject<number>;
+  /** Equipped gear's look (weapon, headgear, armour), over the recipe and class. */
+  gear?: GearLookRecipe;
+  /** Checking stats: 1 or 2 holds out a hand with a small glowing panel (2: shared, glows green). */
+  statsPanel?: PanelState;
+  /** performance.now() of a level-up: a pillar of light and a cheer. */
+  levelUpAt?: number;
 }
 
 const WHITE = new THREE.Color("#FFFFFF");
@@ -252,10 +290,13 @@ export function LegendAvatar({
   unarmed = false,
   deathStyle = "A",
   handRef,
+  gear,
+  statsPanel = 0,
+  levelUpAt = 0,
 }: LegendAvatarProps) {
   // Rebuild only when the look actually changes, not when a new recipe object with the same values arrives.
-  const lookKey = `${classId}|${unarmed}|${JSON.stringify(recipe)}`;
-  const recipeLayout = useMemo(() => layoutFor(recipe, classId, unarmed), [lookKey]);
+  const lookKey = `${classId}|${unarmed}|${JSON.stringify(recipe)}|${JSON.stringify(gear ?? {})}`;
+  const recipeLayout = useMemo(() => layoutFor(recipe, classId, unarmed, gear), [lookKey]);
   const layout = layoutOverride ?? recipeLayout;
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
@@ -380,8 +421,16 @@ export function LegendAvatar({
   const flipPivot = useRef<THREE.Group>(null);
   const shadow = useRef<THREE.Mesh>(null);
   const flashing = useRef(false);
+  // Checking stats wins over idle habits, but not over fighting stances.
   const stanceRef = useRef(stance);
-  stanceRef.current = stance;
+  stanceRef.current = stance ?? (statsPanel ? "presentStats" : null);
+  // The level-up cheer plays once per level-up.
+  const cheered = useRef(0);
+  useEffect(() => {
+    if (!levelUpAt || levelUpAt === cheered.current || performance.now() - levelUpAt > 1500) return;
+    cheered.current = levelUpAt;
+    if (animationRef.current !== "dead") move.current = { name: "cheer", start: performance.now() };
+  }, [levelUpAt]);
   const stanceState = useRef<{ name: StanceName | null; w: number }>({ name: null, w: 0 });
   const posed = useRef<PoseScratch | null>(null);
   useFrame((_, delta) => {
@@ -452,7 +501,9 @@ export function LegendAvatar({
         </group>
         {/* New parts still downloading: keep the current look and show a small glyph above the head. */}
         {shown && !ready && <SummoningGlyph y={1.95} size={0.16} />}
+        {statsPanel > 0 && <StatsHologram shared={statsPanel === 2} />}
       </group>
+      {levelUpAt > 0 && <LevelUpAura at={levelUpAt} />}
     </group>
   );
 }

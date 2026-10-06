@@ -9,8 +9,10 @@
 // Weak words (synonyms.ts) score half, so "Who was the Architect?" goes to the
 // Architect rather than to "Who are you?".
 
-import { CLASSES } from "../classes";
+import { CLASSES, type ClassId } from "../classes";
 import { itemsSoldBy, skillsTaughtBy, type NpcId } from "../economy";
+import { MATERIALS, gearSoldBy } from "../growth/gear";
+import { reallocationFee } from "../growth/statMath";
 import { FORBIDDEN_PHRASES } from "./forbidden";
 import { STOP_WORDS, SYNONYMS, WEAK_WORDS } from "./synonyms";
 import type { DialogueContext, DialogueOption, Line, NpcDialogue, Text, Topic, When } from "./types";
@@ -140,6 +142,19 @@ export function fits(when: When | undefined, ctx: DialogueContext, npcId: NpcId)
 
 const listOf = (items: string[]) => (items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 
+/** What a Denizen sells: their potions with prices, then their gear as a range. */
+function waresOf(npcId: NpcId, classId: ClassId): string {
+  const items = itemsSoldBy(npcId).map((i) => `${i.name} (${i.price} Nexium)`);
+  const gear = gearSoldBy(npcId, classId);
+  if (gear.length) {
+    const kinds = npcId === "market-trader" ? "armour and trinkets" : `${CLASSES[gear[0]!.classId ?? classId].weaponName.toLowerCase()}s`;
+    const top = Math.max(...gear.map((g) => g.grade));
+    items.push(`${kinds} from grade 1 to ${top} (from ${Math.min(...gear.map((g) => g.price))} Nexium)`);
+  }
+  if (npcId === "market-trader") items.push(`Rune Dust (${MATERIALS["rune-dust"]!.price} Nexium)`);
+  return items.length ? listOf(items) : "nothing at all";
+}
+
 function fill(text: string, ctx: DialogueContext, npcId: NpcId): string {
   const next = Math.min(100, Math.max(10, Math.floor(ctx.checkpointFloor / 10) * 10 + 10));
   const skills = skillsTaughtBy(npcId).filter((s) => s.classId === ctx.classId);
@@ -153,7 +168,8 @@ function fill(text: string, ctx: DialogueContext, npcId: NpcId): string {
     missionsLeft: String(ctx.openMissions.length),
     nextMission: ctx.openMissions[0] ?? "nothing",
     skills: skills.length ? listOf(skills.map((s) => `${s.name} (${s.price} Nexium)`)) : "nothing for your class",
-    wares: listOf(itemsSoldBy(npcId).map((i) => `${i.name} (${i.price} Nexium)`)),
+    wares: waresOf(npcId, ctx.classId),
+    fee: String(reallocationFee(ctx.level)),
   };
   return text.replace(/\{(\w+)\}/g, (m, key: string) => values[key] ?? m);
 }

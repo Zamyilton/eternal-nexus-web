@@ -11,6 +11,8 @@ import {
   type AppearanceRecipe,
   type ChatLine,
   type ClassId,
+  type GearLookRecipe,
+  type PanelState,
   type Gait,
   type MoveMessage,
 } from "@eternal-nexus/shared";
@@ -96,9 +98,21 @@ export function WalkingLegend({
   stance,
   handRef,
   onJump,
+  gear,
+  statsPanel = 0,
+  levelUpAt = 0,
+  speedMult = 1,
 }: {
   recipe: AppearanceRecipe;
   classId: ClassId;
+  /** Equipped gear's look. */
+  gear?: GearLookRecipe;
+  /** The stats panel is open: hold out a hand with the glowing panel (2: shared). */
+  statsPanel?: PanelState;
+  /** performance.now() of a level-up (the light and the cheer). */
+  levelUpAt?: number;
+  /** Agility's speed bonus in Terra (the server allows for it). */
+  speedMult?: number;
   /** Receives the moving group (its userData.lift is the jump height), e.g. for the camera. */
   bodyRef: RefObject<THREE.Group | null>;
   walkable: Walkable;
@@ -133,6 +147,8 @@ export function WalkingLegend({
   const shiftHeld = useRef(false);
   const lift = useRef(0);
   const vy = useRef(0);
+  const speedMultRef = useRef(speedMult);
+  speedMultRef.current = speedMult;
   const animRef = useRef<AnimationName>("idle");
   const [animation, setAnimation] = useState<AnimationName>("idle");
 
@@ -208,7 +224,7 @@ export function WalkingLegend({
     }
     if (dead) destination.current = null;
     const sprinting = shiftHeld.current || controls.sprintToggle;
-    const speed = sprinting ? SPRINT_SPEED : WALK_SPEED;
+    const speed = (sprinting ? SPRINT_SPEED : WALK_SPEED) * speedMultRef.current;
 
     step.set(0, 0, 0);
     if (amount > 0.05) {
@@ -258,7 +274,7 @@ export function WalkingLegend({
     body.userData.lift = lift.current;
     const air = lift.current > 0;
     const moved = step.length() / Math.max(dt, 1e-4);
-    const gait: Gait = !isMoving ? 0 : moved > WALK_SPEED * 1.15 ? 2 : 1;
+    const gait: Gait = !isMoving ? 0 : moved > WALK_SPEED * speedMultRef.current * 1.15 ? 2 : 1;
 
     if (marker.current) {
       marker.current.visible = destination.current !== null;
@@ -299,6 +315,9 @@ export function WalkingLegend({
           flashAt={flashAt}
           stance={stance}
           handRef={handRef}
+          gear={gear}
+          statsPanel={statsPanel}
+          levelUpAt={levelUpAt}
         />
         {bubble && (
           <Follow lift={lift}>

@@ -4,6 +4,7 @@
 
 import type { ChatLine, MoveMessage } from "../protocol";
 import type { ProgressDoc } from "../legend";
+import type { Rarity } from "../growth/gear";
 
 export const TERRA_ROOM = "terra";
 
@@ -110,12 +111,29 @@ export type CombatEvent =
   | { t: "heal"; id: string; amount: number }
   | { t: "banner"; title: string; sub: string }
   | { t: "shake"; amount: number }
-  /** A Legend fell: their uncollected rewards are lost. */
-  | { t: "fell"; id: string; lost: number; by: string }
+  /** A Legend fell: their uncollected rewards (Nexium, `items` pieces of loot, the floor's XP) are lost. */
+  | { t: "fell"; id: string; lost: number; by: string; items?: number }
+  /** A Legend dodged a hit (Agility). */
+  | { t: "dodge"; id: string; x: number; z: number }
+  /** Loot found by one Legend (uncollected until banked). Everyone sees the sparkle; only they get it. */
+  | { t: "drop"; id: string; x: number; z: number; items: DropView[] }
+  /** XP awarded to a Legend for the floor just cleared. */
+  | { t: "xp"; id: string; amount: number }
+  /** A Legend levelled up: HP and mana refilled (everyone sees the moment). */
+  | { t: "levelup"; id: string; level: number }
   /** Rewards were banked (checkpoint reached). */
   | { t: "banked"; id: string; amount: number; checkpoint: number }
   /** The floor was cleared: who did how much (most damage first). */
   | { t: "summary"; floor: number; rows: FloorSummaryRow[] };
+
+/** One found item, for the pickup feed. */
+export interface DropView {
+  kind: "gear" | "material" | "potion";
+  name: string;
+  count: number;
+  /** Gear only. */
+  rarity?: Rarity;
+}
 
 export interface FloorSummaryRow {
   /** The Legend's key in the run's state. */

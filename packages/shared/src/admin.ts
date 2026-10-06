@@ -3,6 +3,7 @@
 // (adminLog, server only). Players without the claim never see these tools
 // and the server answers their requests as if they didn't exist.
 
+import type { ClassId } from "./classes";
 import type { ProgressDoc } from "./legend";
 import type { TransferView } from "./transfers";
 
@@ -23,7 +24,26 @@ export const ADMIN_MESSAGES = {
   transfers: "admin:transfers",
   /** Undo a transfer (by id). */
   reverse: "admin:reverse",
+  /** Move a Legend (by name) to another class: old-class skills refunded, class weapons converted, stat points released. */
+  classChange: "admin:classChange",
+  /** Aetheria: make yourself a test Legend of a level, with that level's typical points and gear (balance spot checks). */
+  kit: "admin:kit",
 } as const;
+
+export interface AdminClassChangeRequest {
+  name: string;
+  classId: ClassId;
+  /** Client-made id; repeating it never changes the class twice. */
+  requestId: string;
+}
+
+export interface AdminKitRequest {
+  level: number;
+  requestId: string;
+}
+
+/** Highest level the test kit sets. */
+export const ADMIN_KIT_MAX_LEVEL = 120;
 
 export interface AdminTransfersRequest {
   name: string;

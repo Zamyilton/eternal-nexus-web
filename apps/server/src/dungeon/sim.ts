@@ -10,6 +10,8 @@
 import {
   BASIC_ATTACKS,
   CLEAR_HEAL,
+  ITEMS,
+  MATERIALS,
   MONSTERS,
   PLAYER_COMBAT,
   SKILL_COMBAT,
@@ -18,13 +20,35 @@ import {
   arenaWalkable,
   blocksShot,
   clampToArena,
+  attackSpeedOf,
+  bossXp,
+  clearXp,
+  contributionFactor,
   critChance,
   damageMultiplier,
   damageTakenMultiplier,
+  discoveryXp,
+  dodgeChanceOf,
+  floorAward,
   floorPlan,
+  gearName,
+  hiddenLootOf,
   isCheckpointFloor,
+  killShare,
+  killXp,
+  manaCostOf,
+  manaRegenOf,
   monsterDef,
+  moveSpeedOf,
+  nexiumGainOf,
+  rarityLuckOf,
+  rollLoot,
+  trapReductionOf,
   type AppearanceRecipe,
+  type Build,
+  type DropView,
+  type LootDrop,
+  type LootSource,
   type Arena,
   type AttackDef,
   type ClassId,
@@ -48,12 +72,52 @@ export const PARTY_SCALING = { monsterHp: 0.5, bossHp: 0.6, monsterCount: 0.35, 
 const SLAM_TIME = 1.3;
 const SLAM_RADIUS = 2.8;
 
+/** What a Legend's stats do in the fight (growth/statMath.ts), worked out once per change of stats. */
+export interface StatEffects {
+  attackSpeed: number;
+  dodge: number;
+  manaCost: number;
+  manaRegen: number;
+  moveSpeed: number;
+  trapReduction: number;
+  nexiumGain: number;
+  hiddenLoot: number;
+  rarityTilt: number;
+}
+
+export function statEffects(stats: StatBlock): StatEffects {
+  return {
+    attackSpeed: attackSpeedOf(stats),
+    dodge: dodgeChanceOf(stats),
+    manaCost: manaCostOf(stats),
+    manaRegen: manaRegenOf(stats),
+    moveSpeed: moveSpeedOf(stats),
+    trapReduction: trapReductionOf(stats),
+    nexiumGain: nexiumGainOf(stats),
+    hiddenLoot: hiddenLootOf(stats),
+    rarityTilt: rarityLuckOf(stats),
+  };
+}
+
 export interface SimPlayer {
   id: string;
   name: string;
   classId: ClassId;
   appearance: AppearanceRecipe;
+  /** Stats with gear. */
   stats: StatBlock;
+  /** The weapon's power (extra damage, percent). */
+  power: number;
+  level: number;
+  /** Deepest floor this Legend has ever cleared (for the first-clear bonus). */
+  deepestFloor: number;
+  fx: StatEffects;
+  /** Kill XP earned on this floor, awarded when it's cleared (lost if they fall first). */
+  xpPending: number;
+  /** Damage taken on this floor (counts towards a party member's share of the work). */
+  floorTaken: number;
+  /** Loot found this run, not yet banked. Lost on death. */
+  loot: LootDrop[];
   skills: Set<string>;
   x: number;
   z: number;
@@ -245,6 +309,14 @@ export interface SimHooks {
   onFloorCleared?(boss: boolean, standing: SimPlayer[]): void;
   /** Chests were opened; everyone standing shares them. */
   onChest?(count: number, credited: SimPlayer[]): void;
+  /** A floor was cleared: each standing Legend's XP for it (the room saves it). */
+  onFloorXp?(awards: FloorXpAward[]): void;
+}
+
+export interface FloorXpAward {
+  player: SimPlayer;
+  xp: number;
+  floor: number;
 }
 
 function rng(seed: number) {
@@ -377,10 +449,25 @@ export class DungeonSim {
       | "damage"
       | "floorDamage"
       | "floorKills"
-    >,
+      | "fx"
+      | "xpPending"
+      | "floorTaken"
+      | "loot"
+      | "level"
+      | "deepestFloor"
+      | "power"
+    > &
+      Partial<Pick<SimPlayer, "level" | "deepestFloor" | "power">>,
   ) {
     const p: SimPlayer = {
+      level: 1,
+      deepestFloor: 0,
+      power: 0,
       ...input,
+      fx: statEffects(input.stats),
+      xpPending: 0,
+      floorTaken: 0,
+      loot: [],
       x: 0,
       z: 0,
       y: 0,
@@ -407,6 +494,36 @@ export class DungeonSim {
 
   removePlayer(id: string) {
     this.players.delete(id);
+  }
+
+  /** New stats (points placed, a level gained): max HP and mana follow, keeping the same share filled. */
+  setBuild(playerId: string, build: Build, vitals: { hp: number; mana: number }, level?: number) {
+    const p = this.players.get(playerId);
+    if (!p) return;
+    const hpShare = p.maxHp > 0 ? p.hp / p.maxHp : 1;
+    const manaShare = p.maxMana > 0 ? p.mana / p.maxMana : 1;
+    p.stats = build.stats;
+    p.power = build.power;
+    p.fx = statEffects(build.stats);
+    p.maxHp = vitals.hp;
+    p.maxMana = vitals.mana;
+    if (p.alive) {
+      p.hp = Math.max(1, Math.round(vitals.hp * hpShare));
+      p.mana = vitals.mana * manaShare;
+    }
+    if (level !== undefined) p.level = level;
+  }
+
+  /** The level-up moment: HP and mana refilled, and everyone sees it. */
+  levelUp(playerId: string, level: number) {
+    const p = this.players.get(playerId);
+    if (!p) return;
+    p.level = level;
+    if (p.alive) {
+      p.hp = p.maxHp;
+      p.mana = p.maxMana;
+    }
+    this.emit({ t: "levelup", id: p.id, level });
   }
 
   walkable(x: number, z: number, radius = PLAYER_COMBAT.radius - 0.15) {
@@ -452,7 +569,8 @@ export class DungeonSim {
     if (!p || !p.alive || !Number.isFinite(aim)) return "Can't attack now.";
     const atk = BASIC_ATTACKS[p.classId];
     if (!this.ready(p, atk.id)) return null; // still recovering: ignore quietly
-    this.startCooldown(p, atk.id, atk.cooldown);
+    // Agility: faster attacks.
+    this.startCooldown(p, atk.id, atk.cooldown / p.fx.attackSpeed);
     p.rotY = aim;
     this.performAttack(p, atk, aim);
     return null;
@@ -466,9 +584,11 @@ export class DungeonSim {
     if (info.classId !== p.classId) return "That skill belongs to another class.";
     if (!p.skills.has(skillId)) return "You haven't learned that skill.";
     if (!this.ready(p, skillId)) return "Still recovering.";
-    if (p.mana < info.manaCost) return "Not enough mana.";
-    p.mana -= info.manaCost;
-    this.startCooldown(p, skillId, def.cooldown);
+    // Stamina: skills cost less mana.
+    const cost = Math.max(1, Math.round(info.manaCost * p.fx.manaCost));
+    if (p.mana < cost) return "Not enough mana.";
+    p.mana -= cost;
+    this.startCooldown(p, skillId, def.cooldown / p.fx.attackSpeed);
     const e = def.effect;
     switch (e.kind) {
       case "attack":
@@ -497,7 +617,7 @@ export class DungeonSim {
 
   private performAttack(p: SimPlayer, atk: AttackDef, aim: number) {
     this.emit({ t: "swing", id: p.id, attack: atk.id });
-    const mult = damageMultiplier(p.classId, p.stats);
+    const mult = damageMultiplier(p.classId, p.stats, p.power);
     if (atk.shape.kind === "melee") {
       const { range, arc } = atk.shape;
       for (const m of this.monsters.values()) {
@@ -591,13 +711,21 @@ export class DungeonSim {
     const killer = m.lastHitBy ? this.players.get(m.lastHitBy) : undefined;
     if (killer) killer.floorKills++;
     if (!m.summoned) this.hooks.onKill?.(m.kind, this.alivePlayers());
-    // Drops go to every Legend still standing (party-friendly), more deeper down.
-    const drop = m.summoned ? 0 : Math.max(1, Math.round(def.nexium * this.plan.rewardScale));
-    if (drop > 0)
+    // Drops go to every Legend still standing (party-friendly), more deeper down; Charisma finds more Nexium.
+    // Summoned monsters drop nothing and give no XP (no farming a summoner).
+    if (!m.summoned) {
+      const base = def.nexium * this.plan.rewardScale;
+      // Kill XP, shared by the party on the floor (growth/xp.ts), awarded when the floor is cleared.
+      const xp = def.ai === "boss" ? 0 : killXp(this.floor, m.kind) * killShare(this.partySize());
+      const source: LootSource = def.ai === "heavy" || def.ai === "summoner" ? "heavy" : "kill";
       for (const p of this.alivePlayers()) {
+        const drop = Math.max(1, Math.round(base * p.fx.nexiumGain));
         p.uncollected += drop;
+        p.xpPending += xp;
         this.emit({ t: "loot", amount: drop, x: m.x, z: m.z, id: p.id });
+        if (def.ai !== "boss" && def.ai !== "anchor") this.giveLoot(p, source, m.x, m.z);
       }
+    }
     if (m.id === this.bossId) this.bossDefeated(m);
     else this.emit({ t: "shake", amount: def.ai === "heavy" ? 6 : 2 });
     // A boss's anchors: when the last falls, its shield drops.
@@ -606,7 +734,16 @@ export class DungeonSim {
 
   hurtPlayer(p: SimPlayer, raw: number, by: string) {
     if (!p.alive || p.away || this.time < p.invulnerableUntil || this.phase === "cleared") return;
+    const trap = by.startsWith("trap:");
+    // Agility: a chance to dodge a monster's blow (not traps or lingering hazards).
+    if (!trap && !/:(pool|beam)$/.test(by) && this.rand() < p.fx.dodge) {
+      p.invulnerableUntil = this.time + PLAYER_COMBAT.invulnerableAfterHit * 0.5;
+      this.emit({ t: "dodge", id: p.id, x: p.x, z: p.z });
+      return;
+    }
     let amount = raw * damageTakenMultiplier(p.stats);
+    // Perception: traps spotted in time hurt less.
+    if (trap) amount *= 1 - p.fx.trapReduction;
     if (this.time < p.guardUntil) amount *= 1 - p.guardReduction;
     if (this.time < p.wardUntil && p.wardLeft > 0) {
       const soak = Math.min(p.wardLeft, amount);
@@ -618,14 +755,24 @@ export class DungeonSim {
     amount = Math.round(amount);
     if (amount <= 0) return;
     p.hp -= amount;
+    p.floorTaken += Math.min(amount, p.hp + amount);
     this.emit({ t: "dmg", id: p.id, amount, crit: false, x: p.x, z: p.z, player: true });
     if (p.hp <= 0) {
       p.hp = 0;
       p.alive = false;
       const lost = p.uncollected;
+      const items = p.loot.length;
       p.uncollected = 0;
+      p.loot = [];
+      p.xpPending = 0;
       const source = by.split(":")[0]!;
-      this.emit({ t: "fell", id: p.id, lost, by: source === "trap" ? "a spike trap" : (MONSTERS[source]?.name ?? "the dungeon") });
+      this.emit({
+        t: "fell",
+        id: p.id,
+        lost,
+        items,
+        by: source === "trap" ? "a spike trap" : (MONSTERS[source]?.name ?? "the dungeon"),
+      });
       this.hooks.onFell?.(p, lost);
     }
   }
@@ -637,7 +784,9 @@ export class DungeonSim {
     // Bosses and their anchors have their own HP; other monsters toughen with depth. Both grow with the party.
     const own = def.ai === "boss" || def.ai === "anchor";
     const extra = this.partySize() - 1;
-    const scale = own ? 1 + PARTY_SCALING.bossHp * extra : this.plan.hpScale * (1 + PARTY_SCALING.monsterHp * extra);
+    const scale = own
+      ? this.plan.bossHpScale * (1 + PARTY_SCALING.bossHp * extra)
+      : this.plan.hpScale * (1 + PARTY_SCALING.monsterHp * extra);
     const hp = Math.round(def.hp * scale);
     const m: SimMonster = {
       id: this.id("m"),
@@ -1352,14 +1501,20 @@ export class DungeonSim {
     this.marks.clear();
     this.hazards.clear();
     this.pending = [];
-    // Canon: boss loot goes to every Legend present (the drop above); the killing blow gets a bonus drop roll.
-    // Until loot tables exist the roll is for Nexium: 50–150% of the floor's bonus.
+    // Canon: boss loot goes to every Legend present; the killing blow gets a bonus drop roll.
+    for (const p of this.alivePlayers()) this.giveLoot(p, "boss", m.x, m.z);
     const killer = m.lastHitBy ? this.players.get(m.lastHitBy) : undefined;
     if (killer?.alive && !killer.away) {
-      const bonus = Math.max(1, Math.round(this.plan.killingBlowBonus * (0.5 + this.rand())));
+      const bonus = Math.max(1, Math.round(this.plan.killingBlowBonus * (0.5 + this.rand()) * killer.fx.nexiumGain));
       killer.uncollected += bonus;
       this.emit({ t: "loot", amount: bonus, x: m.x, z: m.z, id: killer.id, bonus: true });
-      this.emit({ t: "banner", title: "Killing blow", sub: `${killer.name} wins the bonus roll: ${bonus} Nexium` });
+      const extra = this.giveLoot(killer, "bonus", m.x, m.z);
+      const prize = extra.find((d) => d.kind === "gear");
+      this.emit({
+        t: "banner",
+        title: "Killing blow",
+        sub: `${killer.name} wins the bonus roll: ${prize ? `${prize.name} and ` : ""}${bonus} Nexium`,
+      });
     }
     for (const p of this.alivePlayers()) this.heal(p.id, p.maxHp * CLEAR_HEAL, 0);
     this.emit({ t: "shake", amount: 26 });
@@ -1375,13 +1530,60 @@ export class DungeonSim {
     this.floorDone(true);
   }
 
-  /** The floor's summary (damage and kills, most damage first) and the floor-cleared hook. */
+  /** The floor's summary (damage and kills, most damage first), its XP, and the floor-cleared hook. */
   private floorDone(boss: boolean) {
     const rows = [...this.players.values()]
       .map((p) => ({ id: p.id, name: p.name, damage: p.floorDamage, kills: p.floorKills, alive: p.alive }))
       .sort((a, b) => b.damage - a.damage);
     this.emit({ t: "summary", floor: this.floor, rows });
+    this.hooks.onFloorXp?.(this.floorXp(boss));
     this.hooks.onFloorCleared?.(boss, this.alivePlayers());
+  }
+
+  /**
+   * Each standing Legend's XP for the floor (canon: XP on floor completion):
+   * kill XP gathered here, the clear or the boss, a first-clear bonus, then
+   * their share of the work in a party, their level and the per-floor cap
+   * (growth/xp.ts). Fallen Legends get none.
+   */
+  floorXp(boss: boolean): FloorXpAward[] {
+    const team = [...this.players.values()].filter((p) => !p.away);
+    const work = (p: SimPlayer) => p.floorDamage + 0.5 * p.floorTaken;
+    const total = team.reduce((n, p) => n + work(p), 0);
+    const awards: FloorXpAward[] = [];
+    for (const p of this.alivePlayers()) {
+      const first = this.floor > p.deepestFloor;
+      const raw = p.xpPending + (boss ? bossXp(this.floor) : clearXp(this.floor)) + (first ? discoveryXp(this.floor) : 0);
+      const xp = floorAward(raw, p.level, this.floor, contributionFactor(work(p), total, team.length), boss);
+      p.xpPending = 0;
+      if (first) p.deepestFloor = this.floor;
+      awards.push({ player: p, xp, floor: this.floor });
+      if (xp > 0) this.emit({ t: "xp", id: p.id, amount: xp });
+    }
+    return awards;
+  }
+
+  /** Rolls one Legend's loot (growth/loot.ts) into their run bag and shows the find. */
+  private giveLoot(p: SimPlayer, source: LootSource, x: number, z: number): DropView[] {
+    const drops = rollLoot(source, this.floor, p.classId, p.fx.rarityTilt, this.rand, source === "chest" ? p.fx.hiddenLoot : 0);
+    if (!drops.length) return [];
+    p.loot.push(...drops);
+    const items: DropView[] = drops.map((d) =>
+      d.kind === "gear"
+        ? { kind: "gear", name: gearName(d.item), count: 1, rarity: d.item.rarity }
+        : { kind: d.kind, name: d.kind === "material" ? (MATERIALS[d.id]?.name ?? d.id) : (ITEMS[d.id]?.name ?? d.id), count: d.count },
+    );
+    this.emit({ t: "drop", id: p.id, x, z, items });
+    return items;
+  }
+
+  /** Bank the run's loot for one Legend (the room saves it first). */
+  takeLoot(playerId: string): LootDrop[] {
+    const p = this.players.get(playerId);
+    if (!p) return [];
+    const out = p.loot;
+    p.loot = [];
+    return out;
   }
 
   private addChest(gold: boolean) {
@@ -1397,7 +1599,7 @@ export class DungeonSim {
     // Players: mana comes back; buffs run out.
     for (const p of this.players.values()) {
       if (!p.alive) continue;
-      p.mana = Math.min(p.maxMana, p.mana + PLAYER_COMBAT.manaRegen * dt);
+      p.mana = Math.min(p.maxMana, p.mana + p.fx.manaRegen * dt);
       if (this.time >= p.wardUntil) p.wardLeft = 0;
     }
 
@@ -1502,8 +1704,9 @@ export class DungeonSim {
     this.exitOpen = true;
     for (const p of this.alivePlayers()) {
       if (this.plan.clearNexium > 0) {
-        p.uncollected += this.plan.clearNexium;
-        this.emit({ t: "loot", amount: this.plan.clearNexium, x: p.x, z: p.z, id: p.id });
+        const amount = Math.round(this.plan.clearNexium * p.fx.nexiumGain);
+        p.uncollected += amount;
+        this.emit({ t: "loot", amount, x: p.x, z: p.z, id: p.id });
       }
       this.heal(p.id, p.maxHp * CLEAR_HEAL, 0);
     }
@@ -1588,7 +1791,7 @@ export class DungeonSim {
         if (Math.hypot(m.x - t.x, m.z - t.z) < t.r + m.radius) {
           const owner = this.players.get(t.ownerId);
           m.rootedUntil = this.time + (monsterDef(m.kind).ai === "boss" ? t.root * 0.4 : t.root);
-          if (owner) this.hurtMonster(m, t.damage * damageMultiplier(owner.classId, owner.stats), false, owner, 0);
+          if (owner) this.hurtMonster(m, t.damage * damageMultiplier(owner.classId, owner.stats, owner.power), false, owner, 0);
           this.traps.delete(t.id);
           break;
         }
@@ -1603,8 +1806,11 @@ export class DungeonSim {
       if (!opener) continue;
       c.opened = true;
       for (const p of this.alivePlayers()) {
-        p.uncollected += c.nexium;
-        this.emit({ t: "loot", amount: c.nexium, x: c.x, z: c.z, id: p.id });
+        const amount = Math.round(c.nexium * p.fx.nexiumGain);
+        p.uncollected += amount;
+        this.emit({ t: "loot", amount, x: c.x, z: c.z, id: p.id });
+        // Each Legend rolls their own chest loot; Perception may spot a hidden extra find.
+        this.giveLoot(p, "chest", c.x, c.z);
       }
       this.hooks.onChest?.(1, this.alivePlayers());
     }

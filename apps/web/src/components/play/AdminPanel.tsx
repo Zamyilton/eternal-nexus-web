@@ -3,8 +3,14 @@
 import { useState, type FormEvent } from "react";
 import {
   ADMIN_GRANT_MAX,
+  ADMIN_KIT_MAX_LEVEL,
   ADMIN_MESSAGES,
   BUILT_FLOORS,
+  CLASS_LIST,
+  expectedFloorForLevel,
+  type AdminClassChangeRequest,
+  type AdminKitRequest,
+  type ClassId,
   type AdminFloorRequest,
   type AdminGrantRequest,
   type AdminResponse,
@@ -36,6 +42,10 @@ export default function AdminPanel({
   const [busy, setBusy] = useState(false);
   const [who, setWho] = useState("");
   const [history, setHistory] = useState<Extract<AdminTransfersResponse, { ok: true }> | null>(null);
+  const [classOf, setClassOf] = useState("");
+  const [newClass, setNewClass] = useState<ClassId>("swordsman");
+  const [confirmClass, setConfirmClass] = useState(false);
+  const [kitLevel, setKitLevel] = useState("31");
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   const run = async (type: string, body: unknown, after?: (res: AdminResponse) => void) => {
@@ -72,6 +82,24 @@ export default function AdminPanel({
     setBusy(false);
     if (res.ok) setHistory(res);
     else setMessage({ ok: false, text: res.error });
+  };
+  const changeClass = (e: FormEvent) => {
+    e.preventDefault();
+    if (!classOf.trim()) return;
+    if (!confirmClass) {
+      setConfirmClass(true);
+      return;
+    }
+    setConfirmClass(false);
+    void run(ADMIN_MESSAGES.classChange, {
+      name: classOf.trim(),
+      classId: newClass,
+      requestId: newRequestId(),
+    } satisfies AdminClassChangeRequest);
+  };
+  const kit = (e: FormEvent) => {
+    e.preventDefault();
+    void run(ADMIN_MESSAGES.kit, { level: Number(kitLevel), requestId: newRequestId() } satisfies AdminKitRequest);
   };
   const reverse = (id: string) =>
     void run(ADMIN_MESSAGES.reverse, { transferId: id }, () => {
@@ -121,6 +149,69 @@ export default function AdminPanel({
             Refill HP and mana
           </button>
         </div>
+      )}
+      <form className="admin-row" onSubmit={changeClass}>
+        <label>
+          <span>Change the class of</span>
+          <input
+            value={classOf}
+            onChange={(e) => {
+              setClassOf(e.target.value);
+              setConfirmClass(false);
+            }}
+            placeholder="Legend's name"
+            aria-label="Legend whose class to change"
+          />
+        </label>
+        <label>
+          <span>to</span>
+          <select
+            className="gear-select"
+            value={newClass}
+            onChange={(e) => {
+              setNewClass(e.target.value as ClassId);
+              setConfirmClass(false);
+            }}
+          >
+            {CLASS_LIST.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="submit" className={`btn btn-small ${confirmClass ? "btn-danger" : "btn-gold"}`} disabled={busy || !classOf.trim()}>
+          {confirmClass ? "Confirm change" : "Change class"}
+        </button>
+      </form>
+      {confirmClass && (
+        <p className="hub-note">
+          {classOf.trim()} becomes a {CLASS_LIST.find((c) => c.id === newClass)!.name}: skills from their old class are removed and
+          refunded, class weapons become the new class&apos;s weapon of the same grade, rarity and upgrades, and every placed stat point is
+          released to place again, free. Name, look, Nexium, level, checkpoints and friends stay. Not while they&apos;re in Terra.
+        </p>
+      )}
+      {where === "aetheria" && (
+        <form className="admin-row" onSubmit={kit}>
+          <label>
+            <span>Test kit: become a typical level</span>
+            <input
+              type="number"
+              min={1}
+              max={ADMIN_KIT_MAX_LEVEL}
+              value={kitLevel}
+              onChange={(e) => setKitLevel(e.target.value)}
+              aria-label="Level"
+            />
+          </label>
+          <button type="submit" className="btn btn-small" disabled={busy}>
+            Apply
+          </button>
+          <span className="muted small">
+            Sets your level, places points like a typical Legend of your class and equips the gear expected around floor{" "}
+            {expectedFloorForLevel(Number(kitLevel) || 1)}, for balance checks.
+          </span>
+        </form>
       )}
       <form className="admin-row" onSubmit={lookup}>
         <label>

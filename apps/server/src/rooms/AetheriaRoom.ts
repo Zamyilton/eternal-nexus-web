@@ -23,22 +23,35 @@ import { schema, t, type SchemaType } from "@colyseus/schema";
 import {
   ADMIN_MESSAGES,
   BUILT_FLOORS,
+  GEAR,
+  GROWTH_MESSAGES,
   HUB_MESSAGES,
   INTERACT_RADIUS,
   ITEMS,
+  MATERIALS,
   NPCS,
   NPC_TALK_MESSAGES,
   REQUEST_ID_PATTERN,
   SKILLS,
   SOCIAL_MESSAGES,
   aetheriaTown,
-  effectiveStats,
+  buildOf,
+  gearLookOf,
   isWalkable,
   maxVitals,
   partyStartFloors,
   visitSpot,
   type AdminFloorRequest,
   type AdminGrantRequest,
+  type AdminKitRequest,
+  type AllocateRequest,
+  type BuyGearRequest,
+  type PanelMessage,
+  type PeekRequest,
+  type PeekResponse,
+  type ReallocateRequest,
+  type SellRequest,
+  type UpgradeRequest,
   type BuyItemRequest,
   type ChatResponse,
   type ChatSendRequest,
@@ -62,9 +75,11 @@ import {
   type TravelRequest,
   type WelcomeMessage,
 } from "@eternal-nexus/shared";
-import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin } from "../admin/tools";
+import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin, testKit } from "../admin/tools";
 import { trackMissions } from "../missions";
-import { buyItem, equip, grantStartingNexium, learnSkill, readOnly } from "../economy/rules";
+import { buyItem, grantStartingNexium, learnSkill, readOnly } from "../economy/rules";
+import { allocatePoints, buyGear, equipGear, grantLevels, reallocatePoints, sellToMarket, upgradeGear } from "../economy/growth";
+import { classChangeListeners, progressListeners, type ClassChangeListener, type ProgressListener } from "./live";
 import { checkMove, MOVE_BUDGET_CAP, resetMoveTracker } from "../movement";
 import { forgetTalker, talk } from "../npc/talk";
 import { getServices, type LegendIdentity, type MutationResult } from "../services";
@@ -86,6 +101,11 @@ export const LegendPresence = schema(
     gait: t.uint8(),
     /** In the air (jumping). */
     air: t.boolean(),
+    level: t.uint16(),
+    /** Stats panel: 0 closed, 1 open (private), 2 open and shared. Others see the gesture. */
+    panel: t.uint8(),
+    /** Equipped gear's look (growth/protocol.ts GearLookRecipe), JSON-encoded. */
+    gear: t.string(),
   },
   "LegendPresence",
 );
@@ -121,6 +141,8 @@ interface Session {
   busy: boolean;
   /** Where they arrived and their progress at join, for the "hello" reply. */
   welcome: WelcomeMessage;
+  /** Their latest saved progress (refreshed by every request that changes it). */
+  progress: ProgressDoc;
 }
 
 export const MAX_LEGENDS = 60;
@@ -158,13 +180,13 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
 
     this.onMessage(HUB_MESSAGES.buy, (client, message: BuyItemRequest) =>
       this.economy(client, async (s) => {
-        const item = typeof message?.itemId === "string" ? ITEMS[message.itemId] : undefined;
-        if (!item) return { ok: false, error: "That item isn't sold here." };
+        const id = typeof message?.itemId === "string" ? message.itemId : "";
+        const item = ITEMS[id];
+        const seller = item?.seller ?? (MATERIALS[id]?.price != null ? "market-trader" : undefined);
+        if (!seller) return { ok: false, error: "That item isn't sold here." };
         if (!validRequestId(message.requestId)) return { ok: false, error: "Bad request." };
-        if (!this.isNear(client, item.seller)) return { ok: false, error: `Visit the ${NPCS[item.seller].name} to buy this.` };
-        const out = await getServices().store.mutate(s.uid, `item-${message.requestId}`, (p) =>
-          buyItem(p, item.id, Number(message.quantity)),
-        );
+        if (!this.isNear(client, seller)) return { ok: false, error: `Visit the ${NPCS[seller].name} to buy this.` };
+        const out = await getServices().store.mutate(s.uid, `item-${message.requestId}`, (p) => buyItem(p, id, Number(message.quantity)));
         if (out.ok) void trackMissions(s.uid, [{ kind: "purchase" }]);
         return out;
       }),
@@ -173,9 +195,64 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     this.onMessage(HUB_MESSAGES.equip, (client, message: EquipRequest) =>
       this.economy(client, async (s) => {
         if (!message || typeof message !== "object") return { ok: false, error: "Bad request." };
-        return getServices().store.mutate(s.uid, null, (p) => equip(p, message));
+        return getServices().store.mutate(s.uid, null, (p) => equipGear(p, s.classId, message));
       }),
     );
+
+    /* Growth: gear from Denizens, the market buying it back, the Blacksmith, stat points, the Stat Reallocator. */
+    this.onMessage(GROWTH_MESSAGES.buyGear, (client, m: BuyGearRequest) =>
+      this.economy(client, async (s) => {
+        const base = typeof m?.baseId === "string" ? GEAR[m.baseId] : undefined;
+        if (!base?.seller) return { ok: false, error: "That isn't for sale." };
+        if (!validRequestId(m.requestId)) return { ok: false, error: "Bad request." };
+        if (!this.isNear(client, base.seller)) return { ok: false, error: `Visit ${NPCS[base.seller].name} to buy this.` };
+        const out = await getServices().store.mutate(s.uid, `gear-${m.requestId}`, (p) => buyGear(p, s.classId, base.id, m.rarity));
+        if (out.ok) void trackMissions(s.uid, [{ kind: "purchase" }]);
+        return out;
+      }),
+    );
+    this.onMessage(GROWTH_MESSAGES.sell, (client, m: SellRequest) =>
+      this.economy(client, async (s) => {
+        if (!validRequestId(m?.requestId)) return { ok: false, error: "Bad request." };
+        if (!this.isNear(client, "market-trader")) return { ok: false, error: "Visit the Market Trader to sell." };
+        return getServices().store.mutate(s.uid, `sell-${m.requestId}`, (p) => sellToMarket(p, m.gear, m.items));
+      }),
+    );
+    this.onMessage(GROWTH_MESSAGES.upgrade, (client, m: UpgradeRequest) =>
+      this.economy(client, async (s) => {
+        if (typeof m?.gearId !== "string" || !validRequestId(m.requestId)) return { ok: false, error: "Bad request." };
+        if (!this.isNear(client, "blacksmith")) return { ok: false, error: "Visit the Blacksmith to upgrade gear." };
+        return getServices().store.mutate(s.uid, `upgrade-${m.requestId}`, (p) => upgradeGear(p, m.gearId));
+      }),
+    );
+    this.onMessage(GROWTH_MESSAGES.allocate, (client, m: AllocateRequest) =>
+      this.economy(client, async (s) => {
+        if (!validRequestId(m?.requestId)) return { ok: false, error: "Bad request." };
+        return getServices().store.mutate(s.uid, `alloc-${m.requestId}`, (p) => allocatePoints(p, s.classId, m.points));
+      }),
+    );
+    this.onMessage(GROWTH_MESSAGES.reallocate, (client, m: ReallocateRequest) =>
+      this.economy(client, async (s) => {
+        if (!validRequestId(m?.requestId)) return { ok: false, error: "Bad request." };
+        if (!this.isNear(client, "reallocator")) return { ok: false, error: "Visit the Stat Reallocator at the Grand Library." };
+        return getServices().store.mutate(s.uid, `realloc-${m.requestId}`, reallocatePoints);
+      }),
+    );
+    this.onMessage(GROWTH_MESSAGES.panel, (client, m: PanelMessage) => {
+      const s = this.sessions.get(client.sessionId);
+      const p = this.state.legends.get(client.sessionId);
+      if (!s || !p) return;
+      // The room's message limit keeps this from flooding; only the latest state matters.
+      p.panel = m?.state === 1 || m?.state === 2 ? m.state : 0;
+    });
+    this.onMessage(GROWTH_MESSAGES.peek, (client, m: PeekRequest): PeekResponse => {
+      const other = typeof m?.id === "string" ? this.sessions.get(m.id) : undefined;
+      const presence = typeof m?.id === "string" ? this.state.legends.get(m.id) : undefined;
+      if (!other || !presence || !this.sessions.has(client.sessionId)) return { ok: false, error: "They're not here." };
+      if (presence.panel !== 2) return { ok: false, error: `${other.name} keeps their stats to themselves.` };
+      const b = buildOf(other.progress);
+      return { ok: true, name: other.name, classId: other.classId, level: other.progress.level, stats: b.stats, power: b.power };
+    });
 
     this.onMessage(HUB_MESSAGES.travel, (client, message: TravelRequest) => this.handleTravel(client, message));
     this.onMessage(NPC_TALK_MESSAGES.talk, (client, message: NpcTalkRequest) => this.handleTalk(client, message));
@@ -212,6 +289,51 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     this.onMessage(ADMIN_MESSAGES.refill, (client) =>
       runAdmin(this.actor(client), "refill", {}, "aetheria", () => ({ ok: true, note: "HP and mana are always full in Aetheria." })),
     );
+    this.onMessage(ADMIN_MESSAGES.kit, (client, m: AdminKitRequest) => {
+      const actor = this.actor(client);
+      const s = this.sessions.get(client.sessionId);
+      return runAdmin(actor, "kit", { level: Number(m?.level) || 0 }, "aetheria", async () => {
+        const res = await testKit(actor!, s!.classId, m);
+        if (res.ok && res.progress) this.applyProgress(s!.uid, res.progress);
+        return res;
+      });
+    });
+
+    // Changes made elsewhere (owner tools, daily missions) reach the Legend's presence here.
+    this.onClassChange = (uid, classId, progress) => {
+      for (const [sessionId, s] of this.sessions) {
+        if (s.uid !== uid) continue;
+        s.classId = classId;
+        const p = this.state.legends.get(sessionId);
+        if (p) p.classId = classId;
+      }
+      this.applyProgress(uid, progress);
+    };
+    this.onProgress = (uid, progress) => this.applyProgress(uid, progress);
+    classChangeListeners.add(this.onClassChange);
+    progressListeners.add(this.onProgress);
+  }
+
+  private onClassChange: ClassChangeListener = () => {};
+  private onProgress: ProgressListener = () => {};
+
+  override onDispose() {
+    classChangeListeners.delete(this.onClassChange);
+    progressListeners.delete(this.onProgress);
+  }
+
+  /** Keeps a Legend's cached progress, presence (level, gear look) and party status in step with what was saved. */
+  private applyProgress(uid: string, progress: ProgressDoc) {
+    for (const [sessionId, s] of this.sessions) {
+      if (s.uid !== uid) continue;
+      s.progress = progress;
+      const p = this.state.legends.get(sessionId);
+      if (p) {
+        p.level = progress.level;
+        p.gear = JSON.stringify(gearLookOf(progress));
+      }
+    }
+    socialHub().update(uid, hubStatus(progress));
   }
 
   private actor(client: Client) {
@@ -228,7 +350,9 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const legend = await store.loadLegend(uid);
     if (!legend) throw new Error("No Legend for this account yet");
     // Canon "Initial Spawn": paid once per Legend, new or existing, by the server.
-    const granted = await store.mutate(uid, "initial-spawn", grantStartingNexium);
+    await store.mutate(uid, "initial-spawn", grantStartingNexium);
+    // Levels for checkpoints reached before levels existed, once.
+    const granted = await store.mutate(uid, "level-grant", grantLevels);
     await socialHub().prepare(uid, admin);
     return { uid, legend, progress: granted.progress };
   }
@@ -251,6 +375,9 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     presence.y = 0;
     presence.gait = 0;
     presence.air = false;
+    presence.level = auth.progress.level;
+    presence.panel = 0;
+    presence.gear = JSON.stringify(gearLookOf(auth.progress));
     this.state.legends.set(client.sessionId, presence);
     this.sessions.set(client.sessionId, {
       uid: auth.uid,
@@ -263,6 +390,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       airSince: null,
       busy: false,
       welcome: { ...spot, progress: auth.progress, recentChat: this.chat.recent(auth.uid, CHAT_ON_ARRIVAL) },
+      progress: auth.progress,
     });
     this.chat.join(client.sessionId, auth.uid, auth.legend.name);
     socialHub().attach({
@@ -419,7 +547,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     s.busy = true;
     try {
       const out = await run(s);
-      if ("progress" in out && out.progress) socialHub().update(s.uid, hubStatus(out.progress));
+      if (out.ok) this.applyProgress(s.uid, out.progress);
       return out;
     } catch (e) {
       console.error("economy request failed", e);
@@ -432,7 +560,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
 
 /** A Legend's status for the party HUD while in town (full health). */
 function hubStatus(p: ProgressDoc) {
-  const v = maxVitals(effectiveStats(p.stats, p.equipped));
+  const v = maxVitals(buildOf(p).stats);
   return { level: p.level, hp: v.hp, maxHp: v.hp, mana: v.mana, maxMana: v.mana, alive: true, floor: 0, checkpoint: p.checkpointFloor };
 }
 

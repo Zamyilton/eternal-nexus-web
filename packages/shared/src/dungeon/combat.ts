@@ -8,6 +8,7 @@
 
 import type { ClassId } from "../classes";
 import type { StatBlock } from "../stats";
+import { critChanceOf, damageMultiplierOf, damageTakenOf } from "../growth/statMath";
 
 export type AttackShape =
   | { kind: "melee"; range: number; arc: number }
@@ -30,7 +31,7 @@ export interface AttackDef {
 /** Combat numbers for every Legend in the dungeon. */
 export const PLAYER_COMBAT = {
   radius: 0.45,
-  /** Mana regained per second. */
+  /** Mana regained per second at base Stamina (growth/statMath.ts manaRegenOf). */
   manaRegen: 4,
   /** Seconds a Legend can't be hit again after taking damage. */
   invulnerableAfterHit: 0.4,
@@ -152,19 +153,18 @@ export const SKILL_COMBAT: Record<string, SkillCombat> = {
 };
 
 /**
- * Stats matter (canon "Stats System"): Strength raises Swordsman damage,
- * Intelligence raises Mage damage, Luck raises everyone's crit chance and
- * Merchants' damage a little, Defense reduces damage taken. Placeholder rates.
+ * Stats matter (canon "Stats System"; formulas in growth/statMath.ts):
+ * Strength, Intelligence or Luck raises each class's damage, the weapon adds
+ * its power, Luck raises crit chance, Defense reduces damage taken.
  */
-export function damageMultiplier(classId: ClassId, stats: StatBlock): number {
-  const key = classId === "swordsman" ? stats.strength : classId === "mage" ? stats.intelligence : stats.luck;
-  return 1 + Math.max(0, key - 10) * 0.03;
+export function damageMultiplier(classId: ClassId, stats: StatBlock, power = 0): number {
+  return damageMultiplierOf(classId, stats, power);
 }
 
 export function critChance(stats: StatBlock, bonus: number): number {
-  return Math.min(0.9, PLAYER_COMBAT.baseCrit + bonus + Math.max(0, stats.luck - 10) * 0.01);
+  return critChanceOf(stats, bonus);
 }
 
 export function damageTakenMultiplier(stats: StatBlock): number {
-  return 1 - Math.min(0.35, Math.max(0, stats.defense - 10) * 0.025);
+  return damageTakenOf(stats);
 }

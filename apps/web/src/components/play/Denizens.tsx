@@ -411,6 +411,8 @@ function Denizen({
         oneShot={oneShot}
         stance={stance}
         handRef={hand}
+        // The Stat Reallocator reads a ledger of stats like the one Legends hold up.
+        statsPanel={stance === "presentStats" ? 1 : 0}
       />
       <NamePlate title={npc.name} subtitle={npc.title} position={[0, TAG_Y + 0.1, 0]} height={0.55} near={[1.5, 3]} far={[24, 32]} />
       <SpeechBubble getLine={() => npcSpeech.line(id)} y={TAG_Y + 0.55} />

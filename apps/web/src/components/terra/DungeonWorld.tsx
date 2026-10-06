@@ -23,6 +23,8 @@ import {
 import type { TerraConnection } from "@/lib/terra";
 import type { OneShotName } from "../avatar/legendParts";
 import { MOVES } from "../avatar/moves";
+import { cinematicMoment, look } from "../fx/look";
+import { Underground } from "../sky/Underground";
 import { FxLayer, type FxApi } from "../fx/FxLayer";
 import { useQuality } from "../fx/quality";
 import { screenFlash } from "../fx/screen";
@@ -223,7 +225,10 @@ function Floor({
             const m = conn.state?.monsters.get(e.id);
             const def = m ? monsterDef(m.kind) : null;
             deathFx(fxl, e.x, e.z, def?.look.glow ?? "#C9B6FF", def?.ai === "boss");
-            if (def?.ai === "boss") screenFlash(screen, def.look.glow, 0.5, 600);
+            if (def?.ai === "boss") {
+              screenFlash(screen, def.look.glow, 0.5, 600);
+              cinematicMoment("bossKill");
+            }
             break;
           }
           case "loot":
@@ -333,9 +338,13 @@ function Floor({
   }, [conn, fx, onHurt, floatLayer]);
 
   // Every frame: follow the floor; attacks, skills and the way down.
+  const bossSeen = useRef("");
   useFrame(() => {
     const st = conn.state;
     const me = conn.me;
+    // A guardian rises: the moment of its arrival.
+    if (st && st.bossId && st.bossId !== bossSeen.current) cinematicMoment("arrival");
+    if (st) bossSeen.current = st.bossId;
     if (st && st.floor && st.floor !== floor) setFloor(st.floor);
     if (st && st.exitOpen !== exitOpen) setExitOpen(st.exitOpen);
     if (me && !me.alive !== dead) setDead(!me.alive);
@@ -391,6 +400,8 @@ function Floor({
   return (
     <>
       <BandLighting floor={floor} />
+      {/* Terra's weather above, as atmosphere below: drips, mist, tremors, dust, shafts through the cracks. */}
+      <Underground arena={arena} focus={body} shake={shake} fogNear={bandFog(floor).near} fogFar={bandFog(floor).far} />
       {/* First, so it's ready when the first monsters rise. */}
       <FxLayer api={fxApi} />
       <DungeonFloor arena={arena} gltf={gltf} exitOpen={exitOpen} />
@@ -455,18 +466,30 @@ function Floor({
  * Ossuary's bone-yellow, the Thin Veil's red… Deeper tiers are darker and the
  * fog closes in, so the far end of the hall is harder to read.
  */
+export function bandFog(floor: number) {
+  const tier = TIER_INDEX[tierOf(floor)];
+  return { near: floor <= 10 ? 24 : 24 - tier * 3, far: floor <= 10 ? 60 : 60 - tier * 7 };
+}
+
 function BandLighting({ floor }: { floor: number }) {
   const theme = bandOf(floor).theme;
   const tier = TIER_INDEX[tierOf(floor)];
   const dim = floor <= 10 ? 1 : 1 - tier * 0.07;
-  const fogNear = floor <= 10 ? 24 : 24 - tier * 3;
-  const fogFar = floor <= 10 ? 60 : 60 - tier * 7;
+  const { near: fogNear, far: fogFar } = bandFog(floor);
+  const hemi = useRef<THREE.HemisphereLight>(null);
+  const key = useRef<THREE.DirectionalLight>(null);
+  // Night above dims the halls a little (the torches carry on); lightning far above flickers through the cracks.
+  useFrame(() => {
+    const k = 1 - 0.18 * look.night;
+    if (hemi.current) hemi.current.intensity = 1.45 * dim * k + look.flash * 1.2;
+    if (key.current) key.current.intensity = 1.5 * dim * k;
+  });
   return (
     <>
       <color attach="background" args={[theme.fog]} />
       <fog attach="fog" args={[theme.fog, fogNear, fogFar]} />
-      <hemisphereLight args={[theme.sky, theme.ground, 1.45 * dim]} />
-      <directionalLight position={[8, 22, 12]} intensity={1.5 * dim} color={theme.sun} />
+      <hemisphereLight ref={hemi} args={[theme.sky, theme.ground, 1.45 * dim]} />
+      <directionalLight ref={key} position={[8, 22, 12]} intensity={1.5 * dim} color={theme.sun} />
     </>
   );
 }

@@ -4,6 +4,7 @@
 // and the server answers their requests as if they didn't exist.
 
 import type { ClassId } from "./classes";
+import type { SkyPhase, SkyZone, Weather } from "./world/sky";
 import type { ProgressDoc } from "./legend";
 import type { TransferView } from "./transfers";
 
@@ -28,7 +29,17 @@ export const ADMIN_MESSAGES = {
   classChange: "admin:classChange",
   /** Aetheria: make yourself a test Legend of a level, with that level's typical points and gear (balance spot checks). */
   kit: "admin:kit",
+  /** Change a zone's weather now, or move everyone's clock to the start of dawn, day, dusk or night (testing the sky). */
+  sky: "admin:sky",
 } as const;
+
+export interface AdminSkyRequest {
+  zone: SkyZone;
+  /** Change to this weather (over 20 s), holding it for 20 minutes. */
+  weather?: Weather;
+  /** Move the game clock forward to the start of this part of the day (or to midday), for everyone. */
+  phase?: SkyPhase | "noon";
+}
 
 export interface AdminClassChangeRequest {
   name: string;

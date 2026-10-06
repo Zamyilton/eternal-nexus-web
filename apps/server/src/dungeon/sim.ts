@@ -31,6 +31,8 @@ import {
   dodgeChanceOf,
   floorAward,
   floorPlan,
+  nightPlan,
+  NIGHT_BONUS,
   gearName,
   hiddenLootOf,
   isCheckpointFloor,
@@ -311,6 +313,8 @@ export interface SimHooks {
   onChest?(count: number, credited: SimPlayer[]): void;
   /** A floor was cleared: each standing Legend's XP for it (the room saves it). */
   onFloorXp?(awards: FloorXpAward[]): void;
+  /** Whether it's night in the game clock (asked as each floor begins: stronger monsters, richer rewards). */
+  isNight?(): boolean;
 }
 
 export interface FloorXpAward {
@@ -335,6 +339,8 @@ const angleDiff = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b),
 export class DungeonSim {
   floor = 0;
   plan!: FloorPlan;
+  /** This floor began at night (world/sky.ts NIGHT_BONUS). */
+  night = false;
   arena!: Arena;
   phase: Phase = "intro";
   phaseT = 0;
@@ -373,7 +379,9 @@ export class DungeonSim {
 
   startFloor(floor: number) {
     this.floor = floor;
-    this.plan = floorPlan(floor);
+    // Night in the wilds: decided as the floor begins, so a fight never changes strength halfway.
+    this.night = !!this.hooks.isNight?.();
+    this.plan = this.night ? nightPlan(floorPlan(floor)) : floorPlan(floor);
     this.arena = arenaFor(floor);
     this.phase = this.plan.sealed ? "sealed" : "intro";
     this.phaseT = this.plan.boss ? 2.4 : 1.6;
@@ -403,6 +411,7 @@ export class DungeonSim {
         : this.plan.boss
           ? `Floor ${floor} · ${this.plan.tier} · Checkpoint`
           : `${this.plan.tier} · ${this.plan.band.name} · ${this.plan.intro}`,
+      ...(this.night && !this.plan.sealed ? { note: "Night: the monsters are stronger, the rewards richer" } : {}),
     });
     if (isCheckpointFloor(floor)) this.hooks.onCheckpoint?.(floor);
   }
@@ -1553,7 +1562,8 @@ export class DungeonSim {
     const awards: FloorXpAward[] = [];
     for (const p of this.alivePlayers()) {
       const first = this.floor > p.deepestFloor;
-      const raw = p.xpPending + (boss ? bossXp(this.floor) : clearXp(this.floor)) + (first ? discoveryXp(this.floor) : 0);
+      const base = p.xpPending + (boss ? bossXp(this.floor) : clearXp(this.floor)) + (first ? discoveryXp(this.floor) : 0);
+      const raw = this.night ? Math.round(base * NIGHT_BONUS.xp) : base;
       const xp = floorAward(raw, p.level, this.floor, contributionFactor(work(p), total, team.length), boss);
       p.xpPending = 0;
       if (first) p.deepestFloor = this.floor;

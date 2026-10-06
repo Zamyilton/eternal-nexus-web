@@ -3,6 +3,7 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef, type RefObject } from "react";
 import * as THREE from "three";
+import { momentEnvelope } from "../fx/look";
 import { getSettings, noteWheel, wheelMode } from "@/lib/settings";
 import { CAMERA_LIMITS, type Controls } from "./controls";
 
@@ -233,7 +234,8 @@ export function FollowCamera({
     // Snap in at once (never show the inside of a wall); ease back out.
     shown.current = wanted < shown.current ? wanted : shown.current + (wanted - shown.current) * Math.min(1, dt * 4);
 
-    offset.copy(dir).multiplyScalar(shown.current);
+    // An epic moment (a level-up, a boss): the camera pushes in for a beat.
+    offset.copy(dir).multiplyScalar(shown.current * (1 - 0.24 * momentEnvelope()));
     camera.position.copy(target).add(offset);
     camera.lookAt(target);
     if (shake?.current) {

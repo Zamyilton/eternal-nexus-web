@@ -15,6 +15,7 @@ import {
   type ProgressDoc,
   type SkillDefinition,
 } from "@eternal-nexus/shared";
+import { SkyClock } from "../sky/SkyClock";
 import type { TerraConnection, TerraStatus } from "@/lib/terra";
 
 // The Terra HUD: the Legend's plate (HP, mana, floor, uncollected Nexium),
@@ -48,6 +49,8 @@ export interface TerraSnapshot {
   damage: Map<string, number>;
   /** Pieces of loot found this run, not yet banked. */
   loot: number;
+  /** This floor began at night (stronger monsters, richer rewards). */
+  night: boolean;
 }
 
 export function readSnapshot(conn: TerraConnection | null): TerraSnapshot | null {
@@ -68,6 +71,7 @@ export function readSnapshot(conn: TerraConnection | null): TerraSnapshot | null
     phase: st.phase,
     wave: st.wave,
     waves: st.waves,
+    night: !!st.night,
     hp: me.hp,
     maxHp: me.maxHp,
     mana: me.mana,
@@ -151,6 +155,7 @@ export function TerraPlate({
           Wave {snap.wave + 1} of {snap.waves}
         </div>
       )}
+      <SkyClock zone="terra" underground nightFloor={!!snap?.night && snap.phase !== "sealed"} />
       {status.kind === "reconnecting" && (
         <div className="hud-conn hud-conn-wait" role="status">
           <span className="hud-conn-dot" aria-hidden="true" /> Connection lost · reconnecting…

@@ -8,6 +8,7 @@
 
 import { growthRatios } from "../growth/balance";
 import { MONSTERS, type CanonMonsterType, type MonsterKind } from "./monsters";
+import { NIGHT_BONUS } from "../world/sky";
 
 export const DUNGEON_FLOORS = 100;
 /** Floors playable in this build. */
@@ -535,3 +536,18 @@ export const PORTAL_FEE_TERRA = 10;
 
 /** Share of max HP restored when a floor is cleared (a breather before the next). */
 export const CLEAR_HEAL = 0.25;
+
+/** A floor begun at night (the wilds grow stronger and pay better: world/sky.ts NIGHT_BONUS). */
+export function nightPlan(plan: FloorPlan): FloorPlan {
+  if (plan.sealed) return plan;
+  return {
+    ...plan,
+    hpScale: plan.hpScale * NIGHT_BONUS.monsterHp,
+    bossHpScale: plan.bossHpScale * NIGHT_BONUS.monsterHp,
+    damageScale: plan.damageScale * NIGHT_BONUS.monsterDamage,
+    rewardScale: plan.rewardScale * NIGHT_BONUS.nexium,
+    clearNexium: Math.round(plan.clearNexium * NIGHT_BONUS.nexium),
+    chestNexium: Math.round(plan.chestNexium * NIGHT_BONUS.nexium),
+    killingBlowBonus: Math.round(plan.killingBlowBonus * NIGHT_BONUS.nexium),
+  };
+}

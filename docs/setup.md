@@ -228,6 +228,10 @@ level, stats and gear for a class, to try a floor at the right strength) and
 class-locked gear is swapped for the new class's equivalent, stat points are
 refunded for free). Both are logged in `adminLog` like the other tools.
 
+### 6b. Day, night and weather
+
+Nothing to configure. The game server keeps one clock for everyone (a game day is 100 real minutes) and rolls each zone's weather. The client draws the sky from what the server sends. To see a particular time or weather on a preview, sign in with your admin account and use **Admin → Sky**: pick a weather (it changes over 20 seconds) or Dawn / Day / Midday / Dusk / Night, which moves the clock forward for everyone online. Thunder and rain sounds follow **Settings → Sound**. The numbers (day length, weather odds, how far you can see, the night bonus) are placeholders in `packages/shared/src/world/sky.ts` (see `docs/decisions.md` → "Sky, weather and atmosphere").
+
 ## 7. The 18+ age check
 
 The game is for adults only. Every account gives a date of birth once (at

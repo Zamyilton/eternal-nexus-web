@@ -10,10 +10,13 @@ import { emailHash } from "./account/age";
 import { memoryServices } from "./memoryStore";
 import { makeServer } from "./server";
 import { setServices } from "./services";
+import { sky } from "./world/sky";
 
 const PORT = 25676;
 const mem = memoryServices();
 setServices(mem);
+// Daytime: the night bonus would make these checks depend on the hour they run (sky.test.ts covers night).
+sky().forceNight = false;
 const server = makeServer();
 const url = `http://localhost:${PORT}`;
 

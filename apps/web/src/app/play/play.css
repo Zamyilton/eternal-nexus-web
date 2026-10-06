@@ -633,7 +633,8 @@
 .no3d-dock {
   position: absolute;
   left: 50%;
-  top: calc(150px + var(--safe-t));
+  /* Below the HUD plate (and its game clock) on narrow screens. */
+  top: calc(264px + var(--safe-t));
   transform: translateX(-50%);
   width: min(520px, calc(100% - 28px));
 }
@@ -649,22 +650,6 @@
   flex-wrap: wrap;
   justify-content: center;
   gap: 10px;
-}
-
-.walk-hint {
-  position: absolute;
-  left: 50%;
-  bottom: calc(14px + var(--safe-b));
-  transform: translateX(-50%);
-  max-width: calc(100% - 28px);
-  padding: 6px 14px;
-  background: var(--panel);
-  border: 1px solid var(--panel-line);
-  border-radius: 999px;
-  color: var(--ink-dim);
-  font-size: 0.88rem;
-  text-align: center;
-  pointer-events: none;
 }
 
 /* ---------- Aetheria hub: HUD bars, connection, panels ---------- */
@@ -738,12 +723,6 @@
 .hub-dock .btn {
   background: var(--panel);
 }
-@media (max-width: 640px) {
-  .walk-hint {
-    bottom: calc(60px + var(--safe-b));
-  }
-}
-
 .talk-prompt {
   position: absolute;
   left: 50%;
@@ -930,27 +909,20 @@
   }
 }
 
-/* ---------- Movement hint, menu ---------- */
-.walk-hint {
-  /* Top centre on desktop, clear of the chat box (bottom-left) and Places/Bag (bottom-right). */
-  top: calc(14px + var(--safe-t));
-  bottom: auto;
-  max-width: min(560px, calc(100% - 620px));
-  border-radius: 14px;
+/* ---------- Menu ---------- */
+/* The H next to Menu → Controls. */
+.btn-key {
+  margin-left: 6px;
+  opacity: 0.75;
 }
-.walk-hint kbd,
-.chat-open kbd {
+.chat-open kbd,
+.btn-key {
   padding: 0 5px;
   border: 1px solid var(--panel-line);
   border-radius: 4px;
   font-family: inherit;
   font-size: 0.85em;
   color: var(--ink);
-}
-@media (max-width: 960px) {
-  .walk-hint {
-    display: none;
-  }
 }
 .hud-menu-toggle {
   display: none;
@@ -1228,8 +1200,7 @@
   flex-direction: column;
   align-items: flex-end;
 }
-.aetheria.is-touch .talk-prompt,
-.aetheria.is-touch .walk-hint {
+.aetheria.is-touch .talk-prompt {
   display: none;
 }
 .aetheria.is-touch .hud-menu-toggle {
@@ -1282,10 +1253,6 @@
 }
 .terra-uncollected {
   color: var(--gold);
-}
-.terra-hint {
-  top: auto;
-  bottom: calc(84px + var(--safe-b));
 }
 .terra-2d {
   position: absolute;
@@ -2090,17 +2057,18 @@
 .party-panel {
   position: absolute;
   left: 14px;
-  top: calc(236px + var(--safe-t));
+  /* Below the HUD plate (which ends with the game clock). */
+  top: calc(272px + var(--safe-t));
   width: 240px;
-  max-height: calc(100% - 236px - 290px - var(--safe-t) - var(--safe-b));
+  max-height: calc(100% - 272px - 290px - var(--safe-t) - var(--safe-b));
   min-height: 34px;
   overflow-y: auto;
   overscroll-behavior: contain;
   z-index: 4;
 }
 .terra .party-panel {
-  top: calc(204px + var(--safe-t));
-  max-height: calc(100% - 204px - 290px - var(--safe-t) - var(--safe-b));
+  top: calc(296px + var(--safe-t));
+  max-height: calc(100% - 296px - 250px - var(--safe-t) - var(--safe-b));
 }
 .party-panel:not(.is-empty) {
   padding: 6px 10px 8px;
@@ -3183,5 +3151,157 @@
   to {
     opacity: 0;
     transform: translateX(-50%) scale(1.3);
+  }
+}
+
+/* Settings opened from Menu → Controls or H: the controls list is marked. */
+.settings-group.is-focused {
+  scroll-margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(232, 196, 106, 0.45);
+  border-radius: 10px;
+}
+.controls-help dt.controls-help-split {
+  margin-top: 6px;
+  color: var(--gold);
+}
+
+/* Admin → Sky: weather and time-of-day buttons. */
+.admin-sky {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.admin-sky-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* ---------- The game clock (HUD) ---------- */
+.sky-clock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 6px;
+  font-size: 0.82rem;
+  color: var(--ink-dim);
+}
+.sky-clock svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--ink);
+}
+.sky-time {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.sky-night .sky-phase {
+  color: var(--void);
+}
+.sky-dawn .sky-phase,
+.sky-dusk .sky-phase {
+  color: var(--ember);
+}
+.sky-night-note {
+  flex-basis: 100%;
+  color: var(--void);
+  font-size: 0.78rem;
+}
+@media (max-height: 500px) {
+  .sky-clock {
+    margin-top: 2px;
+    font-size: 0.75rem;
+  }
+}
+
+/* Epic moments: letterbox bars (fx/MomentBars.tsx). */
+.moment-bars {
+  --moment: 0;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+.moment-bars span {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: calc(var(--moment) * 9vh);
+  background: #000;
+}
+.moment-bars span:first-child {
+  top: 0;
+}
+.moment-bars span:last-child {
+  bottom: 0;
+}
+
+/* The sky in the 2D views (sky/Sky2D.tsx): a multiplied tint, then rain, fog and dust. */
+.sky-2d-tint,
+.sky-2d {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.sky-2d-tint {
+  mix-blend-mode: multiply;
+}
+
+/* A new Legend's first-visit controls card (shown once). */
+.controls-card {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(380px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  overflow-y: auto;
+  padding: 18px 20px 16px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 14px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+  z-index: 6;
+  animation: controls-card-in 0.3s ease both;
+}
+@keyframes controls-card-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.controls-card h2 {
+  margin: 2px 0 10px;
+}
+.controls-card-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+/* The first-visit card stays short on phones: control and meaning side by side. */
+.controls-card .controls-help {
+  grid-template-columns: max-content 1fr;
+  gap: 6px 12px;
+}
+.controls-card .controls-help dd {
+  margin-bottom: 0;
+}
+@media (max-width: 640px) {
+  .controls-card {
+    top: auto;
+    bottom: calc(16px + var(--safe-b));
+    transform: translateX(-50%);
+    padding: 14px 16px 12px;
+  }
+  .controls-card h2 {
+    font-size: 1.4rem;
   }
 }

@@ -37,6 +37,7 @@ import { memoryServices } from "./memoryStore";
 import { setDialogueEngine, scriptedEngine } from "./npc/talk";
 import { makeServer } from "./server";
 import { setServices } from "./services";
+import { sky } from "./world/sky";
 
 const ctx = (over: Partial<DialogueContext> = {}): DialogueContext => ({
   name: "Tester",
@@ -203,6 +204,8 @@ test("Answers fit the Legend: class, floors reached, skills learned and today's 
 const PORT = 25682;
 const mem = memoryServices();
 setServices(mem);
+// Daytime: the night bonus would make these checks depend on the hour they run (sky.test.ts covers night).
+sky().forceNight = false;
 const server = makeServer();
 const PLAYERS: Record<string, { name: string; classId: ClassId }> = {
   kim: { name: "Kimbra", classId: "swordsman" },

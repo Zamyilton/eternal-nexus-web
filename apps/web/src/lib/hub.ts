@@ -46,7 +46,10 @@ import {
   type ReportResponse,
   type SnapMessage,
   type WelcomeMessage,
+  SKY_MESSAGES,
+  type SkyState,
 } from "@eternal-nexus/shared";
+import { applySkyState } from "./sky";
 import { SocialClient } from "./social";
 
 /** Set on Vercel to the game server's address, e.g. https://eternal-nexus-server.onrender.com */
@@ -250,6 +253,8 @@ export class HubConnection {
       });
 
       room.onMessage(HUB_MESSAGES.snap, (m: SnapMessage) => this.onTeleport?.(m, "snap"));
+      // The sky the server owns: its clock and this zone's weather.
+      room.onMessage(SKY_MESSAGES.state, (m: SkyState) => applySkyState(m));
       room.onMessage(GROWTH_MESSAGES.progress, (m: ProgressMessage) => {
         this.onProgress?.(m.progress);
         this.onGrowth?.(m);
@@ -387,6 +392,11 @@ export class HubConnection {
 
   allocate(points: Partial<Record<StatId, number>>) {
     return this.ask(GROWTH_MESSAGES.allocate, { points, requestId: newRequestId() } satisfies AllocateRequest);
+  }
+
+  /** The first-visit controls card was closed: the server remembers, so it never shows again. */
+  controlsSeen() {
+    return this.ask(HUB_MESSAGES.controlsSeen, {});
   }
 
   reallocate() {

@@ -15,6 +15,10 @@ import {
   type AdminGrantRequest,
   type AdminResponse,
   type AdminTransfersResponse,
+  SKY_PHASES,
+  WEATHERS,
+  WEATHER_LOOK,
+  type AdminSkyRequest,
 } from "@eternal-nexus/shared";
 import { newRequestId } from "@/lib/hub";
 import type { SocialClient } from "@/lib/social";
@@ -191,6 +195,38 @@ export default function AdminPanel({
           released to place again, free. Name, look, Nexium, level, checkpoints and friends stay. Not while they&apos;re in Terra.
         </p>
       )}
+      <div className="admin-row admin-sky">
+        <span>Sky over {where === "terra" ? "Terra (the dungeon's atmosphere)" : "Aetheria"}</span>
+        <div className="admin-sky-buttons" role="group" aria-label="Weather">
+          {WEATHERS.map((w) => (
+            <button
+              key={w}
+              type="button"
+              className="btn btn-small"
+              disabled={busy}
+              onClick={() => void run(ADMIN_MESSAGES.sky, { zone: where, weather: w } satisfies AdminSkyRequest)}
+            >
+              {WEATHER_LOOK[w].name}
+            </button>
+          ))}
+        </div>
+        <div className="admin-sky-buttons" role="group" aria-label="Time of day">
+          {[...SKY_PHASES, "noon" as const].map((p) => (
+            <button
+              key={p}
+              type="button"
+              className="btn btn-small"
+              disabled={busy}
+              onClick={() => void run(ADMIN_MESSAGES.sky, { zone: where, phase: p } satisfies AdminSkyRequest)}
+            >
+              {p === "noon" ? "Midday" : p[0]!.toUpperCase() + p.slice(1)}
+            </button>
+          ))}
+        </div>
+        <span className="muted small">
+          Weather changes over 20 seconds and holds for 20 minutes. A time of day moves the clock forward to its start, for everyone online.
+        </span>
+      </div>
       {where === "aetheria" && (
         <form className="admin-row" onSubmit={kit}>
           <label>

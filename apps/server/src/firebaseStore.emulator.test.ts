@@ -41,6 +41,21 @@ test("grant once, buy idempotently, refuse without writing", { skip }, async () 
   assert.equal((await adminDb().doc(`progress/${uid}`).get()).data()!.inventory["health-potion"], 2);
 });
 
+test("Firestore retains replay markers for mutations without economic ledger entries", { skip }, async () => {
+  const { store } = firebaseServices();
+  const uid = `emu-marker-${Date.now()}`;
+  await adminDb().doc(`legends/${uid}`).set({ name: "Marker", classId: "mage" });
+  const change = () => store.mutate(uid, "checkpoint-without-nexium", (p) => ({
+    ok: true, changed: true,
+    progress: { ...p, inventory: { ...p.inventory, "health-potion": (p.inventory["health-potion"] ?? 0) + 1 } },
+  }));
+  const result = await Promise.all([change(), change()]);
+  assert.ok(result.every((r) => r.ok));
+  assert.equal(result.filter((r) => r.ok && r.duplicate).length, 1);
+  assert.equal((await adminDb().doc(`progress/${uid}`).get()).data()!.inventory["health-potion"], 1);
+  assert.equal((await adminDb().doc(`progress/${uid}/ledger/checkpoint-without-nexium`).get()).exists, true);
+});
+
 const skipAuth =
   (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_HOST) && "needs the Firestore and Auth emulators";
 

@@ -83,6 +83,8 @@ import { DungeonSim, type FloorXpAward, type SimPlayer } from "../dungeon/sim";
 import { sky, type SkyListener } from "../world/sky";
 import { socialHub, type RunTicket } from "../social/hub";
 import { RoomChat, registerSocialHandlers } from "../social/rooms";
+import { monitorSessions } from "../security/sessions";
+import { serial } from "../security/serial";
 
 /* ---------- State seen by clients ---------- */
 
@@ -212,6 +214,7 @@ export type TerraState = SchemaType<typeof TerraState>;
 
 interface AuthData {
   uid: string;
+  token: string;
   legend: LegendIdentity;
   progress: ProgressDoc;
   start: number;
@@ -220,6 +223,7 @@ interface AuthData {
 
 interface Session {
   uid: string;
+  token: string;
   name: string;
   classId: ClassId;
   /** The Legend's id inside the fight (stable across reconnects and rejoins). */
@@ -260,6 +264,7 @@ const CHAT_ON_ARRIVAL = 20;
 
 /** Which run each Legend is in, so a second tab ends the first run. */
 const activeRuns = new Map<string, TerraRoom>();
+const joiningRuns = new Map<string, Promise<unknown>>();
 
 export class TerraRoom extends Room<{ state: TerraState }> {
   override maxClients = 1;
@@ -289,6 +294,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   private uidOfPlayer = new Map<string, string>();
 
   override onCreate(options: TerraJoinOptions) {
+    monitorSessions(this, (client) => this.sessions.get(client.sessionId));
     this.runId = `${Date.now().toString(36)}-${this.roomId}`;
     // A party run only with a ticket the server issued (clients can't make one up).
     this.party = options?.ticket ? (socialHub().takeRunTicket(options.ticket) ?? null) : null;
@@ -341,11 +347,11 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     this.onMessage(DUNGEON_MESSAGES.move, (client, m: MoveMessage) => this.handleMove(client, m));
     this.onMessage(DUNGEON_MESSAGES.attack, (client, m: AttackMessage) => {
       const s = this.sessions.get(client.sessionId);
-      if (s && typeof m?.aim === "number") this.sim.attack(s.playerId, m.aim);
+      if (s?.ready && !s.done && typeof m?.aim === "number") this.sim.attack(s.playerId, m.aim);
     });
     this.onMessage(DUNGEON_MESSAGES.skill, (client, m: SkillMessage): SkillResponse => {
       const s = this.sessions.get(client.sessionId);
-      if (!s || typeof m?.skillId !== "string" || typeof m.aim !== "number") return { ok: false, error: "Bad request." };
+      if (!s?.ready || s.done || typeof m?.skillId !== "string" || typeof m.aim !== "number") return { ok: false, error: "Bad request." };
       const error = this.sim.skill(s.playerId, m.skillId, m.aim);
       return error ? { ok: false, error } : { ok: true };
     });
@@ -423,9 +429,12 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     // 18+ only: accounts that haven't confirmed their age can't play.
     if (!adult) throw new Error("Confirm your age first");
     if (this.members.size > 0 && !this.members.has(uid)) throw new Error("This run belongs to another Legend.");
+    if ([...this.sessions.values()].some((s) => s.uid === uid && (s.done || s.sentHome))) throw new Error("Your run has ended.");
     const legend = await store.loadLegend(uid);
     if (!legend) throw new Error("No Legend for this account yet");
-    const { progress } = await store.mutate(uid, "level-grant", grantLevels);
+    const granted = await store.mutate(uid, "level-grant", grantLevels);
+    if (!granted.ok) throw new Error("This account has been closed.");
+    const { progress } = granted;
     const start = validStart(options?.start);
     // Coming back to a run you dropped out of: no checks on the start floor.
     const rejoining = [...this.away.values()].some((a) => a.uid === uid);
@@ -441,10 +450,16 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       }
     }
     await socialHub().prepare(uid, admin);
-    return { uid, legend, progress, start: start ?? this.sim.floor, admin };
+    return { uid, token: context.token, legend, progress, start: start ?? this.sim.floor, admin };
   }
 
   override async onJoin(client: Client, _options: unknown, auth: AuthData) {
+    return serial(joiningRuns, auth.uid, () => this.joinLegend(client, auth));
+  }
+
+  private async joinLegend(client: Client, auth: AuthData) {
+    // Recheck after waiting for another join: onAuth may have preceded banking.
+    if ([...this.sessions.values()].some((s) => s.uid === auth.uid && (s.done || s.sentHome))) throw new Error("Your run has ended.");
     // One run per Legend: a run in another tab ends (and forfeits) the older one.
     const other = activeRuns.get(auth.uid);
     if (other && other !== this) other.endRunFor(auth.uid, "You entered Terra from another tab.");
@@ -459,6 +474,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       const [oldId, old] = stale;
       this.sessions.delete(oldId);
       this.chat.leave(oldId);
+      this.clients.getById(oldId)?.leave(CloseCode.CONSENTED, "Signed in from another tab");
       this.reconnecting.get(oldId)?.reject(new Error("Rejoined from a new connection"));
       this.reconnecting.delete(oldId);
       const p = this.sim.players.get(old.playerId);
@@ -499,6 +515,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       return out;
     });
     progress = paid.progress;
+    if (!paid.ok) throw new Error("This account has been closed.");
 
     const build = buildOf(progress);
     const vitals = maxVitals(build.stats);
@@ -546,6 +563,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     this.uidOfPlayer.set(playerId, auth.uid);
     this.sessions.set(client.sessionId, {
       uid: auth.uid,
+      token: auth.token,
       name: auth.legend.name,
       classId: auth.legend.classId,
       playerId,
@@ -841,7 +859,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   private player(client: Client): { s: Session; p: SimPlayer } | null {
     const s = this.sessions.get(client.sessionId);
     const p = s && this.sim.players.get(s.playerId);
-    return s && p ? { s, p } : null;
+    return s && p && !s.done && s.ready ? { s, p } : null;
   }
 
   private handleMove(client: Client, m: MoveMessage) {
@@ -893,7 +911,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
 
   private actor(client: Client) {
     const s = this.sessions.get(client.sessionId);
-    return s ? { uid: s.uid, name: s.name } : null;
+    return s ? { uid: s.uid, name: s.name, token: s.token } : null;
   }
 
   /** Owner tool: moves this whole run to another floor (arriving on a checkpoint banks and saves it, as usual). */
@@ -953,6 +971,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
         return { ok: false, error: out.error };
       }
       s.done = true;
+      p.away = true; // A banked player cannot keep fighting/earning while ignoring the return message.
       return { ok: true, banked: amount, progress: out.progress };
     } catch (e) {
       p.uncollected += amount;
@@ -968,7 +987,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   private async checkpoint(floor: number) {
     for (const s of this.sessions.values()) {
       const p = this.sim.players.get(s.playerId);
-      if (!p?.alive) continue;
+      if (!p?.alive || s.done) continue;
       const amount = this.sim.takeUncollected(s.playerId);
       const loot = this.sim.takeLoot(s.playerId);
       try {

@@ -81,6 +81,15 @@ export async function closeAccount(uid: string): Promise<CloseSummary> {
   const db = adminDb();
   const auth = adminAuth();
 
+  // Deny stale-token Firestore access before deleting any identity/progress.
+  await db.collection(COLLECTIONS.accounts).doc(uid).set({ closed: true }, { merge: true });
+  try {
+    await auth.updateUser(uid, { disabled: true });
+    await auth.revokeRefreshTokens(uid);
+  } catch (e) {
+    if ((e as { code?: string }).code !== "auth/user-not-found") throw e;
+  }
+
   const legendRef = db.collection(COLLECTIONS.legends).doc(uid);
   const legend = (await legendRef.get()).data();
   const legendName = typeof legend?.name === "string" ? legend.name : null;

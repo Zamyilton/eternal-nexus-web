@@ -18,6 +18,7 @@ import {
   type TransferRecord,
 } from "./services";
 import type { LedgerDraft } from "./economy/rules";
+import { sameTransfer } from "./security/transfers";
 
 export interface MemoryServices extends Services {
   legends: Map<string, LegendIdentity>;
@@ -78,8 +79,10 @@ export function memoryServices(): MemoryServices {
   const store: LegendStore = {
     async saveTransfer(t, rule) {
       if (transfers.has(t.id)) {
+        if (!sameTransfer(transfers.get(t.id)!, t)) return { ok: false, error: "That request was already used for a different transfer." };
         return { ok: true, duplicate: true, from: normalizeProgress(progress.get(t.from)), to: normalizeProgress(progress.get(t.to)) };
       }
+      if (t.from === t.to) return { ok: false, error: "You can't transfer to yourself." };
       if (!legends.has(t.from) || !legends.has(t.to)) return { ok: false, error: "That Legend's account is closed." };
       const out = rule(normalizeProgress(progress.get(t.from)), normalizeProgress(progress.get(t.to)));
       if (!out.ok) return out;
@@ -198,7 +201,7 @@ export function memoryServices(): MemoryServices {
       const current = normalizeProgress(progress.get(uid));
       const done = ledger.get(uid) ?? new Set<string>();
       if (!legends.has(uid)) return { ok: false, error: "This account has been closed.", progress: current };
-      if (opId && done.has(opId)) return { ok: true, progress: current };
+      if (opId && done.has(opId)) return { ok: true, progress: current, duplicate: true };
       const out = rule(current);
       if (!out.ok) return { ok: false, error: out.error, progress: current };
       if (out.changed) {

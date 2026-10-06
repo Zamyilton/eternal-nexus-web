@@ -32,6 +32,10 @@ import { socialHub } from "./social/hub";
  */
 export function missionRule(uid: string, events: MissionEvent[], now: number, completed: Mission[], gained = { xp: 0, levels: 0 }) {
   return (current: ProgressDoc): Outcome => {
+    // Firestore may retry this callback: report only the final invocation's effects.
+    completed.length = 0;
+    gained.xp = 0;
+    gained.levels = 0;
     const day = watDay(now);
     const fresh = !current.daily || current.daily.day !== day;
     const daily = fresh ? drawMissions(uid, day, current.checkpointFloor) : current.daily!;

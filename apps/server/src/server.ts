@@ -8,6 +8,7 @@ import { AetheriaRoom } from "./rooms/AetheriaRoom";
 import { storeOpen } from "./store/paystack";
 import { registerStoreRoutes } from "./store/routes";
 import { TerraRoom } from "./rooms/TerraRoom";
+import type { ErrorRequestHandler } from "express";
 
 /**
  * ALLOWED_ORIGINS: comma-separated web origins that may connect, e.g.
@@ -57,6 +58,14 @@ export function makeServer() {
       registerAccountRoutes(app, (origin) => originAllowed(origin));
       // Nexium store: checkout, purchase status and the Paystack webhook (store/routes.ts).
       registerStoreRoutes(app, (origin) => originAllowed(origin));
+      // Parser failures must not return Express development stack traces or
+      // echo the submitted body (which can contain identity/payment data).
+      const errors: ErrorRequestHandler = (error, _req, res, next) => {
+        if (res.headersSent) return next(error);
+        const code = error?.status === 400 || error?.status === 413 ? error.status : 500;
+        res.status(code).json({ ok: false, error: code === 500 ? "The server couldn't handle that request." : "Bad request." });
+      };
+      app.use(errors);
     },
   });
 }

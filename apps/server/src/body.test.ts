@@ -35,7 +35,7 @@ import { setServices } from "./services";
 import { DungeonSim } from "./dungeon/sim";
 import { nearestSafeSpot } from "./world/whereabouts";
 
-const PORT = 25690;
+const PORT = 25692;
 const mem = memoryServices();
 setServices(mem);
 const server = makeServer();

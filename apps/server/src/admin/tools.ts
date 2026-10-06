@@ -37,10 +37,12 @@ import type { Client, Room } from "@colyseus/core";
 import { getServices, type AdminLogEntry } from "../services";
 import { socialHub } from "../social/hub";
 import { sky } from "../world/sky";
+import { allowAdmin } from "../security/limits";
 
 export interface AdminActor {
   uid: string;
   name: string;
+  token: string;
 }
 
 export type AdminAction = keyof typeof ADMIN_MESSAGES;
@@ -53,7 +55,14 @@ export async function runAdmin<R extends { ok: true } | { ok: false; error: stri
   where: string,
   run: () => Promise<R> | R,
 ): Promise<R | { ok: false; error: string }> {
-  if (!actor || !socialHub().isAdmin(actor.uid)) {
+  let authorized = false;
+  if (actor && allowAdmin(actor.uid)) {
+    try {
+      const user = await getServices().verifyToken(actor.token);
+      authorized = user.uid === actor.uid && user.adult && user.admin;
+    } catch { /* fail closed */ }
+  }
+  if (!authorized || !actor) {
     if (actor) console.warn(`[admin] refused ${action} from non-admin ${actor.uid}`);
     return { ok: false, error: NOT_A_REQUEST };
   }

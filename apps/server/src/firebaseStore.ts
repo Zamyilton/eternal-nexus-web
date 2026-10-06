@@ -15,6 +15,7 @@ import {
 } from "@eternal-nexus/shared";
 import { firestoreAccounts } from "./firebaseAccounts";
 import { adminAuth, adminDb } from "./firebaseAdmin";
+import { sameTransfer } from "./security/transfers";
 import {
   parseFriends,
   type ChatReport,
@@ -30,11 +31,15 @@ export function firebaseServices(): Services {
     async verifyToken(token) {
       // checkRevoked: a closed account's tokens stop working at once.
       const decoded = await adminAuth().verifyIdToken(token, true);
+      // ID-token custom claims may remain stale until the client refreshes.
+      const user = await adminAuth().getUser(decoded.uid);
+      const account = await adminDb().collection(COLLECTIONS.accounts).doc(decoded.uid).get();
+      if (account.data()?.closed === true) throw new Error("This account has been closed.");
       return {
         uid: decoded.uid,
         email: decoded.email ?? null,
-        adult: decoded[ADULT_CLAIM] === true,
-        admin: decoded[ADMIN_CLAIM] === true,
+        adult: decoded[ADULT_CLAIM] === true && user.customClaims?.[ADULT_CLAIM] === true,
+        admin: decoded[ADMIN_CLAIM] === true && user.customClaims?.[ADMIN_CLAIM] === true,
       };
     },
     store: firestoreStore(),
@@ -145,7 +150,12 @@ function firestoreStore(): LegendStore {
         ]);
         const from = normalizeProgress(pf.data());
         const to = normalizeProgress(pt.data());
-        if (m.exists) return { ok: true as const, duplicate: true, from, to };
+        if (m.exists) {
+          const previous = m.data() as TransferRecord;
+          if (!sameTransfer(previous, t)) return { ok: false as const, error: "That request was already used for a different transfer." };
+          return { ok: true as const, duplicate: true, from, to };
+        }
+        if (t.from === t.to) return { ok: false as const, error: "You can't transfer to yourself." };
         if (!lf.exists || !lt.exists) return { ok: false as const, error: "That Legend's account is closed." };
         const out = rule(from, to);
         if (!out.ok) return out;
@@ -304,13 +314,14 @@ function firestoreStore(): LegendStore {
         const current = normalizeProgress(snap.data());
         // A closed account (no Legend any more) never gets progress written back.
         if (!legend.exists) return { ok: false, error: "This account has been closed.", progress: current };
-        if (done?.exists) return { ok: true, progress: current };
+        if (done?.exists) return { ok: true, progress: current, duplicate: true };
         const out = rule(current);
         if (!out.ok) return { ok: false, error: out.error, progress: current };
         if (out.changed) {
           // A full overwrite: normalizeProgress carries every known field.
           tx.set(ref, { ...out.progress, updatedAt: FieldValue.serverTimestamp() });
-          if (ledgerRef && out.entry) tx.create(ledgerRef, { ...out.entry, at: FieldValue.serverTimestamp() });
+          // Even gear-only/checkpoint mutations need a durable replay marker.
+          if (ledgerRef) tx.create(ledgerRef, { ...(out.entry ?? { marker: true }), at: FieldValue.serverTimestamp() });
         }
         return { ok: true, progress: out.progress };
       });

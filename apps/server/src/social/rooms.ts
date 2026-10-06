@@ -26,6 +26,7 @@ import { nexiumHistory, nexiumStatus, sendNexium } from "../economy/transfers";
 import { trackMissions } from "../missions";
 import { getServices } from "../services";
 import { socialHub } from "./hub";
+import { ABUSE_ERROR, allowEconomy, allowRead, allowSocial, publicChat } from "../security/limits";
 
 /** A chat line plus what only the server knows about it (for reports). */
 interface LoggedLine extends ChatLine {
@@ -76,7 +77,7 @@ export class RoomChat {
     const s = this.speakers.get(client.sessionId);
     if (!s) return { ok: false, error: "Not connected." };
     const now = Date.now();
-    if (now - s.lastAt < CHAT_LIMITS.minGapMs || !s.chat.allow(now))
+    if (now - s.lastAt < CHAT_LIMITS.minGapMs || !s.chat.allow(now) || !publicChat.allow(s.uid, now))
       return { ok: false, error: "You're sending messages too fast. Wait a moment." };
     const result = filterChat(raw);
     if (!result.ok) return result;
@@ -179,6 +180,7 @@ export function registerSocialHandlers(room: Room, uidOf: (client: Client) => st
     async (client: Client, m: T): Promise<SocialResponse> => {
       const uid = uidOf(client);
       if (!uid) return { ok: false, error: "Not connected." };
+      if (!allowSocial(uid)) return { ok: false, error: ABUSE_ERROR };
       try {
         return await run(uid, (m ?? {}) as T);
       } catch (e) {
@@ -239,6 +241,7 @@ export function registerSocialHandlers(room: Room, uidOf: (client: Client) => st
   room.onMessage(NEXIUM_MESSAGES.status, async (client) => {
     const uid = uidOf(client);
     if (!uid) return { ok: false, error: "Not connected." };
+    if (!allowRead(uid)) return { ok: false, error: ABUSE_ERROR };
     return { ok: true, status: await nexiumStatus(uid) };
   });
   room.onMessage(NEXIUM_MESSAGES.send, async (client, m: SendNexiumRequest) => {
@@ -246,6 +249,7 @@ export function registerSocialHandlers(room: Room, uidOf: (client: Client) => st
     if (!uid) return { ok: false, error: "Not connected." };
     // One transfer at a time per Legend.
     if (sending.has(uid)) return { ok: false, error: "Still sending your last transfer." };
+    if (!allowEconomy(uid)) return { ok: false, error: ABUSE_ERROR };
     sending.add(uid);
     try {
       return await sendNexium(uid, m);
@@ -259,6 +263,7 @@ export function registerSocialHandlers(room: Room, uidOf: (client: Client) => st
   room.onMessage(NEXIUM_MESSAGES.history, async (client) => {
     const uid = uidOf(client);
     if (!uid) return { ok: false, error: "Not connected." };
+    if (!allowRead(uid)) return { ok: false, error: ABUSE_ERROR };
     try {
       return { ok: true, ...(await nexiumHistory(uid)) };
     } catch (e) {
@@ -270,6 +275,7 @@ export function registerSocialHandlers(room: Room, uidOf: (client: Client) => st
   room.onMessage(MISSION_MESSAGES.get, async (client) => {
     const uid = uidOf(client);
     if (!uid) return { ok: false, error: "Not connected." };
+    if (!allowRead(uid)) return { ok: false, error: ABUSE_ERROR };
     return (await trackMissions(uid, [])) ?? { ok: false, error: "Couldn't load your missions. Try again." };
   });
 }

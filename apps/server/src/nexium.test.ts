@@ -348,8 +348,10 @@ test("Store: closed without the key; the server makes the transaction; signed we
   assert.equal((await post("/store/checkout", { bundleId: "free-stuff" }, "test:buyer")).status, 400);
 
   const pouch = NEXIUM_BUNDLES.find((b) => b.id === "pouch")!;
-  const co = await checkout("pouch");
+  const [co, concurrent] = await Promise.all([checkout("pouch"), checkout("pouch")]);
   assert.ok(co.ok, JSON.stringify(co));
+  assert.ok(concurrent.ok);
+  assert.equal(concurrent.reference, co.reference, "concurrent requests reuse one transaction");
   assert.match(co.reference, /^EN-/);
   // The server told Paystack the price (the browser never names an amount).
   const tx = paystack.get(co.reference)!;

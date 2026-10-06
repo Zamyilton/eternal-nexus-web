@@ -20,7 +20,7 @@ export interface LegendIdentity {
   appearance: AppearanceRecipe;
 }
 
-export type MutationResult = { ok: true; progress: ProgressDoc } | { ok: false; error: string; progress: ProgressDoc };
+export type MutationResult = { ok: true; progress: ProgressDoc; duplicate?: boolean } | { ok: false; error: string; progress: ProgressDoc };
 
 /** A reported chat message, saved for moderators (Firestore `reports`, closed to clients). */
 export interface ChatReport {

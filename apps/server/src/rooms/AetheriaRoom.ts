@@ -111,6 +111,8 @@ import { forgetTalker, talk } from "../npc/talk";
 import { getServices, type LegendIdentity, type MutationResult } from "../services";
 import { socialHub } from "../social/hub";
 import { sky, type SkyListener } from "../world/sky";
+import { monitorSessions } from "../security/sessions";
+import { ABUSE_ERROR, allowEconomy } from "../security/limits";
 import { RoomChat, registerSocialHandlers } from "../social/rooms";
 
 export const LegendPresence = schema(
@@ -158,6 +160,7 @@ export type AetheriaState = SchemaType<typeof AetheriaState>;
 
 interface AuthData {
   uid: string;
+  token: string;
   legend: LegendIdentity;
   progress: ProgressDoc;
   controls: ControlPrefs | null;
@@ -167,6 +170,7 @@ interface AuthData {
 /** Per-connection bookkeeping that other players never see. */
 interface Session {
   uid: string;
+  token: string;
   name: string;
   classId: ClassId;
   /** Metres this Legend may still move right now (refills at walking speed). */
@@ -216,6 +220,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   private seated = new Map<string, string>();
 
   override onCreate() {
+    monitorSessions(this, (client) => this.sessions.get(client.sessionId));
     sky().listeners.add(this.onSky);
     this.onMessage(HUB_MESSAGES.hello, (client) => {
       const welcome = this.sessions.get(client.sessionId)?.welcome ?? null;
@@ -239,7 +244,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         if (!validRequestId(message.requestId)) return { ok: false, error: "Bad request." };
         if (!this.isNear(client, skill.trainer)) return { ok: false, error: `Stand next to ${NPCS[skill.trainer].name} to train.` };
         const out = await getServices().store.mutate(s.uid, `skill-${message.requestId}`, (p) => learnSkill(p, s.classId, skill.id));
-        if (out.ok) void trackMissions(s.uid, [{ kind: "purchase" }]);
+        if (out.ok && !out.duplicate) void trackMissions(s.uid, [{ kind: "purchase" }]);
         return out;
       }),
     );
@@ -253,7 +258,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         if (!validRequestId(message.requestId)) return { ok: false, error: "Bad request." };
         if (!this.isNear(client, seller)) return { ok: false, error: `Visit the ${NPCS[seller].name} to buy this.` };
         const out = await getServices().store.mutate(s.uid, `item-${message.requestId}`, (p) => buyItem(p, id, Number(message.quantity)));
-        if (out.ok) void trackMissions(s.uid, [{ kind: "purchase" }]);
+        if (out.ok && !out.duplicate) void trackMissions(s.uid, [{ kind: "purchase" }]);
         return out;
       }),
     );
@@ -277,7 +282,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         if (!validRequestId(m.requestId)) return { ok: false, error: "Bad request." };
         if (!this.isNear(client, base.seller)) return { ok: false, error: `Visit ${NPCS[base.seller].name} to buy this.` };
         const out = await getServices().store.mutate(s.uid, `gear-${m.requestId}`, (p) => buyGear(p, s.classId, base.id, m.rarity));
-        if (out.ok) void trackMissions(s.uid, [{ kind: "purchase" }]);
+        if (out.ok && !out.duplicate) void trackMissions(s.uid, [{ kind: "purchase" }]);
         return out;
       }),
     );
@@ -413,7 +418,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
 
   private actor(client: Client) {
     const s = this.sessions.get(client.sessionId);
-    return s ? { uid: s.uid, name: s.name } : null;
+    return s ? { uid: s.uid, name: s.name, token: s.token } : null;
   }
 
   override async onAuth(_client: Client, _options: unknown, context: AuthContext): Promise<AuthData> {
@@ -429,6 +434,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     // Levels for checkpoints reached before levels existed, once.
     const granted = await store.mutate(uid, "level-grant", grantLevels);
     await socialHub().prepare(uid, admin);
+    if (!granted.ok) throw new Error("This account has been closed.");
     // Their controls and where they were last (saved positions); neither is worth refusing entry over.
     const [controls, whereabouts] = await Promise.all([
       loadControls(uid),
@@ -437,7 +443,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         return null;
       }),
     ]);
-    return { uid, legend, progress: granted.progress, controls, whereabouts };
+    return { uid, token: context.token, legend, progress: granted.progress, controls, whereabouts };
   }
 
   override onJoin(client: Client, _options: HubJoinOptions | undefined, auth: AuthData) {
@@ -479,6 +485,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     this.state.legends.set(client.sessionId, presence);
     this.sessions.set(client.sessionId, {
       uid: auth.uid,
+      token: auth.token,
       name: auth.legend.name,
       classId: auth.legend.classId,
       moveBudget: MOVE_BUDGET_CAP,
@@ -793,6 +800,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const s = this.sessions.get(client.sessionId);
     if (!s) return { ok: false, error: "Not in Aetheria." };
     if (s.busy) return { ok: false, error: "Still working on your last request." };
+    if (!allowEconomy(s.uid)) return { ok: false, error: ABUSE_ERROR };
     s.busy = true;
     try {
       const out = await run(s);

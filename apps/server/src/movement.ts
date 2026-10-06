@@ -44,7 +44,7 @@ export function checkMove(
   now = Date.now(),
 ): MoveVerdict {
   if (!m || ![m.x, m.z, m.y, m.rotY].every(Number.isFinite)) return { ok: false };
-  t.moveBudget = Math.min(MOVE_BUDGET_CAP, t.moveBudget + (MAX_SPEED * (t.speedMult ?? 1) * (now - t.lastMoveAt)) / 1000);
+  t.moveBudget = Math.min(MOVE_BUDGET_CAP, t.moveBudget + (MAX_SPEED * (t.speedMult ?? 1) * Math.max(0, now - t.lastMoveAt)) / 1000);
   t.lastMoveAt = now;
   const airborne = m.y > 0.05;
   if (airborne) t.airSince ??= now;
@@ -52,8 +52,16 @@ export function checkMove(
   const dist = Math.hypot(m.x - from.x, m.z - from.z);
   if (t.burst && now > (t.burstUntil ?? 0)) t.burst = 0;
   const burst = t.burst ?? 0;
-  if (flying || dist > t.moveBudget + burst || !walkable(m.x, m.z)) {
-    t.airSince = null;
+  const budget = t.moveBudget + burst;
+  // Check the entire segment, not just its endpoint (thin walls can be crossed
+  // within an otherwise legitimate movement budget).
+  const steps = Math.ceil(dist / 0.1);
+  const blocked = dist <= budget && Array.from({ length: steps + 1 }, (_, i) => {
+    const part = steps ? i / steps : 1;
+    return !walkable(from.x + (m.x - from.x) * part, from.z + (m.z - from.z) * part);
+  }).some(Boolean);
+  if (flying || dist > budget || blocked) {
+    // Rejected packets must not buy a fresh jump/flight timer.
     return { ok: false };
   }
   if (!airborne) t.airSince = null;

@@ -120,6 +120,8 @@ export interface PaymentRecord {
   createdAt: number;
   paidAt: number | null;
   updatedAt: number;
+  /** Set when credited on the Legend's first purchase: the bonus included in `nexium` (which is then the bundle's amount plus this). */
+  firstPurchaseBonus?: number;
   /** Why it's in review, or what Paystack said when it failed. */
   note?: string;
 }
@@ -234,14 +236,22 @@ export interface LegendStore {
    * Credits a payment exactly once, atomically: if it isn't paid yet, `rule`
    * adds the Nexium (ledger entry under purchase-<reference>) and the payment
    * and receipt become paid. Already paid: nothing happens (credited: false).
+   * The rule says how much it credited; the payment records that amount.
    */
   creditPayment(
     reference: string,
-    rule: (current: ProgressDoc, payment: PaymentRecord) => Outcome,
+    rule: (current: ProgressDoc, payment: PaymentRecord) => CreditOutcome,
   ): Promise<{ ok: true; credited: boolean; payment: PaymentRecord; progress: ProgressDoc | null } | { ok: false; error: string }>;
   /** A Legend's receipts, newest first. */
   loadReceipts(uid: string, limit: number): Promise<PaymentRecord[]>;
+  /** Has this Legend a paid purchase other than `except`? (First-purchase bonus, for purchases from before it was tracked.) */
+  hasPaidPurchase(uid: string, except?: string): Promise<boolean>;
 }
+
+/** A payment credit: the progress after it, and the Nexium it added (with the first-purchase bonus in it, if any). */
+export type CreditOutcome =
+  | (Extract<Outcome, { ok: true }> & { credited: number; firstPurchaseBonus: number })
+  | Extract<Outcome, { ok: false }>;
 
 /** Who a valid ID token belongs to. */
 export interface VerifiedUser {

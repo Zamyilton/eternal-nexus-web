@@ -2,15 +2,18 @@ import Image from "next/image";
 import Link from "next/link";
 import { ALCHEMY_RANKS, MARTIAL_RANKS } from "@eternal-nexus/shared";
 import { BuildALegend } from "@/components/site/BuildALegend";
-import { AdultsOnly } from "@/components/site/InfoBits";
+import { FreeToPlay } from "@/components/site/InfoBits";
 import { RaceSwitch } from "@/components/site/RaceSwitch";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { SiteShell } from "@/components/site/SiteShell";
 import { StarMap } from "@/components/site/StarMap";
+import { pageMeta } from "@/lib/share";
 import "./site.css";
 
 // Ported from legacy/eternal-nexus-site.html. Section order and copy are kept;
 // the Echoes section and Play buttons are new.
+
+export const metadata = pageMeta("/");
 
 const MARQUEE = ["Every Legend starts human", "Nine core planets", "Race-switching is permanent", "The Architect is still missing"];
 
@@ -72,8 +75,9 @@ export default function Home() {
           </p>
           <div className="hero-cta">
             <Link href="/play" className="btn btn-gold btn-play">
-              Play Echoes in your browser <AdultsOnly />
+              Play free in your browser
             </Link>
+            <FreeToPlay />
             <div className="status">
               <i />
               Main game in development — first arriving on Roblox
@@ -130,13 +134,14 @@ export default function Home() {
             </li>
             <li>
               <b>Descend Terra</b>
-              <span>The Architect&apos;s hundred-floor dungeon, a guardian every ten floors. In development.</span>
+              <span>The Architect&apos;s hundred-floor dungeon, a guardian every ten floors.</span>
             </li>
           </ol>
           <div>
             <Link href="/play" className="btn btn-gold btn-play">
-              Create your Legend <AdultsOnly />
+              Create your Legend
             </Link>
+            <FreeToPlay />
           </div>
         </div>
       </section>
@@ -466,8 +471,9 @@ export default function Home() {
           <h2>The Nexus is calling.</h2>
           <p>Start human on Aetheria tonight, right here in your browser.</p>
           <Link href="/play" className="btn btn-gold btn-play">
-            Play Echoes <AdultsOnly />
+            Play Echoes free
           </Link>
+          <FreeToPlay />
         </div>
       </section>
 

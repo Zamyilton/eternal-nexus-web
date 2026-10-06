@@ -1,233 +1,109 @@
-import type { Metadata } from "next";
 import Link from "next/link";
-import { DraftNotice, Fill, NexiumNotice, OwnerNote } from "@/components/site/InfoBits";
-import { SITE_INFO } from "@/lib/siteInfo";
+import { MINIMUM_AGE } from "@eternal-nexus/shared";
+import { NexiumNotice } from "@/components/site/InfoBits";
+import { pageMeta } from "@/lib/share";
+import { BUSINESS_LINE, SITE_INFO, lastUpdatedText, registrationLine } from "@/lib/siteInfo";
 
-export const metadata: Metadata = {
-  title: "Terms of service (draft) — Eternal Nexus",
-  description: "The rules for playing Eternal Nexus: Echoes.",
-};
-
-const SECTIONS = [
-  ["agreement", "This agreement"],
-  ["who", "Who can play: adults 18 and over"],
-  ["account", "Your account"],
-  ["nexium", "Nexium"],
-  ["purchases", "Buying Nexium"],
-  ["random", "No gambling or paid random rewards"],
-  ["conduct", "Playing fairly and safely"],
-  ["enforcement", "What we can do if the rules are broken"],
-  ["development", "A game in development"],
-  ["ip", "Ownership of the game"],
-  ["liability", "Our responsibility to you"],
-  ["ending", "Closing your account"],
-  ["law", "Law and disputes"],
-  ["changes", "Changes to these terms"],
-  ["contact", "Contact"],
-] as const;
+export const metadata = pageMeta(
+  "/terms",
+  "Terms of service — Eternal Nexus",
+  "The rules for playing Eternal Nexus: Echoes and buying Nexium, in plain language.",
+);
 
 export default function TermsPage() {
+  const email = SITE_INFO.contactEmail;
   return (
     <article className="doc">
-      <div className="kicker">LEGAL · DRAFT</div>
+      <div className="kicker">LEGAL</div>
       <h1>Terms of service</h1>
-      <p className="meta">
-        Last updated: <Fill value={SITE_INFO.lastUpdated} />
+      <p className="meta">Last updated: {lastUpdatedText()}</p>
+      <p className="lede">
+        These are the rules for playing {SITE_INFO.gameName} at {SITE_INFO.url.replace("https://", "")}. By creating an account you agree
+        to them.
       </p>
-      <DraftNotice />
 
-      <nav className="toc" aria-label="Contents">
-        <ol>
-          {SECTIONS.map(([id, title]) => (
-            <li key={id}>
-              <a href={`#${id}`}>{title}</a>
-            </li>
-          ))}
-        </ol>
-      </nav>
-
-      <h2 id="agreement">1. This agreement</h2>
+      <h2>Who runs the game</h2>
       <p>
-        These terms are an agreement between you and {SITE_INFO.businessName} (<Fill value={SITE_INFO.legalName} />,{" "}
-        <Fill value={SITE_INFO.registrationNumber} />, <Fill value={SITE_INFO.address} />
-        ), the maker of Eternal Nexus: Echoes (&quot;the game&quot;), including this website, the game client and our game servers. By
-        creating an account or playing, you agree to these terms and to our <Link href="/privacy">privacy policy</Link> and{" "}
-        <Link href="/refunds">refund policy</Link>.
+        {SITE_INFO.gameName} is run by {BUSINESS_LINE}. {registrationLine()} You can reach us at <a href={`mailto:${email}`}>{email}</a>.
       </p>
 
-      <h2 id="who">2. Who can play: adults 18 and over</h2>
-      <ul>
-        <li>
-          <b>The game is for adults only.</b> You must be 18 or older to create an account, play or buy Nexium. If you are under 18, you may
-          not use the game, even with a parent or guardian&apos;s permission.
-        </li>
-        <li>
-          <b>Your age is self-declared.</b> When you sign up (or, for accounts made before this rule, the next time you sign in) we ask for
-          your date of birth. By giving it, you confirm it is true. We do not ask for identity documents.
-        </li>
-        <li>Giving a false date of birth breaks these terms.</li>
-        <li>
-          <b>Accounts of under-18s are closed.</b> If someone declares they are under 18, we do not create their account (or we close it at
-          once). If we learn, or have good reason to believe, that an account belongs to someone under 18, we will close it and delete its
-          data, as described in section 12 and our <Link href="/privacy#age">privacy policy</Link>.
-        </li>
-      </ul>
+      <h2>Adults only</h2>
       <p>
-        <OwnerNote>
-          whether to add stronger age checks later (for example for buying Nexium), and how to handle money already spent by an account
-          later found to belong to someone under 18 (for example, refunding the payer).
-        </OwnerNote>
+        The game is for people aged {MINIMUM_AGE} and over. You confirm your age yourself when you sign up. If you&apos;re under{" "}
+        {MINIMUM_AGE}, please don&apos;t use the game; if we learn an account belongs to someone under {MINIMUM_AGE}, we close it.
       </p>
 
-      <h2 id="account">3. Your account</h2>
+      <h2>Your account</h2>
       <ul>
-        <li>
-          Give accurate sign-up details, and keep your password and sign-in methods safe. You are responsible for activity on your account.
-        </li>
-        <li>One account per person. Accounts are personal: you may not sell, share, lend or transfer your account or your Legend.</li>
-        <li>Legend names must not impersonate others or be offensive. We may change a name that breaks these terms.</li>
-        <li>Tell us straight away if you think someone else has used your account.</li>
+        <li>One person per account. Keep your sign-in details to yourself; you&apos;re responsible for what happens on your account.</li>
+        <li>Your Legend&apos;s name must not be offensive, impersonate someone or include contact details.</li>
+        <li>You can ask us to close your account and delete your data at any time by emailing us from the address you sign in with.</li>
       </ul>
 
-      <h2 id="nexium">4. Nexium</h2>
-      <p>Nexium is the in-game currency of Eternal Nexus. You can earn it by playing and, once the store opens, buy it. In either case:</p>
-      <ul>
-        <li>
-          <b>Nexium has no cash value.</b> It is not money, e-money, a deposit, a cryptocurrency or a financial product, and it does not
-          earn interest.
-        </li>
-        <li>
-          <b>Nexium cannot be withdrawn, cashed out, refunded for cash</b> (except as our <Link href="/refunds">refund policy</Link> or the
-          law requires) <b>or exchanged</b> for money, goods or services outside the game.
-        </li>
-        <li>
-          Nexium and items in the game are a limited, personal licence to use them in the game. You do not own them, and they cannot be
-          sold, traded or transferred outside the game&apos;s own systems.
-        </li>
-        <li>
-          Selling, buying or trading Nexium, items, Legends or accounts for real money, anywhere, is not allowed. In-game trades between
-          players may carry a tax and limits.
-        </li>
-        <li>
-          You can send Nexium to your friends and party members in the game. Part of every transfer is removed as a tax, daily limits apply,
-          new accounts must wait a few days and reach floor 10 first, and Nexium you bought can&apos;t be sent for 7 days after the
-          purchase. We may reverse a transfer that breaks these terms (for example one paid for with a stolen card, or part of selling
-          Nexium).
-        </li>
-        <li>
-          Some things can never be bought with money or Nexium, including 1-of-1 weapons and Legendary Skills, which can only be won in play
-          and cannot be traded or transferred.
-        </li>
-      </ul>
-
-      <h2 id="purchases">5. Buying Nexium</h2>
-      <p>
-        Nexium is sold in the <Link href="/store">Nexium store</Link>:
-      </p>
-      <ul>
-        <li>Prices are shown in naira, with exactly how much Nexium you get, before you pay. Prices include VAT where it applies.</li>
-        <li>Payments are processed by Paystack under its own terms. We never receive your card or bank details.</li>
-        <li>
-          Nexium is added to your account once our server has confirmed the payment with Paystack. If it hasn&apos;t arrived within 24
-          hours, <Link href="/contact">contact us</Link>.
-        </li>
-        <li>
-          Purchases are final once the Nexium has been added, except as set out in our <Link href="/refunds">refund policy</Link> and as
-          required by Nigerian consumer protection law.
-        </li>
-        <li>Only adults (18 and over) may buy Nexium.</li>
-      </ul>
-      <p>
-        <OwnerNote>confirm with your accountant whether VAT applies and how it is shown.</OwnerNote>
-      </p>
-
-      <h2 id="random">6. No gambling or paid random rewards</h2>
-      <p>
-        Eternal Nexus contains no gambling. You can never pay money or Nexium for a chance at a reward: there are no loot boxes, spins,
-        raffles or paid random draws. Random rewards in the game (such as loot from monsters and bosses) are earned only by playing.
-      </p>
-
-      <h2 id="conduct">7. Playing fairly and safely</h2>
-      <p>When you play, you agree not to:</p>
-      <ul>
-        <li>harass, bully, threaten or abuse other players, or post hateful, sexual or violent content;</li>
-        <li>share personal information (yours or anyone else&apos;s), or try to move players to other apps or private chats;</li>
-        <li>post links, advertise, or run scams, including offers of &quot;free Nexium&quot;;</li>
-        <li>cheat, use bots, hacks or modified clients, exploit bugs, or interfere with our servers or other players&apos; play;</li>
-        <li>use someone else&apos;s account, or let someone else use yours;</li>
-        <li>break any Nigerian law, or encourage anyone else to.</li>
-      </ul>
-      <p>
-        Our servers check movement, purchases and chat automatically. Chat is filtered, and players can mute and report each other. If you
-        find a bug or exploit, please report it to us instead of using it.
-      </p>
-
-      <h2 id="enforcement">8. What we can do if the rules are broken</h2>
-      <p>
-        If you break these terms, we may, depending on how serious it is: warn you, remove content, change your Legend&apos;s name, mute
-        you, remove Nexium or items gained by cheating or exploits, suspend your account, or close it. Where we can, we will tell you why
-        and give you a chance to respond. If you think we&apos;ve made a mistake, <Link href="/contact">contact us</Link>.
-      </p>
-
-      <h2 id="development">9. A game in development</h2>
-      <p>
-        Eternal Nexus: Echoes is still being built. Features, balance, prices and content will change, and the game may sometimes be
-        unavailable. We may need to reset game progress during development; if we do, we will not remove Nexium you paid for.
-      </p>
-      <p>
-        <OwnerNote>
-          whether progress resets are possible before full launch, and how purchased Nexium is protected if they happen.
-        </OwnerNote>
-      </p>
-
-      <h2 id="ip">10. Ownership of the game</h2>
-      <p>
-        The game, its story, characters, names, artwork, code and website belong to {SITE_INFO.businessName} or our licensors. You may play
-        and share screenshots and videos of your play for non-commercial purposes. You may not copy, sell or reverse-engineer the game.
-      </p>
-
-      <h2 id="liability">11. Our responsibility to you</h2>
-      <p>
-        We provide the game with reasonable care and skill. Nothing in these terms limits your rights as a consumer under the Federal
-        Competition and Consumer Protection Act 2018 or any other Nigerian law that cannot be excluded by agreement.
-      </p>
-      <p>
-        Otherwise, as far as the law allows, we are not responsible for losses that were not reasonably foreseeable, for problems caused by
-        your device, connection or other services, or for things outside our reasonable control. Our total responsibility to you for any
-        claim is limited to the amount you paid us in the 12 months before the claim.
-      </p>
-
-      <h2 id="ending">12. Closing your account</h2>
-      <p>
-        You can stop playing at any time, and ask us to delete your account through our <Link href="/contact">contact page</Link>. When an
-        account is closed, any Nexium and items in it are lost and cannot be refunded or paid out, except as our refund policy or the law
-        requires.
-      </p>
-      <p>
-        We will close an account, and delete its data, if it belongs to someone under 18. We may do this without notice, and the
-        account&apos;s Legend, progress, Nexium and items are deleted with it.
-      </p>
-
-      <h2 id="law">13. Law and disputes</h2>
-      <p>
-        These terms are governed by the laws of the Federal Republic of Nigeria. If you have a problem, please{" "}
-        <Link href="/contact">contact us</Link> first and we will try to resolve it within 30 days. If we can&apos;t, disputes will be
-        decided by the courts of <Fill value={SITE_INFO.disputeVenue} />, without affecting your right to go to any consumer protection body
-        or court available to you by law.
-      </p>
-
-      <h2 id="changes">14. Changes to these terms</h2>
-      <p>
-        We may update these terms, for example when the store opens or new features arrive. We will show the date at the top, and tell you
-        in the game or by email about important changes before they apply. If you keep playing after a change, the new terms apply.
-      </p>
-
-      <h2 id="contact">15. Contact</h2>
-      <p>
-        <Fill value={SITE_INFO.contactEmail} href={`mailto:${SITE_INFO.contactEmail}`} /> · <Link href="/contact">Contact page</Link>
-      </p>
-
+      <h2>Nexium</h2>
       <NexiumNotice />
+      <ul>
+        <li>
+          Nexium is earned by playing and can also be bought in the <Link href="/store">Nexium store</Link>. Prices are in naira and show
+          exactly how much Nexium you get. Payments are handled by Paystack.
+        </li>
+        <li>
+          Nexium is a licence to use a game feature, not money or property. It can&apos;t be withdrawn, cashed out, sold or exchanged for
+          anything outside the game.
+        </li>
+        <li>
+          Money buys speed and options, never the top: the best gear drops only in the dungeon, and 1-of-1 weapons and Legendary Skills can
+          never be bought, traded or transferred.
+        </li>
+        <li>
+          Purchases are final once the Nexium is in your account. If a payment goes through but the Nexium doesn&apos;t arrive, we&apos;ll
+          credit it or refund you. Our <Link href="/refunds">refund policy</Link> has the details.
+        </li>
+      </ul>
+
+      <h2>Play fair</h2>
+      <p>These can get an account suspended or banned, and Nexium or items gained from them removed:</p>
+      <ul>
+        <li>cheating: bots, hacks, modified clients, or exploiting bugs instead of reporting them;</li>
+        <li>harassing, threatening or abusing other players, hate speech, or sharing someone&apos;s personal details;</li>
+        <li>
+          real-money trading: buying or selling Nexium, items, Legends or accounts for money or anything outside the game, or offering to;
+        </li>
+        <li>payment fraud, including chargebacks for purchases you made;</li>
+        <li>attacking or overloading the game&apos;s servers.</li>
+      </ul>
+      <p>
+        If we take action on your account, we&apos;ll tell you why. If you think we got it wrong, email us and a person will look at it
+        again.
+      </p>
+
+      <h2>The game changes</h2>
+      <p>
+        Eternal Nexus is a live game: we add, balance and sometimes remove features, prices and items. If we ever shut the game down, we
+        will announce it on this site at least 30 days before and stop selling Nexium from that day.
+      </p>
+
+      <h2>Our responsibility</h2>
+      <p>
+        We work hard to keep the game running, but it&apos;s provided as it is and may sometimes be unavailable. To the extent the law
+        allows, we aren&apos;t responsible for losses caused by things outside our control. Nothing in these terms limits your rights under
+        Nigerian consumer law.
+      </p>
+
+      <h2>The legal bits</h2>
+      <ul>
+        <li>
+          These terms are governed by the laws of {SITE_INFO.country}. If we disagree about something, let&apos;s try to sort it out by
+          email first.
+        </li>
+        <li>
+          If we change these terms, we&apos;ll update the date at the top and, for important changes, tell you in the game before they
+          apply.
+        </li>
+        <li>
+          Our <Link href="/privacy">privacy policy</Link> explains how we handle your data.
+        </li>
+      </ul>
     </article>
   );
 }

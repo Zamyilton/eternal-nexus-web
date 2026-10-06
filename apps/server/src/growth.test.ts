@@ -165,8 +165,10 @@ test("Gear: shops gate by level and class, upgrades cost a fixed price and never
     assert.equal(before - p.nexium, cost.nexium, "fixed price");
     for (const id of Object.keys(cost.materials)) assert.equal(p.inventory[id] ?? 0, 0, `${id} used up`);
   }
-  assert.ok(upgradeCost("sword-2", "rare", 3)!.materials["etherite-shard"], "past +3 needs Etherite Shards (drop only)");
-  assert.equal(MATERIALS["etherite-shard"]!.price, null);
+  assert.ok(upgradeCost("sword-2", "rare", 3)!.materials["etherite-shard"], "past +3 needs Etherite Shards");
+  // Etherite and Starmetal are sold at the market too; Void Crystals (past +8) only drop.
+  assert.equal(MATERIALS["etherite-shard"]!.price, 40);
+  assert.equal(MATERIALS["void-crystal"]!.price, null);
 
   // Selling: not what you're wearing, never bound pieces; Charisma pays more.
   assert.equal(sellToMarket(p, [sword.id], {}).ok, false, "take it off first");

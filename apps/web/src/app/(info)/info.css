@@ -89,46 +89,6 @@
   overflow-x: auto;
 }
 
-/* Draft banner, placeholders and owner notes */
-.site .draft-notice {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0 0 22px;
-  padding: 14px 18px;
-  border: 1px solid rgba(255, 138, 61, 0.55);
-  border-left: 4px solid var(--ember);
-  background: rgba(255, 138, 61, 0.1);
-  border-radius: 2px;
-}
-.site .draft-notice strong {
-  color: var(--ember);
-  font-family: var(--display);
-  font-size: 1.3rem;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-}
-.site .draft-notice span {
-  color: var(--ink);
-}
-.site mark.placeholder {
-  background: rgba(255, 138, 61, 0.22);
-  color: #ffc49b;
-  padding: 0 4px;
-  border-radius: 3px;
-  border: 1px dashed rgba(255, 138, 61, 0.6);
-}
-.site .owner-note {
-  display: inline-block;
-  margin: 2px 0;
-  padding: 2px 8px;
-  border-radius: 3px;
-  background: rgba(169, 139, 255, 0.14);
-  border: 1px dashed rgba(169, 139, 255, 0.55);
-  color: #d6c9ff;
-  font-size: 0.92rem;
-}
-
 /* The Nexium promise */
 .site .nexium-notice {
   margin: 22px 0;
@@ -173,12 +133,12 @@
   row-gap: 26px;
   display: grid;
   gap: 14px;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
 }
 .site .bundle {
   position: relative;
   margin: 0;
-  padding: 26px 14px 16px;
+  padding: 26px 10px 16px;
   border: 1px solid var(--rule);
   border-top: 2px solid var(--gold);
   background: rgba(24, 18, 42, 0.62);
@@ -201,7 +161,7 @@
   text-transform: uppercase;
 }
 .site .bundle-amount {
-  font-size: 1.9rem;
+  font-size: 1.75rem;
   line-height: 1.1;
   font-weight: 700;
   color: var(--gold);
@@ -209,7 +169,7 @@
 }
 .site .bundle-bonus {
   color: var(--heal);
-  font-size: 0.9rem;
+  font-size: 0.85rem;
   min-height: 1.3em;
 }
 .site .bundle-price {
@@ -221,16 +181,115 @@
 .site .bundle .btn {
   margin-top: auto;
   justify-content: center;
-}
-.site .bundle .badge {
-  position: absolute;
   white-space: nowrap;
-  font-size: 0.7rem;
-  padding: 3px 10px;
+}
+.site .bundle.has-tag {
+  border-top-color: var(--ember);
+}
+.site .bundle-tag {
+  position: absolute;
   top: -12px;
   left: 50%;
   transform: translateX(-50%);
-  background: var(--abyss);
+  white-space: nowrap;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--ember);
+  color: var(--abyss);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.site .bundle-was {
+  display: block;
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--ink-dim);
+}
+.site .bundle-double {
+  display: block;
+  margin-top: 2px;
+  color: var(--ember);
+  font-weight: 700;
+}
+.site .bundle.is-doubled {
+  box-shadow: 0 0 0 1px rgba(255, 138, 61, 0.35), 0 10px 30px rgba(255, 138, 61, 0.08);
+}
+
+/* Store page */
+.site .store-hero {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+}
+.site .store-hero .store-emblem {
+  flex: none;
+  margin-top: 6px;
+  filter: drop-shadow(0 0 18px rgba(232, 196, 106, 0.35));
+}
+@media (max-width: 520px) {
+  .site .store-hero .store-emblem {
+    display: none;
+  }
+}
+.site .first-purchase {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 18px 0 8px;
+  padding: 14px 18px;
+  border: 1px solid rgba(232, 196, 106, 0.45);
+  border-left: 4px solid var(--gold);
+  background: linear-gradient(90deg, rgba(232, 196, 106, 0.14), rgba(24, 18, 42, 0.6));
+  border-radius: 2px;
+}
+.site .first-purchase.is-yours {
+  border-color: rgba(255, 138, 61, 0.6);
+  border-left-color: var(--ember);
+  background: linear-gradient(90deg, rgba(255, 138, 61, 0.18), rgba(24, 18, 42, 0.6));
+}
+.site .first-purchase-x {
+  flex: none;
+  font-family: var(--display);
+  font-size: 2.2rem;
+  line-height: 1;
+  color: var(--gold);
+}
+.site .first-purchase.is-yours .first-purchase-x {
+  color: var(--ember);
+}
+.site .doc .store-uses {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+}
+.site .doc .store-uses li {
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--rule);
+  background: rgba(24, 18, 42, 0.55);
+  border-radius: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.site .store-use-name {
+  font-family: var(--display);
+  font-size: 1.25rem;
+  color: var(--ink);
+}
+.site .store-use-price {
+  color: var(--gold);
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+.site .store-use-what {
+  color: var(--ink-dim);
+  font-size: 0.95rem;
+  line-height: 1.45;
 }
 
 /* Contact */

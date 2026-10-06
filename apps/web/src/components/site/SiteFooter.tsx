@@ -26,7 +26,7 @@ export function SiteFooter() {
       </nav>
       <AdultsOnly text />
       <NexiumNotice compact />
-      <div className="note">A Console Villa production — in development</div>
+      <div className="note">A Console Villa game · Free to play in your browser</div>
     </footer>
   );
 }

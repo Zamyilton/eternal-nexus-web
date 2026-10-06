@@ -12,7 +12,7 @@ import type { ErrorRequestHandler } from "express";
 
 /**
  * ALLOWED_ORIGINS: comma-separated web origins that may connect, e.g.
- * "https://eternalnexus.com,https://eternal-nexus-web-*.vercel.app".
+ * "https://eternalnexus.app,https://eternal-nexus-web-*.vercel.app".
  * A * matches any run of characters (for Vercel preview URLs). Empty = any
  * origin (players still need a valid Firebase sign-in either way).
  */

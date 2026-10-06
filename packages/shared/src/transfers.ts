@@ -133,7 +133,10 @@ export interface PurchaseView {
   reference: string;
   bundleId: string;
   bundleName: string;
+  /** Nexium credited (including any first-purchase bonus). */
   nexium: number;
+  /** The first-purchase bonus included in `nexium`, if this was the Legend's first purchase. */
+  firstPurchaseBonus?: number;
   amountKobo: number;
   /** pending: waiting for payment; paid: Nexium credited; failed / abandoned: nothing charged or credited; review: the payment didn't match and the owner must check it. */
   status: PurchaseStatus;

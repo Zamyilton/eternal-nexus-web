@@ -507,10 +507,11 @@ export function SiteShell({ children }: { children: ReactNode }) {
           <div className="gate-actions">
             <span className="enter">Enter the Nexus</span>
             <Link href="/play" className="btn btn-gold gate-play" onClick={(ev) => ev.stopPropagation()}>
-              Play now
+              Play free
             </Link>
             <AdultsOnly />
           </div>
+          <div className="gate-free">In your browser · No download · Adults only</div>
           <div className="hint">Click or press enter</div>
         </div>
 

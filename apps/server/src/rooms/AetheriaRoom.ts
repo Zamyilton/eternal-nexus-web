@@ -54,6 +54,7 @@ import {
   type AdminGrantRequest,
   type AdminKitRequest,
   type AllocateRequest,
+  type BagRequest,
   type BuyGearRequest,
   type PanelMessage,
   type PeekRequest,
@@ -102,7 +103,7 @@ import {
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin, testKit } from "../admin/tools";
 import { trackMissions } from "../missions";
 import { buyItem, grantStartingNexium, learnSkill, markControlsSeen, readOnly } from "../economy/rules";
-import { allocatePoints, buyGear, equipGear, grantLevels, reallocatePoints, sellToMarket, upgradeGear } from "../economy/growth";
+import { allocatePoints, buyBagSlots, buyGear, equipGear, grantLevels, reallocatePoints, sellToMarket, upgradeGear } from "../economy/growth";
 import { classChangeListeners, progressListeners, type ClassChangeListener, type ProgressListener } from "./live";
 import { allowBurst, checkMove, MOVE_BUDGET_CAP, resetMoveTracker } from "../movement";
 import { loadControls, registerControlsHandlers } from "../prefs";
@@ -298,6 +299,12 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         if (typeof m?.gearId !== "string" || !validRequestId(m.requestId)) return { ok: false, error: "Bad request." };
         if (!this.isNear(client, "blacksmith")) return { ok: false, error: "Visit the Blacksmith to upgrade gear." };
         return getServices().store.mutate(s.uid, `upgrade-${m.requestId}`, (p) => upgradeGear(p, m.gearId));
+      }),
+    );
+    this.onMessage(GROWTH_MESSAGES.bag, (client, m: BagRequest) =>
+      this.economy(client, async (s) => {
+        if (!validRequestId(m?.requestId)) return { ok: false, error: "Bad request." };
+        return getServices().store.mutate(s.uid, `bag-${m.requestId}`, buyBagSlots);
       }),
     );
     this.onMessage(GROWTH_MESSAGES.allocate, (client, m: AllocateRequest) =>

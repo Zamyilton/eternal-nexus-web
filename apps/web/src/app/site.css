@@ -384,3 +384,23 @@
   font-size: 0.85rem;
   line-height: 1.5;
 }
+
+/* "Free to play · In your browser · No download · 18+" under the Play buttons */
+.site .free-to-play {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+  margin: 12px 0 0;
+  font-size: 0.95rem;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+}
+.site .free-to-play > span:not(.age-18)::after {
+  content: "·";
+  margin-left: 10px;
+  color: var(--gold);
+}
+.site .hero-cta .free-to-play { margin: -4px 0 0; }
+.site #gate .gate-free { margin-top: 14px; font-size: 0.8rem; letter-spacing: 0.1em; color: var(--gold); }

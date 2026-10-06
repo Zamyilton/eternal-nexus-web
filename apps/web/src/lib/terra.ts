@@ -22,6 +22,8 @@ import {
   type MoveMessage,
   type PotionResponse,
   type SentHomeMessage,
+  type RevivalOffer,
+  type ReviveResponse,
   type SkillResponse,
   type SnapMessage,
   type TerraJoinOptions,
@@ -178,6 +180,8 @@ export class TerraConnection {
   onTeleport: ((spot: { x: number; z: number }) => void) | null = null;
   /** Fell in a party run and the floor was cleared (or everyone fell): back to Aetheria. */
   onSentHome: ((m: SentHomeMessage) => void) | null = null;
+  /** Fell: a Revival Charm is on offer. */
+  onRevivalOffer: ((m: RevivalOffer) => void) | null = null;
   /** Chat (room, whispers, party), party state, blocks (lib/social.ts). */
   readonly social: SocialClient;
   /** Saved progress changed: a floor's XP, a level-up, points placed, a checkpoint banked. */
@@ -253,6 +257,7 @@ export class TerraConnection {
         this.onTeleport?.(m);
       });
       room.onMessage(DUNGEON_MESSAGES.sentHome, (m: SentHomeMessage) => this.onSentHome?.(m));
+      room.onMessage(DUNGEON_MESSAGES.revivalOffer, (m: RevivalOffer) => this.onRevivalOffer?.(m));
       room.onMessage(GROWTH_MESSAGES.progress, (m: ProgressMessage) => {
         if (this.welcome) this.welcome = { ...this.welcome, progress: m.progress, inventory: m.progress.inventory };
         this.onGrowth?.(m);
@@ -361,6 +366,14 @@ export class TerraConnection {
   /** An emote (quick ones any time; sitting or lying down once the floor is clear). */
   async emote(emote: EmoteId): Promise<EmoteResponse> {
     return this.ask<EmoteResponse>(DUNGEON_MESSAGES.emote, { emote });
+  }
+  /** Use the Revival Charm: the server charges the bank and gets the Legend back up. */
+  async revive(): Promise<ReviveResponse> {
+    return this.ask<ReviveResponse>(DUNGEON_MESSAGES.revive, {});
+  }
+  /** No Revival Charm: go home as soon as the run allows. */
+  declineRevive() {
+    if (this.online) this.room!.send(DUNGEON_MESSAGES.decline);
   }
   /** A dodge roll: the server makes the Legend untouchable for a moment and starts the cooldown. */
   dodge(dir: number, kind: DodgeKind) {

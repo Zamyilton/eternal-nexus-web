@@ -1,0 +1,86 @@
+<!doctype html>
+<!-- The link preview picture (1200 × 630). render.mjs turns it into
+     apps/web/src/app/opengraph-image.jpg and twitter-image.jpg. -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  /* Grenze and Grenze Gotisch (SIL Open Font License), Latin subset, kept here so the render needs no network. */
+  @font-face { font-family: "Grenze Gotisch"; font-weight: 500; src: url(fonts/GrenzeGotisch-500.woff2) format("woff2"); }
+  @font-face { font-family: "Grenze Gotisch"; font-weight: 700; src: url(fonts/GrenzeGotisch-700.woff2) format("woff2"); }
+  @font-face { font-family: "Grenze"; font-weight: 500; src: url(fonts/Grenze-500.woff2) format("woff2"); }
+  @font-face { font-family: "Grenze"; font-weight: 600; src: url(fonts/Grenze-600.woff2) format("woff2"); }
+  html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; background: #0E0B1A; }
+  .card {
+    position: relative; width: 1200px; height: 630px; overflow: hidden;
+    background:
+      radial-gradient(ellipse 55% 70% at 50% 34%, rgba(169, 139, 255, 0.34), transparent 70%),
+      radial-gradient(ellipse 40% 45% at 18% 88%, rgba(255, 138, 61, 0.16), transparent 70%),
+      radial-gradient(ellipse 40% 45% at 84% 10%, rgba(80, 160, 255, 0.14), transparent 70%),
+      #0E0B1A;
+    font-family: "Grenze", Georgia, serif; color: #EDE6D6; text-align: center;
+  }
+  .grid {
+    position: absolute; inset: 0;
+    background-image: linear-gradient(rgba(232, 196, 106, 0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(232, 196, 106, 0.06) 1px, transparent 1px);
+    background-size: 60px 60px;
+    mask-image: radial-gradient(ellipse 70% 80% at 50% 45%, #000 30%, transparent 85%);
+  }
+  .stars { position: absolute; inset: 0; }
+  .ring {
+    position: absolute; left: 50%; top: 168px; width: 420px; height: 420px; margin: -210px 0 0 -210px; border-radius: 50%;
+    border: 1px solid rgba(232, 196, 106, 0.22); box-shadow: 0 0 80px rgba(232, 196, 106, 0.12) inset;
+  }
+  .emblem {
+    position: absolute; left: 50%; top: 22px; width: 300px; height: 300px; margin-left: -150px;
+    filter: drop-shadow(0 0 26px rgba(232, 196, 106, 0.45)) drop-shadow(0 0 60px rgba(120, 190, 255, 0.25));
+  }
+  .title {
+    position: absolute; left: 0; right: 0; top: 300px;
+    font-family: "Grenze Gotisch", serif; font-weight: 700; font-size: 128px; line-height: 1; letter-spacing: 1px;
+    background: linear-gradient(180deg, #FFF3CF 0%, #E8C46A 55%, #B98A2E 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 4px 18px rgba(0, 0, 0, 0.6));
+  }
+  .sub {
+    position: absolute; left: 0; right: 0; top: 438px;
+    font-family: "Grenze Gotisch", serif; font-weight: 500; font-size: 46px; color: #EDE6D6; letter-spacing: 6px;
+  }
+  .sub b { color: #A98BFF; font-weight: 500; }
+  .chips { position: absolute; left: 0; right: 0; top: 520px; display: flex; justify-content: center; gap: 16px; }
+  .chip {
+    font-weight: 600; font-size: 27px; letter-spacing: 3px; text-transform: uppercase; padding: 9px 24px 11px;
+    border: 1.5px solid rgba(232, 196, 106, 0.7); border-radius: 999px; color: #E8C46A; background: rgba(14, 11, 26, 0.7);
+  }
+  .chip.play { background: #E8C46A; color: #0E0B1A; border-color: #E8C46A; }
+  .chip.age { color: #FF8A3D; border-color: rgba(255, 138, 61, 0.8); letter-spacing: 1px; }
+  .url { position: absolute; right: 34px; bottom: 22px; font-size: 22px; letter-spacing: 2px; color: rgba(237, 230, 214, 0.55); }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="grid"></div>
+  <canvas class="stars" width="1200" height="630"></canvas>
+  <div class="ring"></div>
+  <img class="emblem" src="../../apps/web/public/images/emblem.png" alt="">
+  <div class="title">Eternal Nexus</div>
+  <div class="sub">ECHOES <b>·</b> LEGENDS UNBOUND</div>
+  <div class="chips">
+    <span class="chip play">Play free in your browser</span>
+    <span class="chip">No download</span>
+    <span class="chip age">18+</span>
+  </div>
+  <div class="url">eternalnexus.app</div>
+</div>
+<script>
+  // A fixed starfield (seeded, so the picture is the same every time).
+  const c = document.querySelector(".stars").getContext("2d");
+  let s = 7;
+  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 260; i++) {
+    const x = r() * 1200, y = r() * 630, a = 0.15 + r() * 0.6, size = r() < 0.08 ? 1.8 : 0.9;
+    c.fillStyle = `rgba(237,230,214,${a})`;
+    c.beginPath(); c.arc(x, y, size, 0, Math.PI * 2); c.fill();
+  }
+</script>
+</body>
+</html>

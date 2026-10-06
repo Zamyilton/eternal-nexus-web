@@ -19,6 +19,7 @@ import {
 import { SkyClock } from "../sky/SkyClock";
 import type { TerraConnection, TerraStatus } from "@/lib/terra";
 import { KeyLabel } from "../play/KeyLabel";
+import { GetNexium } from "../play/GetNexium";
 
 // The Terra HUD: the Legend's plate (HP, mana, floor, uncollected Nexium),
 // the boss bar, the action bar (skills and potions with cooldowns) and the
@@ -139,6 +140,14 @@ export function TerraPlate({
         <span aria-hidden="true">◈</span> {(snap?.uncollected ?? 0).toLocaleString()} uncollected
         {(snap?.loot ?? 0) > 0 && ` · ${snap!.loot} find${snap!.loot === 1 ? "" : "s"}`}
       </div>
+      {progress && (
+        <div className="hud-nexium-row">
+          <div className="hud-line" title="Banked Nexium">
+            {progress.nexium.toLocaleString()} banked
+          </div>
+          <GetNexium compact />
+        </div>
+      )}
       {xp && (
         <div
           className="hud-xp"

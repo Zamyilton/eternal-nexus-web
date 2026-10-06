@@ -148,7 +148,8 @@ export function memoryServices(): MemoryServices {
       progress.set(p.uid, structuredClone(out.progress));
       if (out.entry) writeEntry(p.uid, `purchase-${reference}`, out.entry);
       const now = Date.now();
-      Object.assign(p, { status: "paid", paidAt: now, updatedAt: now });
+      Object.assign(p, { status: "paid", paidAt: now, updatedAt: now, nexium: out.credited });
+      if (out.firstPurchaseBonus > 0) p.firstPurchaseBonus = out.firstPurchaseBonus;
       delete p.note;
       return { ok: true, credited: true, payment: structuredClone(p), progress: out.progress };
     },
@@ -158,6 +159,9 @@ export function memoryServices(): MemoryServices {
         .sort((a, b) => b.createdAt - a.createdAt)
         .slice(0, limit)
         .map((p) => structuredClone(p));
+    },
+    async hasPaidPurchase(uid, except) {
+      return [...payments.values()].some((p) => p.uid === uid && p.status === "paid" && p.reference !== except);
     },
     async loadFriends(uid) {
       return structuredClone(friends.get(uid) ?? emptyFriends());

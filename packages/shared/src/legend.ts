@@ -14,7 +14,7 @@
 
 import type { AppearanceRecipe } from "./appearance";
 import type { ClassId } from "./classes";
-import { ITEMS, SKILLS } from "./economy";
+import { BAG_UPGRADE, ITEMS, SKILLS } from "./economy";
 import { GEAR, GEAR_SLOTS, MATERIALS, MAX_UPGRADE, isRarity, type GearInstance, type GearSlot } from "./growth/gear";
 import { emptyAlloc } from "./growth/statMath";
 import type { MartialRankTier } from "./ranks";
@@ -116,8 +116,11 @@ export interface ProgressDoc {
    * One-time things. controlsCard: false while a brand-new Legend's
    * first-visit controls card is still to be closed, true once it has been
    * (absent for Legends from before the card existed: they never see it).
+   * firstPurchase: true once a store purchase has been credited (the first one is doubled: store.ts FIRST_PURCHASE).
    */
-  grants: { initialSpawn?: boolean; levelGrant?: boolean; controlsCard?: boolean };
+  grants: { initialSpawn?: boolean; levelGrant?: boolean; controlsCard?: boolean; firstPurchase?: boolean };
+  /** Extra gear bag slots bought with Nexium (economy.ts BAG_UPGRADE). */
+  bagSlots?: number;
   /** Today's daily missions (missions.ts); written by the server only. */
   daily?: DailyMissions;
   /** Nexium sent and received today (transfers.ts), for the daily limits. */
@@ -143,7 +146,10 @@ export interface LedgerEntry {
     | "sell"
     | "upgrade"
     | "realloc"
-    | "class-change";
+    | "class-change"
+    | "bag"
+    | "revive"
+    | "reroll";
   /** Grant name, skill id, item id, portal route or run id. */
   ref: string;
   quantity: number;
@@ -261,7 +267,9 @@ export function normalizeProgress(data: unknown): ProgressDoc {
       ...(grants.initialSpawn === true ? { initialSpawn: true } : {}),
       ...(grants.levelGrant === true ? { levelGrant: true } : {}),
       ...(typeof grants.controlsCard === "boolean" ? { controlsCard: grants.controlsCard } : {}),
+      ...(grants.firstPurchase === true ? { firstPurchase: true } : {}),
     },
+    ...(nonNegativeInt(d.bagSlots, 0) > 0 ? { bagSlots: Math.min(BAG_UPGRADE.maxExtra, nonNegativeInt(d.bagSlots, 0)) } : {}),
     ...(daily ? { daily } : {}),
     ...(transfers ? { transfers } : {}),
     ...(purchaseLots ? { purchaseLots } : {}),

@@ -505,6 +505,13 @@ export function LegendAvatar({
           if (e.action === way) fadeTo(ground, 0.15);
         };
       } else fadeTo(ground, first ? 0 : 0.3);
+    } else if (before === "dead" && POSTURES.lie.up && actions[POSTURES.lie.up]) {
+      // Back up after falling (a Revival Charm): the get-up from lying down.
+      const up = actions[POSTURES.lie.up]!;
+      fadeTo(up, 0.15, POSTURES.lie.upSpeed ?? 1);
+      onFinished = (e) => {
+        if (e.action === up) fadeTo(ground, 0.2);
+      };
     } else if (before && isPosture(before) && POSTURES[before].up && actions[POSTURES[before].up!]) {
       // Out of a posture: back on the feet first.
       const up = actions[POSTURES[before].up!]!;

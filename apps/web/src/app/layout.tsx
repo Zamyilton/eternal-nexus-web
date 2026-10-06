@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Grenze, Grenze_Gotisch } from "next/font/google";
 import type { ReactNode } from "react";
+import { SHARE } from "@/lib/share";
+import { SITE_INFO } from "@/lib/siteInfo";
 import "./globals.css";
 
 const display = Grenze_Gotisch({ subsets: ["latin"], variable: "--font-display", display: "swap" });
@@ -12,21 +14,22 @@ const text = Grenze({
   display: "swap",
 });
 
-const siteUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL
-  ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-  : process.env.VERCEL_URL
-    ? `https://${process.env.VERCEL_URL}`
-    : "http://localhost:3000";
-
 export const metadata: Metadata = {
-  metadataBase: new URL(siteUrl),
-  title: "Eternal Nexus: Legends Unbound",
-  description:
-    "Summoned from Earth into a galaxy that runs on mana. Play Eternal Nexus: Echoes in your browser — the web edition of the Console Villa MMORPG.",
+  metadataBase: new URL(SITE_INFO.url),
+  title: SHARE.title,
+  description: SHARE.description,
+  applicationName: SITE_INFO.siteName,
   openGraph: {
-    title: "Eternal Nexus: Legends Unbound",
-    description: "You start human on Planet Aetheria. Everything after that is yours to decide.",
-    images: ["/images/emblem-640.png"],
+    type: "website",
+    siteName: SITE_INFO.siteName,
+    locale: "en_NG",
+    title: SHARE.title,
+    description: SHARE.description,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: SHARE.title,
+    description: SHARE.description,
   },
 };
 

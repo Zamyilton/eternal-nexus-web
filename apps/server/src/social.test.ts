@@ -426,6 +426,8 @@ test(
     terra.sim.hurtPlayer(cyrSim, 999, "shade:touch");
     assert.equal(cyrSim.alive, false);
     assert.equal(cyrSim.uncollected, 0);
+    // They say no to the Revival Charm, so they'll be sent home once the floor is clear.
+    cyr.room.send(DUNGEON_MESSAGES.decline);
 
     // Bram's connection dies mid-fight; he comes back from a new connection and keeps his place.
     const bramId = welcomes.get("bram")!.playerId;

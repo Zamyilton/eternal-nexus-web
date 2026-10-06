@@ -43,7 +43,27 @@ export const DUNGEON_MESSAGES = {
   /** An emote (EmoteRequest, answered) and a dodge roll (DodgeMessage, fire-and-forget). */
   emote: "emote",
   dodge: "dodge",
+  /** Server → the fallen client: a Revival Charm is on offer (RevivalOffer). */
+  revivalOffer: "revivalOffer",
+  /** Client → server (request): use the Revival Charm (answered with ReviveResponse). */
+  revive: "revive",
+  /** Client → server: no thanks, take me back to Aetheria now. */
+  decline: "decline",
 } as const;
+
+/** What a Revival Charm would cost and save, sent to a Legend when they fall (once per run). */
+export interface RevivalOffer {
+  /** Nexium, from the bank. */
+  cost: number;
+  /** Uncollected Nexium and loot kept by getting up. */
+  uncollected: number;
+  items: number;
+  /** Seconds left to decide (a solo Legend; a party member also has until the floor is cleared). */
+  seconds: number;
+  /** Banked Nexium right now, so the client can say if it's enough. */
+  banked: number;
+}
+export type ReviveResponse = { ok: true; progress: ProgressDoc } | { ok: false; error: string };
 
 /** Why a Legend was sent back to Aetheria. */
 export interface SentHomeMessage {
@@ -118,8 +138,14 @@ export type CombatEvent =
   | { t: "heal"; id: string; amount: number }
   | { t: "banner"; title: string; sub: string; /** A third line (the night bonus). */ note?: string }
   | { t: "shake"; amount: number }
-  /** A Legend fell: their uncollected rewards (Nexium, `items` pieces of loot, the floor's XP) are lost. */
+  /**
+   * A Legend fell: their uncollected rewards (Nexium, `items` pieces of loot,
+   * the floor's XP) are lost, unless they use a Revival Charm before they're
+   * sent home (RevivalOffer).
+   */
   | { t: "fell"; id: string; lost: number; by: string; items?: number }
+  /** A fallen Legend got back up with a Revival Charm, rewards kept. */
+  | { t: "revive"; id: string; x: number; z: number }
   /** A Legend dodged a hit (Agility). */
   | { t: "dodge"; id: string; x: number; z: number }
   /** A Legend rolled (the dodge move), untouchable for a moment. */

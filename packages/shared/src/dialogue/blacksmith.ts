@@ -46,7 +46,7 @@ export const BLACKSMITH: NpcDialogue = {
       ask: "What materials do you need?",
       keywords: ["material", "materials", "rune dust", "etherite", "starmetal", "void crystal", "shard", "ingot"],
       answer: [
-        "Rune Dust for every level; the Market Trader sells it, and Terra's full of it. Etherite Shards past +3, found anywhere in Terra. Starmetal Ingots past +6, from below floor 25. Void Crystals past +8, from the Elite floors and their guardians.",
+        "Rune Dust for every level; the Market Trader sells it, and Terra's full of it. Etherite Shards past +3, found anywhere in Terra, and the Trader stocks them too. Starmetal Ingots past +6, from below floor 25, or from the Trader once you're level 20. Void Crystals past +8: those only come from the Elite floors and their guardians, and no one sells them.",
       ],
     },
     {

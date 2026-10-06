@@ -20,6 +20,8 @@ export const GROWTH_MESSAGES = {
   sell: "growth:sell",
   /** Upgrade a piece at the Blacksmith. */
   upgrade: "growth:upgrade",
+  /** Buy more gear bag space (Aetheria, from the Bag; economy.ts BAG_UPGRADE). */
+  bag: "growth:bag",
   /** The stats panel opened or closed (others see the gesture). */
   panel: "growth:panel",
   /** Ask to see another Legend's stats (only if they share them). */
@@ -47,6 +49,9 @@ export interface SellRequest {
   gear?: string[];
   /** Stackables: id → how many. */
   items?: Record<string, number>;
+  requestId: string;
+}
+export interface BagRequest {
   requestId: string;
 }
 export interface UpgradeRequest {

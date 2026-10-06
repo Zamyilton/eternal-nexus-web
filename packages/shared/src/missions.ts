@@ -21,6 +21,8 @@ export interface Mission {
   type?: CanonMonsterType;
   progress: number;
   done: boolean;
+  /** Swapped for Nexium today (economy.ts MISSION_REROLL_COST): once per mission per day. */
+  rerolled?: boolean;
 }
 
 export interface DailyMissions {
@@ -107,6 +109,44 @@ export function drawMissions(uid: string, day: string, checkpointFloor: number):
   };
 }
 
+/**
+ * Swaps one of today's missions for another from the pool: not done, not
+ * swapped before today, and never a kind already in today's list (so the
+ * three stay different). Seeded by account, day and mission, so asking again
+ * can't fish for a better draw. Progress starts again from zero.
+ */
+export function rerollMission(
+  uid: string,
+  daily: DailyMissions,
+  missionId: string,
+  checkpointFloor: number,
+): { ok: true; daily: DailyMissions; mission: Mission } | { ok: false; error: string } {
+  const i = daily.missions.findIndex((m) => m.id === missionId);
+  const old = daily.missions[i];
+  if (!old) return { ok: false, error: "That mission isn't one of today's." };
+  if (old.done) return { ok: false, error: "That mission is already done." };
+  if (old.rerolled) return { ok: false, error: "You've already swapped that mission today." };
+  const others = new Set(daily.missions.filter((m) => m.id !== missionId).map((m) => m.kind));
+  const choices = MISSION_POOL.filter((t) => !others.has(t.kind) && !(t.kind === old.kind && t.target === old.target));
+  if (!choices.length) return { ok: false, error: "There's no other mission to swap it for today." };
+  const rand = seeded(`${uid}|${daily.day}|${missionId}|reroll`);
+  const t = choices[Math.floor(rand() * choices.length)]!;
+  const types = reachableMonsterTypes(checkpointFloor).filter((x) => !(t.kind === old.kind && x === old.type));
+  const mission: Mission = {
+    id: old.id,
+    kind: t.kind,
+    target: t.target,
+    reward: t.reward,
+    ...(t.kind === "defeatType" ? { type: types[Math.floor(rand() * types.length)] ?? "Spirits" } : {}),
+    progress: 0,
+    done: false,
+    rerolled: true,
+  };
+  const missions = daily.missions.map((m) => ({ ...m }));
+  missions[i] = mission;
+  return { ok: true, daily: { day: daily.day, missions }, mission };
+}
+
 /** Something a Legend did that missions count (sent by the game server only). */
 export type MissionEvent =
   | { kind: "floorCleared"; party: boolean }
@@ -187,6 +227,7 @@ export function normalizeDaily(raw: unknown): DailyMissions | undefined {
       ...(type ? { type } : {}),
       progress: Math.min(target, num(m.progress, 0)),
       done: m.done === true,
+      ...(m.rerolled === true ? { rerolled: true } : {}),
     });
   }
   return { day: d.day, missions };
@@ -201,6 +242,8 @@ export interface MissionView {
   target: number;
   reward: number;
   done: boolean;
+  /** Already swapped today (can't be swapped again). */
+  rerolled: boolean;
 }
 
 /** Server → client: today's missions (on join, on request, and whenever they change). */
@@ -218,8 +261,16 @@ export const MISSION_MESSAGES = {
   state: "missions:state",
   /** Client → server (room.request): today's missions, answered with MissionsState. */
   get: "missions:get",
+  /** Client → server (room.request): swap a mission for Nexium (RerollRequest → RerollResponse). */
+  reroll: "missions:reroll",
 } as const;
 
+export interface RerollRequest {
+  missionId: string;
+  requestId: string;
+}
+export type RerollResponse = { ok: true; state: MissionsState } | { ok: false; error: string };
+
 export function missionView(m: Mission): MissionView {
-  return { id: m.id, label: missionLabel(m), progress: m.progress, target: m.target, reward: m.reward, done: m.done };
+  return { id: m.id, label: missionLabel(m), progress: m.progress, target: m.target, reward: m.reward, done: m.done, rerolled: m.rerolled === true };
 }

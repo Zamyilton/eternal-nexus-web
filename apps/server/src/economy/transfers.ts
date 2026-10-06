@@ -119,6 +119,7 @@ export function purchaseView(p: PaymentRecord): PurchaseView {
     bundleId: p.bundleId,
     bundleName: p.bundleName,
     nexium: p.nexium,
+    ...(p.firstPurchaseBonus ? { firstPurchaseBonus: p.firstPurchaseBonus } : {}),
     amountKobo: p.amountKobo,
     status: p.status,
     createdAt: p.createdAt,

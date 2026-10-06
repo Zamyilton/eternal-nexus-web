@@ -10,6 +10,8 @@
 import type { Room } from "@colyseus/sdk";
 import {
   MISSION_MESSAGES,
+  type RerollRequest,
+  type RerollResponse,
   NEXIUM_MESSAGES,
   SOCIAL_MESSAGES,
   type ChatLine,
@@ -26,6 +28,12 @@ import {
   type SocialResponse,
   type SocialState,
 } from "@eternal-nexus/shared";
+
+/** A one-off id for a request the server must only act on once (hub.ts has the same; imported from here would be circular). */
+function requestId(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
+  return `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+}
 
 /** Most chat lines kept on screen. */
 const CHAT_KEEP = 120;
@@ -113,6 +121,14 @@ export class SocialClient {
   async refreshMissions() {
     const res = await this.request<MissionsState>(MISSION_MESSAGES.get);
     if ("missions" in res) this.setMissions({ ...res, completed: [] });
+  }
+
+  /** Swaps one of today's missions for another, for Nexium (once per mission per day). */
+  async rerollMission(missionId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+    const res = await this.request<RerollResponse>(MISSION_MESSAGES.reroll, { missionId, requestId: requestId() } satisfies RerollRequest);
+    if (!res.ok) return res;
+    this.setMissions({ ...res.state, completed: [] });
+    return { ok: true };
   }
 
   /** Adds this room's recent lines (from the welcome message) in order. */

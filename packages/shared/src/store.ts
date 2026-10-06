@@ -9,27 +9,47 @@
 // Payments go through Paystack: the game server creates each transaction from
 // these bundles (the client only names a bundle), and credits Nexium only
 // when Paystack's signed webhook confirms the amount and currency match.
-// Amounts and prices are placeholders for the owner to set.
+// Earlier bundles (pouch, satchel, chest, vault) are no longer sold; their
+// purchases keep the amounts recorded when they were bought (the server
+// credits from the payment record, never from this table).
 
 import type { PurchaseView } from "./transfers";
 
 export interface NexiumBundle {
   id: string;
   name: string;
-  /** Nexium credited, including any bonus. */
+  /** Nexium credited, including the bundle's bonus (before any first-purchase doubling). */
   nexium: number;
   /** Bonus Nexium included in `nexium` (shown separately so it's clear). */
   bonus: number;
   /** Price in kobo (₦1 = 100 kobo), as Paystack expects. */
   priceKobo: number;
+  /** A short label on the card. */
+  tag?: string;
 }
 
+/** About 1 Nexium per naira, with more bonus the bigger the bundle. */
 export const NEXIUM_BUNDLES: readonly NexiumBundle[] = [
-  { id: "pouch", name: "Pouch of Nexium", nexium: 500, bonus: 0, priceKobo: 500_00 },
-  { id: "satchel", name: "Satchel of Nexium", nexium: 1_100, bonus: 100, priceKobo: 1_000_00 },
-  { id: "chest", name: "Chest of Nexium", nexium: 2_400, bonus: 400, priceKobo: 2_000_00 },
-  { id: "vault", name: "Vault of Nexium", nexium: 6_500, bonus: 1_500, priceKobo: 5_000_00 },
+  { id: "nx-500", name: "Pouch", nexium: 500, bonus: 0, priceKobo: 500_00, tag: "Starter" },
+  { id: "nx-1000", name: "Satchel", nexium: 1_100, bonus: 100, priceKobo: 1_000_00 },
+  { id: "nx-2500", name: "Chest", nexium: 3_000, bonus: 500, priceKobo: 2_500_00, tag: "Popular" },
+  { id: "nx-5000", name: "Coffer", nexium: 6_500, bonus: 1_500, priceKobo: 5_000_00 },
+  { id: "nx-10000", name: "Vault", nexium: 14_000, bonus: 4_000, priceKobo: 10_000_00, tag: "Best value" },
 ];
+
+/** A Legend's first ever store purchase credits this many times the bundle's Nexium. */
+export const FIRST_PURCHASE = { multiplier: 2 } as const;
+
+/** Nexium a purchase credits: the bundle's amount, doubled on a Legend's first purchase. */
+export function purchaseCredit(bundleNexium: number, firstPurchase: boolean): { nexium: number; firstPurchaseBonus: number } {
+  const firstPurchaseBonus = firstPurchase ? bundleNexium * (FIRST_PURCHASE.multiplier - 1) : 0;
+  return { nexium: bundleNexium + firstPurchaseBonus, firstPurchaseBonus };
+}
+
+/** The bundle's bonus as a share of its price, e.g. 40 for "+40%". */
+export function bonusPercent(b: NexiumBundle): number {
+  return Math.round((b.bonus / (b.nexium - b.bonus)) * 100);
+}
 
 export function bundleById(id: unknown): NexiumBundle | undefined {
   return typeof id === "string" ? NEXIUM_BUNDLES.find((b) => b.id === id) : undefined;
@@ -51,6 +71,9 @@ export interface StoreConfig {
 export interface CheckoutRequest {
   bundleId: string;
 }
+
+/** GET /store/offer (signed in): offers this Legend can still get. */
+export type StoreOfferResponse = { ok: true; firstPurchase: boolean } | { ok: false; error: string };
 
 export type CheckoutResponse = { ok: true; reference: string; accessCode: string } | { ok: false; error: string };
 

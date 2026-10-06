@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  type ActionId,
   CLASSES,
   NPCS,
   SKILLS,
@@ -17,6 +18,7 @@ import {
 } from "@eternal-nexus/shared";
 import { SkyClock } from "../sky/SkyClock";
 import type { TerraConnection, TerraStatus } from "@/lib/terra";
+import { KeyLabel } from "../play/KeyLabel";
 
 // The Terra HUD: the Legend's plate (HP, mana, floor, uncollected Nexium),
 // the boss bar, the action bar (skills and potions with cooldowns) and the
@@ -266,6 +268,8 @@ export function ActionBar({
   onUse,
   attackLabel,
   onAttackHold,
+  onRoll,
+  rollReadyAt = 0,
 }: {
   slots: ActionSlot[];
   conn: TerraConnection | null;
@@ -273,6 +277,9 @@ export function ActionBar({
   onUse: (slot: ActionSlot) => void;
   attackLabel: string;
   onAttackHold: (down: boolean) => void;
+  /** The dodge roll (its button, and its cooldown: performance.now when it's ready). */
+  onRoll?: () => void;
+  rollReadyAt?: number;
 }) {
   const now = performance.now();
   const sweep = (id: string) => {
@@ -319,11 +326,34 @@ export function ActionBar({
           >
             <span className="action-name">{touch ? s.short : s.label}</span>
             <span className="action-detail">{s.locked ? "Not learned" : s.detail}</span>
-            {!touch && <kbd className="action-key">{s.key}</kbd>}
+            {!touch && <KeyLabel action={`slot${s.key}` as ActionId} className="action-key" />}
             {left > 0 && <span className="action-cd">{(left / 1000).toFixed(1)}</span>}
           </button>
         );
       })}
+      {onRoll && (
+        <button
+          type="button"
+          className="action-slot action-roll"
+          disabled={rollReadyAt > now}
+          title="Dodge roll: a quick roll the way you're heading, untouchable for a moment"
+          aria-label="Dodge roll"
+          onPointerDown={(e) => {
+            if (touch) {
+              e.preventDefault();
+              onRoll();
+            }
+          }}
+          onClick={() => {
+            if (!touch) onRoll();
+          }}
+        >
+          <span className="action-name">Roll</span>
+          {!touch && <span className="action-detail">Dodge</span>}
+          {!touch && <KeyLabel action="dodge" className="action-key" />}
+          {rollReadyAt > now && <span className="action-cd">{((rollReadyAt - now) / 1000).toFixed(1)}</span>}
+        </button>
+      )}
     </div>
   );
 }

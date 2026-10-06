@@ -5,6 +5,8 @@
 import type { ChatLine, MoveMessage } from "../protocol";
 import type { ProgressDoc } from "../legend";
 import type { Rarity } from "../growth/gear";
+import type { ControlPrefs } from "../controls";
+import type { DodgeKind } from "../emotes";
 
 export const TERRA_ROOM = "terra";
 
@@ -38,6 +40,9 @@ export const DUNGEON_MESSAGES = {
   report: "report",
   /** Server → one client: your part in this run is over (you fell and the floor was cleared, or everyone fell). */
   sentHome: "sentHome",
+  /** An emote (EmoteRequest, answered) and a dodge roll (DodgeMessage, fire-and-forget). */
+  emote: "emote",
+  dodge: "dodge",
 } as const;
 
 /** Why a Legend was sent back to Aetheria. */
@@ -87,6 +92,8 @@ export interface DungeonWelcome {
   rejoined: boolean;
   /** The last few lines said in this run. */
   recentChat: ChatLine[];
+  /** Their controls saved to the account (null: never saved). */
+  controls?: ControlPrefs | null;
 }
 
 /** Server → one client: a cooldown started (seconds), so the HUD can show it. */
@@ -115,6 +122,8 @@ export type CombatEvent =
   | { t: "fell"; id: string; lost: number; by: string; items?: number }
   /** A Legend dodged a hit (Agility). */
   | { t: "dodge"; id: string; x: number; z: number }
+  /** A Legend rolled (the dodge move), untouchable for a moment. */
+  | { t: "roll"; id: string; kind: DodgeKind }
   /** Loot found by one Legend (uncollected until banked). Everyone sees the sparkle; only they get it. */
   | { t: "drop"; id: string; x: number; z: number; items: DropView[] }
   /** XP awarded to a Legend for the floor just cleared. */

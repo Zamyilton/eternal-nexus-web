@@ -4,7 +4,19 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { NPCS, defaultProgress, gearLookOf, type NpcId, type PanelState, type PeekResponse, type ProgressDoc } from "@eternal-nexus/shared";
+import {
+  EMOTES,
+  NPCS,
+  defaultProgress,
+  gearLookOf,
+  type EmoteId,
+  type NpcId,
+  type PanelState,
+  type PeekResponse,
+  type ProgressDoc,
+  type Seat,
+} from "@eternal-nexus/shared";
+import { addTypingCheck, installInput, onPress } from "@/lib/input";
 import { cinematicMoment } from "../fx/look";
 import { MomentBars } from "../fx/MomentBars";
 import { playLevelUp } from "@/lib/sound";
@@ -22,6 +34,8 @@ import { LevelUpBanner, PeekPanel, StatsPanel } from "./Growth";
 import { No3DNotice } from "./No3DNotice";
 import { FirebaseMissing, PlayLoading } from "./PlayStatus";
 import { ControlsCard, SettingsPanel } from "./SettingsPanel";
+import { EmoteWheel } from "./EmoteWheel";
+import { KeyLabel, useKeyText } from "./KeyLabel";
 import { TouchControls } from "./TouchControls";
 import { useHub } from "./useHub";
 
@@ -54,6 +68,9 @@ export function AetheriaView() {
   const [controlsClosed, setControlsClosed] = useState(false);
   const [nearNpc, setNearNpc] = useState<NpcId | null>(null);
   const [nearPortal, setNearPortal] = useState(false);
+  const [nearSeat, setNearSeat] = useState<Seat | null>(null);
+  const [seated, setSeated] = useState(false);
+  const [wheelOpen, setWheelOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [panel, setPanel] = useState<OpenPanel>(null);
   const user = state.status === "signedIn" && state.legend && state.legend !== "loading" ? state.user : null;
@@ -207,6 +224,33 @@ export function AetheriaView() {
     return () => clearTimeout(id);
   }, []);
 
+  const flash = useCallback((text: string, ms = 3500) => {
+    setNotice(text);
+    window.setTimeout(() => setNotice((n) => (n === text ? null : n)), ms);
+  }, []);
+
+  /** Sit on the nearest free seat, or get up from the one you're on. */
+  const sitOrStand = useCallback(async () => {
+    if (controls.seat) {
+      controls.standQueued = true;
+      setSeated(false);
+      return;
+    }
+    if (!nearSeat) return;
+    if (!hub || !online) {
+      flash("Not connected to the Aetheria server.");
+      return;
+    }
+    const res = await hub.sit(nearSeat.id);
+    if (!res.ok) {
+      flash(res.error);
+      return;
+    }
+    controls.emote = null;
+    controls.seat = { ...nearSeat, x: res.x, z: res.z, rotY: res.rotY };
+    setSeated(true);
+  }, [controls, nearSeat, hub, online, flash]);
+
   const talk = useCallback(() => {
     if (nearNpc) {
       setPanel({ kind: "npc", id: nearNpc });
@@ -214,33 +258,71 @@ export function AetheriaView() {
     } else if (nearPortal) {
       setPanel({ kind: "portal" });
       setBannerOpen(false);
-    }
-  }, [nearNpc, nearPortal]);
+    } else if (controls.seat || nearSeat) void sitOrStand();
+  }, [nearNpc, nearPortal, nearSeat, controls, sitOrStand]);
 
-  // E talks to the Denizen you're standing next to; Enter or / opens chat; Escape closes things.
+  // Getting up by walking off (the controller clears the seat): the prompt follows.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (t?.tagName === "INPUT" || t?.tagName === "TEXTAREA" || controls.typing) return;
-      if (e.code === "KeyE" && (nearNpc || nearPortal) && !panel) talk();
-      // H shows the controls (Settings, scrolled to them).
-      if (e.code === "KeyH" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (!seated) return;
+    const id = window.setInterval(() => !controls.seat && setSeated(false), 250);
+    return () => window.clearInterval(id);
+  }, [seated, controls]);
+
+  /** An emote from the wheel: shown at once, and sent to the server, which shares it (or says why not). */
+  const emoteSeq = useRef(0);
+  const pickEmote = useCallback(
+    (id: EmoteId) => {
+      setWheelOpen(false);
+      if (controls.seat) return;
+      controls.emote = { id, seq: ++emoteSeq.current };
+      if (!hub || !online) return;
+      void hub.emote(id).then((res) => {
+        if (res.ok) return;
+        flash(res.error);
+        // Refused: no posture to hold.
+        if (EMOTES[id].kind === "hold") controls.standQueued = true;
+      });
+    },
+    [controls, hub, online, flash],
+  );
+
+  // The player's keys (lib/input.ts): talk (or sit), chat, the controls, the emote wheel. Escape closes things.
+  useEffect(() => {
+    installInput();
+    const offTyping = addTypingCheck(() => controls.typing);
+    const off = onPress((action) => {
+      if (action === "talk" && !panel) talk();
+      else if (action === "controls") {
+        // The controls (Settings, scrolled to them).
         setMenuOpen(false);
         setPanel((p) => (p?.kind === "settings" && p.focus === "controls" ? null : { kind: "settings", focus: "controls" }));
-      }
-      if ((e.key === "Enter" || e.key === "/") && !e.repeat && t?.tagName !== "BUTTON" && t?.tagName !== "A") {
-        e.preventDefault(); // don't type the "/" into the box
-        openChat(true);
-      }
+      } else if (action === "chat") openChat(true);
+      else if (action === "emoteWheel") setWheelOpen((o) => !o);
+    });
+    const onKey = (e: KeyboardEvent) => {
       if (e.code === "Escape") {
         setPanel(null);
         setMenuOpen(false);
         setCard(null);
+        setWheelOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [nearNpc, nearPortal, panel, talk, openChat, controls]);
+    return () => {
+      off();
+      offTyping();
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [panel, talk, openChat, controls]);
+
+  // Back where they left off: say so once.
+  const arrivalTold = useRef(false);
+  useEffect(() => {
+    if (!online || arrivalTold.current || !hub?.welcome) return;
+    arrivalTold.current = true;
+    if (hub.welcome.arrival === "saved" && !new URLSearchParams(window.location.search).has("from")) flash("Back where you left off.");
+  }, [online, hub, flash]);
+  const talkKey = useKeyText("talk");
 
   if (state.status === "unconfigured") return <FirebaseMissing />;
   if (state.status !== "signedIn" || !state.legend || state.legend === "loading") return <PlayLoading label="Arriving on Aetheria…" />;
@@ -259,15 +341,22 @@ export function AetheriaView() {
               gear={gear}
               statsPanel={panelState}
               levelUpAt={levelUp?.at ?? 0}
+              controls={controls}
+              hub={hub}
             />
             <div className="no3d-dock">
               <No3DNotice reason={reason} onRetry={retry} compact />
             </div>
             {/* No 3D means no touch controls: chat still needs a way in. */}
             {touch && !bannerOpen && (
-              <button type="button" className="btn btn-small terra-chat-btn" onClick={() => openChat(!chatOpen)}>
-                Chat
-              </button>
+              <div className="terra-chat-btn no3d-buttons">
+                <button type="button" className="btn btn-small" onClick={() => setWheelOpen((o) => !o)}>
+                  Emote
+                </button>
+                <button type="button" className="btn btn-small" onClick={() => openChat(!chatOpen)}>
+                  Chat
+                </button>
+              </div>
             )}
           </>
         )}
@@ -281,6 +370,7 @@ export function AetheriaView() {
           onNearNpc={setNearNpc}
           onNearPortal={setNearPortal}
           onSelectLegend={(name) => setCard({ name })}
+          onNearSeat={setNearSeat}
           gear={gear}
           statsPanel={panelState}
           levelUpAt={levelUp?.at ?? 0}
@@ -288,8 +378,19 @@ export function AetheriaView() {
         {touch && !bannerOpen && !panel && (
           <TouchControls
             controls={controls}
-            talkLabel={nearNpc ? `Talk to ${NPCS[nearNpc].name.split(" ").pop()!}` : nearPortal ? "Use the Portal Gate" : null}
+            talkLabel={
+              nearNpc
+                ? `Talk to ${NPCS[nearNpc].name.split(" ").pop()!}`
+                : nearPortal
+                  ? "Use the Portal Gate"
+                  : seated
+                    ? "Stand up"
+                    : nearSeat
+                      ? "Sit"
+                      : null
+            }
             onTalk={talk}
+            onEmote={() => setWheelOpen((o) => !o)}
             onChat={() => openChat(!chatOpen)}
             chatUnread={Boolean(chatUnread)}
           />
@@ -301,14 +402,20 @@ export function AetheriaView() {
 
       {!touch && nearNpc && !panel && (
         <button type="button" className="btn btn-gold talk-prompt" onClick={talk}>
-          Talk to {NPCS[nearNpc].name} <kbd>E</kbd>
+          Talk to {NPCS[nearNpc].name} <KeyLabel action="talk" />
         </button>
       )}
       {!touch && !nearNpc && nearPortal && !panel && (
         <button type="button" className="btn btn-gold talk-prompt" onClick={talk}>
-          Use the Portal Gate <kbd>E</kbd>
+          Use the Portal Gate <KeyLabel action="talk" />
         </button>
       )}
+      {!touch && !nearNpc && !nearPortal && !panel && (seated || nearSeat) && (
+        <button type="button" className="btn btn-gold talk-prompt" onClick={talk} title={talkKey ? `Press ${talkKey}` : undefined}>
+          {seated ? "Stand up" : "Sit on the bench"} <KeyLabel action="talk" />
+        </button>
+      )}
+      {wheelOpen && <EmoteWheel seated={seated} onPick={pickEmote} onClose={() => setWheelOpen(false)} />}
       {notice && (
         <div className="terra-toast" role="status">
           {notice}
@@ -471,14 +578,14 @@ export function AetheriaView() {
         <button
           type="button"
           className="btn btn-small hud-menu-item"
-          title="Controls (H)"
+          title="Controls"
           onClick={() => {
             setMenuOpen(false);
             setPanel(panel?.kind === "settings" && panel.focus === "controls" ? null : { kind: "settings", focus: "controls" });
           }}
         >
           Controls
-          {!touch && <kbd className="btn-key">H</kbd>}
+          {!touch && <KeyLabel action="controls" className="btn-key" />}
         </button>
         {social?.isAdmin && (
           <button

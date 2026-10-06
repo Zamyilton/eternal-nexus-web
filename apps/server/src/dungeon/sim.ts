@@ -10,6 +10,7 @@
 import {
   BASIC_ATTACKS,
   CLEAR_HEAL,
+  DODGE,
   ITEMS,
   MATERIALS,
   MONSTERS,
@@ -55,6 +56,7 @@ import {
   type AttackDef,
   type ClassId,
   type CombatEvent,
+  type DodgeKind,
   type FloorPlan,
   type MonsterKind,
   type PoolSpec,
@@ -660,6 +662,22 @@ export class DungeonSim {
         hit: new Set(),
       });
     }
+  }
+
+  /**
+   * The dodge roll: untouchable for a moment, then a short cooldown. Returns
+   * false if it's too soon (or the Legend can't move); the room then refuses
+   * the extra distance too.
+   */
+  dodge(playerId: string, kind: DodgeKind): boolean {
+    const p = this.players.get(playerId);
+    if (!p || !p.alive || p.away) return false;
+    // A little slack: the client times its own cooldown and the network jitters.
+    if ((p.readyAt.get("dodge") ?? 0) - 0.15 > this.time) return false;
+    this.startCooldown(p, "dodge", DODGE.cooldown);
+    p.invulnerableUntil = Math.max(p.invulnerableUntil, this.time + DODGE.invulnerable);
+    this.emit({ t: "roll", id: p.id, kind });
+    return true;
   }
 
   /** Potion effects (the room checks and spends the potion first). */

@@ -367,3 +367,53 @@ Canon gives no calendar, day names, day length or weather. Every number below is
 
 ### Owner tools
 - **Admin → Sky** changes a zone's weather (over 20 seconds, held for 20 minutes) or moves everyone's clock forward to dawn, day, midday, dusk or night. It's logged like the other owner tools. A server restart rolls fresh weather and drops the clock shift.
+
+## Animations, emotes, key rebinding and saved positions
+
+### Animations (KayKit Character Animations 1.1)
+- **Two clip files.** `legend-anims.glb` (everyone, at once, ~340 KB) adds an idle variation, crouching and sneaking, the four dodges, a blow caught on the guard and the skeletons' collapse to the clips the game already used. `legend-anims-extra.glb` (~270 KB) holds the emotes, sitting on the floor and on a seat, lying down, push-ups, sit-ups, the taunt, a kick and two work loops; it downloads a moment after the scene is up, so arriving is never slower. Until it arrives, each of those plays a simpler keyframed stand-in (a raised-hand wave, a hop for a cheer, a crouch for sitting).
+- **Not every clip is used.** Tool clips that need props the game doesn't have (fishing rods, saws, pickaxes, lockpicks) and weapon-specific attacks (bows, two-handed swords, rifles) are left out to keep downloads small; the class attacks stay keyframed as before (Phase 3a), because their timing is tuned to the server's hits. Adding a clip is one line in `tools/models/build.mjs`.
+- **Idle variations**: standing still for 7–16 seconds brings a look around or a stretch (Legends, Denizens and monsters alike).
+- **Hit reactions and deaths**: a small flinch or a heavy stagger by the size of the blow, the blow caught on the shield while guarding, and three different falls for monsters (back, forward, or the skeletons' heap).
+- **Denizens** greet a Legend who walks up (Kaelan and Rorik salute, Thalorin bows, the Trader beckons, the Blacksmith waves, the Reallocator nods), Rorik drops for push-ups and finishes his punch drill with a kick, the Blacksmith works the anvil, and the Trader works the wares.
+- **No salute or bow in the pack**: both are keyframed in `moves.ts`.
+
+### Emotes
+- **Ten emotes** on the wheel: Wave, Cheer, Salute, Bow, Beckon, Taunt (quick, play once) and Sit, Lie down, Push-ups, Sit-ups (held until the Legend moves; they get up first, which takes a moment). The emote key (G) or the Emote button opens the wheel; 1–9 and 0 pick while it's open.
+- **The server checks and shares them**: a known emote, not in mid-air, not more often than every 0.6 s. Everyone nearby sees them; a quick one is cleared after it plays so Legends arriving later don't see it replayed.
+- **In Terra** quick emotes work any time; sitting, lying down and exercising only once the floor is clear ("Not in the middle of a fight"). A new floor puts everyone back on their feet.
+- **Not while seated**: the wheel says to stand up first (the pack's clips are all standing or floor poses).
+
+### Crouching
+- Crouch (C) is a toggle by default, or hold, the player's choice. Crouched Legends sneak at 1.5 m/s. Sprinting or jumping stands them up. It's cosmetic for now (canon has no stealth rules yet); others see it.
+
+### Seats
+- **Twelve wooden benches** (two seats each) on road verges near the plaza and along the avenues, placed by the town layout clear of buildings, lanterns, Denizens and the Portal Gate. The KayKit packs have no bench, so they're drawn in code in the pack's chunky style; the seat height matches the sitting clip.
+- **Sitting** is the talk key (E) or the Sit button next to a free seat; the server checks the seat is free and within reach, and keeps one Legend per seat. Moving or pressing the key again gets them up, onto a clear spot in front of the bench (set by the server).
+
+### The dodge roll
+- **A real move with a short cooldown**: 3 m in 0.45 s, untouchable for the first 0.35 s, then 1.2 s before the next. The server checks the cooldown, allows the extra distance for that moment only, and in Terra makes the Legend untouchable (the same protection as after a hit). The roll goes the way the Legend is heading, or forward if standing; the animation follows the direction (a somersault forward, a hop back or to either side).
+- **A running jump is now just a jump**: the roll has its own key (Q, or Mouse 4) and a Roll button by the combat buttons on phones and in the action bar on desktop, with its cooldown shown.
+- It works in the capital too (same rules), since the key exists everywhere.
+
+### Key rebinding
+- **Settings → Controls** lists every action with a main and a second key: moving, sprint, jump, crouch, dodge, talk/use/sit, chat, the emote wheel, the controls list, turning, tilting and zooming the camera, attack and the four skill and potion slots. Click a key, press a new one (or Mouse 4, Mouse 5 or the middle button) and it's rebound. Left click (walk, attack) and right-drag (camera) stay fixed.
+- **Conflicts**: a key already used by an action that works in the same place offers a swap (or moving it, if the other action would be left with nothing). Actions that never meet don't clash: Talk only works in the capital and Attack only in Terra, so they may share a key.
+- **Reserved keys** can't be bound, with the reason shown: Escape, Tab, Ctrl, Alt/Option, Cmd/Windows, the menu key, F1, F3, F5, F6, F7, F11, F12, Print Screen, Num Lock, and any key pressed with Ctrl or Cmd. Ctrl alone is refused because holding it with a move key would trigger browser shortcuts (Ctrl+W closes the tab).
+- **Caps Lock** works as a toggle for whatever it's bound to (browsers on a Mac report it switching on and off, not being held), and Settings says so when it's bound.
+- **Sprint and crouch** can each be hold or toggle, for any key.
+- **Saved to the account** (`prefs/{uid}`, written only by the game server after it cleans them) and kept in the browser too. The newer copy wins, so changes follow the player to any device; if the server can't be reached, the browser's copy is used and Settings says where they're saved. **Reset to defaults** restores everything.
+- Every prompt (Talk, the Portal Gate, Sit, the Controls menu entry, skill slots, the Roll button) and the first-visit controls card show the player's actual keys.
+- Default dodge Q and emote wheel G are layout choices (Space is jump). The old extra zoom keys on the number pad are no longer defaults (+/− and Page Up/Down remain, and the number pad can be bound).
+
+### Saved positions
+- **The server remembers where each Legend stood in Aetheria** and which way they faced, saved every 30 seconds while they move and when they leave or lose the connection (`whereabouts/{uid}`, server only). They come back exactly there, with "Back where you left off."
+- **A spot that's no longer good** (inside something, outside the walkable area, or a building or bench now stands there) moves to the nearest clear spot; if there's none nearby, the plaza.
+- **Terra**: a Legend who left the game or lost the connection while in the dungeon comes back to the central spawn, as do new Legends and anyone without a saved spot. Coming back through the Portal Gate after banking still arrives at the gate; falling in Terra wakes them at the plaza.
+- **Zones decide their own rules** (`packages/shared/src/world/zones.ts`): each zone has a policy saying whether it remembers positions, how often, and where an arriving Legend goes. The Wilds will add its own.
+- A second tab takes over where the first stood.
+- **Firestore cost**: at most one small write per moving Legend every 30 seconds, plus one on leaving.
+
+### 2D fallback (simplified)
+- **The capital**: your own Legend acts out emotes on the postcard (a rock for a wave, a hop for a cheer, a squat for sitting, tipped over for lying down), with a "Stand up" button for held ones; what other Legends do scrolls past in a short feed ("Bram waves"). The 2D capital has no walking, so no benches there.
+- **The dungeon**: rolls (with the same cooldown and server checks) leave a short streak, crouching shows a smaller marker, and emotes show as a word under the Legend's name ("waves", "sits").

@@ -1,7 +1,16 @@
 // In-memory LegendStore and token check, for automated tests only.
 // Never wired up by index.ts, so a deployed server can't fall back to it.
 
-import { normalizeProgress, type AgeDeclarationMethod, type ProgressDoc } from "@eternal-nexus/shared";
+import {
+  emptyWhereabouts,
+  normalizeControlPrefs,
+  normalizeProgress,
+  normalizeWhereabouts,
+  type AgeDeclarationMethod,
+  type ControlPrefs,
+  type ProgressDoc,
+  type Whereabouts,
+} from "@eternal-nexus/shared";
 import {
   emptyFriends,
   type AccountStore,
@@ -63,6 +72,8 @@ export function memoryServices(): MemoryServices {
   const friends = new Map<string, FriendsDoc>();
   const adminLog: AdminLogEntry[] = [];
   const npcChats: NpcChatLog[] = [];
+  const controls = new Map<string, ControlPrefs>();
+  const whereabouts = new Map<string, Whereabouts>();
   const admins = new Set<string>();
   const ledgerEntries = new Map<string, Array<LedgerDraft & { opId: string }>>();
   const transfers = new Map<string, TransferRecord>();
@@ -169,6 +180,20 @@ export function memoryServices(): MemoryServices {
     async saveNpcChat(entry) {
       npcChats.push(structuredClone(entry));
     },
+    async loadControls(uid) {
+      const c = controls.get(uid);
+      return c ? normalizeControlPrefs(structuredClone(c)) : null;
+    },
+    async saveControls(uid, prefs) {
+      controls.set(uid, structuredClone(prefs));
+    },
+    async loadWhereabouts(uid) {
+      return normalizeWhereabouts(structuredClone(whereabouts.get(uid) ?? emptyWhereabouts()));
+    },
+    async saveWhereabouts(uid, change) {
+      const cur = whereabouts.get(uid) ?? emptyWhereabouts();
+      whereabouts.set(uid, structuredClone({ ...cur, ...change, spots: { ...cur.spots, ...change.spots } }));
+    },
     async loadBlocks(uid) {
       return structuredClone(blocks.get(uid) ?? []);
     },
@@ -246,6 +271,8 @@ export function memoryServices(): MemoryServices {
       ledger.delete(uid);
       declarations.delete(uid);
       blocks.delete(uid);
+      controls.delete(uid);
+      whereabouts.delete(uid);
       friends.delete(uid);
       for (const [ref, p] of payments) if (p.uid === uid) payments.delete(ref);
       for (let i = npcChats.length - 1; i >= 0; i--) if (npcChats[i]!.uid === uid) npcChats.splice(i, 1);

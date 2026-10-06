@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { loadGLTF } from "../three/gltf";
-import { ANIMS_URL, BUNDLE_URL, type BundleId } from "./legendParts";
+import { ANIMS_EXTRA_URL, ANIMS_URL, BUNDLE_URL, type BundleId } from "./legendParts";
 
 // Model files are fetched only when a 3D scene needs them, once per session.
 
@@ -45,4 +45,38 @@ export function useLegendAssets(bundles: BundleId[]): LegendAssets | null {
 
   if (error) throw error instanceof Error ? error : new Error("Couldn't load the character models.");
   return assets;
+}
+
+/* ---------- Extra clips (emotes, sitting, Denizens at work) ---------- */
+
+let extra: GLTF | null = null;
+let extraStarted = false;
+const extraListeners = new Set<() => void>();
+
+/** Starts fetching the extra clips (once). A failure is quiet: emotes fall back to simpler moves. */
+function startExtra() {
+  if (extraStarted || typeof window === "undefined") return;
+  extraStarted = true;
+  // After the scene's own downloads, so arriving is never slower.
+  window.setTimeout(() => {
+    loadGLTF(ANIMS_EXTRA_URL)
+      .then((g) => {
+        extra = g;
+        extraListeners.forEach((fn) => fn());
+      })
+      .catch((e: unknown) => console.warn("Extra animations unavailable:", e));
+  }, 1200);
+}
+
+/** The extra animation clips once they've arrived (null until then). */
+export function useExtraAnims(): GLTF | null {
+  return useSyncExternalStore(
+    (fn) => {
+      startExtra();
+      extraListeners.add(fn);
+      return () => extraListeners.delete(fn);
+    },
+    () => extra,
+    () => null,
+  );
 }

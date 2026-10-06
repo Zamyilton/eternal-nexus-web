@@ -12,6 +12,8 @@
 //                           monsters), on the same Rig_Medium skeleton
 //   legend-anims.glb        the skeleton and animation clips only (no meshes);
 //                           the game builds each Legend on this skeleton
+//   legend-anims-extra.glb  more clips on the same skeleton (emotes, sitting,
+//                           lying down, Denizens at work), loaded after arrival
 //   legend-arms.glb         the bigger weapons better gear shows (two-handed
 //                           swords, the heavy crossbow, an open spellbook);
 //                           downloaded only by Legends who carry them
@@ -73,6 +75,43 @@ const CLIPS = new Set([
   "Interact",
   "PickUp",
   "Idle_B",
+  // KayKit Character Animations: an idle variation, crouching and sneaking, the four dodges,
+  // a blow taken on the guard, and the skeletons' collapse (monsters).
+  "Skeletons_Idle",
+  "Crouching",
+  "Sneaking",
+  "Dodge_Forward",
+  "Dodge_Backward",
+  "Dodge_Left",
+  "Dodge_Right",
+  "Melee_Block_Hit",
+  "Skeletons_Death",
+]);
+
+/**
+ * Clips only some moments need (emotes, sitting and lying down, Denizens at
+ * work): legend-anims-extra.glb, fetched after the scene is up so it never
+ * delays arriving.
+ */
+const EXTRA_CLIPS = new Set([
+  "Waving",
+  "Cheering",
+  "Skeletons_Taunt",
+  "Sit_Floor_Down",
+  "Sit_Floor_Idle",
+  "Sit_Floor_StandUp",
+  "Sit_Chair_Down",
+  "Sit_Chair_Idle",
+  "Sit_Chair_StandUp",
+  "Lie_Down",
+  "Lie_Idle",
+  "Lie_StandUp",
+  "Push_Ups",
+  "Sit_Ups",
+  "Hammering",
+  "Working_A",
+  "Working_B",
+  "Melee_Unarmed_Attack_Kick",
 ]);
 
 await MeshoptEncoder.ready;
@@ -248,31 +287,65 @@ async function buildArms() {
   return "legend-arms.glb";
 }
 
-async function buildAnims() {
-  const base = await io.read(path.join(PACK, "Animations/gltf/Rig_Medium/Rig_Medium_General.glb"));
+/** Rig_Medium clip files: the Adventurers pack's two, and the KayKit Character Animations pack's eight. */
+const ADV_ANIMS = path.join(PACK, "Animations/gltf/Rig_Medium");
+const CHAR_ANIMS = path.join(here, "source/KayKit_Character_Animations_1.1 4.39.03 PM/Animations/gltf/Rig_Medium");
+const ANIM_SOURCES = [
+  path.join(ADV_ANIMS, "Rig_Medium_General.glb"),
+  path.join(ADV_ANIMS, "Rig_Medium_MovementBasic.glb"),
+  ...["MovementAdvanced", "CombatMelee", "CombatRanged", "Simulation", "Special", "Tools"].map((f) =>
+    path.join(CHAR_ANIMS, `Rig_Medium_${f}.glb`),
+  ),
+];
+
+/**
+ * One file of animation clips (no meshes) on the Rig_Medium skeleton, from
+ * every source file, keeping the clips `keep` accepts. A clip name seen twice
+ * (both packs ship General and MovementBasic) is taken from the first file.
+ */
+async function buildClips(keep, outName) {
+  const [first, ...rest] = ANIM_SOURCES;
+  const base = await io.read(first);
   const root = base.getRoot();
   const byName = new Map(root.listNodes().map((n) => [n.getName(), n]));
+  const seen = new Set(root.listAnimations().map((a) => a.getName()));
 
-  const extra = await io.read(path.join(PACK, "Animations/gltf/Rig_Medium/Rig_Medium_MovementBasic.glb"));
-  const map = mergeDocuments(base, extra);
-  // Point the merged clips at the first rig (three.js renames duplicate node names, which would break binding).
-  for (const anim of extra.getRoot().listAnimations()) {
-    for (const channel of map.get(anim).listChannels()) {
-      const target = byName.get(channel.getTargetNode().getName());
-      if (target) channel.setTargetNode(target);
+  for (const file of rest) {
+    const extra = await io.read(file);
+    const fresh = new Set(
+      extra
+        .getRoot()
+        .listAnimations()
+        .filter((a) => keep(a.getName()) && !seen.has(a.getName())),
+    );
+    if (fresh.size === 0) continue;
+    const map = mergeDocuments(base, extra);
+    // Point the merged clips at the first rig (three.js renames duplicate node names, which would break binding).
+    for (const anim of extra.getRoot().listAnimations()) {
+      const merged = map.get(anim);
+      if (!fresh.has(anim)) {
+        disposeAnimation(merged);
+        continue;
+      }
+      seen.add(anim.getName());
+      for (const channel of merged.listChannels()) {
+        const target = byName.get(channel.getTargetNode().getName());
+        if (target) channel.setTargetNode(target);
+      }
     }
+    for (const s of extra.getRoot().listScenes()) map.get(s).dispose();
+    const extraRig = map.get(
+      extra
+        .getRoot()
+        .listNodes()
+        .find((n) => n.getName() === "Rig_Medium"),
+    );
+    disposeTree(extraRig);
+    for (const sk of extra.getRoot().listSkins()) map.get(sk).dispose();
   }
-  for (const s of extra.getRoot().listScenes()) map.get(s).dispose();
-  const extraRig = map.get(
-    extra
-      .getRoot()
-      .listNodes()
-      .find((n) => n.getName() === "Rig_Medium"),
-  );
-  disposeTree(extraRig);
 
   for (const anim of root.listAnimations()) {
-    if (!CLIPS.has(anim.getName())) {
+    if (!keep(anim.getName())) {
       disposeAnimation(anim);
       continue;
     }
@@ -294,12 +367,18 @@ async function buildAnims() {
   for (const m of root.listMeshes()) m.dispose();
 
   await base.transform(resample(), ...compress);
-  await io.write(path.join(OUT, "legend-anims.glb"), base);
+  await io.write(path.join(OUT, outName), base);
+  return outName;
 }
 
 await mkdir(OUT, { recursive: true });
 const files = [];
-// `node build.mjs --anims` rebuilds only legend-anims.glb (after changing CLIPS); `--arms` only legend-arms.glb.
+// `node build.mjs --all-clips` writes every clip of every source file to ./all-clips.glb (not shipped), for looking through them.
+if (process.argv.includes("--all-clips")) {
+  await buildClips((n) => n !== "T-Pose", path.relative(OUT, path.join(here, "all-clips.glb")));
+  process.exit(0);
+}
+// `node build.mjs --anims` rebuilds only the clip files (after changing CLIPS or EXTRA_CLIPS); `--arms` only legend-arms.glb.
 if (process.argv.includes("--arms")) {
   files.push(await buildArms());
 } else if (!process.argv.includes("--anims")) {
@@ -308,9 +387,10 @@ if (process.argv.includes("--arms")) {
   files.push(await buildSkeletons());
 }
 if (!process.argv.includes("--arms")) {
-  await buildAnims();
-  files.push("legend-anims.glb");
+  files.push(await buildClips((n) => CLIPS.has(n), "legend-anims.glb"));
+  files.push(await buildClips((n) => EXTRA_CLIPS.has(n), "legend-anims-extra.glb"));
 }
+
 for (const f of files) {
   const { size } = await stat(path.join(OUT, f));
   console.log(`${f}: ${(size / 1024).toFixed(1)} KB`);

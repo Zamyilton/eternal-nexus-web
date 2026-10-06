@@ -14,6 +14,8 @@ import {
   GRAVITY,
   JUMP_VELOCITY,
   isClassId,
+  isEmoteId,
+  EMOTES,
   monsterDef,
   parseAppearance,
   parseGearLook,
@@ -24,6 +26,7 @@ import type { LegendState, TerraConnection } from "@/lib/terra";
 import { LegendAvatar, type AvatarTint } from "../avatar/LegendAvatar";
 import { monsterLayout, type AnimationName, type LegendLayout, type OneShotName } from "../avatar/legendParts";
 import type { MoveName, StanceName } from "../avatar/moves";
+import { EMOTE_MOVE } from "../avatar/emoteMoves";
 import type { FxApi } from "../fx/FxLayer";
 import { MagicCircle } from "../fx/MagicCircle";
 import { quality } from "../fx/quality";
@@ -104,8 +107,8 @@ function monsterMoves(look: MonsterLook, isBoss: boolean): { wind: StanceName; s
   return { wind: "windClaw", strike: isBoss ? "slam" : "claw" };
 }
 
-/** Same id, same fall (half the monsters fall one way, half the other). */
-const deathStyleOf = (id: string): "A" | "B" => ([...id].reduce((n, c) => n + c.charCodeAt(0), 0) % 2 === 0 ? "A" : "B");
+/** Same id, same fall: a third fall back, a third forward, a third collapse in a heap (the skeletons' own death). */
+const deathStyleOf = (id: string): "A" | "B" | "C" => (["A", "B", "C"] as const)[[...id].reduce((n, c) => n + c.charCodeAt(0), 0) % 3]!;
 
 const MONSTER_ANIM: Record<string, AnimationName> = { spawn: "spawn", idle: "idle", walk: "walk", run: "run", attack: "run", dead: "dead" };
 
@@ -323,6 +326,8 @@ function PartyLegend({
   const animRef = useRef<AnimationName>("idle");
   const [oneShot, setOneShot] = useState<{ name: OneShotName; key: number } | null>(null);
   const [guarding, setGuarding] = useState(false);
+  // Emotes already under way when we first see them aren't replayed.
+  const emoteSeq = useRef(first?.emoteSeq ?? 0);
   // Gear, level and the stats gesture change rarely: kept in state, read from the live entry each frame.
   const [look, setLook] = useState<{ gear: string; panel: PanelState; level: number }>(() => ({
     gear: first?.gear ?? "",
@@ -365,7 +370,28 @@ function PartyLegend({
       lift.current = Math.max(0, lift.current + vy.current * dt);
       if (lift.current === 0) vy.current = 0;
     }
-    const a: AnimationName = !l.alive ? "dead" : l.air ? "air" : l.gait === 2 ? "run" : l.gait === 1 ? "walk" : "idle";
+    // A new quick emote plays once; a held one (sitting, lying down) is the pose.
+    if ((l.emoteSeq ?? 0) !== emoteSeq.current) {
+      emoteSeq.current = l.emoteSeq ?? 0;
+      const move = isEmoteId(l.emote) ? EMOTE_MOVE[l.emote] : undefined;
+      if (move) setOneShot((o) => ({ name: move, key: (o?.key ?? 0) + 1 }));
+    }
+    const posture = isEmoteId(l.emote) ? EMOTES[l.emote].posture : undefined;
+    const a: AnimationName = !l.alive
+      ? "dead"
+      : posture
+        ? posture
+        : l.air
+          ? "air"
+          : l.crouch
+            ? l.gait
+              ? "sneak"
+              : "crouch"
+            : l.gait === 2
+              ? "run"
+              : l.gait === 1
+                ? "walk"
+                : "idle";
     if (a !== animRef.current) {
       animRef.current = a;
       setAnim(a);

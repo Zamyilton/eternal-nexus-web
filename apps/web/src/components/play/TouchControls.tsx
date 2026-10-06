@@ -5,7 +5,8 @@ import type { Controls } from "./controls";
 
 // On-screen controls for phones and tablets:
 //  - a joystick that appears wherever the left thumb lands (left side of the screen);
-//  - Jump and Sprint (a toggle) for the right thumb, with Talk and Chat above them.
+//  - Jump and Sprint (a toggle) for the right thumb, with Talk, Chat and Emote
+//    above them (in a fight, Roll sits with the combat buttons: TerraHud).
 // Dragging anywhere else on the scene turns the camera, and pinching zooms
 // (FollowCamera handles those touches on the canvas).
 
@@ -16,6 +17,7 @@ export function TouchControls({
   talkLabel,
   onTalk,
   onChat,
+  onEmote,
   chatUnread = false,
   combat = false,
 }: {
@@ -25,6 +27,8 @@ export function TouchControls({
   onTalk: () => void;
   /** Opens the chat (no chat button without it). */
   onChat?: () => void;
+  /** Opens the emote wheel (no Emote button without it). */
+  onEmote?: () => void;
   chatUnread?: boolean;
   /** In a fight: Jump and Sprint move aside for the combat buttons. */
   combat?: boolean;
@@ -104,6 +108,11 @@ export function TouchControls({
           <button type="button" className="touch-btn touch-chat" onClick={onChat} aria-label="Chat">
             Chat
             {chatUnread && <span className="touch-dot" aria-hidden="true" />}
+          </button>
+        )}
+        {onEmote && (
+          <button type="button" className="touch-btn touch-emote" onClick={onEmote} aria-label="Emotes">
+            Emote
           </button>
         )}
         <button

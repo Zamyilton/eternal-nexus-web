@@ -24,7 +24,7 @@ import type { AetheriaRoom } from "./rooms/AetheriaRoom";
 const mem = memoryServices();
 setServices(mem);
 const server = makeServer();
-const PORT = 25690;
+const PORT = 25694;
 before(() => server.listen(PORT));
 after(() => server.gracefullyShutdown(false));
 

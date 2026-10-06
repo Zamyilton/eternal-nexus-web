@@ -102,6 +102,8 @@ export async function closeAccount(uid: string): Promise<CloseSummary> {
   await db.recursiveDelete(db.collection(COLLECTIONS.progress).doc(uid));
   await db.collection(COLLECTIONS.accounts).doc(uid).delete();
   await db.collection(COLLECTIONS.blocks).doc(uid).delete();
+  await db.collection(COLLECTIONS.prefs).doc(uid).delete();
+  await db.collection(COLLECTIONS.whereabouts).doc(uid).delete();
   // Friends: off everyone else's list and requests too, then their own document.
   const friendsRef = db.collection(COLLECTIONS.friends).doc(uid);
   const mine = parseFriends((await friendsRef.get()).data());

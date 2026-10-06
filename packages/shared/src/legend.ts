@@ -50,6 +50,10 @@ export const COLLECTIONS = {
   receipts: "receipts",
   /** npcChats: questions typed to Denizens and the answers given, for review (server only). */
   npcChats: "npcChats",
+  /** prefs/{uid}: the player's controls (key bindings, sprint and crouch modes), so they follow them across devices (server only). */
+  prefs: "prefs",
+  /** whereabouts/{uid}: the zone a Legend was last in and their saved spot in the capital (server only, world/zones.ts). */
+  whereabouts: "whereabouts",
 } as const;
 
 /** 3–16 characters, starts with a letter, then letters, digits, _ or -. Mirrored in firestore.rules. */

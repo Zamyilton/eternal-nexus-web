@@ -3,12 +3,12 @@
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
-import { DIALOGUES, NPCS, type NpcStand, type TownLayout } from "@eternal-nexus/shared";
+import { DIALOGUES, NPCS, type NpcId, type NpcStand, type TownLayout } from "@eternal-nexus/shared";
 import type { HubConnection } from "@/lib/hub";
 import { npcSpeech } from "@/lib/npcSpeech";
 import { LegendAvatar } from "../avatar/LegendAvatar";
 import type { AnimationName, OneShotName } from "../avatar/legendParts";
-import { MOVES, type StanceName } from "../avatar/moves";
+import { MOVES, type MoveName, type StanceName } from "../avatar/moves";
 import type { FxApi } from "../fx/FxLayer";
 import { CIRCLES } from "../fx/spells";
 import { NamePlate } from "../three/NamePlate";
@@ -71,6 +71,16 @@ export function Denizens({
 
 const angleTo = (from: { x: number; z: number }, to: { x: number; z: number }) => Math.atan2(to.x - from.x, to.z - from.z);
 const turnToward = (from: number, to: number, k: number) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * Math.min(1, k);
+/** How each Denizen greets a Legend who walks up. */
+const GREETING: Record<NpcId, MoveName> = {
+  kaelan: "salute",
+  rorik: "salute",
+  thalorin: "bow",
+  "market-trader": "beckon",
+  reallocator: "nod",
+  blacksmith: "wave",
+};
+
 /** Least time between two lines said aloud by the same Denizen (a greeting may come sooner). */
 const LINE_GAP_MS = 12_000;
 
@@ -289,7 +299,8 @@ function Denizen({
         if (now - b.lastGreet > 25_000 && !npcSpeech.speaking(id) && !talking) {
           b.lastGreet = now;
           say(lines.greet, true);
-          play(id === "market-trader" ? "beckon" : "nod");
+          // The trader waves them over; the commanders salute; the others wave (or nod, until the pack's wave has loaded).
+          play(GREETING[id]);
         }
       }
       b.yaw = turnToward(b.yaw, angleTo(b, me), dt * TURN);
@@ -390,6 +401,12 @@ function Denizen({
           if (act.fx) runFx(act.fx, b);
         }
         done = b.t >= MOVES[act.name].duration + act.after;
+        break;
+      case "pose":
+        if (first) holdStance(null);
+        setAnimation(act.posture);
+        done = b.t >= act.secs;
+        if (done) setAnimation("idle");
         break;
       case "say": {
         const pool = act.pool === "call" ? (lines.call ?? lines.idle) : lines.idle;

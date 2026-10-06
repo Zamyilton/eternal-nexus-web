@@ -48,8 +48,18 @@ import {
   type WelcomeMessage,
   SKY_MESSAGES,
   type SkyState,
+  CONTROLS_MESSAGES,
+  isDodgeKind,
+  isEmoteId,
+  type ControlPrefs,
+  type DodgeKind,
+  type EmoteId,
+  type EmoteResponse,
+  type SaveControlsResponse,
+  type SitResponse,
 } from "@eternal-nexus/shared";
 import { applySkyState } from "./sky";
+import { connectControlPrefs, disconnectControlPrefs } from "./controlPrefs";
 import { SocialClient } from "./social";
 
 /** Set on Vercel to the game server's address, e.g. https://eternal-nexus-server.onrender.com */
@@ -81,6 +91,15 @@ export interface RemoteLegend {
   gear: GearLookRecipe;
   /** performance.now() when they were last seen levelling up (for the effect). */
   levelUpAt: number;
+  /** The emote they're doing ("" none) and a count that changes with each new one. */
+  emote: EmoteId | "";
+  emoteSeq: number;
+  /** The seat they're on ("" none). */
+  seat: string;
+  crouch: boolean;
+  /** Dodge rolls: a count that changes with each one, and which way the last one went. */
+  roll: number;
+  rollKind: DodgeKind;
 }
 
 interface PresenceState {
@@ -96,6 +115,12 @@ interface PresenceState {
   level: number;
   panel: number;
   gear: string;
+  emote?: string;
+  emoteSeq?: number;
+  seat?: string;
+  crouch?: boolean;
+  roll?: number;
+  rollKind?: string;
 }
 
 /** The slice of Colyseus's state-callbacks API used here (the server owns the schema types). */
@@ -213,6 +238,12 @@ export class HubConnection {
           panel: panelState(p.panel),
           gear: parseGearLook(p.gear),
           levelUpAt: 0,
+          emote: isEmoteId(p.emote) ? p.emote : "",
+          emoteSeq: p.emoteSeq ?? 0,
+          seat: p.seat ?? "",
+          crouch: Boolean(p.crouch),
+          roll: p.roll ?? 0,
+          rollKind: isDodgeKind(p.rollKind) ? p.rollKind : "forward",
         };
         this.others.set(sessionId, remote);
         let gearJson = p.gear;
@@ -223,6 +254,13 @@ export class HubConnection {
           remote.rotY = p.rotY;
           remote.gait = (p.gait as Gait) ?? 0;
           remote.air = p.air;
+          // Read every frame by the scene (no re-render): emotes, seats, crouching, rolls.
+          remote.emote = isEmoteId(p.emote) ? p.emote : "";
+          remote.emoteSeq = p.emoteSeq ?? 0;
+          remote.seat = p.seat ?? "";
+          remote.crouch = Boolean(p.crouch);
+          remote.rollKind = isDodgeKind(p.rollKind) ? p.rollKind : "forward";
+          remote.roll = p.roll ?? 0;
           // Things React shows (the gesture, a new weapon, a level-up) re-render; movement doesn't.
           let changed = false;
           if ((p.level ?? 1) > remote.level) {
@@ -269,6 +307,7 @@ export class HubConnection {
       room.onReconnect(() => this.setStatus({ kind: "online" }));
       room.onLeave((code, reason) => {
         this.room = null;
+        disconnectControlPrefs(this.saveControlsFn);
         this.social.detach();
         this.others.clear();
         if (this.closed) return;
@@ -284,6 +323,8 @@ export class HubConnection {
 
       this.welcome = (await room.request(HUB_MESSAGES.hello)) as WelcomeMessage | null;
       if (this.welcome) {
+        // The account's controls (the newer of it and this browser's copy wins); changes save to the account from now on.
+        connectControlPrefs(this.saveControlsFn, this.welcome.controls ?? null);
         this.social.seed(this.welcome.recentChat ?? []);
         this.onTeleport?.(this.welcome, "arrive");
         this.onProgress?.(this.welcome.progress);
@@ -308,6 +349,7 @@ export class HubConnection {
 
   close() {
     this.closed = true;
+    disconnectControlPrefs(this.saveControlsFn);
     void this.room?.leave();
     this.room = null;
   }
@@ -321,7 +363,7 @@ export class HubConnection {
     if (!this.online) return;
     const now = performance.now();
     const last = this.lastSent;
-    const stateChanged = !last || last.gait !== m.gait || last.air !== m.air;
+    const stateChanged = !last || last.gait !== m.gait || last.air !== m.air || Boolean(last.crouch) !== Boolean(m.crouch);
     const changed =
       stateChanged ||
       Math.abs(last.x - m.x) > 0.02 ||
@@ -334,6 +376,42 @@ export class HubConnection {
     this.lastSent = { ...m };
     this.lastSentAt = now;
     this.room!.send(HUB_MESSAGES.move, m);
+  }
+
+  /** Saves the player's controls to their account (lib/controlPrefs.ts calls this). */
+  private saveControlsFn = async (prefs: ControlPrefs): Promise<SaveControlsResponse> => {
+    if (!this.room || !this.online) return { ok: false, error: "Not connected." };
+    return (await this.room.request(CONTROLS_MESSAGES.save, { prefs })) as SaveControlsResponse;
+  };
+
+  /** Starts an emote; the server checks it and shows it to everyone. */
+  async emote(emote: EmoteId): Promise<EmoteResponse> {
+    if (!this.room || !this.online) return { ok: false, error: "Not connected to the Aetheria server." };
+    try {
+      return (await this.room.request(HUB_MESSAGES.emote, { emote })) as EmoteResponse;
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : "The server didn't answer." };
+    }
+  }
+
+  /** Sits on a bench seat (the server checks it's free and near). */
+  async sit(seatId: string): Promise<SitResponse> {
+    if (!this.room || !this.online) return { ok: false, error: "Not connected to the Aetheria server." };
+    try {
+      return (await this.room.request(HUB_MESSAGES.sit, { seatId })) as SitResponse;
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : "The server didn't answer." };
+    }
+  }
+
+  /** Up from a seat (or out of an emote). */
+  stand() {
+    if (this.room && this.online) this.room.send(HUB_MESSAGES.stand, {});
+  }
+
+  /** A dodge roll in world direction `dir`. */
+  dodge(dir: number, kind: DodgeKind) {
+    if (this.room && this.online) this.room.send(HUB_MESSAGES.dodge, { dir, kind });
   }
 
   /** Sends a chat message; the server filters it and sends it to everyone (including us). */

@@ -30,3 +30,6 @@ export * from "./growth/xp";
 export * from "./growth/loot";
 export * from "./growth/protocol";
 export * from "./world/sky";
+export * from "./emotes";
+export * from "./controls";
+export * from "./world/zones";

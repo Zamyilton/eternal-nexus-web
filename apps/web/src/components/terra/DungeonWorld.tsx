@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
 import {
   BASIC_ATTACKS,
+  RARITY,
   SKILL_COMBAT,
   TIER_INDEX,
   arenaFor,
@@ -14,6 +15,9 @@ import {
   type AppearanceRecipe,
   type ClassId,
   type CombatEvent,
+  type GearLookRecipe,
+  type PanelState,
+  type Rarity,
   monsterDef,
 } from "@eternal-nexus/shared";
 import type { TerraConnection } from "@/lib/terra";
@@ -65,7 +69,15 @@ export interface DungeonWorldProps {
   onHurt: () => void;
   /** A party member's name tag was clicked (opens their card). */
   onSelectLegend?: (name: string) => void;
+  /** This Legend's equipped gear look. */
+  gear?: GearLookRecipe;
+  /** Their stats panel: open (1), open and shared (2). */
+  statsPanel?: PanelState;
+  /** Agility's speed bonus (the server allows for it). */
+  speedMult?: number;
 }
+
+const RARITY_RANK: Record<Rarity, number> = { common: 0, rare: 1, elite: 2, legendary: 3 };
 
 export default function DungeonWorld(props: DungeonWorldProps) {
   const q = useQuality();
@@ -81,7 +93,21 @@ export default function DungeonWorld(props: DungeonWorldProps) {
   );
 }
 
-function Floor({ conn, recipe, classId, controls, input, floatLayer, onLoaded, onSkillError, onHurt, onSelectLegend }: DungeonWorldProps) {
+function Floor({
+  conn,
+  recipe,
+  classId,
+  controls,
+  input,
+  floatLayer,
+  onLoaded,
+  onSkillError,
+  onHurt,
+  onSelectLegend,
+  gear,
+  statsPanel = 0,
+  speedMult = 1,
+}: DungeonWorldProps) {
   const gltf = useDungeonModels();
   const [floor, setFloor] = useState(() => conn.state?.floor || 1);
   const [exitOpen, setExitOpen] = useState(false);
@@ -108,6 +134,9 @@ function Floor({ conn, recipe, classId, controls, input, floatLayer, onLoaded, o
   const [guarding, setGuarding] = useState(false);
   const loadedOnce = useRef(false);
   const lastDescendAt = useRef(0);
+  const myLevelUp = useRef<(() => void) | null>(null);
+  const [levelUpAt, setLevelUpAt] = useState(0);
+  myLevelUp.current = () => setLevelUpAt(performance.now());
 
   const walkable = useMemo(() => (x: number, z: number) => arenaWalkable(arena, x, z, 0.4), [arena]);
 
@@ -247,6 +276,49 @@ function Floor({ conn, recipe, classId, controls, input, floatLayer, onLoaded, o
               screenFlash(screen, "rgba(232,196,106,0.6)", 0.35, 500, true);
             }
             break;
+          case "dodge":
+            floats.current?.add("Dodged", e.x, 2.2, e.z, "heal");
+            fxl?.burst({
+              at: { x: e.x, y: 0.5, z: e.z },
+              color: "#C8B89A",
+              count: 8,
+              speed: 1.6,
+              life: 0.4,
+              size: 0.12,
+              gravity: 1,
+              drag: 2.5,
+            });
+            break;
+          case "drop": {
+            // A find: a short beam in the best rarity's colour (everyone sees it); the finder sees what it is.
+            const best = e.items.reduce<string | null>(
+              (c, i) => (i.rarity && RARITY_RANK[i.rarity] > RARITY_RANK[(c ?? "common") as Rarity] ? i.rarity : c),
+              null,
+            );
+            const color = best ? RARITY[best as Rarity].color : "#E8C46A";
+            fxl?.burst({
+              at: { x: e.x, y: 0.5, z: e.z },
+              color,
+              color2: "#FFFFFF",
+              count: best ? 24 : 10,
+              speed: 1.4,
+              life: 1,
+              size: 0.1,
+              gravity: -2.5,
+              drag: 1.5,
+              up: 1,
+            });
+            if (best && best !== "common") fxl?.ring({ at: { x: e.x, y: 0.06, z: e.z }, color, radius: 1.4, life: 0.6 });
+            if (e.id === mine)
+              e.items.forEach((i, n) =>
+                floats.current?.add(`${i.count > 1 ? `${i.count} × ` : ""}${i.name}`, e.x, 2.4 + n * 0.35, e.z, "loot"),
+              );
+            break;
+          }
+          case "levelup":
+            if (e.id === mine) myLevelUp.current?.();
+            else fx.actors.get(e.id)?.levelUp?.();
+            break;
           case "shake":
             shake.current = Math.min(30, shake.current + e.amount);
             if (e.amount >= 8) screenFlash(screen, "rgba(14,11,26,0.9)", 0.5, 380, true);
@@ -341,6 +413,10 @@ function Floor({ conn, recipe, classId, controls, input, floatLayer, onLoaded, o
         flashAt={myFlash}
         stance={guarding ? "guarding" : null}
         handRef={hand}
+        gear={gear}
+        statsPanel={statsPanel}
+        levelUpAt={levelUpAt}
+        speedMult={speedMult}
         onJump={(moving) => {
           // A running jump in a fight is a dodge roll.
           if (!moving) return;

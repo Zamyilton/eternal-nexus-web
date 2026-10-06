@@ -87,7 +87,7 @@ export const MARKET_TRADER: NpcDialogue = {
       keywords: ["gear", "good", "quality", "better gear"],
       menu: false,
       answer: [
-        "Good for first floors, friend, and honest about it. Gear adds to your stats while you wear it. The truly fine pieces? Those drop deep in Terra and from its guardians. Nobody sells those. Not even me.",
+        "Honest gear for every stage, friend: the shelves open up as your level grows, Common and Rare alike. Gear adds to your stats while you wear it. The truly fine pieces, Elite and Legendary, and the oldest grades? Those drop deep in Terra and from its guardians. Nobody sells those. Not even me.",
       ],
     },
     {
@@ -97,9 +97,9 @@ export const MARKET_TRADER: NpcDialogue = {
       answer: [
         {
           when: { class: "merchant" },
-          text: "You're a Merchant, friend! Charisma's your trade. Every point above the usual knocks a little off, up to a fifth of the price.",
+          text: "You're a Merchant, friend! Charisma's your trade. Every point knocks a little more off my prices, and I pay a little more for what you sell me.",
         },
-        "Charisma, friend! A silver tongue gets a little off every price, up to a fifth. Merchants grow it fastest, the lucky things.",
+        "Charisma, friend! A silver tongue gets a little off every price and a little more for what you sell. Merchants grow it fastest, the lucky things.",
       ],
     },
     {
@@ -109,11 +109,19 @@ export const MARKET_TRADER: NpcDialogue = {
       answer: [
         {
           when: { class: "merchant" },
-          text: "Terra, friend! Monsters, chests, floor clears, guardians. And you're a Merchant: you pocket a bonus on every floor. Just bank it before something eats you.",
+          text: "Terra, friend! Monsters, chests, floor clears, guardians. And you're a Merchant: with Charisma you pocket more of every coin you find down there. Just bank it before something eats you. Oh, and I buy unwanted gear.",
         },
-        "Terra! Monsters drop it, chests hold it, floors and guardians pay it out, and the daily tasks pay into your bank too. Bank it before you fall, or it's gone.",
+        "Terra! Monsters drop it, chests hold it, floors and guardians pay it out, and the daily tasks pay into your bank too. Bank it before you fall, or it's gone. And bring me the gear you don't want; I pay fair.",
       ],
-      next: ["send", "missions"],
+      next: ["sell", "send", "missions"],
+    },
+    {
+      id: "sell",
+      ask: "Will you buy my old gear?",
+      keywords: ["sell", "old gear", "unwanted", "junk", "loot"],
+      answer: [
+        "Gladly, friend! Open the Sell tab and pick what you're done with. I pay a quarter of what a piece is worth, more for a silver tongue. Bound pieces I can't touch, and take it off before you sell it.",
+      ],
     },
     {
       id: "send",
@@ -146,7 +154,7 @@ export const MARKET_TRADER: NpcDialogue = {
       ask: "Where should I go in the capital?",
       keywords: ["where", "places", "go", "visit", "seraphina", "church", "library", "guild", "tower"],
       answer: [
-        "Swordsmen to Kaelan's guild in the centre, mages to Thalorin's Tower in the east, fighters and Merchants to Commander Rorik's ground. The Portal Gate's along the market road. And the Grand Library's north, if you like reading.",
+        "Swordsmen to Kaelan's guild in the centre, mages to Thalorin's Tower in the east, fighters and Merchants to Commander Rorik's ground. The Blacksmith's forge stands by the Transformation Sage's tower, the Stat Reallocator sits at the Grand Library up north, and the Portal Gate's along the market road.",
       ],
     },
     {

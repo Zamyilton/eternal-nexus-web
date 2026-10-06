@@ -9,6 +9,8 @@ Everything Aetheria's Denizens say lives in one file each, in
 | Astral Transmuter Thalorin | `thalorin.ts` |
 | Commander Rorik | `rorik.ts` |
 | Market Trader | `marketTrader.ts` |
+| Stat Reallocator (placeholder name) | `reallocator.ts` |
+| Blacksmith (placeholder name) | `blacksmith.ts` |
 
 You can edit these files on GitHub in the browser (open the file, click the pencil). A pull request's Vercel preview and the game server's tests will tell you if something is wrong.
 

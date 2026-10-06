@@ -81,6 +81,12 @@ function OtherLegend({
   const wasAir = useRef(legend.air);
   const animRef = useRef<AnimationName>("idle");
   const [animation, setAnimation] = useState<AnimationName>("idle");
+  // Their gear, level, class and the stats gesture change rarely: re-render then.
+  useSyncExternalStore(
+    (fn) => hub.subscribe(fn),
+    () => `${legend.classId}|${legend.level}|${legend.panel}|${legend.levelUpAt}|${JSON.stringify(legend.gear)}`,
+    () => "",
+  );
 
   useFrame((_, rawDelta) => {
     const g = group.current;
@@ -123,12 +129,20 @@ function OtherLegend({
 
   return (
     <group ref={group} position={[legend.x, 0, legend.z]} rotation={[0, legend.rotY, 0]} {...selectable(legend.name, onSelect)}>
-      <LegendAvatar recipe={legend.appearance} classId={legend.classId} animation={animation} liftRef={lift} />
+      <LegendAvatar
+        recipe={legend.appearance}
+        classId={legend.classId}
+        animation={animation}
+        liftRef={lift}
+        gear={legend.gear}
+        statsPanel={legend.panel}
+        levelUpAt={legend.levelUpAt}
+      />
       {onSelect && <Hitbox />}
       <Follow lift={lift}>
         <NamePlate
           title={legend.name}
-          subtitle={`Human · ${CLASSES[legend.classId].name}`}
+          subtitle={`Level ${legend.level} · ${CLASSES[legend.classId].name}`}
           position={[0, TAG_Y, 0]}
           height={0.45}
           near={[1.2, 2.5]}

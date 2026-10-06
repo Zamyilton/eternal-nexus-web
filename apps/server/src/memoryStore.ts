@@ -178,6 +178,22 @@ export function memoryServices(): MemoryServices {
     async loadLegend(uid) {
       return legends.get(uid) ?? null;
     },
+    async changeClass(uid, opId, to, rule) {
+      const legend = legends.get(uid);
+      const current = normalizeProgress(progress.get(uid));
+      if (!legend) return { ok: false, error: "There's no Legend by that name.", progress: current };
+      const done = ledger.get(uid) ?? new Set<string>();
+      if (done.has(opId)) return { ok: true, progress: current, from: legend.classId };
+      const from = legend.classId;
+      const out = rule(current, from);
+      if (!out.ok) return { ok: false, error: out.error, progress: current };
+      legends.set(uid, { ...legend, classId: to });
+      progress.set(uid, structuredClone(out.progress));
+      done.add(opId);
+      ledger.set(uid, done);
+      if (out.entry) writeEntry(uid, opId, out.entry);
+      return { ok: true, progress: out.progress, from };
+    },
     async mutate(uid, opId, rule): Promise<MutationResult> {
       const current = normalizeProgress(progress.get(uid));
       const done = ledger.get(uid) ?? new Set<string>();

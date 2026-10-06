@@ -71,6 +71,14 @@ export function SettingsPanel({ onClose, combat = false }: { onClose: () => void
       </fieldset>
 
       <fieldset className="settings-group">
+        <legend>Sound</legend>
+        <label className="settings-row settings-check">
+          <input type="checkbox" checked={s.sound} onChange={(e) => setSettings({ sound: e.target.checked })} />
+          <span>Game sounds (the level-up chime and rare finds)</span>
+        </label>
+      </fieldset>
+
+      <fieldset className="settings-group">
         <legend>Camera</legend>
         <label className="settings-row">
           <span>Sensitivity</span>

@@ -207,6 +207,27 @@ glyphs carved on it are placeholders for the Architect's script
 (`apps/web/src/components/terra/glyphs.ts`). What lies behind the door is yours
 to decide.
 
+### 6a. Levels, stats and gear (Phase 3c)
+
+Nothing new to configure either: XP, levels, stat points, gear, loot, the
+Blacksmith and the Stat Reallocator all run on the same game server and save to
+the same Firestore `progress` documents. Existing Legends get their one-time
+level grant (from the deepest boss checkpoint they reached) the first time they
+connect after the server is redeployed.
+
+**Tuning.** The XP curve, stat effects, gear stats and prices, upgrade costs,
+loot chances and the floor scaling are placeholders in
+`packages/shared/src/growth/` and `packages/shared/src/dungeon/floors.ts`
+(see the "Phase 3c: growth" section of `docs/decisions.md`). After changing
+them, the game server's tests (`balance.test.ts`) re-check floors 10, 30, 50,
+70 and 90 with typical Legends and fail if a floor became unwinnable.
+
+**Owner tools.** The Admin panel now has **Test kit** (give your own account a
+level, stats and gear for a class, to try a floor at the right strength) and
+**Change class** (switch a Legend's class: old-class skills are refunded,
+class-locked gear is swapped for the new class's equivalent, stat points are
+refunded for free). Both are logged in `adminLog` like the other tools.
+
 ## 7. The 18+ age check
 
 The game is for adults only. Every account gives a date of birth once (at

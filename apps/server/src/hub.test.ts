@@ -8,6 +8,7 @@ import { Client, type Room } from "@colyseus/sdk";
 import {
   DEFAULT_APPEARANCE,
   defaultProgress,
+  GROWTH_MESSAGES,
   HUB_MESSAGES,
   STARTING_NEXIUM,
   INTERACT_RADIUS,
@@ -125,10 +126,11 @@ test("Trainers check class, distance and Nexium; purchases are idempotent", asyn
   assert.equal(r.progress.nexium, STARTING_NEXIUM - 120);
   assert.deepEqual(r.progress.skills, ["mana-bolt"]);
 
-  // Same request id again: no second charge.
+  // Same request id again: no second charge (one skill charge in the ledger; a daily
+  // "buy something" mission may have paid its reward in between, so the balance alone can't tell).
   r = await learn("mana-bolt", id);
   assert.ok(r.ok);
-  assert.equal(r.progress.nexium, STARTING_NEXIUM - 120);
+  assert.equal(mem.ledgerEntries.get("bram")!.filter((e) => e.kind === "skill").length, 1);
 
   // A new request for a known skill is refused.
   r = await learn("mana-bolt");
@@ -147,6 +149,8 @@ test("The market sells potions and gear; gear can be equipped; Nexium can't go n
   const a = await join("ava");
   const buy = (itemId: string, quantity = 1, requestId = rid()) =>
     a.room.request(HUB_MESSAGES.buy, { itemId, quantity, requestId }) as Promise<HubResponse>;
+  const buyGear = (baseId: string, rarity = "common", requestId = rid()) =>
+    a.room.request(GROWTH_MESSAGES.buyGear, { baseId, rarity, requestId }) as Promise<HubResponse>;
 
   let r = await buy("health-potion");
   assert.equal(r.ok, false, "too far from the market");
@@ -159,21 +163,30 @@ test("The market sells potions and gear; gear can be equipped; Nexium can't go n
 
   r = await buy("health-potion", 11);
   assert.equal(r.ok, false, "more than 10 at once");
+  r = await buy("greater-health-potion");
+  assert.equal(r.ok, false, "greater potions need level 15");
 
-  r = await buy("leather-cap");
-  assert.ok(r.ok);
-  r = await buy("leather-cap");
-  assert.equal(r.ok, false, "gear is one of each");
+  r = await buyGear("leather-cap");
+  assert.ok(r.ok, JSON.stringify(r));
+  const cap = r.progress.gear.find((g) => g.base === "leather-cap")!;
+  assert.equal(cap.rarity, "common");
+  assert.equal(cap.plus, 0);
+  r = await buyGear("head-2");
+  assert.equal(r.ok, false, "grade 2 needs level 4");
+  r = await buyGear("leather-cap", "elite");
+  assert.equal(r.ok, false, "Elite gear only drops");
+  r = await buyGear("sword-1");
+  assert.equal(r.ok, false, "weapons are sold by the class's trainer");
 
   // Equip needs ownership.
-  r = (await a.room.request(HUB_MESSAGES.equip, { itemId: "travellers-boots" })) as HubResponse;
+  r = (await a.room.request(HUB_MESSAGES.equip, { gearId: "g999" })) as HubResponse;
   assert.equal(r.ok, false);
-  r = (await a.room.request(HUB_MESSAGES.equip, { itemId: "leather-cap" })) as HubResponse;
+  r = (await a.room.request(HUB_MESSAGES.equip, { gearId: cap.id })) as HubResponse;
   assert.ok(r.ok);
-  assert.equal(r.progress.equipped.head, "leather-cap");
+  assert.equal(r.progress.equipped.head, cap.id);
 
   // Spend down: the balance never goes below zero.
-  for (const item of ["padded-jerkin", "travellers-boots", "copper-charm"]) await buy(item);
+  for (const item of ["padded-jerkin", "travellers-boots", "copper-charm"]) await buyGear(item);
   let last: HubResponse = { ok: true, progress: mem.progress.get("ava")! };
   for (let i = 0; i < 20; i++) {
     last = await buy("mana-potion");
@@ -198,7 +211,7 @@ test("Joining needs a valid token and an existing Legend", async () => {
 
 test("Every NPC stands where a Legend can reach and talk to them", () => {
   const town = aetheriaTown();
-  assert.equal(town.npcs.length, 4);
+  assert.equal(town.npcs.length, 6);
   for (const n of town.npcs) {
     const spot = visitSpot(town, n.id);
     assert.ok(spot, `${n.id}: has a clear spot to travel to`);

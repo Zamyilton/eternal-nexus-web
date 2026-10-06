@@ -30,12 +30,14 @@ export interface PlaySettings {
   sensitivity: number;
   /** Up and down swapped for tilting the camera. */
   invertY: boolean;
+  /** Game sounds (the level-up chime, rare finds). */
+  sound: boolean;
 }
 
 export const SENSITIVITY_RANGE = { min: 0.25, max: 3, step: 0.05 } as const;
 
 const KEY = "en.settings";
-const DEFAULTS: PlaySettings = { controlMode: "auto", quality: "high", sensitivity: 1, invertY: false };
+const DEFAULTS: PlaySettings = { controlMode: "auto", quality: "high", sensitivity: 1, invertY: false, sound: true };
 
 /** First visit: phones and small touch screens start on medium, everything else on high. */
 function defaultQuality(): GraphicsQuality {
@@ -62,6 +64,7 @@ function load(): PlaySettings {
       quality,
       sensitivity: Math.min(SENSITIVITY_RANGE.max, Math.max(SENSITIVITY_RANGE.min, s)),
       invertY: v.invertY === true,
+      sound: v.sound !== false,
     };
   } catch {
     return { ...DEFAULTS, quality: defaultQuality() };

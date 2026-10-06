@@ -5,7 +5,9 @@
 //              draws a great ground circle, ponders;
 //   Rorik      walks his yard inspecting with his hands behind his back, drills
 //              punches, points and barks orders;
-//   the Market Trader arranges the stall, sidesteps along it and calls out to passers-by.
+//   the Market Trader arranges the stall, sidesteps along it and calls out to passers-by;
+//   the Stat Reallocator reads, ponders and nods over the ledger;
+//   the Blacksmith hammers at the anvil, checks the work and calls out.
 // Positions are in the Denizen's own frame: `side` metres to their left, `ahead` metres forward of their post.
 
 import type { NpcId } from "@eternal-nexus/shared";
@@ -186,6 +188,52 @@ export function nextRoutine(id: NpcId, rng: () => number, dummy?: { side: number
       return [
         { kind: "idle", secs: between(2, 3, rng) },
         { kind: "say", pool: "idle" },
+      ];
+    }
+    case "reallocator": {
+      if (roll < 0.6) {
+        return [
+          { kind: "face", turn: between(-0.4, 0.4, rng) },
+          { kind: "idle", secs: between(2.5, 4, rng), stance: "presentStats" },
+          { kind: "move", name: "nod", after: 0.8, stance: "presentStats" },
+          { kind: "idle", secs: 1, stance: null },
+        ];
+      }
+      if (roll < 0.85) {
+        return [
+          { kind: "walk", side: between(-1, 1, rng), ahead: between(-0.3, 0.6, rng), stance: "handsBehind" },
+          { kind: "idle", secs: between(1.5, 2.5, rng), stance: "handsBehind" },
+          { kind: "say", pool: "idle" },
+          { kind: "walk", side: 0, ahead: 0, stance: null },
+          { kind: "face", turn: 0 },
+        ];
+      }
+      return [
+        { kind: "face", turn: between(-0.6, 0.6, rng) },
+        { kind: "move", name: "callOut", after: 0.2 },
+        { kind: "say", pool: "call" },
+        { kind: "idle", secs: 2 },
+      ];
+    }
+    case "blacksmith": {
+      if (roll < 0.6) {
+        const acts: Act[] = [{ kind: "face", turn: between(-0.25, 0.25, rng) }];
+        for (let i = 0; i < 3 + Math.floor(rng() * 4); i++) acts.push({ kind: "move", name: "hammer", after: between(0.15, 0.35, rng) });
+        acts.push({ kind: "move", name: "reach", after: 0.3 }, { kind: "idle", secs: between(1, 2, rng) });
+        return acts;
+      }
+      if (roll < 0.85) {
+        return [
+          { kind: "face", turn: between(-0.7, 0.7, rng) },
+          { kind: "move", name: "callOut", after: 0.2 },
+          { kind: "say", pool: "call" },
+          { kind: "idle", secs: between(1.5, 2.5, rng), stance: "armsCrossed" },
+        ];
+      }
+      return [
+        { kind: "idle", secs: between(2, 3, rng), stance: "armsCrossed" },
+        { kind: "say", pool: "idle" },
+        { kind: "idle", secs: 1, stance: null },
       ];
     }
   }

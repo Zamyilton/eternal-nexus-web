@@ -232,9 +232,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 test("Room: next to the Denizen only; menu, typed questions, filter, rate limit, log, player facts", async () => {
   const kim = await join("kim");
-  const far = await talk(kim, { npcId: "kaelan" });
+  // The Stat Reallocator stands at the Grand Library, far from the plaza where Legends arrive.
+  const far = await talk(kim, { npcId: "reallocator" });
   assert.equal(far.ok, false, "too far away");
-  assert.match(!far.ok ? far.error : "", /Walk over to Zodiac Paragon Kaelan/);
+  assert.match(!far.ok ? far.error : "", /Walk over to Stat Reallocator/);
   assert.deepEqual(await talk(kim, { npcId: "nobody" }), { ok: false, error: "Nobody by that name here." });
 
   await kim.request(HUB_MESSAGES.travel, { npcId: "kaelan" });

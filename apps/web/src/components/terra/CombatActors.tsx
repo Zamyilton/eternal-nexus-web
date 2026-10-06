@@ -16,6 +16,8 @@ import {
   isClassId,
   monsterDef,
   parseAppearance,
+  parseGearLook,
+  type PanelState,
   type MonsterLook,
 } from "@eternal-nexus/shared";
 import type { LegendState, TerraConnection } from "@/lib/terra";
@@ -45,6 +47,8 @@ export interface ActorFx {
   hurt?: (heavy: boolean) => void;
   /** Where the weapon hand is now (spell effects start there). */
   hand?: () => THREE.Vector3 | null;
+  /** A Legend levelled up: the light and the cheer. */
+  levelUp?: () => void;
 }
 
 /** Per-actor feedback handles, filled in by the actors themselves. */
@@ -319,8 +323,22 @@ function PartyLegend({
   const animRef = useRef<AnimationName>("idle");
   const [oneShot, setOneShot] = useState<{ name: OneShotName; key: number } | null>(null);
   const [guarding, setGuarding] = useState(false);
+  // Gear, level and the stats gesture change rarely: kept in state, read from the live entry each frame.
+  const [look, setLook] = useState<{ gear: string; panel: PanelState; level: number }>(() => ({
+    gear: first?.gear ?? "",
+    panel: panelOf(first?.panel),
+    level: first?.level ?? 1,
+  }));
+  const gear = useMemo(() => parseGearLook(look.gear), [look.gear]);
   const hand = useRef<THREE.Object3D | null>(null);
   const handle = useMemo(() => fx.get(id), [fx, id]);
+  const [levelUpAt, setLevelUpAt] = useState(0);
+  useEffect(() => {
+    handle.levelUp = () => setLevelUpAt(performance.now());
+    return () => {
+      handle.levelUp = undefined;
+    };
+  }, [handle]);
   useEffect(() => {
     handle.play = (name) => setOneShot((o) => ({ name, key: (o?.key ?? 0) + 1 }));
     handle.hand = () => (hand.current ? hand.current.getWorldPosition(new THREE.Vector3()) : null);
@@ -353,6 +371,8 @@ function PartyLegend({
       setAnim(a);
     }
     if (l.guarding !== guarding) setGuarding(l.guarding);
+    if ((l.gear ?? "") !== look.gear || panelOf(l.panel) !== look.panel || (l.level ?? 1) !== look.level)
+      setLook({ gear: l.gear ?? "", panel: panelOf(l.panel), level: l.level ?? 1 });
   });
 
   if (!first || !recipe || !isClassId(first.classId)) return null;
@@ -367,12 +387,15 @@ function PartyLegend({
         flashAt={handle.flashAt}
         stance={guarding ? "guarding" : null}
         handRef={hand}
+        gear={gear}
+        statsPanel={look.panel}
+        levelUpAt={levelUpAt}
       />
       {/* Only the name tag opens their card: clicking a body in a fight is an attack. */}
       <group {...selectable(first.name, onSelect)}>
         <NamePlate
           title={first.name}
-          subtitle={`Human · ${CLASSES[first.classId].name}`}
+          subtitle={`Level ${look.level} · ${CLASSES[first.classId].name}`}
           position={[0, TAG_Y, 0]}
           height={0.45}
           near={[1.2, 2.5]}
@@ -383,6 +406,10 @@ function PartyLegend({
       {inParty && <PartyCrest y={TAG_Y + 0.62} />}
     </group>
   );
+}
+
+function panelOf(n: unknown): PanelState {
+  return n === 1 || n === 2 ? n : 0;
 }
 
 function safeJson(s: string): unknown {

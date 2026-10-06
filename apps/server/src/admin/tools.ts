@@ -6,10 +6,18 @@
 // exist, and nothing is logged to the database for them.
 
 import {
+  ADMIN_KIT_MAX_LEVEL,
   ADMIN_MESSAGES,
+  CLASSES,
+  GROWTH_MESSAGES,
   NEXIUM_MESSAGES,
   NOT_A_REQUEST,
   REQUEST_ID_PATTERN,
+  isClassId,
+  type AdminClassChangeRequest,
+  type AdminKitRequest,
+  type ClassChangedMessage,
+  type ClassId,
   type AdminGrantRequest,
   type AdminResponse,
   type AdminReverseRequest,
@@ -17,6 +25,8 @@ import {
   type AdminTransfersResponse,
 } from "@eternal-nexus/shared";
 import { adminGrant } from "../economy/rules";
+import { changeClassRule, testKitRule, type ClassChangeSummary } from "../economy/growth";
+import { classChangeListeners } from "../rooms/live";
 import { reverseRule, transferView } from "../economy/transfers";
 import type { Client, Room } from "@colyseus/core";
 import { getServices, type AdminLogEntry } from "../services";
@@ -118,12 +128,76 @@ export async function reverseTransfer(actor: AdminActor, id: unknown): Promise<A
   };
 }
 
+/** What a class change did, in plain words (the owner's note and the Legend's notice). */
+function describeChange(name: string, to: ClassId, s: ClassChangeSummary): string {
+  const parts = [`${name} is now a ${CLASSES[to].name}.`];
+  if (s.skillsRemoved.length)
+    parts.push(`Skills removed: ${s.skillsRemoved.join(", ")} (${s.skillRefund.toLocaleString()} Nexium refunded).`);
+  if (s.gearConverted.length) parts.push(`Weapons converted: ${s.gearConverted.map((g) => `${g.from} → ${g.to}`).join(", ")}.`);
+  if (s.gearRefunded.length)
+    parts.push(`Refunded instead: ${s.gearRefunded.map((g) => `${g.name} (${g.nexium.toLocaleString()} Nexium)`).join(", ")}.`);
+  parts.push(s.pointsReleased > 0 ? `${s.pointsReleased} stat points released to place again, free.` : "No stat points had been placed.");
+  return parts.join(" ");
+}
+
+/**
+ * Owner tool: moves a Legend (by name, online or not) to another class. The
+ * class, refunds, converted weapons and released points are saved together in
+ * one transaction; name, look, Nexium, level, checkpoints and friends stay.
+ * Refused while they're inside Terra (their fight is built on their class).
+ */
+export async function changeClass(m: AdminClassChangeRequest): Promise<AdminResponse> {
+  if (typeof m?.requestId !== "string" || !REQUEST_ID_PATTERN.test(m.requestId)) return { ok: false, error: "Bad request." };
+  if (!isClassId(m.classId)) return { ok: false, error: "Pick Swordsman, Mage or Merchant." };
+  const name = typeof m.name === "string" ? m.name.trim() : "";
+  const target = name ? await socialHub().lookup(name) : null;
+  if (!target) return { ok: false, error: "There's no Legend by that name." };
+  if (socialHub().where(target.uid)?.room === "terra")
+    return { ok: false, error: `${target.name} is in Terra right now. Try again when they're back in Aetheria.` };
+  const to = m.classId;
+  let summary: ClassChangeSummary | undefined;
+  const out = await getServices().store.changeClass(target.uid, `class-${m.requestId}`, to, (p, from) => {
+    const r = changeClassRule(p, from, to);
+    if (r.ok) summary = r.summary;
+    return r;
+  });
+  if (!out.ok) return { ok: false, error: out.error };
+  if (!summary) return { ok: true, note: `${target.name} is already a ${CLASSES[to].name} (this request was done before).` };
+  const note = describeChange(target.name, to, summary);
+  socialHub().update(target.uid, { classId: to });
+  for (const listen of classChangeListeners) listen(target.uid, to, out.progress);
+  socialHub().sendTo(target.uid, GROWTH_MESSAGES.classChanged, { classId: to, progress: out.progress, note } satisfies ClassChangedMessage);
+  return { ok: true, note };
+}
+
+export function classChangeDetails(m: AdminClassChangeRequest): AdminLogEntry["details"] {
+  return { name: String(m?.name ?? "").slice(0, 32), classId: String(m?.classId ?? "").slice(0, 16) };
+}
+
+/** Owner tool: makes yourself the typical Legend of a level, for balance spot checks. */
+export async function testKit(actor: AdminActor, classId: ClassId, m: AdminKitRequest): Promise<AdminResponse> {
+  const level = Number(m?.level);
+  if (typeof m?.requestId !== "string" || !REQUEST_ID_PATTERN.test(m.requestId)) return { ok: false, error: "Bad request." };
+  if (!Number.isInteger(level) || level < 1 || level > ADMIN_KIT_MAX_LEVEL)
+    return { ok: false, error: `Pick a level from 1 to ${ADMIN_KIT_MAX_LEVEL}.` };
+  const out = await getServices().store.mutate(actor.uid, `kit-${m.requestId}`, (p) => testKitRule(p, classId, level));
+  if (!out.ok) return { ok: false, error: out.error };
+  return {
+    ok: true,
+    note: `You're now a typical level ${level} ${CLASSES[classId].name}, with that level's points placed and gear equipped.`,
+    progress: out.progress,
+  };
+}
+
 /** Owner tools that work the same in every room: transfer history and reversals. */
 export function registerAdminAccountHandlers(room: Room, actorOf: (client: Client) => AdminActor | null, where: () => string) {
   room.onMessage(ADMIN_MESSAGES.transfers, (client, m: AdminTransfersRequest) =>
     runAdmin<AdminTransfersResponse>(actorOf(client), "transfers", { name: String(m?.name ?? "").slice(0, 32) }, where(), () =>
       transfersOf(m?.name),
     ),
+  );
+  room.onMessage(ADMIN_MESSAGES.classChange, (client, m: AdminClassChangeRequest) =>
+    runAdmin(actorOf(client), "classChange", classChangeDetails(m), where(), () => changeClass(m)),
   );
   room.onMessage(ADMIN_MESSAGES.reverse, (client, m: AdminReverseRequest) => {
     const actor = actorOf(client);

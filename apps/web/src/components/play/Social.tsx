@@ -34,6 +34,7 @@ export function PlayerCard({
   onWhisper,
   onClose,
   onSendNexium,
+  onReadStats,
 }: {
   social: SocialClient | null;
   target: CardTarget;
@@ -45,6 +46,8 @@ export function PlayerCard({
   onClose: () => void;
   /** Aetheria: opens the Bag to send them Nexium (friends and party members only). */
   onSendNexium?: (name: string) => void;
+  /** They have their stats panel open and shared: read them. */
+  onReadStats?: () => void;
 }) {
   useSocial(social);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -94,6 +97,11 @@ export function PlayerCard({
         >
           Whisper
         </button>
+        {onReadStats && (
+          <button type="button" className="btn btn-small" onClick={onReadStats}>
+            Read their stats
+          </button>
+        )}
         {!member && (!party || iLead) && (
           <button
             type="button"

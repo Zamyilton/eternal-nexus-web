@@ -2,16 +2,26 @@
 
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BASIC_ATTACKS,
   BUILT_FLOORS,
+  RARITY,
   bandOf,
+  buildOf,
+  gearLookOf,
   isBossFloor,
+  manaCostOf,
+  moveSpeedOf,
   monsterDef,
   type CombatEvent,
+  type DropView,
   type FloorSummaryRow,
+  type PanelState,
+  type ProgressDoc,
 } from "@eternal-nexus/shared";
+import { playLevelUp, playRareFind } from "@/lib/sound";
+import { LevelUpBanner, StatsPanel } from "../play/Growth";
 import { TerraConnection, type TerraStatus } from "@/lib/terra";
 import { useAuth } from "../play/AuthProvider";
 import { createControls, isTouchPrimary } from "../play/controls";
@@ -53,6 +63,8 @@ interface Fell {
   lost: number;
   by: string;
   floor: number;
+  /** Pieces of loot lost with the fall. */
+  items: number;
 }
 
 export function TerraView() {
@@ -83,6 +95,12 @@ export function TerraView() {
   const [draft, setDraft] = useState<{ text: string; key: number } | null>(null);
   const [muted, setMuted] = useState<Set<string>>(() => new Set());
   const [seenChat, setSeenChat] = useState(0);
+  // Growth: saved progress (XP, level, points), the stats panel and its public gesture, finds and level-ups.
+  const [progress, setProgress] = useState<ProgressDoc | null>(null);
+  const [statsOpen, setStatsOpen] = useState(false);
+  const [panelState, setPanelStateLocal] = useState<PanelState>(0);
+  const [levelUp, setLevelUp] = useState<{ level: number; key: number } | null>(null);
+  const [finds, setFinds] = useState<Array<DropView & { key: number }>>([]);
   const ownName = state.status === "signedIn" && state.legend && state.legend !== "loading" ? state.legend.name : "";
   const [, setTick] = useState(0);
   const controls = useRef(createControls()).current;
@@ -173,8 +191,18 @@ export function TerraView() {
               ? `Checkpoint: ${e.amount.toLocaleString()} Nexium banked. Your next run can start on floor ${e.checkpoint}.`
               : `Checkpoint saved. Your next run can start on floor ${e.checkpoint}.`,
           );
-        } else if (e.t === "fell" && e.id === mine) setFell({ lost: e.lost, by: e.by, floor: conn.state?.floor ?? 0 });
+        } else if (e.t === "fell" && e.id === mine) setFell({ lost: e.lost, by: e.by, floor: conn.state?.floor ?? 0, items: e.items ?? 0 });
         else if (e.t === "summary") setSummary({ floor: e.floor, rows: e.rows });
+        else if (e.t === "xp" && e.id === mine) setToast(`Floor cleared: +${e.amount.toLocaleString()} XP.`);
+        else if (e.t === "drop" && e.id === mine) {
+          const items = e.items.map((i) => ({ ...i, key: ++n }));
+          setFinds((f) => [...f, ...items].slice(-5));
+          const best = Math.max(
+            0,
+            ...e.items.map((i) => (i.rarity === "legendary" ? 3 : i.rarity === "elite" ? 2 : i.rarity === "rare" ? 1 : 0)),
+          );
+          if (best > 0) playRareFind(best as 1 | 2 | 3);
+        }
       }
     };
     conn.fxListeners.add(onFx);
@@ -193,6 +221,42 @@ export function TerraView() {
     const id = setTimeout(() => setToast(null), 5000);
     return () => clearTimeout(id);
   }, [toast]);
+  // Finds fade out of the feed after a while.
+  useEffect(() => {
+    if (!finds.length) return;
+    const id = setTimeout(() => setFinds((f) => f.slice(1)), 4000);
+    return () => clearTimeout(id);
+  }, [finds]);
+
+  // Saved progress from the server: XP after each floor, level-ups (refilled on the spot), points placed.
+  useEffect(() => {
+    if (!conn) return;
+    let n = 0;
+    conn.onGrowth = (m) => {
+      setProgress(m.progress);
+      setInventory(m.progress.inventory);
+      if (m.levelsGained) {
+        // The light shows at once (the server's levelup event); the banner waits for the floor's own banner to pass.
+        const level = m.progress.level;
+        setTimeout(() => {
+          setLevelUp({ level, key: ++n });
+          playLevelUp();
+        }, 1600);
+      }
+    };
+    return () => {
+      conn.onGrowth = null;
+    };
+  }, [conn]);
+  const setPanelState = useCallback(
+    (s: PanelState) => {
+      setPanelStateLocal(s);
+      conn?.setPanel(s);
+    },
+    [conn],
+  );
+  const build = useMemo(() => (progress ? buildOf(progress) : null), [progress]);
+  const gear = useMemo(() => (progress ? gearLookOf(progress) : undefined), [progress]);
 
   const onLoaded = useCallback(() => {
     if (!conn) return;
@@ -206,6 +270,7 @@ export function TerraView() {
       if (w) {
         setWelcomeReady(true);
         setInventory(w.inventory);
+        setProgress(w.progress);
         setSkills(w.skills);
         if (w.portalFee > 0) setToast(`Paid ${w.portalFee} Nexium at the Portal Gate.`);
       }
@@ -273,7 +338,7 @@ export function TerraView() {
 
   const slots =
     conn && user && state.status === "signedIn" && state.legend && state.legend !== "loading"
-      ? actionSlots(state.legend.classId, skills, inventory, snap?.mana ?? 0)
+      ? actionSlots(state.legend.classId, skills, inventory, snap?.mana ?? 0, build ? manaCostOf(build.stats) : 1)
       : [];
 
   // Keys: 1–4 skills and potions, J attacks (as does a click), Esc closes the abandon prompt.
@@ -396,7 +461,7 @@ export function TerraView() {
 
   return (
     <div
-      className={`aetheria terra${touch ? " is-touch" : ""}${is2d ? " is-2d" : ""}`}
+      className={`aetheria terra${touch ? " is-touch" : ""}${is2d ? " is-2d" : ""}${menuOpen ? " menu-is-open" : ""}`}
       onPointerDown={(e) => onStagePointer(e, true)}
       onPointerUp={(e) => onStagePointer(e, false)}
     >
@@ -413,6 +478,8 @@ export function TerraView() {
                 onLoaded={onLoaded2d}
                 onSkillError={onSkillError}
                 onHurt={onHurt}
+                statsPanel={panelState}
+                speedMult={build ? moveSpeedOf(build.stats) : 1}
               />
               {showNo3d && (
                 <div className="no3d-dock">
@@ -433,6 +500,9 @@ export function TerraView() {
             onSkillError={onSkillError}
             onHurt={onHurt}
             onSelectLegend={(name) => setCard({ name })}
+            gear={gear}
+            statsPanel={panelState}
+            speedMult={build ? moveSpeedOf(build.stats) : 1}
           />
         </Scene3D>
       )}
@@ -445,7 +515,37 @@ export function TerraView() {
         </div>
       )}
 
-      <TerraPlate name={legend.name} classId={legend.classId} snap={snap} status={status} />
+      <TerraPlate name={legend.name} classId={legend.classId} snap={snap} status={status} progress={progress} />
+      {finds.length > 0 && (
+        <ul className="loot-feed" aria-live="polite" aria-label="Found this run">
+          {finds.map((f) => (
+            <li key={f.key} style={f.rarity ? { color: RARITY[f.rarity].color } : undefined}>
+              {f.count > 1 ? `${f.count} × ` : ""}
+              {f.name}
+              {f.rarity && f.rarity !== "common" && <span className="muted small"> · {RARITY[f.rarity].name}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {levelUp && (
+        <LevelUpBanner key={levelUp.key} low level={levelUp.level} points={progress?.statPoints ?? 0} onDone={() => setLevelUp(null)}>
+          {(progress?.statPoints ?? 0) > 0 && (
+            <button type="button" className="btn btn-small btn-gold" onClick={() => setStatsOpen(true)}>
+              Place points
+            </button>
+          )}
+        </LevelUpBanner>
+      )}
+      {statsOpen && progress && (
+        <StatsPanel
+          name={legend.name}
+          classId={legend.classId}
+          progress={progress}
+          allocate={conn?.online ? (points) => conn.allocate(points) : null}
+          setPanelState={setPanelState}
+          onClose={() => setStatsOpen(false)}
+        />
+      )}
       {snap?.boss && phase === "fight" && <BossBar boss={snap.boss} />}
       {banner && <Banner key={`banner-${banner.key}`} title={banner.title} sub={banner.sub} />}
       {toast && (
@@ -519,9 +619,21 @@ export function TerraView() {
         {/* Phones fold these into a menu. */}
         <button type="button" className="btn btn-small hud-menu-toggle" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>
           {menuOpen ? "Close" : "Menu"}
-          {!menuOpen && (social?.state.friendRequests.incoming.length ?? 0) > 0 && (
-            <span className="btn-dot" aria-label="friend requests" />
+          {!menuOpen && ((social?.state.friendRequests.incoming.length ?? 0) > 0 || (progress?.statPoints ?? 0) > 0) && (
+            <span className="btn-dot" aria-label="something new in the menu" />
           )}
+        </button>
+        <button
+          type="button"
+          className="btn btn-small hud-menu-item"
+          onClick={() => {
+            setMenuOpen(false);
+            setStatsOpen((o) => !o);
+          }}
+          aria-expanded={statsOpen}
+        >
+          Stats
+          {(progress?.statPoints ?? 0) > 0 && <span className="btn-dot" aria-label="stat points to place" />}
         </button>
         <button
           type="button"
@@ -681,14 +793,25 @@ export function TerraView() {
           <h2>You fell</h2>
           <p>
             Struck down by {fell.by}.{" "}
-            {fell.lost > 0 ? (
+            {fell.lost > 0 || fell.items > 0 ? (
               <>
-                The <strong>{fell.lost.toLocaleString()} Nexium</strong> you hadn&apos;t banked is lost.
+                {fell.lost > 0 && (
+                  <>
+                    The <strong>{fell.lost.toLocaleString()} Nexium</strong> you hadn&apos;t banked is lost
+                  </>
+                )}
+                {fell.lost > 0 && fell.items > 0 ? ", with " : fell.items > 0 ? "Lost: " : ""}
+                {fell.items > 0 && (
+                  <strong>
+                    {fell.items} find{fell.items === 1 ? "" : "s"}
+                  </strong>
+                )}
+                , and this floor&apos;s XP.
               </>
             ) : (
               "You carried nothing unbanked."
             )}{" "}
-            Banked Nexium and your checkpoint are safe. You wake in Aetheria&apos;s capital.
+            Banked Nexium, gear, XP and your checkpoint are safe. You wake in Aetheria&apos;s capital.
           </p>
           <button type="button" className="btn btn-gold btn-small" disabled={leaving} onClick={leave}>
             {leaving ? "Returning…" : "Return to Aetheria"}

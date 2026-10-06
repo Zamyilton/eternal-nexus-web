@@ -9,6 +9,7 @@ import type { Room } from "@colyseus/sdk";
 import type { User } from "firebase/auth";
 import {
   DUNGEON_MESSAGES,
+  GROWTH_MESSAGES,
   MOVE_SEND_RATE,
   MOVE_SEND_RATE_AIR,
   REJOIN_SECONDS,
@@ -24,8 +25,14 @@ import {
   type SkillResponse,
   type SnapMessage,
   type TerraJoinOptions,
+  type AllocateRequest,
+  type HubResponse,
+  type PanelState,
+  type PeekResponse,
+  type ProgressMessage,
+  type StatId,
 } from "@eternal-nexus/shared";
-import { GAME_SERVER_URL } from "./hub";
+import { GAME_SERVER_URL, newRequestId } from "./hub";
 import { SocialClient } from "./social";
 
 /* What the server's TerraState looks like once decoded (apps/server/src/rooms/TerraRoom.ts). */
@@ -51,6 +58,13 @@ export interface LegendState {
   away: boolean;
   /** Damage dealt to monsters this run. */
   damage: number;
+  level: number;
+  /** Stats panel: 0 closed, 1 open, 2 open and shared. */
+  panel: number;
+  /** Equipped gear's look, JSON (growth/protocol.ts GearLookRecipe). */
+  gear: string;
+  /** Pieces of loot found this run, not yet banked. */
+  loot: number;
 }
 export interface MonsterState {
   kind: string;
@@ -150,6 +164,8 @@ export class TerraConnection {
   onSentHome: ((m: SentHomeMessage) => void) | null = null;
   /** Chat (room, whispers, party), party state, blocks (lib/social.ts). */
   readonly social: SocialClient;
+  /** Saved progress changed: a floor's XP, a level-up, points placed, a checkpoint banked. */
+  onGrowth: ((m: ProgressMessage) => void) | null = null;
 
   private room: Room | null = null;
   private listeners = new Set<Listener>();
@@ -219,6 +235,10 @@ export class TerraConnection {
         this.onTeleport?.(m);
       });
       room.onMessage(DUNGEON_MESSAGES.sentHome, (m: SentHomeMessage) => this.onSentHome?.(m));
+      room.onMessage(GROWTH_MESSAGES.progress, (m: ProgressMessage) => {
+        if (this.welcome) this.welcome = { ...this.welcome, progress: m.progress, inventory: m.progress.inventory };
+        this.onGrowth?.(m);
+      });
       this.social.attach(room);
       room.onDrop(() => this.setStatus({ kind: "reconnecting" }));
       room.onReconnect(() => this.setStatus({ kind: "online" }));
@@ -306,6 +326,16 @@ export class TerraConnection {
   }
   async leave(): Promise<LeaveResponse> {
     return this.ask(DUNGEON_MESSAGES.leave, {});
+  }
+  /** Place stat points mid-run (the fight picks them up at once). */
+  async allocate(points: Partial<Record<StatId, number>>): Promise<HubResponse> {
+    return this.ask<HubResponse>(GROWTH_MESSAGES.allocate, { points, requestId: newRequestId() } satisfies AllocateRequest);
+  }
+  setPanel(state: PanelState) {
+    if (this.online) this.room!.send(GROWTH_MESSAGES.panel, { state });
+  }
+  async peek(id: string): Promise<PeekResponse> {
+    return this.ask<PeekResponse>(GROWTH_MESSAGES.peek, { id });
   }
 
   private async ask<T extends { ok: boolean }>(type: string, payload: unknown): Promise<T | { ok: false; error: string }> {

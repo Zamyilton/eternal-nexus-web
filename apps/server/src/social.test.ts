@@ -525,11 +525,30 @@ test("Boss loot goes to every Legend present; the killing blow gets a bonus roll
   sim.startFloor(20);
   for (let i = 0; i < 30 * 4 && !sim.bossId; i++) sim.step(1 / 30);
   const boss = sim.monsters.get(sim.bossId!)!;
-  assert.equal(boss.maxHp, Math.round(monsterDef("bone-marshal").hp * (1 + PARTY_SCALING.bossHp * 2)), "boss health grows with the party");
+  assert.equal(
+    boss.maxHp,
+    Math.round(monsterDef("bone-marshal").hp * floorPlan(20).bossHpScale * (1 + PARTY_SCALING.bossHp * 2)),
+    "boss health grows with the party",
+  );
   sim.drainEvents();
   boss.lastHitBy = "b";
   sim.killMonster(boss);
-  const loot = sim.drainEvents().filter((e) => e.t === "loot") as Array<Extract<CombatEvent, { t: "loot" }>>;
+  const events = sim.drainEvents();
+  const loot = events.filter((e) => e.t === "loot") as Array<Extract<CombatEvent, { t: "loot" }>>;
+  // Canon: everyone present gets boss loot (at least one piece of gear each, never Common); the killing blow rolls again.
+  const drops = events.filter((e) => e.t === "drop") as Array<Extract<CombatEvent, { t: "drop" }>>;
+  for (const id of ids) {
+    const gear = drops.filter((d) => d.id === id).flatMap((d) => d.items.filter((i) => i.kind === "gear"));
+    assert.ok(gear.length >= (id === "b" ? 2 : 1), `${id} gets boss gear`);
+    assert.ok(
+      gear.every((g) => g.rarity !== "common"),
+      "boss gear is Rare or better",
+    );
+    assert.ok(
+      sim.players.get(id)!.loot.some((d) => d.kind === "gear"),
+      `${id}'s gear waits in their run bag`,
+    );
+  }
   const drop = Math.round(monsterDef("bone-marshal").nexium * floorPlan(20).rewardScale);
   for (const id of ids)
     assert.ok(

@@ -670,6 +670,8 @@ const SCRIPTS: Record<string, Script> = {
         const p = { x: d.m.x + side * 2.6, z: d.m.z };
         clampToArena(d.sim.arena, p, 1);
         const s = d.sim.spawn("graft-spawn", p.x, p.z, 0.6);
+        // Two pieces of a boss already half beaten: half the health a Graft-Spawn would have on its own.
+        s.hp = s.maxHp = Math.round(s.maxHp * 0.5);
         s.ownerId = d.m.id;
       }
     },

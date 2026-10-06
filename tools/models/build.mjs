@@ -12,6 +12,9 @@
 //                           monsters), on the same Rig_Medium skeleton
 //   legend-anims.glb        the skeleton and animation clips only (no meshes);
 //                           the game builds each Legend on this skeleton
+//   legend-arms.glb         the bigger weapons better gear shows (two-handed
+//                           swords, the heavy crossbow, an open spellbook);
+//                           downloaded only by Legends who carry them
 //
 // Compression: meshopt (EXT_meshopt_compression) with quantized attributes;
 // textures downsized to 512 px WebP. three.js decodes meshopt with a tiny bundled
@@ -225,6 +228,26 @@ async function buildSkeletons() {
   return "legend-skeleton.glb";
 }
 
+/** Weapons for higher-grade gear (growth/gear.ts weaponModel), unskinned, one file. */
+const ARMS = ["sword_2handed", "sword_2handed_color", "crossbow_2handed", "spellbook_open"];
+
+async function buildArms() {
+  const [first, ...rest] = ARMS;
+  const base = await io.read(path.join(PACK, `Assets/gltf/${first}.gltf`));
+  const scene = base.getRoot().getDefaultScene() ?? base.getRoot().listScenes()[0];
+  for (const name of rest) {
+    const doc = await io.read(path.join(PACK, `Assets/gltf/${name}.gltf`));
+    const map = mergeDocuments(base, doc);
+    for (const s of doc.getRoot().listScenes()) {
+      for (const n of s.listChildren()) scene.addChild(map.get(n));
+      map.get(s).dispose();
+    }
+  }
+  await base.transform(...compress);
+  await io.write(path.join(OUT, "legend-arms.glb"), base);
+  return "legend-arms.glb";
+}
+
 async function buildAnims() {
   const base = await io.read(path.join(PACK, "Animations/gltf/Rig_Medium/Rig_Medium_General.glb"));
   const root = base.getRoot();
@@ -276,13 +299,18 @@ async function buildAnims() {
 
 await mkdir(OUT, { recursive: true });
 const files = [];
-// `node build.mjs --anims` rebuilds only legend-anims.glb (after changing CLIPS).
-if (!process.argv.includes("--anims")) {
+// `node build.mjs --anims` rebuilds only legend-anims.glb (after changing CLIPS); `--arms` only legend-arms.glb.
+if (process.argv.includes("--arms")) {
+  files.push(await buildArms());
+} else if (!process.argv.includes("--anims")) {
+  files.push(await buildArms());
   for (const [id, bundle] of Object.entries(BUNDLES)) files.push(await buildBundle(id, bundle));
   files.push(await buildSkeletons());
 }
-await buildAnims();
-files.push("legend-anims.glb");
+if (!process.argv.includes("--arms")) {
+  await buildAnims();
+  files.push("legend-anims.glb");
+}
 for (const f of files) {
   const { size } = await stat(path.join(OUT, f));
   console.log(`${f}: ${(size / 1024).toFixed(1)} KB`);

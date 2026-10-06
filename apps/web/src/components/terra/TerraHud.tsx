@@ -2,15 +2,17 @@
 
 import {
   CLASSES,
-  ITEMS,
   NPCS,
   SKILLS,
   arenaFor,
   atSealedDoor,
   bandOf,
+  bestPotion,
+  levelProgress,
   monsterDef,
   tierOf,
   type ClassId,
+  type ProgressDoc,
   type SkillDefinition,
 } from "@eternal-nexus/shared";
 import type { TerraConnection, TerraStatus } from "@/lib/terra";
@@ -44,6 +46,8 @@ export interface TerraSnapshot {
   othersStanding: string[];
   /** Damage dealt this run, by Legend name (everyone in the run). */
   damage: Map<string, number>;
+  /** Pieces of loot found this run, not yet banked. */
+  loot: number;
 }
 
 export function readSnapshot(conn: TerraConnection | null): TerraSnapshot | null {
@@ -79,6 +83,7 @@ export function readSnapshot(conn: TerraConnection | null): TerraSnapshot | null
     gathering: st.gathering ?? 0,
     othersStanding: standing(st, conn?.welcome?.playerId),
     damage: damageByName(st),
+    loot: me.loot ?? 0,
   };
 }
 
@@ -101,18 +106,21 @@ export function TerraPlate({
   classId,
   snap,
   status,
+  progress,
 }: {
   name: string;
   classId: ClassId;
   snap: TerraSnapshot | null;
   status: TerraStatus;
+  progress: ProgressDoc | null;
 }) {
   const floor = snap?.floor ?? 0;
+  const xp = progress ? levelProgress(progress.xp) : null;
   return (
     <div className="hud-plate terra-plate">
       <div className="hud-name">{name}</div>
       <div className="hud-line">
-        Human · {CLASSES[classId].name} · Terra, floor {floor || "…"}
+        {CLASSES[classId].name} · Level {progress?.level ?? 1} · Terra, floor {floor || "…"}
         {floor > 0 && ` · ${tierOf(floor)}`}
       </div>
       {floor > 0 && <div className="hud-line terra-band">{bandOf(floor).name}</div>}
@@ -123,7 +131,21 @@ export function TerraPlate({
         title="Uncollected: lost if you fall, banked when you leave or reach a checkpoint (every tenth floor)"
       >
         <span aria-hidden="true">◈</span> {(snap?.uncollected ?? 0).toLocaleString()} uncollected
+        {(snap?.loot ?? 0) > 0 && ` · ${snap!.loot} find${snap!.loot === 1 ? "" : "s"}`}
       </div>
+      {xp && (
+        <div
+          className="hud-xp"
+          role="meter"
+          aria-label="Experience"
+          aria-valuemin={0}
+          aria-valuemax={xp.needed}
+          aria-valuenow={xp.into}
+          title={`${xp.into.toLocaleString()} / ${xp.needed.toLocaleString()} XP · floor XP is awarded when the floor is cleared`}
+        >
+          <span className="hud-xp-fill" style={{ width: `${Math.round(xp.fraction * 100)}%` }} />
+        </div>
+      )}
       {snap && snap.phase === "fight" && snap.waves > 1 && (
         <div className="hud-line">
           Wave {snap.wave + 1} of {snap.waves}
@@ -193,31 +215,40 @@ export interface ActionSlot {
   locked?: string;
 }
 
-export function actionSlots(classId: ClassId, learned: string[], inventory: Record<string, number>, mana: number): ActionSlot[] {
+/** Skills (mana cost after Stamina, `manaCost` 0–1) and the best health and mana potions carried. */
+export function actionSlots(
+  classId: ClassId,
+  learned: string[],
+  inventory: Record<string, number>,
+  mana: number,
+  manaCost = 1,
+): ActionSlot[] {
   const skills: SkillDefinition[] = Object.values(SKILLS).filter((s) => s.classId === classId);
   const slots: ActionSlot[] = skills.map((s, i) => {
     const has = learned.includes(s.id);
+    const cost = Math.max(1, Math.round(s.manaCost * manaCost));
     return {
       key: String(i + 1),
       id: s.id,
       label: s.name,
       short: s.name.split(" ")[0]!,
       kind: "skill",
-      detail: `${s.manaCost} mana`,
-      disabled: !has || mana < s.manaCost,
+      detail: `${cost} mana`,
+      disabled: !has || mana < cost,
       locked: has ? undefined : `Learn from ${NPCS[s.trainer].name} in Aetheria`,
     };
   });
-  for (const [i, id] of (["health-potion", "mana-potion"] as const).entries()) {
-    const n = inventory[id] ?? 0;
+  for (const [i, kind] of (["hp", "mana"] as const).entries()) {
+    const best = bestPotion(inventory, kind);
+    const total = Object.entries(inventory).reduce((n, [id, c]) => (id.includes(kind === "hp" ? "health" : "mana-potion") ? n + c : n), 0);
     slots.push({
       key: String(skills.length + i + 1),
-      id,
-      label: ITEMS[id]!.name,
-      short: id === "health-potion" ? "HP" : "MP",
+      id: best?.id ?? (kind === "hp" ? "health-potion" : "mana-potion"),
+      label: best?.name ?? (kind === "hp" ? "Health Potion" : "Mana Potion"),
+      short: kind === "hp" ? "HP" : "MP",
       kind: "potion",
-      detail: `× ${n}`,
-      disabled: n < 1,
+      detail: `× ${best ? inventory[best.id] : 0}${best && total > (inventory[best.id] ?? 0) ? ` (+${total - (inventory[best.id] ?? 0)})` : ""}`,
+      disabled: !best,
     });
   }
   return slots;

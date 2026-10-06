@@ -12,6 +12,8 @@ import {
   WALK_RADIUS,
   type AppearanceRecipe,
   type ClassId,
+  type GearLookRecipe,
+  type PanelState,
   type NpcId,
   type TownLayout,
 } from "@eternal-nexus/shared";
@@ -205,9 +207,18 @@ export default function AetheriaWorld({
   onNearNpc,
   onNearPortal,
   onSelectLegend,
+  gear,
+  statsPanel = 0,
+  levelUpAt = 0,
 }: {
   recipe: AppearanceRecipe;
   classId: ClassId;
+  /** This Legend's equipped gear look. */
+  gear?: GearLookRecipe;
+  /** Their stats panel: open (1), open and shared (2). */
+  statsPanel?: PanelState;
+  /** performance.now() of their latest level-up. */
+  levelUpAt?: number;
   hub: HubConnection | null;
   controls: Controls;
   /** Lower-case names of Legends this player muted (no bubbles from them). */
@@ -243,6 +254,9 @@ export default function AetheriaWorld({
       <WalkingLegend
         recipe={recipe}
         classId={classId}
+        gear={gear}
+        statsPanel={statsPanel}
+        levelUpAt={levelUpAt}
         bodyRef={body}
         walkable={walkable}
         spawn={spawn}

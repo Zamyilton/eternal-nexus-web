@@ -1,5 +1,6 @@
 // The shape of a Denizen's dialogue. Each Denizen has one data file in this
-// folder (kaelan.ts, thalorin.ts, rorik.ts, marketTrader.ts). To add or change
+// folder (kaelan.ts, thalorin.ts, rorik.ts, marketTrader.ts, reallocator.ts,
+// blacksmith.ts). To add or change
 // what they say, edit only those files:
 //
 //   topics    the questions a Legend can pick from the menu, or type.
@@ -32,6 +33,7 @@
 //   {missionsLeft}  daily missions not done yet  {nextMission} the first unfinished mission
 //   {skills}        what this Denizen teaches the Legend's class, with prices
 //   {wares}         what this Denizen sells, with prices
+//   {fee}           the Stat Reallocator's fee at the Legend's level
 //
 // Never write anything about the Architect beyond common hearsay, the Red
 // Room or where it is, the sealed door, or what lies on the deepest floors.

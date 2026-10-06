@@ -8,8 +8,12 @@ import {
   arenaWalkable,
   bandOf,
   monsterDef,
+  parseGearLook,
+  RARITY,
   type ClassId,
   type CombatEvent,
+  type PanelState,
+  type Rarity,
 } from "@eternal-nexus/shared";
 import type { TerraConnection } from "@/lib/terra";
 import type { Controls } from "../play/controls";
@@ -55,6 +59,54 @@ const rgb = (hex: string) => {
   return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
 };
 
+const RANK: Record<Rarity, number> = { common: 0, rare: 1, elite: 2, legendary: 3 };
+
+/** The small glowing stats panel a Legend holds up while checking their stats (bars only: unreadable). */
+function drawStatsCard(ctx: CanvasRenderingContext2D, x: number, y: number, shared: boolean, now: number) {
+  const edge = shared ? "#7CF2B0" : "#E8C46A";
+  const bob = Math.sin(now / 350) * 1.5;
+  ctx.save();
+  ctx.shadowColor = edge;
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = "rgba(26,20,48,0.9)";
+  ctx.strokeStyle = edge;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(x - 2, y - 20 + bob, 15, 19, 3);
+  ctx.fill();
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = edge;
+  for (let i = 0; i < 4; i++) ctx.fillRect(x + 1, y - 16 + bob + i * 4, 5 + ((i * 3) % 6), 1.5);
+  ctx.restore();
+}
+
+/** The level-up light: a golden circle and rising rays for a couple of seconds. */
+function drawLevelUp(ctx: CanvasRenderingContext2D, x: number, y: number, ppm: number, at: number | undefined, now: number) {
+  if (!at) return;
+  const t = (now - at) / 1000;
+  if (t < 0 || t > 2.4) return;
+  const k = Math.min(1, t / 0.25) * Math.min(1, (2.4 - t) / 0.8);
+  drawCircle2D(
+    ctx,
+    x,
+    y,
+    1.2 * ppm,
+    { color: "#E8C46A", accent: "#FFF3D6", points: 8, step: 3, runes: 24, spin: 2.5 },
+    now / 400,
+    Math.min(1, t / 0.6),
+    k,
+  );
+  ctx.save();
+  ctx.globalAlpha = 0.35 * k;
+  const g = ctx.createLinearGradient(x, y, x, y - 3 * ppm);
+  g.addColorStop(0, "rgba(232,196,106,0.9)");
+  g.addColorStop(1, "rgba(232,196,106,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(x - 0.6 * ppm, y - 3 * ppm - t * ppm, 1.2 * ppm, 3 * ppm);
+  ctx.restore();
+}
+
 interface Float {
   text: string;
   x: number;
@@ -71,6 +123,8 @@ export function Dungeon2D({
   onLoaded,
   onSkillError,
   onHurt,
+  statsPanel = 0,
+  speedMult = 1,
 }: {
   conn: TerraConnection;
   classId: ClassId;
@@ -79,8 +133,16 @@ export function Dungeon2D({
   onLoaded: () => void;
   onSkillError: (message: string) => void;
   onHurt: () => void;
+  /** This Legend's stats panel is open (1) or open and shared (2): the small glowing panel shows above them. */
+  statsPanel?: PanelState;
+  /** Agility's speed bonus. */
+  speedMult?: number;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const panelRef = useRef(statsPanel);
+  panelRef.current = statsPanel;
+  const speedRef = useRef(speedMult);
+  speedRef.current = speedMult;
 
   useEffect(() => {
     // North is up the screen, as if the camera looked straight down from the south.
@@ -103,6 +165,8 @@ export function Dungeon2D({
     let shake = 0;
     let hurtAt = -Infinity;
     const fx = new Fx2D();
+    /** When each Legend last levelled up (the 2D level-up light). */
+    const levelUps = new Map<string, number>();
     /** Monsters seen so far (a new one rising gets a summoning circle). */
     const seenMonsters = new Set<string>();
     let raf = 0;
@@ -142,6 +206,32 @@ export function Dungeon2D({
         } else if (e.t === "block") {
           fx.flash(e.x, e.z, 1, "#E8C46A");
           fx.ring(e.x, e.z, 0.9, "#E8C46A", 0.25);
+        } else if (e.t === "dodge") {
+          floats.push({ text: "Dodged", x: e.x, z: e.z, born: performance.now(), color: "#7CF2B0" });
+          fx.burst(e.x, e.z, "#C8B89A", 8, 1.6, 0.4);
+        } else if (e.t === "drop") {
+          const best = e.items.reduce<Rarity | null>((c, i) => (i.rarity && (!c || RANK[i.rarity] > RANK[c]) ? i.rarity : c), null);
+          const color = best ? RARITY[best].color : "#E8C46A";
+          fx.burst(e.x, e.z, color, best ? 20 : 8, 1.4, 0.9);
+          if (best && best !== "common") fx.ring(e.x, e.z, 1.3, color, 0.6);
+          if (e.id === mine)
+            e.items.forEach((i, n) =>
+              floats.push({
+                text: `${i.count > 1 ? `${i.count} × ` : ""}${i.name}`,
+                x: e.x,
+                z: e.z - n * 0.6,
+                born: performance.now() + n * 120,
+                color,
+              }),
+            );
+        } else if (e.t === "levelup") {
+          levelUps.set(e.id, performance.now());
+          const l = conn.state?.legends.get(e.id);
+          const at = e.id === mine ? pos : l;
+          if (at) {
+            fx.ring(at.x, at.z, 2.4, "#E8C46A", 0.9);
+            fx.burst(at.x, at.z, "#E8C46A", 36, 2.2, 1.2);
+          }
         } else if (e.t === "banked" && e.id === mine) {
           fx.ring(pos.x, pos.z, 3, "#E8C46A", 0.6);
           fx.burst(pos.x, pos.z, "#E8C46A", 30, 2.5, 1);
@@ -221,7 +311,7 @@ export function Dungeon2D({
         if (amount > 0.05) {
           const len = Math.hypot(ix, iz);
           const sprint = shift || controls.sprintToggle;
-          const step = (sprint ? SPRINT_SPEED : WALK_SPEED) * amount * dt;
+          const step = (sprint ? SPRINT_SPEED : WALK_SPEED) * speedRef.current * amount * dt;
           const nx = pos.x + (ix / len) * step;
           const nz = pos.z + (iz / len) * step;
           if (arenaWalkable(arena, nx, nz, 0.4)) {
@@ -441,10 +531,20 @@ export function Dungeon2D({
         ctx.beginPath();
         ctx.arc(X(l.x), Y(l.z), 0.45 * ppm, 0, Math.PI * 2);
         ctx.fill();
+        const look = parseGearLook(l.gear);
+        if (look.r && look.r !== "common") {
+          ctx.strokeStyle = RARITY[look.r].color;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(X(l.x), Y(l.z), 0.45 * ppm + 3, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        if (l.panel) drawStatsCard(ctx, X(l.x) + 0.45 * ppm, Y(l.z) - 0.45 * ppm - 4, l.panel === 2, now);
+        drawLevelUp(ctx, X(l.x), Y(l.z), ppm, levelUps.get(id), now);
         ctx.font = "13px Grenze, serif";
         ctx.textAlign = "center";
         ctx.fillStyle = "#EDE6D6";
-        ctx.fillText(l.name, X(l.x), Y(l.z) - 0.45 * ppm - 6);
+        ctx.fillText(`${l.name} · ${l.level ?? 1}`, X(l.x), Y(l.z) - 0.45 * ppm - 6);
         // Party members: a gold crest above the name (only your party sees it).
         if (party.has(l.name)) {
           const cx = X(l.x);
@@ -475,6 +575,8 @@ export function Dungeon2D({
       ctx.moveTo(X(pos.x), Y(pos.z));
       ctx.lineTo(X(pos.x + Math.sin(pos.rotY) * 0.6), Y(pos.z + Math.cos(pos.rotY) * 0.6));
       ctx.stroke();
+      if (panelRef.current) drawStatsCard(ctx, X(pos.x) + 0.45 * ppm, Y(pos.z) - 0.45 * ppm - 4, panelRef.current === 2, now);
+      drawLevelUp(ctx, X(pos.x), Y(pos.z), ppm, levelUps.get(conn.welcome?.playerId ?? ""), now);
       if (me.guarding) drawCircle2D(ctx, X(pos.x), Y(pos.z), 0.95 * ppm, CIRCLES.guard, now / 500, 1, 0.9);
       if (me.warded) drawCircle2D(ctx, X(pos.x), Y(pos.z), 1.1 * ppm, CIRCLES.ward, -now / 800, 1, 0.9);
       // Shots, each leaving a trail of motes.

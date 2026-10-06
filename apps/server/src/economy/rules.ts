@@ -5,18 +5,15 @@
 
 import {
   ADMIN_GRANT_MAX,
-  GEAR_SLOTS,
   ITEMS,
   SKILLS,
   STARTING_NEXIUM,
-  ECONOMY_TUNING,
-  effectiveStats,
-  marketPrice,
   type ClassId,
-  type GearSlot,
   type LedgerEntry,
+  type LootDrop,
   type ProgressDoc,
 } from "@eternal-nexus/shared";
+import { addLoot, buyStackable } from "./growth";
 
 export type LedgerDraft = Omit<LedgerEntry, "at">;
 
@@ -56,45 +53,9 @@ export function learnSkill(current: ProgressDoc, classId: ClassId, skillId: stri
   };
 }
 
+/** Potions and Rune Dust (growth.ts buyStackable). */
 export function buyItem(current: ProgressDoc, itemId: string, quantity: number): Outcome {
-  const item = ITEMS[itemId];
-  if (!item) return refuse("That item isn't sold here.");
-  if (!Number.isInteger(quantity) || quantity < 1 || quantity > ECONOMY_TUNING.maxPerPurchase)
-    return refuse("Choose a quantity from 1 to 10.");
-  const owned = current.inventory[itemId] ?? 0;
-  if (owned + quantity > item.maxStack) {
-    return refuse(item.maxStack === 1 ? "You already own this." : `You can carry at most ${item.maxStack}.`);
-  }
-  // Price uses the Legend's own stats plus equipped gear (Charisma discount).
-  const unit = marketPrice(item, effectiveStats(current.stats, current.equipped));
-  const total = unit * quantity;
-  if (current.nexium < total) return refuse("Not enough Nexium.");
-  const p = clone(current);
-  p.nexium -= total;
-  p.inventory[itemId] = owned + quantity;
-  return {
-    ok: true,
-    progress: p,
-    changed: true,
-    entry: { kind: "item", ref: itemId, quantity, nexium: -total, balanceAfter: p.nexium },
-  };
-}
-
-/** Equip an owned piece of gear (its slot comes from the item), or empty a slot with itemId null. */
-export function equip(current: ProgressDoc, request: { itemId: string } | { slot: GearSlot; itemId: null }): Outcome {
-  const p = clone(current);
-  if (request.itemId === null) {
-    if (!("slot" in request) || !GEAR_SLOTS.includes(request.slot)) return refuse("Unknown gear slot.");
-    if (!p.equipped[request.slot]) return { ok: true, progress: current, changed: false };
-    delete p.equipped[request.slot];
-    return { ok: true, progress: p, changed: true };
-  }
-  const item = ITEMS[request.itemId];
-  if (item?.kind !== "gear") return refuse("That can't be equipped.");
-  if (!current.inventory[item.id]) return refuse("You don't own that.");
-  if (p.equipped[item.slot] === item.id) return { ok: true, progress: current, changed: false };
-  p.equipped[item.slot] = item.id;
-  return { ok: true, progress: p, changed: true };
+  return buyStackable(current, itemId, quantity);
 }
 
 /* ---------- Terra dungeon ---------- */
@@ -113,12 +74,16 @@ export function chargePortal(current: ProgressDoc, route: string, fee: number): 
   };
 }
 
-/** Banks a run's uncollected Nexium (leaving Terra, or reaching a checkpoint floor, which is also saved). */
-export function bankRun(current: ProgressDoc, runRef: string, amount: number, checkpointFloor = 0): Outcome {
+/**
+ * Banks a run's uncollected Nexium and loot (leaving Terra, or reaching a
+ * checkpoint floor, which is also saved). Loot that doesn't fit is sold on the spot.
+ */
+export function bankRun(current: ProgressDoc, runRef: string, amount: number, checkpointFloor = 0, loot: LootDrop[] = []): Outcome {
   if (!Number.isInteger(amount) || amount < 0) return refuse("Bad amount.");
   const newCheckpoint = Math.max(current.checkpointFloor, checkpointFloor);
-  if (amount === 0 && newCheckpoint === current.checkpointFloor) return { ok: true, progress: current, changed: false };
+  if (amount === 0 && !loot.length && newCheckpoint === current.checkpointFloor) return { ok: true, progress: current, changed: false };
   const p = clone(current);
+  amount += addLoot(p, loot);
   p.nexium += amount;
   p.checkpointFloor = newCheckpoint;
   return {

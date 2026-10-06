@@ -4,31 +4,27 @@ import { useEffect, useState, type ReactNode } from "react";
 import {
   CLASSES,
   DUNGEON_FLOORS,
-  GEAR_SLOT_NAMES,
-  GEAR_SLOTS,
   ITEMS,
   NPC_LIST,
   NPCS,
   SKILLS,
   PORTAL_FEE_TERRA,
-  STATS,
   allowedStartFloors,
   partyStartFloors,
   tierOf,
-  effectiveStats,
+  buildOf,
   getMartialRank,
-  itemsSoldBy,
-  marketPrice,
+  levelProgress,
   maxVitals,
   skillsTaughtBy,
   type ClassId,
   type HubResponse,
-  type ItemDefinition,
+  type NpcDefinition,
   type NpcId,
   type PartyView,
   type ProgressDoc,
-  type StatId,
 } from "@eternal-nexus/shared";
+import { ForgePanel, GearShop, Inventory, ReallocTab, SellList, StackShop } from "./Growth";
 import type { SocialClient } from "@/lib/social";
 import { NexiumHistoryList, SendNexium } from "./Nexium";
 import { NpcTalk } from "./NpcTalk";
@@ -54,9 +50,9 @@ export function Hud({
   status: HubStatus;
   othersOnline: number;
 }) {
-  const stats = effectiveStats(progress.stats, progress.equipped);
-  const vitals = maxVitals(stats);
+  const vitals = maxVitals(buildOf(progress).stats);
   const rank = getMartialRank(progress.martialRank);
+  const xp = levelProgress(progress.xp);
   return (
     <div className="hud-plate">
       <div className="hud-name">{name}</div>
@@ -67,6 +63,9 @@ export function Hud({
       {/* Aetheria's capital is a Safe Zone, so HP and mana stay full here. */}
       <Bar label="HP" value={vitals.hp} max={vitals.hp} kind="hp" />
       <Bar label="Mana" value={vitals.mana} max={vitals.mana} kind="mana" />
+      <div className="hud-xp" role="meter" aria-label="Experience" aria-valuemin={0} aria-valuemax={xp.needed} aria-valuenow={xp.into}>
+        <span className="hud-xp-fill" style={{ width: `${Math.round(xp.fraction * 100)}%` }} />
+      </div>
       <div className="hud-nexium" title="Nexium">
         <span aria-hidden="true">◈</span> {progress.nexium.toLocaleString()} Nexium
       </div>
@@ -167,17 +166,31 @@ function Message({ message }: { message: { ok: boolean; text: string } | null })
   );
 }
 
-function bonusText(item: ItemDefinition): string {
-  if (item.kind === "potion") {
-    const parts = [item.restores.hp && `+${item.restores.hp} HP`, item.restores.mana && `+${item.restores.mana} Mana`].filter(Boolean);
-    return `Restores ${parts.join(", ")}`;
-  }
-  return Object.entries(item.bonus)
-    .map(([stat, n]) => `+${n} ${STATS[stat as StatId].name}`)
-    .join(", ");
-}
-
 /* ---------- Denizen panel (trainer or market) ---------- */
+
+type NpcTab = "talk" | "train" | "weapons" | "wares" | "gear" | "sell" | "upgrade" | "realloc";
+
+const TABS: Record<NpcDefinition["role"], Array<[NpcTab, string]>> = {
+  trainer: [
+    ["talk", "Talk"],
+    ["train", "Train"],
+    ["weapons", "Weapons"],
+  ],
+  shop: [
+    ["talk", "Talk"],
+    ["wares", "Wares"],
+    ["gear", "Armour"],
+    ["sell", "Sell"],
+  ],
+  smith: [
+    ["talk", "Talk"],
+    ["upgrade", "Upgrade"],
+  ],
+  reallocation: [
+    ["talk", "Talk"],
+    ["realloc", "Reallocate"],
+  ],
+};
 
 export function NpcPanel({
   npcId,
@@ -197,14 +210,14 @@ export function NpcPanel({
   const npc = NPCS[npcId];
   const { busy, message, run } = useAction();
   const offline = !hub || !online;
-  const [tab, setTab] = useState<"talk" | "trade">("talk");
+  const [tab, setTab] = useState<NpcTab>("talk");
   useEffect(() => setTab("talk"), [npcId]);
-  const tradeLabel = npc.role === "trainer" ? "Train" : "Wares";
+  const tabs = TABS[npc.role];
 
   return (
     <Panel title={npc.name} kicker={npc.title} onClose={onClose}>
-      <div className="npc-tabs" role="tablist" aria-label={`${npc.name}: talk or ${tradeLabel.toLowerCase()}`}>
-        {(["talk", "trade"] as const).map((t) => (
+      <div className="npc-tabs" role="tablist" aria-label={`${npc.name}`}>
+        {tabs.map(([t, label]) => (
           <button
             key={t}
             type="button"
@@ -213,7 +226,7 @@ export function NpcPanel({
             className={`chat-tab${tab === t ? " is-on" : ""}`}
             onClick={() => setTab(t)}
           >
-            {t === "talk" ? "Talk" : tradeLabel}
+            {label}
           </button>
         ))}
       </div>
@@ -222,26 +235,27 @@ export function NpcPanel({
       ) : (
         <>
           <p className="muted small">{npc.intro}</p>
-          {offline && <p className="hub-msg hub-msg-err">Not connected to the Aetheria server, so training and trade are closed.</p>}
-          {npc.role === "trainer" ? (
-            <TrainerList
-              npcId={npcId}
-              classId={classId}
-              progress={progress}
-              busy={busy}
-              disabled={offline}
-              onLearn={(id) => run(id, () => hub!.learn(id), `You learned ${SKILLS[id]!.name}.`)}
-            />
-          ) : (
-            <ShopList
-              progress={progress}
-              npcId={npcId}
-              busy={busy}
-              disabled={offline}
-              onBuy={(id, qty) => run(id, () => hub!.buy(id, qty), `Bought ${qty > 1 ? `${qty} × ` : ""}${ITEMS[id]!.name}.`)}
-            />
+          {offline && <p className="hub-msg hub-msg-err">Not connected to the Aetheria server, so trade is closed.</p>}
+          {tab === "train" && (
+            <>
+              <TrainerList
+                npcId={npcId}
+                classId={classId}
+                progress={progress}
+                busy={busy}
+                disabled={offline}
+                onLearn={(id) => run(id, () => hub!.learn(id), `You learned ${SKILLS[id]!.name}.`)}
+              />
+              <Message message={message} />
+            </>
           )}
-          <Message message={message} />
+          {(tab === "weapons" || tab === "gear") && (
+            <GearShop npcId={npcId} classId={classId} progress={progress} disabled={offline} buy={(id, r) => hub!.buyGear(id, r)} />
+          )}
+          {tab === "wares" && <StackShop npcId={npcId} progress={progress} disabled={offline} buy={(id, n) => hub!.buy(id, n)} />}
+          {tab === "sell" && <SellList progress={progress} disabled={offline} sell={(g, i) => hub!.sell(g, i)} />}
+          {tab === "upgrade" && <ForgePanel progress={progress} disabled={offline} upgrade={(id) => hub!.upgrade(id)} />}
+          {tab === "realloc" && <ReallocTab progress={progress} disabled={offline} reallocate={() => hub!.reallocate()} />}
           <p className="hub-balance">
             <span aria-hidden="true">◈</span> {progress.nexium.toLocaleString()} Nexium
           </p>
@@ -316,75 +330,17 @@ function trainerFor(classId: ClassId): string {
   return npc ? `${npc.name} (${npc.title})` : "another trainer";
 }
 
-function ShopList({
-  progress,
-  npcId,
-  busy,
-  disabled,
-  onBuy,
-}: {
-  progress: ProgressDoc;
-  npcId: NpcId;
-  busy: string | null;
-  disabled: boolean;
-  onBuy: (itemId: string, quantity: number) => void;
-}) {
-  const stats = effectiveStats(progress.stats, progress.equipped);
-  return (
-    <ul className="hub-list">
-      {itemsSoldBy(npcId).map((item) => {
-        const owned = progress.inventory[item.id] ?? 0;
-        const price = marketPrice(item, stats);
-        const full = owned >= item.maxStack;
-        return (
-          <li key={item.id} className="hub-row">
-            <div className="hub-row-main">
-              <div className="hub-row-name">{item.name}</div>
-              <div className="hub-row-desc">{item.description}</div>
-              <div className="hub-row-meta">
-                {bonusText(item)}
-                {item.kind === "gear" ? ` · ${GEAR_SLOT_NAMES[item.slot]}` : ""}
-                {owned > 0 ? ` · You have ${owned}` : ""}
-              </div>
-            </div>
-            <div className="hub-row-buy">
-              <span className="hub-price">
-                ◈ {price}
-                {price < item.price && <s className="muted"> {item.price}</s>}
-              </span>
-              <button
-                type="button"
-                className="btn btn-small btn-gold"
-                disabled={disabled || full || progress.nexium < price || busy !== null}
-                onClick={() => onBuy(item.id, 1)}
-              >
-                {busy === item.id
-                  ? "Buying…"
-                  : full
-                    ? item.maxStack === 1
-                      ? "Owned"
-                      : "Full"
-                    : progress.nexium < price
-                      ? "Too costly"
-                      : "Buy"}
-              </button>
-            </div>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
 /* ---------- Bag ---------- */
 
 export function BagPanel({
+  classId,
   progress,
   hub,
   online,
   onClose,
   sendTo,
 }: {
+  classId: ClassId;
   progress: ProgressDoc;
   hub: HubConnection | null;
   online: boolean;
@@ -392,80 +348,15 @@ export function BagPanel({
   /** Opened from a Legend's card: send Nexium to them. */
   sendTo?: string;
 }) {
-  const { busy, message, run } = useAction();
+  const { message } = useAction();
   const [sent, setSent] = useState(0);
   useEffect(() => {
     if (sendTo) document.getElementById("bag-nexium")?.scrollIntoView({ block: "start" });
   }, [sendTo]);
   const offline = !hub || !online;
-  const items = Object.entries(progress.inventory)
-    .map(([id, n]) => [ITEMS[id], n] as const)
-    .filter((e): e is readonly [ItemDefinition, number] => Boolean(e[0]));
-  const potions = items.filter(([i]) => i.kind === "potion");
-  const gear = items.filter(([i]) => i.kind === "gear");
-
   return (
     <Panel title="Bag" kicker="Your Legend" onClose={onClose}>
-      <h3 className="hub-sub">Equipped</h3>
-      <ul className="hub-slots">
-        {GEAR_SLOTS.map((slot) => {
-          const id = progress.equipped[slot];
-          return (
-            <li key={slot}>
-              <span className="muted">{GEAR_SLOT_NAMES[slot]}</span> {id ? ITEMS[id]?.name : "—"}
-            </li>
-          );
-        })}
-      </ul>
-
-      <h3 className="hub-sub">Gear</h3>
-      {gear.length === 0 ? (
-        <p className="muted small">No gear yet. The Market Trader sells the basics.</p>
-      ) : (
-        <ul className="hub-list">
-          {gear.map(([item]) => {
-            if (item.kind !== "gear") return null;
-            const on = progress.equipped[item.slot] === item.id;
-            return (
-              <li key={item.id} className="hub-row">
-                <div className="hub-row-main">
-                  <div className="hub-row-name">{item.name}</div>
-                  <div className="hub-row-meta">
-                    {GEAR_SLOT_NAMES[item.slot]} · {bonusText(item)}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-small"
-                  disabled={offline || busy !== null}
-                  onClick={() =>
-                    run(
-                      item.id,
-                      () => hub!.equip(on ? { slot: item.slot, itemId: null } : { itemId: item.id }),
-                      on ? `Took off ${item.name}.` : `Equipped ${item.name}.`,
-                    )
-                  }
-                >
-                  {on ? "Unequip" : "Equip"}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
-      <h3 className="hub-sub">Potions</h3>
-      {potions.length === 0 ? (
-        <p className="muted small">No potions. You&apos;ll want some before the Terra dungeon.</p>
-      ) : (
-        <ul className="hub-slots">
-          {potions.map(([item, n]) => (
-            <li key={item.id}>
-              {item.name} × {n}
-            </li>
-          ))}
-        </ul>
-      )}
+      <Inventory classId={classId} progress={progress} disabled={offline} equip={(r) => hub!.equip(r)} />
 
       <h3 className="hub-sub">Skills</h3>
       {progress.skills.length === 0 ? (
@@ -592,7 +483,9 @@ export function PortalPanel({
   const deepest = starts.at(-1)!;
   const others = starts.filter((f) => f !== 1 && f !== deepest);
   const fee = PORTAL_FEE_TERRA;
-  const potions = (progress.inventory["health-potion"] ?? 0) + (progress.inventory["mana-potion"] ?? 0);
+  const healing = Object.entries(progress.inventory).reduce((n, [id, c]) => n + (ITEMS[id]?.restores.hp ? c : 0), 0);
+  const mana = Object.entries(progress.inventory).reduce((n, [id, c]) => n + (ITEMS[id]?.restores.mana ? c : 0), 0);
+  const potions = healing + mana;
   return (
     <Panel title="Portal Gate" kicker="To Planet Terra" onClose={onClose}>
       <p>
@@ -606,9 +499,7 @@ export function PortalPanel({
         <li>Bank it by returning from a cleared floor, or by reaching a checkpoint: every tenth floor, each guarded by a boss.</li>
       </ul>
       <p className="muted small">
-        {potions > 0
-          ? `You carry ${progress.inventory["health-potion"] ?? 0} health and ${progress.inventory["mana-potion"] ?? 0} mana potions.`
-          : "You carry no potions. The Market sells them."}
+        {potions > 0 ? `You carry ${healing} health and ${mana} mana potions.` : "You carry no potions. The Market sells them."}
       </p>
       {!online && <p className="hub-msg hub-msg-err">Not connected to the game server.</p>}
       <div className="portal-starts">

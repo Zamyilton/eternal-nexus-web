@@ -3,9 +3,10 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { NPCS, defaultProgress, type NpcId, type ProgressDoc } from "@eternal-nexus/shared";
-import { watchProgress } from "@/lib/legends";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { NPCS, defaultProgress, gearLookOf, type NpcId, type PanelState, type PeekResponse, type ProgressDoc } from "@eternal-nexus/shared";
+import { playLevelUp } from "@/lib/sound";
+import { watchProgress, type Legend } from "@/lib/legends";
 import { Scene3D } from "../three/Scene3D";
 import { Aetheria2D } from "./Aetheria2D";
 import { useAuth } from "./AuthProvider";
@@ -15,6 +16,7 @@ import { MissionsPanel } from "./Missions";
 import { PartyPanel, PlayerCard, SocialToasts, useSocial, type CardTarget } from "./Social";
 import { createControls, isTouchPrimary } from "./controls";
 import { BagPanel, Hud, NpcPanel, PlacesPanel, PortalPanel } from "./HubUi";
+import { LevelUpBanner, PeekPanel, StatsPanel } from "./Growth";
 import { No3DNotice } from "./No3DNotice";
 import { FirebaseMissing, PlayLoading } from "./PlayStatus";
 import { SettingsPanel, WalkHint } from "./SettingsPanel";
@@ -30,6 +32,8 @@ type OpenPanel =
   | { kind: "friends" }
   | { kind: "missions" }
   | { kind: "admin" }
+  | { kind: "stats" }
+  | { kind: "peek"; peek: PeekResponse }
   | null;
 
 // Owner tools: only downloaded by accounts the server says are admins.
@@ -41,7 +45,7 @@ const AetheriaWorld = dynamic(() => import("./AetheriaWorld"), {
 });
 
 export function AetheriaView() {
-  const { state, signOut } = useAuth();
+  const { state, signOut, setLegend } = useAuth();
   const router = useRouter();
   const [progress, setProgress] = useState<ProgressDoc>(defaultProgress);
   const [bannerOpen, setBannerOpen] = useState(true);
@@ -64,6 +68,11 @@ export function AetheriaView() {
   const [card, setCard] = useState<CardTarget | null>(null);
   const [draft, setDraft] = useState<{ text: string; key: number } | null>(null);
   const chatVersion = useSocial(social);
+  const legendRef = useRef<Legend | null>(null);
+  legendRef.current = state.status === "signedIn" && state.legend && state.legend !== "loading" ? state.legend : null;
+  // The level-up moment: a banner, a chime, and light around the Legend (everyone nearby sees that part).
+  const [levelUp, setLevelUp] = useState<{ level: number; at: number } | null>(null);
+  const lastLevel = useRef(0);
   const friendAsks = social?.state.friendRequests.incoming.length ?? 0;
 
   // Touch controls on phones and tablets, and as soon as anyone touches the screen.
@@ -125,10 +134,51 @@ export function AetheriaView() {
     if (!hub) return;
     hub.onProgress = setProgress;
     if (hub.welcome) setProgress(hub.welcome.progress);
+    hub.onGrowth = (m) => {
+      if (m.xp && !m.levelsGained) {
+        setNotice(`+${m.xp.toLocaleString()} XP from your daily mission.`);
+        setTimeout(() => setNotice(null), 4000);
+      }
+    };
+    // The owner moved this Legend to another class: the new class (weapon, skills, affinities) at once, no reload.
+    hub.onClassChanged = (m) => {
+      if (legendRef.current) setLegend({ ...legendRef.current, classId: m.classId });
+      setNotice(m.note);
+      setTimeout(() => setNotice(null), 9000);
+    };
     return () => {
       hub.onProgress = null;
+      hub.onGrowth = null;
+      hub.onClassChanged = null;
     };
-  }, [hub]);
+  }, [hub, setLegend]);
+  // A higher level than before (not the first reading): the moment.
+  useEffect(() => {
+    if (lastLevel.current && progress.level > lastLevel.current) {
+      setLevelUp({ level: progress.level, at: performance.now() });
+      playLevelUp();
+    }
+    lastLevel.current = progress.level;
+  }, [progress.level]);
+  // The stats gesture (others see it): 0 closed, 1 open, 2 open and shared.
+  const [panelState, setPanelStateLocal] = useState<PanelState>(0);
+  const setPanelState = useCallback(
+    (s: PanelState) => {
+      setPanelStateLocal(s);
+      hub?.setPanel(s);
+    },
+    [hub],
+  );
+  const gear = useMemo(() => gearLookOf(progress), [progress]);
+  const readStatsOf = (name: string) => {
+    const other = hub ? [...hub.others.values()].find((o) => o.name === name) : undefined;
+    if (!other || other.panel !== 2) return undefined;
+    return async () => {
+      const peek = await hub!.peek(other.sessionId);
+      setCard(null);
+      setPanel({ kind: "peek", peek });
+    };
+  };
 
   // Walking away from a Denizen closes their panel.
   useEffect(() => {
@@ -189,12 +239,18 @@ export function AetheriaView() {
   const legend = state.legend;
 
   return (
-    <div className={`aetheria${touch ? " is-touch" : ""}${chatOpen ? " chat-is-open" : ""}`}>
+    <div className={`aetheria${touch ? " is-touch" : ""}${chatOpen ? " chat-is-open" : ""}${menuOpen ? " menu-is-open" : ""}`}>
       <Scene3D
         checking={<div className="stage-loading">Arriving on Aetheria…</div>}
         fallback={(reason, retry) => (
           <>
-            <Aetheria2D recipe={legend.appearance} classId={legend.classId} />
+            <Aetheria2D
+              recipe={legend.appearance}
+              classId={legend.classId}
+              gear={gear}
+              statsPanel={panelState}
+              levelUpAt={levelUp?.at ?? 0}
+            />
             <div className="no3d-dock">
               <No3DNotice reason={reason} onRetry={retry} compact />
             </div>
@@ -216,6 +272,9 @@ export function AetheriaView() {
           onNearNpc={setNearNpc}
           onNearPortal={setNearPortal}
           onSelectLegend={(name) => setCard({ name })}
+          gear={gear}
+          statsPanel={panelState}
+          levelUpAt={levelUp?.at ?? 0}
         />
         {!touch && !bannerOpen && !panel && !nearNpc && !nearPortal && !chatOpen && (
           <WalkHint />
@@ -256,9 +315,13 @@ export function AetheriaView() {
         <button type="button" className="btn btn-small" onClick={() => setPanel(panel?.kind === "bag" ? null : { kind: "bag" })}>
           Bag
         </button>
-        {/* Phones: these two live in the Menu, so the dock stays short. */}
+        {/* Phones: these live in the Menu, so the dock stays short and clear of the party button. */}
         {!touch && (
           <>
+            <button type="button" className="btn btn-small" onClick={() => setPanel(panel?.kind === "stats" ? null : { kind: "stats" })}>
+              Stats
+              {progress.statPoints > 0 && <span className="btn-dot" aria-label="stat points to place" />}
+            </button>
             <button type="button" className="btn btn-small" onClick={() => setPanel(panel?.kind === "friends" ? null : { kind: "friends" })}>
               Friends
               {friendAsks > 0 && <span className="btn-dot" aria-label="friend requests" />}
@@ -285,7 +348,27 @@ export function AetheriaView() {
         />
       )}
       {panel?.kind === "bag" && (
-        <BagPanel progress={progress} hub={hub} online={online} onClose={() => setPanel(null)} sendTo={panel.sendTo} />
+        <BagPanel classId={legend.classId} progress={progress} hub={hub} online={online} onClose={() => setPanel(null)} sendTo={panel.sendTo} />
+      )}
+      {panel?.kind === "stats" && (
+        <StatsPanel
+          name={legend.name}
+          classId={legend.classId}
+          progress={progress}
+          allocate={online && hub ? (points) => hub.allocate(points) : null}
+          setPanelState={setPanelState}
+          onClose={() => setPanel(null)}
+        />
+      )}
+      {panel?.kind === "peek" && <PeekPanel peek={panel.peek} onClose={() => setPanel(null)} />}
+      {levelUp && (
+        <LevelUpBanner level={levelUp.level} points={progress.statPoints} onDone={() => setLevelUp(null)}>
+          {progress.statPoints > 0 && (
+            <button type="button" className="btn btn-small btn-gold" onClick={() => setPanel({ kind: "stats" })}>
+              Place points
+            </button>
+          )}
+        </LevelUpBanner>
       )}
       {panel?.kind === "portal" && (
         <PortalPanel
@@ -342,6 +425,7 @@ export function AetheriaView() {
           onWhisper={whisperTo}
           onClose={() => setCard(null)}
           onSendNexium={(name) => setPanel({ kind: "bag", sendTo: name })}
+          onReadStats={readStatsOf(card.name)}
         />
       )}
 
@@ -349,10 +433,10 @@ export function AetheriaView() {
         {/* Small screens fold the account buttons into a menu. */}
         <button type="button" className="btn btn-small hud-menu-toggle" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>
           {menuOpen ? "Close" : "Menu"}
-          {!menuOpen && touch && friendAsks > 0 && <span className="btn-dot" aria-label="friend requests" />}
+          {!menuOpen && touch && (friendAsks > 0 || progress.statPoints > 0) && <span className="btn-dot" aria-label="something new in the menu" />}
         </button>
         {touch &&
-          (["friends", "missions"] as const).map((k) => (
+          (["stats", "friends", "missions"] as const).map((k) => (
             <button
               key={k}
               type="button"
@@ -362,7 +446,8 @@ export function AetheriaView() {
                 setPanel(panel?.kind === k ? null : { kind: k });
               }}
             >
-              {k === "friends" ? "Friends" : "Missions"}
+              {k === "stats" ? "Stats" : k === "friends" ? "Friends" : "Missions"}
+              {k === "stats" && progress.statPoints > 0 && <span className="btn-dot" aria-label="stat points to place" />}
               {k === "friends" && friendAsks > 0 && <span className="btn-dot" aria-label="friend requests" />}
             </button>
           ))}

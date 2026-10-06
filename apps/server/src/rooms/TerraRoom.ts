@@ -29,6 +29,7 @@ import {
   ADMIN_MESSAGES,
   BUILT_FLOORS,
   DUNGEON_MESSAGES,
+  GROWTH_MESSAGES,
   ITEMS,
   MONSTERS,
   PLAYER_COMBAT,
@@ -37,8 +38,15 @@ import {
   REJOIN_SECONDS,
   allowedStartFloors,
   atExit,
-  effectiveStats,
+  buildOf,
+  gearLookOf,
   maxVitals,
+  type AllocateRequest,
+  type ClassId,
+  type PanelMessage,
+  type PeekRequest,
+  type PeekResponse,
+  type ProgressMessage,
   type AdminFloorRequest,
   type AdminGrantRequest,
   type AdminResponse,
@@ -66,9 +74,11 @@ import {
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin } from "../admin/tools";
 import { trackMissions } from "../missions";
 import { bankRun, chargePortal, consumePotion, readOnly } from "../economy/rules";
+import { allocatePoints, awardXp, grantLevels } from "../economy/growth";
+import { progressListeners, type ProgressListener } from "./live";
 import { checkMove, newMoveTracker, resetMoveTracker, type MoveTracker } from "../movement";
 import { getServices, type LegendIdentity } from "../services";
-import { DungeonSim, type SimPlayer } from "../dungeon/sim";
+import { DungeonSim, type FloorXpAward, type SimPlayer } from "../dungeon/sim";
 import { socialHub, type RunTicket } from "../social/hub";
 import { RoomChat, registerSocialHandlers } from "../social/rooms";
 
@@ -98,6 +108,13 @@ export const DungeonLegend = schema(
     away: t.boolean(),
     /** Damage dealt to monsters this run (the party's damage list). */
     damage: t.uint32(),
+    level: t.uint16(),
+    /** Stats panel: 0 closed, 1 open (private), 2 open and shared. Others see the gesture. */
+    panel: t.uint8(),
+    /** Equipped gear's look (growth/protocol.ts GearLookRecipe), JSON-encoded. */
+    gear: t.string(),
+    /** Pieces of loot found this run, not yet banked. */
+    loot: t.uint16(),
   },
   "DungeonLegend",
 );
@@ -200,6 +217,7 @@ interface AuthData {
 interface Session {
   uid: string;
   name: string;
+  classId: ClassId;
   /** The Legend's id inside the fight (stable across reconnects and rejoins). */
   playerId: string;
   move: MoveTracker;
@@ -287,6 +305,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
         onChest: (count, credited) => {
           for (const p of credited) this.missionEvent(p.id, { kind: "chest", count });
         },
+        onFloorXp: (awards) => void this.saveFloorXp(awards),
         onFloorCleared: (boss, standing) => {
           const party = this.sim.players.size > 1;
           for (const p of standing) {
@@ -330,6 +349,28 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       (client, m: ReportRequest): Promise<ReportResponse> => this.chat.report(client, m?.messageId, m?.reason),
     );
     registerSocialHandlers(this, (client) => this.sessions.get(client.sessionId)?.uid);
+
+    // Placing stat points works mid-run too (the fight picks up the new stats at once).
+    this.onMessage(GROWTH_MESSAGES.allocate, (client, m: AllocateRequest) => this.handleAllocate(client, m));
+    this.onMessage(GROWTH_MESSAGES.panel, (client, m: PanelMessage) => {
+      const s = this.sessions.get(client.sessionId);
+      const l = s && this.state.legends.get(s.playerId);
+      if (!s || !l) return;
+      // The room's message limit keeps this from flooding; only the latest state matters.
+      l.panel = m?.state === 1 || m?.state === 2 ? m.state : 0;
+    });
+    this.onMessage(GROWTH_MESSAGES.peek, (client, m: PeekRequest): PeekResponse => {
+      const other = typeof m?.id === "string" ? this.sim.players.get(m.id) : undefined;
+      const l = typeof m?.id === "string" ? this.state.legends.get(m.id) : undefined;
+      if (!other || !l || !this.sessions.has(client.sessionId)) return { ok: false, error: "They're not here." };
+      if (l.panel !== 2) return { ok: false, error: `${other.name} keeps their stats to themselves.` };
+      return { ok: true, name: other.name, classId: other.classId, level: other.level, stats: other.stats, power: other.power };
+    });
+    // Daily-mission XP can level a Legend mid-run.
+    this.onProgress = (uid, progress) => {
+      for (const s of this.sessions.values()) if (s.uid === uid) this.syncProgress(s, progress);
+    };
+    progressListeners.add(this.onProgress);
 
     // Owner tools: checked against the `admin` claim, logged, invisible to everyone else.
     this.onMessage(ADMIN_MESSAGES.floor, (client, m: AdminFloorRequest) =>
@@ -375,7 +416,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     if (this.members.size > 0 && !this.members.has(uid)) throw new Error("This run belongs to another Legend.");
     const legend = await store.loadLegend(uid);
     if (!legend) throw new Error("No Legend for this account yet");
-    const { progress } = await store.mutate(uid, null, readOnly);
+    const { progress } = await store.mutate(uid, "level-grant", grantLevels);
     const start = validStart(options?.start);
     // Coming back to a run you dropped out of: no checks on the start floor.
     const rejoining = [...this.away.values()].some((a) => a.uid === uid);
@@ -450,15 +491,18 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     });
     progress = paid.progress;
 
-    const stats = effectiveStats(progress.stats, progress.equipped);
-    const vitals = maxVitals(stats);
+    const build = buildOf(progress);
+    const vitals = maxVitals(build.stats);
     const playerId = `L-${++this.seq}-${client.sessionId}`;
     this.sim.addPlayer({
       id: playerId,
       name: auth.legend.name,
       classId: auth.legend.classId,
       appearance: auth.legend.appearance,
-      stats,
+      stats: build.stats,
+      power: build.power,
+      level: progress.level,
+      deepestFloor: progress.deepestFloor,
       skills: new Set(progress.skills),
       hp: vitals.hp,
       maxHp: vitals.hp,
@@ -469,6 +513,9 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     legend.name = auth.legend.name;
     legend.classId = auth.legend.classId;
     legend.appearance = JSON.stringify(auth.legend.appearance);
+    legend.level = progress.level;
+    legend.panel = 0;
+    legend.gear = JSON.stringify(gearLookOf(progress));
     this.state.legends.set(playerId, legend);
     this.addSession(client, auth, playerId, {
       runId: this.runId,
@@ -491,6 +538,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     this.sessions.set(client.sessionId, {
       uid: auth.uid,
       name: auth.legend.name,
+      classId: auth.legend.classId,
       playerId,
       move: newMoveTracker(),
       lastSnapAt: 0,
@@ -503,6 +551,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     });
     this.chat.join(client.sessionId, auth.uid, auth.legend.name);
     const p = this.sim.players.get(playerId);
+    // Agility's speed bonus, for the server's movement check.
+    this.sessions.get(client.sessionId)!.move.speedMult = p?.fx.moveSpeed ?? 1;
     socialHub().attach({
       uid: auth.uid,
       name: auth.legend.name,
@@ -604,6 +654,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   }
 
   override onDispose() {
+    progressListeners.delete(this.onProgress);
     for (const id of [...this.missionEvents.keys()]) this.flushMissions(id);
     for (const a of this.away.values()) clearTimeout(a.timer);
     for (const [uid, room] of activeRuns) if (room === this) activeRuns.delete(uid);
@@ -717,6 +768,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       l.warded = sim.time < p.wardUntil && p.wardLeft > 0;
       l.away = p.away;
       l.damage = p.damage;
+      l.level = p.level;
+      l.loot = p.loot.length;
     }
 
     sync(st.monsters, sim.monsters, DungeonMonster, (o, m) => {
@@ -874,18 +927,21 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     if (s.busy) return { ok: false, error: "Still working on your last request." };
     s.busy = true;
     const amount = this.sim.takeUncollected(s.playerId);
+    const loot = this.sim.takeLoot(s.playerId);
     try {
       const out = await getServices().store.mutate(s.uid, `run-${this.runId}-leave-${s.playerId}`, (cur) =>
-        bankRun(cur, this.runId, amount),
+        bankRun(cur, this.runId, amount, 0, loot),
       );
       if (!out.ok) {
         p.uncollected += amount;
+        p.loot.push(...loot);
         return { ok: false, error: out.error };
       }
       s.done = true;
       return { ok: true, banked: amount, progress: out.progress };
     } catch (e) {
       p.uncollected += amount;
+      p.loot.push(...loot);
       console.error("bank failed", e);
       return { ok: false, error: "The server couldn't bank your Nexium. Try again." };
     } finally {
@@ -899,18 +955,88 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       const p = this.sim.players.get(s.playerId);
       if (!p?.alive) continue;
       const amount = this.sim.takeUncollected(s.playerId);
+      const loot = this.sim.takeLoot(s.playerId);
       try {
         const out = await getServices().store.mutate(s.uid, `run-${this.runId}-cp${floor}-${s.playerId}`, (cur) =>
-          bankRun(cur, this.runId, amount, floor),
+          bankRun(cur, this.runId, amount, floor, loot),
         );
         if (!out.ok) throw new Error(out.error);
         this.sim.emit({ t: "banked", id: s.playerId, amount, checkpoint: floor });
         socialHub().update(s.uid, { checkpoint: out.progress.checkpointFloor });
+        this.syncProgress(s, out.progress);
       } catch (e) {
-        // Not saved: the Nexium stays with the run (still at risk) rather than vanishing.
+        // Not saved: the Nexium and loot stay with the run (still at risk) rather than vanishing.
         p.uncollected += amount;
+        p.loot.push(...loot);
         console.error("checkpoint bank failed", e);
       }
+    }
+  }
+
+  /* ---------- Growth ---------- */
+
+  private onProgress: ProgressListener = () => {};
+
+  /** Saves each standing Legend's XP for the floor just cleared; a level-up refills them on the spot. */
+  private async saveFloorXp(awards: FloorXpAward[]) {
+    for (const a of awards) {
+      const s = [...this.sessions.values()].find((x) => x.playerId === a.player.id);
+      if (!s) continue;
+      try {
+        let levelsGained = 0;
+        const out = await getServices().store.mutate(s.uid, null, (cur) => {
+          const r = awardXp(cur, a.xp, a.floor);
+          if (r.ok) levelsGained = r.levelsGained ?? 0;
+          return r;
+        });
+        if (!out.ok) throw new Error(out.error);
+        this.syncProgress(s, out.progress, { xp: a.xp, levelsGained });
+      } catch (e) {
+        console.error("floor XP save failed", e);
+      }
+    }
+  }
+
+  /**
+   * Brings a Legend's fight in step with their saved progress (new level or
+   * points): stats, max HP and mana; a level-up refills both and everyone sees
+   * it. Tells their client.
+   */
+  private syncProgress(s: Session, progress: ProgressDoc, news: { xp?: number; levelsGained?: number } = {}) {
+    const p = this.sim.players.get(s.playerId);
+    s.welcome = { ...s.welcome, progress, inventory: progress.inventory };
+    if (p) {
+      const build = buildOf(progress);
+      this.sim.setBuild(p.id, build, maxVitals(build.stats), progress.level);
+      s.move.speedMult = p.fx.moveSpeed;
+      if (news.levelsGained) this.sim.levelUp(p.id, progress.level);
+      const l = this.state.legends.get(p.id);
+      if (l) l.gear = JSON.stringify(gearLookOf(progress));
+    }
+    if (news.levelsGained) socialHub().update(s.uid, { level: progress.level });
+    this.sendTo(s.playerId, GROWTH_MESSAGES.progress, {
+      progress,
+      ...(news.xp ? { xp: news.xp } : {}),
+      ...(news.levelsGained ? { levelsGained: news.levelsGained } : {}),
+    } satisfies ProgressMessage);
+  }
+
+  private async handleAllocate(client: Client, m: AllocateRequest) {
+    const s = this.sessions.get(client.sessionId);
+    if (!s) return { ok: false, error: "Not in Terra." };
+    if (typeof m?.requestId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(m.requestId)) return { ok: false, error: "Bad request." };
+    if (s.busy) return { ok: false, error: "Still working on your last request." };
+    s.busy = true;
+    try {
+      const out = await getServices().store.mutate(s.uid, `alloc-${m.requestId}`, (p) => allocatePoints(p, s.classId, m.points));
+      if (!out.ok) return { ok: false, error: out.error };
+      this.syncProgress(s, out.progress);
+      return { ok: true, progress: out.progress };
+    } catch (e) {
+      console.error("allocate failed", e);
+      return { ok: false, error: "The server couldn't save that. Try again." };
+    } finally {
+      s.busy = false;
     }
   }
 

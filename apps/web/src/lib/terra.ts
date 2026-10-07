@@ -44,8 +44,6 @@ import {
   type SkillBarRequest,
 } from "@eternal-nexus/shared";
 import { applySkyState } from "./sky";
-import { TrackSet } from "./interp";
-import { clearNet, setReconnecting, startPinging } from "./netQuality";
 import { connectControlPrefs, disconnectControlPrefs } from "./controlPrefs";
 import { GAME_SERVER_URL, newRequestId } from "./hub";
 import { SocialClient } from "./social";
@@ -205,16 +203,7 @@ export type TerraStatus =
 
 type Listener = () => void;
 
-/**
- * Smooth movement for monsters and party Legends (interp.ts): updates noticed
- * as they change, drawn a moment behind. One set per connection, shared by
- * the 3D and 2D views.
- */
-export const TERRA_PATCH_MS = 66;
-
 export class TerraConnection {
-  readonly tracks = new TrackSet(TERRA_PATCH_MS);
-  private stopPing: (() => void) | null = null;
   status: TerraStatus = GAME_SERVER_URL ? { kind: "connecting", slow: false } : { kind: "unconfigured" };
   welcome: DungeonWelcome | null = null;
   /** When each cooldown (skill id, basic attack id, "potion") is ready again, performance.now() ms. */
@@ -308,24 +297,10 @@ export class TerraConnection {
         this.onGrowth?.(m);
       });
       this.social.attach(room);
-      // Mobile data drops for a while: keep trying for about a minute (the server holds the run 45 s;
-      // a solo fight holds still meanwhile).
-      room.reconnection.maxRetries = 25;
-      room.reconnection.maxDelay = 4000;
-      this.stopPing?.();
-      this.stopPing = startPinging(room as never);
-      room.onDrop(() => {
-        setReconnecting(true);
-        this.setStatus({ kind: "reconnecting" });
-      });
-      room.onReconnect(() => {
-        setReconnecting(false);
-        this.setStatus({ kind: "online" });
-      });
+      room.onDrop(() => this.setStatus({ kind: "reconnecting" }));
+      room.onReconnect(() => this.setStatus({ kind: "online" }));
       room.onLeave((_code, reason) => {
         this.room = null;
-        this.stopPing?.();
-        this.stopPing = null;
         this.social.detach();
         disconnectControlPrefs(this.saveControlsFn);
         if (this.closed) return;
@@ -368,8 +343,6 @@ export class TerraConnection {
 
   close() {
     this.closed = true;
-    this.stopPing?.();
-    clearNet();
     disconnectControlPrefs(this.saveControlsFn);
     void this.room?.leave();
     this.room = null;

@@ -142,7 +142,7 @@ test("a real Colyseus purchase replay neither completes a fresh mission nor spoo
   try {
     await room.request(HUB_MESSAGES.hello);
     const live = matchMaker.getLocalRoomById(room.roomId) as unknown as AetheriaRoom;
-    const presence = live.bodyOf(room.sessionId)!;
+    const presence = live.state.legends.get(room.sessionId)!;
     Object.assign(presence, visitSpot(aetheriaTown(), "market-trader"));
     const request = { itemId: "health-potion", quantity: 1, requestId: "security-purchase-1" };
     assert.ok(((await room.request(HUB_MESSAGES.buy, request)) as HubResponse).ok);

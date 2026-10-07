@@ -38,7 +38,6 @@ import { ForgePanel, GearShop, Inventory, ReallocTab, SellList, StackShop } from
 import type { SocialClient } from "@/lib/social";
 import { NexiumHistoryList, SendNexium } from "./Nexium";
 import { NpcTalk } from "./NpcTalk";
-import { PingChip } from "./NetStatus";
 import { AffinityPicker, SkillBarEditor } from "./Magic";
 import { useSocial } from "./Social";
 import type { HubConnection, HubStatus } from "@/lib/hub";
@@ -137,7 +136,6 @@ function ConnectionLine({ status, othersOnline }: { status: HubStatus; othersOnl
   return (
     <div className={`hud-conn hud-conn-${tone}`} role="status">
       <span className="hud-conn-dot" aria-hidden="true" /> {text}
-      {status.kind === "online" && <PingChip />}
     </div>
   );
 }

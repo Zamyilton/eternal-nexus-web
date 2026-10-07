@@ -36,7 +36,7 @@ export function useHub(user: User | null, ownName = "") {
   );
   const othersOnline = useSyncExternalStore(
     (fn) => hub?.subscribe(fn) ?? (() => {}),
-    () => (hub ? Math.max(hub.others.size, hub.inRoom - 1) : 0),
+    () => hub?.others.size ?? 0,
     () => 0,
   );
   return { hub, status, othersOnline };

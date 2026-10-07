@@ -23,7 +23,6 @@ import { SkyClock } from "../sky/SkyClock";
 import type { TerraConnection, TerraStatus } from "@/lib/terra";
 import { KeyLabel } from "../play/KeyLabel";
 import { GetNexium } from "../play/GetNexium";
-import { PingChip } from "../play/NetStatus";
 
 // The Terra HUD: the Legend's plate (HP, mana, floor, uncollected Nexium),
 // the boss bar, the action bar (skills and potions with cooldowns) and the
@@ -170,10 +169,7 @@ export function TerraPlate({
           Wave {snap.wave + 1} of {snap.waves}
         </div>
       )}
-      <div className="hud-line terra-clock-line">
-        <SkyClock zone="terra" underground nightFloor={!!snap?.night && snap.phase !== "sealed"} />
-        {status.kind === "online" && <PingChip />}
-      </div>
+      <SkyClock zone="terra" underground nightFloor={!!snap?.night && snap.phase !== "sealed"} />
       {status.kind === "reconnecting" && (
         <div className="hud-conn hud-conn-wait" role="status">
           <span className="hud-conn-dot" aria-hidden="true" /> Connection lost · reconnecting…

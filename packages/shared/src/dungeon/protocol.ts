@@ -22,12 +22,8 @@ export interface TerraJoinOptions {
   ticket?: string;
 }
 
-/**
- * Seconds a dropped connection has to come back before the run is forfeit.
- * Mobile data drops for a while in lifts, tunnels and handovers; a solo fight
- * holds still meanwhile, and in a party the dropped Legend isn't attacked.
- */
-export const RECONNECT_SECONDS = 45;
+/** Seconds a dropped connection has to come back before the run is forfeit. */
+export const RECONNECT_SECONDS = 20;
 
 export const DUNGEON_MESSAGES = {
   hello: "hello",

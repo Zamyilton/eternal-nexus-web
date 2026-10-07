@@ -4,7 +4,6 @@ import { useEffect, useRef } from "react";
 import { SENSITIVITY_RANGE, setSettings, useDetectedPointer, useSettings, type ControlMode, type GraphicsQuality } from "@/lib/settings";
 import { Panel } from "./HubUi";
 import { ControlsSettings } from "./ControlsSettings";
-import { NetPanel } from "./NetStatus";
 import { KeyLabel } from "./KeyLabel";
 
 // Settings: how the camera is controlled, graphics quality and sound (kept in
@@ -73,14 +72,6 @@ export function SettingsPanel({
 
       <fieldset className="settings-group">
         <legend>Graphics</legend>
-        <label className="settings-row settings-check">
-          <input
-            type="checkbox"
-            checked={s.qualityMode === "auto"}
-            onChange={(e) => setSettings({ qualityMode: e.target.checked ? "auto" : "manual" })}
-          />
-          <span>Choose for this device automatically (and lower it if the game runs slowly)</span>
-        </label>
         <div className="settings-modes" role="radiogroup" aria-label="Graphics quality">
           {QUALITIES.map((q) => (
             <label key={q.id} className={`settings-mode${s.quality === q.id ? " is-on" : ""}`}>
@@ -89,20 +80,14 @@ export function SettingsPanel({
                 name="graphics-quality"
                 value={q.id}
                 checked={s.quality === q.id}
-                // Picking one by hand turns the automatic choice off.
-                onChange={() => setSettings({ quality: q.id, qualityMode: "manual" })}
+                onChange={() => setSettings({ quality: q.id })}
               />
               <span className="settings-mode-name">{q.label}</span>
               <span className="settings-mode-note">{q.note}</span>
             </label>
           ))}
         </div>
-        <p className="muted small">Lower it if the game stutters or your phone gets warm. Low also caps the frame rate at 30 to save battery.</p>
-      </fieldset>
-
-      <fieldset className="settings-group">
-        <legend>Connection and performance</legend>
-        <NetPanel />
+        <p className="muted small">Lower it if the game stutters or your phone gets warm.</p>
       </fieldset>
 
       <fieldset className="settings-group">

@@ -57,7 +57,7 @@ export default function Home() {
 
           <div className="emblem-wrap" id="emblemWrap">
             <Image
-              src="/images/emblem-640.png"
+              src="/images/emblem.png"
               alt="The Eternal Nexus emblem — a gold ring crossed by a blue spike of light"
               width={480}
               height={480}

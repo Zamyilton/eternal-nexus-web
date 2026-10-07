@@ -98,7 +98,6 @@ import { progressListeners, type ProgressListener } from "./live";
 import { allowBurst, checkMove, newMoveTracker, resetMoveTracker, type MoveTracker } from "../movement";
 import { loadControls, registerControlsHandlers } from "../prefs";
 import { getServices, type LegendIdentity } from "../services";
-import { timed } from "../perf";
 import { DungeonSim, type FloorXpAward, type SimPlayer } from "../dungeon/sim";
 import { sky, type SkyListener } from "../world/sky";
 import { socialHub, type RunTicket } from "../social/hub";
@@ -108,24 +107,15 @@ import { serial } from "../security/serial";
 
 /* ---------- State seen by clients ---------- */
 
-// Positions and angles go over the wire as small integers (quantized: 2 bytes,
-// millimetre steps, instead of 4-byte floats); the code reads plain numbers.
-/** The largest floor is about 35 m across; a little margin either side. */
-const ARENA = { min: -48, max: 48 };
-/** Heights: monsters rise out of the floor (below 0) and some leap. */
-const LIFT = { min: -4, max: 12 };
-/** Projectile velocity, m/s. */
-const SPEED = { min: -48, max: 48 };
-
 export const DungeonLegend = schema(
   {
     name: t.string(),
     classId: t.string(),
     appearance: t.string(),
-    x: t.quantized(ARENA),
-    z: t.quantized(ARENA),
-    y: t.quantized(LIFT),
-    rotY: t.angle({ bits: 8 }),
+    x: t.float32(),
+    z: t.float32(),
+    y: t.float32(),
+    rotY: t.float32(),
     gait: t.uint8(),
     air: t.boolean(),
     hp: t.float32(),
@@ -164,10 +154,10 @@ export type DungeonLegend = SchemaType<typeof DungeonLegend>;
 export const DungeonMonster = schema(
   {
     kind: t.string(),
-    x: t.quantized(ARENA),
-    z: t.quantized(ARENA),
-    y: t.quantized(LIFT),
-    rotY: t.angle({ bits: 8 }),
+    x: t.float32(),
+    z: t.float32(),
+    y: t.float32(),
+    rotY: t.float32(),
     hp: t.float32(),
     maxHp: t.float32(),
     anim: t.string(),
@@ -185,10 +175,10 @@ export const DungeonShot = schema(
   {
     kind: t.string(),
     hostile: t.boolean(),
-    x: t.quantized(ARENA),
-    z: t.quantized(ARENA),
-    vx: t.quantized(ARENA),
-    vz: t.quantized(ARENA),
+    x: t.float32(),
+    z: t.float32(),
+    vx: t.float32(),
+    vz: t.float32(),
     radius: t.float32(),
   },
   "DungeonShot",
@@ -200,12 +190,12 @@ export const DungeonMark = schema(
   {
     /** circle | line | cone | ring | safe | room */
     shape: t.string(),
-    x: t.quantized(ARENA),
-    z: t.quantized(ARENA),
+    x: t.float32(),
+    z: t.float32(),
     r: t.float32(),
     len: t.float32(),
     width: t.float32(),
-    angle: t.angle(),
+    angle: t.float32(),
     duration: t.float32(),
     left: t.float32(),
     heavy: t.boolean(),
@@ -217,28 +207,28 @@ export const DungeonMark = schema(
 );
 export type DungeonMark = SchemaType<typeof DungeonMark>;
 
-export const DungeonTrap = schema({ x: t.quantized(ARENA), z: t.quantized(ARENA), r: t.float32() }, "DungeonTrap");
+export const DungeonTrap = schema({ x: t.float32(), z: t.float32(), r: t.float32() }, "DungeonTrap");
 export type DungeonTrap = SchemaType<typeof DungeonTrap>;
 
-export const DungeonChest = schema({ x: t.quantized(ARENA), z: t.quantized(ARENA), gold: t.boolean(), opened: t.boolean() }, "DungeonChest");
+export const DungeonChest = schema({ x: t.float32(), z: t.float32(), gold: t.boolean(), opened: t.boolean() }, "DungeonChest");
 export type DungeonChest = SchemaType<typeof DungeonChest>;
 
 /** A Legend's area spell or field (Inferno, Blizzard, Thunderstorm, Caltrops, smoke). */
 export const DungeonField = schema(
-  { look: t.string(), x: t.quantized(ARENA), z: t.quantized(ARENA), r: t.float32(), left: t.float32(), seconds: t.float32() },
+  { look: t.string(), x: t.float32(), z: t.float32(), r: t.float32(), left: t.float32(), seconds: t.float32() },
   "DungeonField",
 );
 export type DungeonField = SchemaType<typeof DungeonField>;
 
 /** Terraform's stone wall. */
 export const DungeonWall = schema(
-  { x: t.quantized(ARENA), z: t.quantized(ARENA), angle: t.angle(), len: t.float32(), thick: t.float32(), left: t.float32() },
+  { x: t.float32(), z: t.float32(), angle: t.float32(), len: t.float32(), thick: t.float32(), left: t.float32() },
   "DungeonWall",
 );
 export type DungeonWall = SchemaType<typeof DungeonWall>;
 
 /** A Clockwork Turret. */
-export const DungeonTurret = schema({ x: t.quantized(ARENA), z: t.quantized(ARENA), rotY: t.angle({ bits: 8 }), left: t.float32() }, "DungeonTurret");
+export const DungeonTurret = schema({ x: t.float32(), z: t.float32(), rotY: t.float32(), left: t.float32() }, "DungeonTurret");
 export type DungeonTurret = SchemaType<typeof DungeonTurret>;
 
 export const TerraState = schema(
@@ -318,12 +308,6 @@ interface Away {
 }
 
 const TICK_HZ = 30;
-/** State patches: 15 a second (the client draws smoothly between them). */
-const PATCH_MS = 66;
-/** Monsters further than this from every Legend are sent less often, metres. */
-const FAR_MONSTER = 20;
-/** Timers to the tenth of a second (a value that changes every tick would be sent every patch). */
-const tenths = (v: number) => Math.round(v * 10) / 10;
 const SERVER_WALK_RADIUS = PLAYER_COMBAT.radius - 0.15;
 /** A party run starts this long after the first member is ready, even if others are still on their way, ms. */
 const GATHER_MS = 15_000;
@@ -358,8 +342,6 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   /** Legends who have arrived at least once (party runs wait for the rest). */
   private arrived = new Set<string>();
   private lastStatusAt = 0;
-  private pendingFx: CombatEvent[] = [];
-  private mirrors = 0;
   private sendHomeAt = 0;
   private seq = 0;
   /** Daily-mission events per Legend (by playerId), saved at each floor clear and when they leave. */
@@ -523,7 +505,6 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     }
 
     this.setSimulationInterval((ms) => this.tick(Math.min(ms, 100) / 1000), 1000 / TICK_HZ);
-    this.patchRate = PATCH_MS;
   }
 
   override async onAuth(_client: Client, options: TerraJoinOptions, context: AuthContext): Promise<AuthData> {
@@ -827,35 +808,16 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   /* ---------- Tick ---------- */
 
   private tick(dt: number) {
-    timed("terra.tick", this.roomId, 1000 / TICK_HZ, () => this.step(dt), () => `floor ${this.sim.floor} · ${this.sim.monsters.size} monsters · ${this.sim.players.size} Legends`);
-  }
-
-  /** The tick's combat events, sent in one message with each patch. */
-  override onBeforePatch() {
-    if (!this.pendingFx.length) return;
-    this.broadcast(DUNGEON_MESSAGES.fx, this.pendingFx satisfies CombatEvent[]);
-    this.pendingFx = [];
-  }
-
-  /** Encoding and sending the state's changes, timed (slow ones are logged). */
-  override broadcastPatch(): boolean {
-    return timed("terra.patch", this.roomId, 25, () => super.broadcastPatch(), () => `${this.clients.length} clients · floor ${this.sim.floor}`);
-  }
-
-  private step(dt: number) {
     // Nothing moves until someone has the floor loaded (phones can take a few seconds),
     // and a party run waits for everyone who travelled (or GATHER_MS).
     const ready = [...this.sessions.values()].filter((s) => s.ready).length;
     if (!ready) return;
-    // Everyone's connection dropped (mobile data): the fight holds still until they're back.
-    if (this.reconnecting.size > 0 && this.reconnecting.size >= this.sessions.size) return;
     const gathering = this.party ? this.party.members.filter((uid) => !this.arrived.has(uid)).length + (this.sessions.size - ready) : 0;
     if (this.state.gathering !== gathering) this.state.gathering = gathering;
     if (gathering > 0 && Date.now() - this.firstReadyAt < GATHER_MS && this.sim.time === 0) return;
     this.sim.step(dt);
-    // Combat events go out once per patch, together with the positions they belong to.
     const events = this.sim.drainEvents();
-    if (events.length) this.pendingFx.push(...events);
+    if (events.length) this.broadcast(DUNGEON_MESSAGES.fx, events satisfies CombatEvent[]);
     this.sendFallenHome();
     this.mirror();
     if (Date.now() - this.lastStatusAt > 500) {
@@ -949,20 +911,12 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       l.cloaked = sim.time < p.cloakUntil;
     }
 
-    // Monsters far from every Legend move less often on the wire (a third of the time).
-    this.mirrors++;
-    const near = (x: number, z: number) => {
-      for (const p of sim.players.values()) if (p.alive && (p.x - x) ** 2 + (p.z - z) ** 2 < FAR_MONSTER ** 2) return true;
-      return false;
-    };
     sync(st.monsters, sim.monsters, DungeonMonster, (o, m) => {
       o.kind = m.kind;
-      if (this.mirrors % 3 === 0 || near(m.x, m.z) || o.anim !== m.anim) {
-        o.x = m.x;
-        o.z = m.z;
-        o.y = m.y;
-        o.rotY = m.rotY;
-      }
+      o.x = m.x;
+      o.z = m.z;
+      o.y = m.y;
+      o.rotY = m.rotY;
       o.hp = Math.max(0, Math.ceil(m.hp));
       o.maxHp = m.maxHp;
       o.anim = m.anim;
@@ -993,7 +947,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       o.width = k.width;
       o.angle = k.angle;
       o.duration = k.duration;
-      o.left = tenths(Math.max(0, k.left));
+      o.left = Math.max(0, k.left);
       o.heavy = k.heavy;
       o.arc = k.arc;
       o.inner = k.inner;
@@ -1015,7 +969,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       o.x = f.x;
       o.z = f.z;
       o.r = f.r;
-      o.left = tenths(f.left);
+      o.left = f.left;
       o.seconds = f.seconds;
     });
     sync(st.walls, sim.walls, DungeonWall, (o, w) => {
@@ -1024,13 +978,13 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       o.angle = w.angle;
       o.len = w.len;
       o.thick = w.thick;
-      o.left = tenths(w.left);
+      o.left = w.left;
     });
     sync(st.turrets, sim.turrets, DungeonTurret, (o, u) => {
       o.x = u.x;
       o.z = u.z;
       o.rotY = u.rotY;
-      o.left = tenths(u.left);
+      o.left = u.left;
     });
   }
 

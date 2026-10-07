@@ -10,7 +10,6 @@ import { LegendAvatar } from "../avatar/LegendAvatar";
 import type { AnimationName, OneShotName } from "../avatar/legendParts";
 import { DODGE_MOVE, EMOTE_MOVE } from "../avatar/emoteMoves";
 import { NamePlate } from "../three/NamePlate";
-import type { Pose } from "@/lib/interp";
 import { SpeechBubble } from "../three/SpeechBubble";
 
 // The people of the capital: every other Legend online, drawn from their saved
@@ -94,17 +93,24 @@ function OtherLegend({
     () => "",
   );
 
-  const pose = useRef<Pose>({ x: legend.x, z: legend.z, rot: legend.rotY });
   useFrame((_, rawDelta) => {
     const g = group.current;
     if (!g) return;
     const dt = Math.min(rawDelta, 0.1);
-    // Drawn a moment behind, sliding between the updates that arrived (interp.ts): smooth
-    // through short network hiccups, and a teleport snaps instead of sliding across town.
-    legend.track.sample(performance.now(), pose.current);
-    g.position.x = pose.current.x;
-    g.position.z = pose.current.z;
-    g.rotation.y = pose.current.rot;
+    // Glide toward the latest network position (updates arrive 10–15 times a second).
+    const k = 1 - Math.exp(-dt * 12);
+    const dx = legend.x - g.position.x;
+    const dz = legend.z - g.position.z;
+    if (dx * dx + dz * dz > 25) {
+      // Travelled or teleported: jump rather than slide across town.
+      g.position.set(legend.x, 0, legend.z);
+    } else {
+      g.position.x += dx * k;
+      g.position.z += dz * k;
+    }
+    let diff = legend.rotY - g.rotation.y;
+    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+    g.rotation.y += diff * k;
 
     // Jumps: play the same arc locally from take-off, so it looks smooth between
     // updates, nudged toward the reported height so it never drifts.

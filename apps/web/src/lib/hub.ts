@@ -6,14 +6,11 @@
 // about joins, leaves, status changes and progress.
 
 import type { Room } from "@colyseus/sdk";
-import { Track } from "./interp";
-import { clearNet, setReconnecting, startPinging } from "./netQuality";
 import type { User } from "firebase/auth";
 import {
   AETHERIA_ROOM,
   GROWTH_MESSAGES,
   HUB_MESSAGES,
-  AETHERIA_FAR_UPDATE_MS,
   MAGIC_MESSAGES,
   type ChooseAffinityRequest,
   type ElementId,
@@ -112,10 +109,6 @@ export interface RemoteLegend {
   rollKind: DodgeKind;
   /** Their Light Orb is on (read every frame by the scene). */
   light: boolean;
-  /** Where to draw them: updates as they arrived, drawn a moment behind and slid between (interp.ts). */
-  track: Track;
-  /** Near enough that their movement arrives every patch (else a coarse position twice a second). */
-  near: boolean;
 }
 
 interface PresenceState {
@@ -140,24 +133,11 @@ interface PresenceState {
   light?: boolean;
 }
 
-/** A nearby Legend's movement, every patch (only for those near: interest management on the server). */
-interface MotionState {
-  x: number;
-  z: number;
-  y: number;
-  rotY: number;
-  gait: number;
-  air: boolean;
-}
-
 /** The slice of Colyseus's state-callbacks API used here (the server owns the schema types). */
 interface PresenceCallbacks {
   onAdd(property: "legends", handler: (p: PresenceState, sessionId: string) => void): () => void;
-  onAdd(property: "motion", handler: (m: MotionState, sessionId: string) => void): () => void;
   onRemove(property: "legends", handler: (p: PresenceState, sessionId: string) => void): () => void;
-  onRemove(property: "motion", handler: (m: MotionState, sessionId: string) => void): () => void;
-  onChange(instance: PresenceState | MotionState, handler: () => void): () => void;
-  listen(property: "online", handler: (value: number) => void): () => void;
+  onChange(instance: PresenceState, handler: () => void): () => void;
 }
 
 type Listener = () => void;
@@ -171,10 +151,6 @@ export class HubConnection {
   status: HubStatus = GAME_SERVER_URL ? { kind: "connecting", slow: false } : { kind: "unconfigured" };
   /** Everyone else in the room, by session id. */
   readonly others = new Map<string, RemoteLegend>();
-  /** Everyone in the room, near or not (the server sends only those near). */
-  inRoom = 0;
-  private earlyMotion = new Map<string, MotionState>();
-  private stopPing: (() => void) | null = null;
   welcome: WelcomeMessage | null = null;
   /** Called when the server places this Legend: on arrival, after a refused step, or after travel. */
   onTeleport: ((spot: { x: number; z: number; rotY?: number }, reason: "arrive" | "snap" | "travel") => void) | null = null;
@@ -279,29 +255,16 @@ export class HubConnection {
           roll: p.roll ?? 0,
           rollKind: isDodgeKind(p.rollKind) ? p.rollKind : "forward",
           light: Boolean(p.light),
-          track: new Track(AETHERIA_FAR_UPDATE_MS),
-          near: false,
         };
-        remote.track.push(performance.now(), p.x, p.z, p.rotY);
-        // Movement that arrived before their presence did.
-        const early = this.earlyMotion.get(sessionId);
-        if (early) {
-          this.earlyMotion.delete(sessionId);
-          this.applyMotion(remote, early);
-        }
         this.others.set(sessionId, remote);
         let gearJson = p.gear;
         callbacks.onChange(p, () => {
-          // The coarse position counts only while their movement isn't arriving.
-          if (!remote.near) {
-            remote.x = p.x;
-            remote.z = p.z;
-            remote.y = p.y;
-            remote.rotY = p.rotY;
-            remote.gait = (p.gait as Gait) ?? 0;
-            remote.air = p.air;
-            remote.track.push(performance.now(), p.x, p.z, p.rotY);
-          }
+          remote.x = p.x;
+          remote.z = p.z;
+          remote.y = p.y;
+          remote.rotY = p.rotY;
+          remote.gait = (p.gait as Gait) ?? 0;
+          remote.air = p.air;
           // Read every frame by the scene (no re-render): emotes, seats, crouching, rolls.
           remote.emote = isEmoteId(p.emote) ? p.emote : "";
           remote.emoteSeq = p.emoteSeq ?? 0;
@@ -336,27 +299,7 @@ export class HubConnection {
         this.emit();
       });
       callbacks.onRemove("legends", (_p, sessionId) => {
-        this.earlyMotion.delete(sessionId);
         if (this.others.delete(sessionId)) this.emit();
-      });
-      // Movement of the Legends near us (the server sends it only for those).
-      callbacks.onAdd("motion", (m, sessionId) => {
-        const remote = this.others.get(sessionId);
-        if (!remote) this.earlyMotion.set(sessionId, m);
-        else this.applyMotion(remote, m);
-        callbacks.onChange(m, () => {
-          const r = this.others.get(sessionId);
-          if (r) this.applyMotion(r, m);
-        });
-      });
-      callbacks.onRemove("motion", (_m, sessionId) => {
-        this.earlyMotion.delete(sessionId);
-        const r = this.others.get(sessionId);
-        if (r) r.near = false;
-      });
-      callbacks.listen("online", (n) => {
-        this.inRoom = n;
-        this.emit();
       });
 
       room.onMessage(HUB_MESSAGES.snap, (m: SnapMessage) => this.onTeleport?.(m, "snap"));
@@ -372,23 +315,10 @@ export class HubConnection {
       });
       this.social.attach(room);
       this.sessionId = room.sessionId;
-      // Mobile data drops for a while (lifts, handovers): keep trying for about a minute and a half.
-      room.reconnection.maxRetries = 30;
-      room.reconnection.maxDelay = 4000;
-      this.stopPing?.();
-      this.stopPing = startPinging(room as never);
-      room.onDrop(() => {
-        setReconnecting(true);
-        this.setStatus({ kind: "reconnecting" });
-      });
-      room.onReconnect(() => {
-        setReconnecting(false);
-        this.setStatus({ kind: "online" });
-      });
+      room.onDrop(() => this.setStatus({ kind: "reconnecting" }));
+      room.onReconnect(() => this.setStatus({ kind: "online" }));
       room.onLeave((code, reason) => {
         this.room = null;
-        this.stopPing?.();
-        this.stopPing = null;
         disconnectControlPrefs(this.saveControlsFn);
         this.social.detach();
         this.others.clear();
@@ -429,22 +359,8 @@ export class HubConnection {
     this.retryMs = Math.min(this.retryMs * 2, 30000);
   }
 
-  /** A nearby Legend's movement arrived. */
-  private applyMotion(remote: RemoteLegend, m: MotionState) {
-    remote.near = true;
-    remote.x = m.x;
-    remote.z = m.z;
-    remote.y = m.y;
-    remote.rotY = m.rotY;
-    remote.gait = (m.gait as Gait) ?? 0;
-    remote.air = m.air;
-    remote.track.push(performance.now(), m.x, m.z, m.rotY);
-  }
-
   close() {
     this.closed = true;
-    this.stopPing?.();
-    clearNet();
     disconnectControlPrefs(this.saveControlsFn);
     void this.room?.leave();
     this.room = null;

@@ -53,7 +53,6 @@ import {
   type SwingFx,
 } from "./CombatActors";
 import { runCombatFrame, type CombatInput } from "./combatInput";
-import { PerfGovernor } from "../fx/PerfGovernor";
 import { DungeonFloor, useDungeonModels } from "./DungeonFloor";
 
 // A Terra floor in 3D: the hall, the Legend (moved locally, checked by the
@@ -95,7 +94,6 @@ export default function DungeonWorld(props: DungeonWorldProps) {
       gl={{ antialias: true, powerPreference: "high-performance" }}
     >
       <ContextLossWatcher />
-      <PerfGovernor />
       <Floor {...props} />
     </Canvas>
   );

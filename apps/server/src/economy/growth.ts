@@ -406,12 +406,13 @@ export function changeClassRule(current: ProgressDoc, from: ClassId, to: ClassId
 
   for (const id of current.skills) {
     const skill = SKILLS[id];
-    if (skill && skill.classId !== to) {
+    // The Church's healing and light belong to every class: they stay.
+    if (skill && skill.classId !== to && skill.classId !== "any") {
       summary.skillsRemoved.push(skill.name);
       summary.skillRefund += skill.price;
     }
   }
-  p.skills = current.skills.filter((id) => SKILLS[id]?.classId === to);
+  p.skills = current.skills.filter((id) => SKILLS[id]?.classId === to || SKILLS[id]?.classId === "any");
 
   let gearRefund = 0;
   for (const inst of [...p.gear]) {

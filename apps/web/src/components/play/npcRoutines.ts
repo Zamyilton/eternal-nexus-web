@@ -17,7 +17,7 @@ import type { NpcId } from "@eternal-nexus/shared";
 import type { MoveName, StanceName } from "../avatar/moves";
 import type { PostureName } from "../avatar/legendParts";
 
-export type Element = "fire" | "frost" | "storm" | "stone";
+export type Element = "fire" | "frost" | "storm" | "stone" | "holy";
 
 export type Act =
   | { kind: "idle"; secs: number; stance?: StanceName | null }
@@ -208,6 +208,19 @@ export function nextRoutine(id: NpcId, rng: () => number, dummy?: { side: number
       }
       return [
         { kind: "idle", secs: between(2, 3, rng) },
+        { kind: "say", pool: "idle" },
+      ];
+    }
+    case "lyanna": {
+      // A healing circle at her feet now and then; otherwise quiet prayer.
+      if (roll < 0.45)
+        return [
+          { kind: "face", turn: between(-0.3, 0.3, rng) },
+          { kind: "move", name: "ward", after: 2.6, fx: { kind: "groundCircle", element: "holy" } },
+          { kind: "idle", secs: between(2, 3, rng), stance: null },
+        ];
+      return [
+        { kind: "idle", secs: between(3, 5, rng), stance: "handsBehind" },
         { kind: "say", pool: "idle" },
       ];
     }

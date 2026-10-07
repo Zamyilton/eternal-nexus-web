@@ -4,6 +4,7 @@
 import type { NpcId } from "../economy";
 import { BLACKSMITH } from "./blacksmith";
 import { KAELAN } from "./kaelan";
+import { LYANNA } from "./lyanna";
 import { MARKET_TRADER } from "./marketTrader";
 import { REALLOCATOR } from "./reallocator";
 import { RORIK } from "./rorik";
@@ -14,6 +15,7 @@ export const DIALOGUES: Record<NpcId, NpcDialogue> = {
   kaelan: KAELAN,
   thalorin: THALORIN,
   rorik: RORIK,
+  lyanna: LYANNA,
   "market-trader": MARKET_TRADER,
   reallocator: REALLOCATOR,
   blacksmith: BLACKSMITH,

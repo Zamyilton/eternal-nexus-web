@@ -53,6 +53,7 @@ import {
   bagCapacity,
   bagUpgradePrice,
 } from "@eternal-nexus/shared";
+import { MasteryList } from "./Magic";
 import { GetNexium } from "./GetNexium";
 
 /* ---------- Small pieces ---------- */
@@ -147,6 +148,8 @@ export interface StatsPanelProps {
   /** Tells others the panel is open (they see the gesture), and whether the numbers are shared. */
   setPanelState: (state: PanelState) => void;
   onClose: () => void;
+  /** More below the stats (the skill bar). */
+  children?: ReactNode;
 }
 
 const SHARE_KEY = "en.shareStats";
@@ -157,7 +160,7 @@ const SHARE_KEY = "en.shareStats";
  * open, other Legends see this Legend hold out a hand with a small glowing
  * panel above it; they can read the numbers only when sharing is on.
  */
-export function StatsPanel({ name, classId, progress, allocate, setPanelState, onClose }: StatsPanelProps) {
+export function StatsPanel({ name, classId, progress, allocate, setPanelState, onClose, children }: StatsPanelProps) {
   const [plan, setPlan] = useState<Partial<Record<StatId, number>>>({});
   const [share, setShare] = useState(() => {
     try {
@@ -222,6 +225,7 @@ export function StatsPanel({ name, classId, progress, allocate, setPanelState, o
         <p className="muted small stats-vitals">
           {vit.hp} HP · {vit.mana} mana{build.power > 0 ? ` · weapon +${build.power}% damage` : ""}
         </p>
+        <MasteryList classId={classId} progress={progress} />
         <p className={`stats-points${progress.statPoints > 0 ? " has-points" : ""}`}>
           {progress.statPoints > 0
             ? `${left} of ${progress.statPoints} point${progress.statPoints === 1 ? "" : "s"} left to place.`
@@ -306,6 +310,7 @@ export function StatsPanel({ name, classId, progress, allocate, setPanelState, o
           <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} />
           <span>Let other Legends read my numbers while this is open (they always see you checking your stats).</span>
         </label>
+        {children}
       </div>
     </div>
   );

@@ -7,6 +7,7 @@ import type { ProgressDoc } from "../legend";
 import type { Rarity } from "../growth/gear";
 import type { ControlPrefs } from "../controls";
 import type { DodgeKind } from "../emotes";
+import type { ElementId } from "../magic";
 
 export const TERRA_ROOM = "terra";
 
@@ -79,7 +80,12 @@ export interface AttackMessage {
 export interface SkillMessage {
   skillId: string;
   aim: number;
+  /** How far ahead the Legend aimed, metres (area spells and walls land there, within their reach). */
+  dist?: number;
 }
+
+/** Conditions on a monster, as bits of DungeonMonster.fx (the client tints and decorates it). */
+export const MONSTER_FX = { burning: 1, slowed: 2, frozen: 4, stunned: 8, rooted: 16 } as const;
 /** Request: drink a potion from the bag. Answered with {@link PotionResponse}. */
 export interface PotionRequest {
   itemId: string;
@@ -125,7 +131,7 @@ export interface CooldownMessage {
 /** Server → everyone: what happened this tick, for hit feedback. */
 export type CombatEvent =
   /** Something took damage. */
-  | { t: "dmg"; id: string; amount: number; crit: boolean; x: number; z: number; player: boolean }
+  | { t: "dmg"; id: string; amount: number; crit: boolean; x: number; z: number; player: boolean; /** The element of the spell that dealt it. */ el?: ElementId }
   /** A Legend's shield or guard soaked a hit. */
   | { t: "block"; id: string; x: number; z: number }
   /** A Legend swung or fired (for their animation). */
@@ -135,7 +141,15 @@ export type CombatEvent =
   | { t: "death"; id: string; x: number; z: number }
   /** Nexium for one Legend (`bonus`: the killing blow's bonus roll on a boss). */
   | { t: "loot"; amount: number; x: number; z: number; id: string; bonus?: boolean }
-  | { t: "heal"; id: string; amount: number }
+  | { t: "heal"; id: string; amount: number; /** Healed by another Legend (Restoring Touch, Sanctuary). */ by?: string }
+  /** Chain Lightning's path, from the caster through each foe it leapt to. */
+  | { t: "chain"; id: string; points: Array<[number, number]> }
+  /** Stone Spikes erupting along a line. */
+  | { t: "spikes"; id: string; x: number; z: number; angle: number; len: number; width: number }
+  /** A Legend's parry turned a blow aside. */
+  | { t: "parry"; id: string; x: number; z: number }
+  /** A spell burst where it hit (Fireball). */
+  | { t: "burst"; x: number; z: number; r: number; el?: ElementId }
   | { t: "banner"; title: string; sub: string; /** A third line (the night bonus). */ note?: string }
   | { t: "shake"; amount: number }
   /**

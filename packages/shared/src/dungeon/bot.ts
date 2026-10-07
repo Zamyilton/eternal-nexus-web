@@ -24,7 +24,7 @@ export interface BotView {
 export interface BotAction {
   move: { x: number; z: number; rotY: number } | null;
   attack: number | null;
-  skill: { id: string; aim: number } | null;
+  skill: { id: string; aim: number; dist?: number } | null;
   potion: "health-potion" | "mana-potion" | null;
   descend: boolean;
 }
@@ -194,9 +194,19 @@ export class DungeonBot {
             ? d < (e.attack.shape.kind === "melee" ? e.attack.shape.range + target.radius : e.attack.shape.range)
             : e.kind === "trap"
               ? d < 4
-              : me.hp < me.maxHp * 0.8;
+              : e.kind === "zone"
+                ? d < (e.castRange > 0 ? e.castRange : e.radius)
+                : e.kind === "chain" || e.kind === "turret"
+                  ? d < e.range
+                  : e.kind === "line"
+                    ? d < e.len
+                    : e.kind === "heal"
+                      ? me.hp < me.maxHp * 0.6
+                      : e.kind === "wall" || e.kind === "light"
+                        ? false
+                        : me.hp < me.maxHp * 0.8;
         if (useful && me.mana >= 8) {
-          out.skill = { id, aim };
+          out.skill = e.kind === "zone" && e.castRange > 0 ? { id, aim, dist: d } : { id, aim };
           this.cool(id, sk.cooldown + 0.1);
           break;
         }

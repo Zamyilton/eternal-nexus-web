@@ -94,6 +94,11 @@ import {
   isEmoteId,
   type ControlPrefs,
   type DodgeMessage,
+  type ChooseAffinityRequest,
+  type LightRequest,
+  type LightResponse,
+  type SkillBarRequest,
+  MAGIC_MESSAGES,
   type EmoteRequest,
   type EmoteResponse,
   type SitRequest,
@@ -102,7 +107,7 @@ import {
 } from "@eternal-nexus/shared";
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin, testKit } from "../admin/tools";
 import { trackMissions } from "../missions";
-import { buyItem, grantStartingNexium, learnSkill, markControlsSeen, readOnly } from "../economy/rules";
+import { buyItem, chooseAffinity, grantStartingNexium, learnSkill, markControlsSeen, readOnly, setSkillBar } from "../economy/rules";
 import { allocatePoints, buyBagSlots, buyGear, equipGear, grantLevels, reallocatePoints, sellToMarket, upgradeGear } from "../economy/growth";
 import { classChangeListeners, progressListeners, type ClassChangeListener, type ProgressListener } from "./live";
 import { allowBurst, checkMove, MOVE_BUDGET_CAP, resetMoveTracker } from "../movement";
@@ -146,6 +151,8 @@ export const LegendPresence = schema(
     /** Counts dodge rolls (each new value is a roll), and which way the last one went (emotes.ts DodgeKind). */
     roll: t.uint16(),
     rollKind: t.string(),
+    /** The Light Orb is on (the Church's light magic). */
+    light: t.boolean(),
   },
   "LegendPresence",
 );
@@ -234,6 +241,28 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     this.onMessage(HUB_MESSAGES.sit, (client, m: SitRequest) => this.handleSit(client, m));
     this.onMessage(HUB_MESSAGES.stand, (client) => this.handleStand(client));
     this.onMessage(HUB_MESSAGES.dodge, (client, m: DodgeMessage) => this.handleDodge(client, m));
+    // The Light Orb: a learned skill, free to use in the capital (a Safe Zone keeps mana full).
+    this.onMessage(HUB_MESSAGES.light, (client, m: LightRequest): LightResponse => {
+      const s = this.sessions.get(client.sessionId);
+      const p = this.state.legends.get(client.sessionId);
+      if (!s || !p) return { ok: false, error: "Not connected." };
+      if (!s.progress.skills.includes("light-orb")) return { ok: false, error: "Learn Light Orb from High Priestess Lyanna at the Church first." };
+      p.light = m?.on === true;
+      return { ok: true, on: p.light };
+    });
+    // Elemental affinity (magic.ts): a Mage's first, free; another once an element is mastered.
+    this.onMessage(MAGIC_MESSAGES.choose, (client, m: ChooseAffinityRequest) =>
+      this.economy(client, async (s) => {
+        if (!validRequestId(m?.requestId)) return { ok: false, error: "Bad request." };
+        return getServices().store.mutate(s.uid, `affinity-${m.requestId}`, (p) => chooseAffinity(p, s.classId, m.element));
+      }),
+    );
+    this.onMessage(GROWTH_MESSAGES.skillBar, (client, m: SkillBarRequest) =>
+      this.economy(client, async (s) => {
+        if (!validRequestId(m?.requestId)) return { ok: false, error: "Bad request." };
+        return getServices().store.mutate(s.uid, null, (p) => setSkillBar(p, s.classId, m.bar));
+      }),
+    );
     registerControlsHandlers(this, (client) => this.sessions.get(client.sessionId)?.uid);
     // Saved positions: every few seconds, save the spots of Legends who have moved since (at the zone's pace).
     this.clock.setInterval(() => this.saveSpots(false), SAVE_SWEEP_MS);

@@ -3,8 +3,12 @@
 import {
   type ActionId,
   CLASSES,
-  NPCS,
+  ELEMENTS,
+  POTION_HP,
+  POTION_MANA,
   SKILLS,
+  skillBarOf,
+  type ElementId,
   arenaFor,
   atSealedDoor,
   bandOf,
@@ -14,7 +18,6 @@ import {
   tierOf,
   type ClassId,
   type ProgressDoc,
-  type SkillDefinition,
 } from "@eternal-nexus/shared";
 import { SkyClock } from "../sky/SkyClock";
 import type { TerraConnection, TerraStatus } from "@/lib/terra";
@@ -217,57 +220,64 @@ export function BossBar({ boss }: { boss: NonNullable<TerraSnapshot["boss"]> }) 
 /* ---------- Action bar ---------- */
 
 export interface ActionSlot {
+  /** "1"–"8": the slot's key (slotN in the controls). */
   key: string;
-  /** Skill id or item id. */
+  /** Skill id or item id ("" for an empty slot). */
   id: string;
   label: string;
   /** Short name for round touch buttons. */
   short: string;
-  kind: "skill" | "potion";
+  kind: "skill" | "potion" | "empty";
   /** Mana cost, or how many potions are left. */
   detail: string;
   disabled: boolean;
-  /** Not learned yet: why. */
+  /** Not usable now: why. */
   locked?: string;
+  /** The spell's element (its colour on the button). */
+  element?: ElementId;
 }
 
-/** Skills (mana cost after Stamina, `manaCost` 0–1) and the best health and mana potions carried. */
+/**
+ * The skill bar (skillBar.ts): the Legend's eight slots, with each skill's mana
+ * cost after Stamina (`manaCost` 0–1) and the best potion of each kind carried.
+ */
 export function actionSlots(
   classId: ClassId,
-  learned: string[],
+  p: { skills: string[]; skillBar?: string[] },
   inventory: Record<string, number>,
   mana: number,
   manaCost = 1,
 ): ActionSlot[] {
-  const skills: SkillDefinition[] = Object.values(SKILLS).filter((s) => s.classId === classId);
-  const slots: ActionSlot[] = skills.map((s, i) => {
-    const has = learned.includes(s.id);
+  return skillBarOf(p, classId).map((entry, i): ActionSlot => {
+    const key = String(i + 1);
+    if (entry === POTION_HP || entry === POTION_MANA) {
+      const kind = entry === POTION_HP ? "hp" : "mana";
+      const best = bestPotion(inventory, kind);
+      const total = Object.entries(inventory).reduce((n, [id, c]) => (id.includes(kind === "hp" ? "health" : "mana-potion") ? n + c : n), 0);
+      return {
+        key,
+        id: best?.id ?? (kind === "hp" ? "health-potion" : "mana-potion"),
+        label: best?.name ?? (kind === "hp" ? "Health Potion" : "Mana Potion"),
+        short: kind === "hp" ? "HP" : "MP",
+        kind: "potion",
+        detail: `× ${best ? inventory[best.id] : 0}${best && total > (inventory[best.id] ?? 0) ? ` (+${total - (inventory[best.id] ?? 0)})` : ""}`,
+        disabled: !best,
+      };
+    }
+    const s = entry ? SKILLS[entry] : undefined;
+    if (!s) return { key, id: `empty-${key}`, label: "Empty", short: "", kind: "empty", detail: "", disabled: true };
     const cost = Math.max(1, Math.round(s.manaCost * manaCost));
     return {
-      key: String(i + 1),
+      key,
       id: s.id,
       label: s.name,
       short: s.name.split(" ")[0]!,
       kind: "skill",
       detail: `${cost} mana`,
-      disabled: !has || mana < cost,
-      locked: has ? undefined : `Learn from ${NPCS[s.trainer].name} in Aetheria`,
+      disabled: mana < cost,
+      element: s.element,
     };
   });
-  for (const [i, kind] of (["hp", "mana"] as const).entries()) {
-    const best = bestPotion(inventory, kind);
-    const total = Object.entries(inventory).reduce((n, [id, c]) => (id.includes(kind === "hp" ? "health" : "mana-potion") ? n + c : n), 0);
-    slots.push({
-      key: String(skills.length + i + 1),
-      id: best?.id ?? (kind === "hp" ? "health-potion" : "mana-potion"),
-      label: best?.name ?? (kind === "hp" ? "Health Potion" : "Mana Potion"),
-      short: kind === "hp" ? "HP" : "MP",
-      kind: "potion",
-      detail: `× ${best ? inventory[best.id] : 0}${best && total > (inventory[best.id] ?? 0) ? ` (+${total - (inventory[best.id] ?? 0)})` : ""}`,
-      disabled: !best,
-    });
-  }
-  return slots;
 }
 
 export function ActionBar({
@@ -279,6 +289,7 @@ export function ActionBar({
   onAttackHold,
   onRoll,
   rollReadyAt = 0,
+  light,
 }: {
   slots: ActionSlot[];
   conn: TerraConnection | null;
@@ -289,80 +300,98 @@ export function ActionBar({
   /** The dodge roll (its button, and its cooldown: performance.now when it's ready). */
   onRoll?: () => void;
   rollReadyAt?: number;
+  /** Light Orb: on or off, and the toggle (only when learned). */
+  light?: { on: boolean; toggle: () => void };
 }) {
   const now = performance.now();
   const sweep = (id: string) => {
     const at = conn?.readyAt.get(id) ?? 0;
     return Math.max(0, at - now);
   };
+  const press = (fn: () => void) => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      if (touch) {
+        e.preventDefault();
+        fn();
+      }
+    },
+    onClick: () => {
+      if (!touch) fn();
+    },
+  });
+  // Phones show only the slots in use (the bar is arranged in the Bag or the stats panel).
+  const shown = touch ? slots.filter((s) => s.kind !== "empty") : slots;
   return (
     <div className={`action-bar${touch ? " is-touch" : ""}`} role="toolbar" aria-label="Combat actions">
-      {touch && (
-        <button
-          type="button"
-          className="action-attack"
-          aria-label={attackLabel}
-          onPointerDown={(e) => {
-            e.preventDefault();
-            onAttackHold(true);
-          }}
-          onPointerUp={() => onAttackHold(false)}
-          onPointerCancel={() => onAttackHold(false)}
-          onPointerLeave={() => onAttackHold(false)}
-        >
-          {attackLabel}
-        </button>
-      )}
-      {slots.map((s) => {
-        const left = sweep(s.kind === "potion" ? "potion" : s.id);
-        return (
+      <div className="action-grid">
+        {shown.map((s) => {
+          const left = s.kind === "empty" ? 0 : sweep(s.kind === "potion" ? "potion" : s.id);
+          return (
+            <button
+              key={`${s.key}-${s.id}`}
+              type="button"
+              className={`action-slot action-${s.kind}${s.locked ? " is-locked" : ""}${s.element ? ` element-${s.element}` : ""}`}
+              style={s.element ? { ["--el" as string]: ELEMENTS[s.element].color } : undefined}
+              disabled={s.disabled || left > 0}
+              title={s.kind === "empty" ? "Empty slot: fill it from your Bag or stats panel" : (s.locked ?? `${s.label} (${s.detail})${touch ? "" : ` · key ${s.key}`}`)}
+              aria-label={s.kind === "empty" ? `Slot ${s.key}, empty` : s.locked ? `${s.label}: ${s.locked}` : `${s.label}, ${s.detail}`}
+              {...press(() => onUse(s))}
+            >
+              <span className="action-name">{touch ? s.short : s.label}</span>
+              {s.kind !== "empty" && <span className="action-detail">{s.locked ? "Locked" : s.detail}</span>}
+              {!touch && <KeyLabel action={`slot${s.key}` as ActionId} className="action-key" />}
+              {left > 0 && <span className="action-cd">{(left / 1000).toFixed(1)}</span>}
+            </button>
+          );
+        })}
+      </div>
+      <div className="action-main">
+        {light && (
           <button
-            key={s.id}
             type="button"
-            className={`action-slot action-${s.kind}${s.locked ? " is-locked" : ""}`}
-            disabled={s.disabled || left > 0}
-            title={s.locked ?? `${s.label} (${s.detail})${touch ? "" : ` · key ${s.key}`}`}
-            aria-label={s.locked ? `${s.label}: ${s.locked}` : `${s.label}, ${s.detail}`}
-            onPointerDown={(e) => {
-              if (touch) {
-                e.preventDefault();
-                onUse(s);
-              }
-            }}
-            onClick={() => {
-              if (!touch) onUse(s);
-            }}
+            className={`action-slot action-light${light.on ? " is-on" : ""}`}
+            aria-pressed={light.on}
+            title="Light Orb: lights your way (others see it too)"
+            aria-label={light.on ? "Light Orb, on" : "Light Orb, off"}
+            {...press(light.toggle)}
           >
-            <span className="action-name">{touch ? s.short : s.label}</span>
-            <span className="action-detail">{s.locked ? "Not learned" : s.detail}</span>
-            {!touch && <KeyLabel action={`slot${s.key}` as ActionId} className="action-key" />}
-            {left > 0 && <span className="action-cd">{(left / 1000).toFixed(1)}</span>}
+            <span className="action-name">Light</span>
+            {!touch && <span className="action-detail">{light.on ? "On" : "Off"}</span>}
+            {!touch && <KeyLabel action="light" className="action-key" />}
           </button>
-        );
-      })}
-      {onRoll && (
-        <button
-          type="button"
-          className="action-slot action-roll"
-          disabled={rollReadyAt > now}
-          title="Dodge roll: a quick roll the way you're heading, untouchable for a moment"
-          aria-label="Dodge roll"
-          onPointerDown={(e) => {
-            if (touch) {
+        )}
+        {onRoll && (
+          <button
+            type="button"
+            className="action-slot action-roll"
+            disabled={rollReadyAt > now}
+            title="Dodge roll: a quick roll the way you're heading, untouchable for a moment"
+            aria-label="Dodge roll"
+            {...press(onRoll)}
+          >
+            <span className="action-name">Roll</span>
+            {!touch && <span className="action-detail">Dodge</span>}
+            {!touch && <KeyLabel action="dodge" className="action-key" />}
+            {rollReadyAt > now && <span className="action-cd">{((rollReadyAt - now) / 1000).toFixed(1)}</span>}
+          </button>
+        )}
+        {touch && (
+          <button
+            type="button"
+            className="action-attack"
+            aria-label={attackLabel}
+            onPointerDown={(e) => {
               e.preventDefault();
-              onRoll();
-            }
-          }}
-          onClick={() => {
-            if (!touch) onRoll();
-          }}
-        >
-          <span className="action-name">Roll</span>
-          {!touch && <span className="action-detail">Dodge</span>}
-          {!touch && <KeyLabel action="dodge" className="action-key" />}
-          {rollReadyAt > now && <span className="action-cd">{((rollReadyAt - now) / 1000).toFixed(1)}</span>}
-        </button>
-      )}
+              onAttackHold(true);
+            }}
+            onPointerUp={() => onAttackHold(false)}
+            onPointerCancel={() => onAttackHold(false)}
+            onPointerLeave={() => onAttackHold(false)}
+          >
+            {attackLabel}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

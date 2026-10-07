@@ -12,6 +12,7 @@ import {
   ADMIN_MESSAGES,
   DEFAULT_APPEARANCE,
   DungeonBot,
+  ELEMENT_IDS,
   HUB_MESSAGES,
   NOT_A_REQUEST,
   SKILL_LIST,
@@ -55,7 +56,9 @@ const potionFor = (level: number) => (level >= 35 ? 700 : level >= 15 ? 250 : 50
 function spotCheck(floor: number, classId: ClassId, seed: number) {
   const b = expectedLegend(floor, classId);
   const v = maxVitals(b.stats);
-  const skills = SKILL_LIST.filter((s) => s.classId === classId).map((s) => s.id);
+  // A realistic kit: the class's current skills, and a Mage of one element (it rotates with the floor).
+  const element = ELEMENT_IDS[(floor / 10) % ELEMENT_IDS.length];
+  const skills = SKILL_LIST.filter((s) => s.classId === classId && !s.retired && (!s.element || s.element === element)).map((s) => s.id);
   const sim = new DungeonSim({}, seed);
   const p = sim.addPlayer({
     id: "p",
@@ -85,7 +88,7 @@ function spotCheck(floor: number, classId: ClassId, seed: number) {
       sim.heal("p", potionFor(p.level), 0);
       potions++;
     }
-    if (a.skill) sim.skill("p", a.skill.id, a.skill.aim);
+    if (a.skill) sim.skill("p", a.skill.id, a.skill.aim, a.skill.dist);
     if (a.attack !== null) sim.attack("p", a.attack);
     sim.step(dt);
     sim.drainEvents();

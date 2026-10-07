@@ -17,13 +17,15 @@ import type { ClassId } from "./classes";
 import type { StatBlock, StatId } from "./stats";
 import { STAT_IDS } from "./stats";
 import { maxVitalsOf, priceDiscountOf } from "./growth/statMath";
+import type { ProgressDoc } from "./legend";
+import { ELEMENTS, MASTERY_TIERS, masteryTier, type ElementId, type MasteryTier } from "./magic";
 
 /** Nexium every Legend receives once, from the server ("Initial Spawn"). Placeholder amount. */
 export const STARTING_NEXIUM = 500;
 
 /* ---------- Denizens (NPCs) in the capital ---------- */
 
-export type NpcId = "kaelan" | "thalorin" | "rorik" | "market-trader" | "reallocator" | "blacksmith";
+export type NpcId = "kaelan" | "thalorin" | "rorik" | "lyanna" | "market-trader" | "reallocator" | "blacksmith";
 
 export interface NpcDefinition {
   id: NpcId;
@@ -77,6 +79,19 @@ export const NPCS: Record<NpcId, NpcDefinition> = {
     unarmed: true,
     intro: "A seasoned warrior who trains Legends in unarmed combat and battlefield tactics.",
   },
+  // Canon: the Church, "a place of healing and divine study, open to all Legends", with High
+  // Priestess Lyanna, "a divine healer who teaches the art of healing magic". Teaches every class.
+  lyanna: {
+    id: "lyanna",
+    name: "High Priestess Lyanna",
+    title: "The Church",
+    siteId: "church",
+    role: "trainer",
+    appearance: { v: 2, hd: 1, fc: 0, hs: 5, hc: 6, sk: 2, bd: 0, of: 1, oc: 5 },
+    weaponClass: "mage",
+    unarmed: true,
+    intro: "A divine healer who teaches the art of healing magic to every Legend, and the gentle light that keeps the dark at bay.",
+  },
   "market-trader": {
     id: "market-trader",
     name: "Market Trader",
@@ -119,25 +134,42 @@ export const NPC_LIST: NpcDefinition[] = Object.values(NPCS);
 /** How close (metres) a Legend must stand to an NPC to trade. Checked by the server. */
 export const INTERACT_RADIUS = 4.5;
 
-/* ---------- Skills (training grounds) ---------- */
+/* ---------- Skills (training grounds and the Church) ---------- */
 
 export interface SkillDefinition {
   id: string;
   name: string;
-  /** Class lock (canon: skills are class-locked). */
-  classId: ClassId;
+  /** Class lock (canon: skills are class-locked). "any": the Church's healing and light, open to all Legends (canon). */
+  classId: ClassId | "any";
   trainer: NpcId;
   /** Nexium fee. */
   price: number;
   manaCost: number;
   description: string;
+  /** Level needed to learn it. */
+  level?: number;
+  /** Elemental spells: the element, and the mastery tier of it needed to learn (magic.ts). */
+  element?: ElementId;
+  tier?: MasteryTier;
+  /** Learn this one first (the Church's healing line). */
+  requires?: string;
+  /** No longer taught (kept so Legends who have it keep it until it's converted). */
+  retired?: true;
+  /** Canon names the ability; numbers and descriptions are still placeholders. */
+  canon?: true;
   placeholder: true;
 }
 
 const skill = (s: Omit<SkillDefinition, "placeholder">): SkillDefinition => ({ ...s, placeholder: true });
 
+/** Price of an elemental spell by the mastery tier it needs. */
+const SPELL_PRICE = [120, 450, 1200] as const;
+const spell = (id: string, name: string, element: ElementId, tier: 0 | 1 | 2, manaCost: number, description: string) =>
+  skill({ id, name, classId: "mage", trainer: "thalorin", price: SPELL_PRICE[tier], manaCost, element, tier, canon: true, description });
+
 export const SKILLS: Record<string, SkillDefinition> = Object.fromEntries(
   [
+    /* Swordsman (Zodiac Paragon Kaelan) */
     skill({
       id: "rising-slash",
       name: "Rising Slash",
@@ -157,13 +189,45 @@ export const SKILLS: Record<string, SkillDefinition> = Object.fromEntries(
       description: "Brace behind the blade to take less damage for a few seconds.",
     }),
     skill({
+      id: "shield-bash",
+      name: "Shield Bash",
+      classId: "swordsman",
+      trainer: "kaelan",
+      price: 200,
+      manaCost: 5,
+      description: "A short, hard blow that stuns whatever is in front of you. The Guardian's first lesson in control.",
+    }),
+    skill({
+      id: "parry",
+      name: "Parry",
+      classId: "swordsman",
+      trainer: "kaelan",
+      price: 300,
+      manaCost: 5,
+      level: 4,
+      description: "Turn the next blow aside and answer it: no damage taken, and the attacker is hit back and stunned.",
+    }),
+    skill({
+      id: "whirlwind",
+      name: "Whirlwind",
+      classId: "swordsman",
+      trainer: "kaelan",
+      price: 350,
+      manaCost: 8,
+      level: 6,
+      description: "Spin with the blade out, striking everything around you and throwing it back.",
+    }),
+
+    /* Mage (Astral Transmuter Thalorin): the arcane basics, then the four elements (canon Elementalist spells) */
+    skill({
       id: "mana-bolt",
       name: "Mana Bolt",
       classId: "mage",
       trainer: "thalorin",
       price: 120,
       manaCost: 5,
-      description: "A bolt of raw mana fired from the staff.",
+      retired: true,
+      description: "A bolt of raw mana fired from the staff. Replaced by your element's first spell once you choose an affinity.",
     }),
     skill({
       id: "arcane-ward",
@@ -174,6 +238,20 @@ export const SKILLS: Record<string, SkillDefinition> = Object.fromEntries(
       manaCost: 8,
       description: "A shimmering ward that absorbs the next blow.",
     }),
+    spell("fireball", "Fireball", "fire", 0, 5, "A ball of flame that bursts on impact and leaves foes burning."),
+    spell("flame-wave", "Flame Wave", "fire", 1, 10, "A wave of fire rolls out in front of you, setting everything in it alight."),
+    spell("inferno", "Inferno", "fire", 2, 18, "The ground where you aim becomes a blaze for several seconds, burning all inside."),
+    spell("frost-bolt", "Frost Bolt", "ice", 0, 5, "A shard of ice that chills its target, slowing it."),
+    spell("frost-nova", "Frost Nova", "ice", 1, 10, "A burst of frost around you that freezes nearby foes in place."),
+    spell("blizzard", "Blizzard", "ice", 2, 18, "A storm of ice where you aim: foes inside are cut and slowed to a crawl."),
+    spell("lightning-bolt", "Lightning Bolt", "lightning", 0, 6, "A fast bolt that strikes hard and stuns for a moment."),
+    spell("chain-lightning", "Chain Lightning", "lightning", 1, 11, "Lightning leaps from foe to foe, stunning each it touches."),
+    spell("thunderstorm", "Thunderstorm", "lightning", 2, 18, "A storm where you aim: lightning strikes foes inside again and again."),
+    spell("stone-spikes", "Stone Spikes", "earth", 0, 6, "Spikes of stone burst from the ground in a line, pinning foes where they stand."),
+    spell("earthquake", "Earthquake", "earth", 1, 11, "The ground heaves around you, knocking foes down and away."),
+    spell("terraform", "Terraform", "earth", 2, 15, "Raise a wall of stone where you aim. Monsters can't pass it, and their shots break on it."),
+
+    /* Merchant (Commander Rorik): gadgets, traps and luck (CLAUDE.md), from canon's Inventor and Smuggler */
     skill({
       id: "snare-trap",
       name: "Snare Trap",
@@ -192,13 +270,119 @@ export const SKILLS: Record<string, SkillDefinition> = Object.fromEntries(
       manaCost: 6,
       description: "A hand-crossbow bolt whose critical chance rises with Luck.",
     }),
+    skill({
+      id: "caltrops",
+      name: "Caltrops",
+      classId: "merchant",
+      trainer: "rorik",
+      price: 220,
+      manaCost: 6,
+      description: "Scatter iron caltrops: foes crossing them are slowed and nicked.",
+    }),
+    skill({
+      id: "smoke-bomb",
+      name: "Smoke Bomb",
+      classId: "merchant",
+      trainer: "rorik",
+      price: 250,
+      manaCost: 8,
+      level: 4,
+      description: "A Smuggler's trick: a cloud that hides you for a moment and slows foes inside it.",
+    }),
+    skill({
+      id: "clockwork-turret",
+      name: "Clockwork Turret",
+      classId: "merchant",
+      trainer: "rorik",
+      price: 400,
+      manaCost: 12,
+      level: 6,
+      description: "An Inventor's gadget: a little turret that fires at the nearest foe for a while. Its crits follow your Luck.",
+    }),
+
+    /* The Church (High Priestess Lyanna): healing and light for every Legend (canon) */
+    skill({
+      id: "mend",
+      name: "Mend",
+      classId: "any",
+      trainer: "lyanna",
+      price: 150,
+      manaCost: 12,
+      description: "Close your own wounds with a breath of healing light.",
+    }),
+    skill({
+      id: "restoring-touch",
+      name: "Restoring Touch",
+      classId: "any",
+      trainer: "lyanna",
+      price: 400,
+      manaCost: 18,
+      level: 5,
+      requires: "mend",
+      description: "Heal the most wounded ally near you (or yourself, if no one else is hurt).",
+    }),
+    skill({
+      id: "sanctuary",
+      name: "Sanctuary",
+      classId: "any",
+      trainer: "lyanna",
+      price: 900,
+      manaCost: 26,
+      level: 12,
+      requires: "restoring-touch",
+      description: "A small circle of healing: you and every ally close by are healed at once.",
+    }),
+    skill({
+      id: "light-orb",
+      name: "Light Orb",
+      classId: "any",
+      trainer: "lyanna",
+      price: 60,
+      manaCost: 4,
+      description: "A floating orb of light that follows you and lights up the dark: nights, fog, the dungeon. Others see it too.",
+    }),
   ].map((s) => [s.id, s]),
 );
 
 export const SKILL_LIST: SkillDefinition[] = Object.values(SKILLS);
 
+/** Skills a Denizen still teaches (retired ones aren't). */
 export function skillsTaughtBy(npc: NpcId): SkillDefinition[] {
-  return SKILL_LIST.filter((s) => s.trainer === npc);
+  return SKILL_LIST.filter((s) => s.trainer === npc && !s.retired);
+}
+
+/** Can this class use this skill (its own class's, or the Church's)? */
+export function skillForClass(skill: SkillDefinition, classId: ClassId): boolean {
+  return skill.classId === "any" || skill.classId === classId;
+}
+
+/** The skills of an element, in the order they're taught. */
+export function elementSpells(element: ElementId): SkillDefinition[] {
+  return SKILL_LIST.filter((s) => s.element === element).sort((a, b) => (a.tier ?? 0) - (b.tier ?? 0));
+}
+
+/**
+ * Why this Legend can't learn this skill yet (null: they can). Shared by the
+ * server's check and the trainer's panel, so both say the same thing.
+ */
+export function learnBlock(
+  skill: SkillDefinition,
+  classId: ClassId,
+  p: Pick<ProgressDoc, "skills" | "level" | "magic">,
+): string | null {
+  if (skill.retired) return "That skill isn't taught any more.";
+  if (!skillForClass(skill, classId)) return "Your mana circuit rejects skills from another class.";
+  if (p.skills.includes(skill.id)) return "You already know this skill.";
+  if (skill.level && p.level < skill.level) return `Reach level ${skill.level} first.`;
+  if (skill.requires && !p.skills.includes(skill.requires)) return `Learn ${SKILLS[skill.requires]?.name ?? skill.requires} first.`;
+  if (skill.element) {
+    const magic = p.magic ?? { affinities: [], mastery: {} };
+    if (!magic.affinities.includes(skill.element)) return `Needs a ${ELEMENTS[skill.element].name} affinity.`;
+    const need = skill.tier ?? 0;
+    if (masteryTier(magic.mastery[skill.element] ?? 0) < need)
+      return `Needs ${ELEMENTS[skill.element].name} mastery: ${MASTERY_TIERS[need]!.name}.`;
+  }
+  return null;
 }
 
 /* ---------- Items (market) ---------- */

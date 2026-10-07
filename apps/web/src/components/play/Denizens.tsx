@@ -76,6 +76,7 @@ const GREETING: Record<NpcId, MoveName> = {
   kaelan: "salute",
   rorik: "salute",
   thalorin: "bow",
+  lyanna: "bow",
   "market-trader": "beckon",
   reallocator: "nod",
   blacksmith: "wave",

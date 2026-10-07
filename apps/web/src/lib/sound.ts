@@ -141,3 +141,67 @@ export function setRainSound(level: number) {
     setTimeout(() => r.src.stop(), 4000);
   }
 }
+
+/* ---------- Spells: a short sound for each element, the Church and the Legend's tricks ---------- */
+
+export type SpellSound = "fire" | "ice" | "lightning" | "earth" | "holy" | "light" | "steel" | "gadget";
+
+const lastSpell = new Map<SpellSound, number>();
+
+/** A burst of filtered noise: fire's whoosh, lightning's crack, earth's thud, a gadget's click. */
+function noiseHit(a: AudioContext, at: number, type: BiquadFilterType, from: number, to: number, length: number, volume: number) {
+  const src = a.createBufferSource();
+  src.buffer = noise(a);
+  const filter = a.createBiquadFilter();
+  filter.type = type;
+  filter.frequency.setValueAtTime(from, at);
+  filter.frequency.exponentialRampToValueAtTime(to, at + length);
+  const gain = a.createGain();
+  gain.gain.setValueAtTime(0, at);
+  gain.gain.linearRampToValueAtTime(volume, at + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+  src.connect(filter).connect(gain).connect(a.destination);
+  src.start(at, Math.random());
+  src.stop(at + length + 0.05);
+}
+
+/** A spell or skill going off (rate-limited per kind, so a busy fight doesn't roar). */
+export function playSpell(kind: SpellSound, volume = 1) {
+  const a = audio();
+  if (!a) return;
+  const now = performance.now();
+  if (now - (lastSpell.get(kind) ?? 0) < 90) return;
+  lastSpell.set(kind, now);
+  const t = a.currentTime + 0.01;
+  const v = Math.max(0, Math.min(1, volume));
+  switch (kind) {
+    case "fire":
+      noiseHit(a, t, "lowpass", 2400, 300, 0.45, 0.35 * v);
+      break;
+    case "ice":
+      bell(a, 1567.98, t, 0.35, 0.07 * v);
+      bell(a, 2093, t + 0.04, 0.3, 0.05 * v);
+      noiseHit(a, t, "highpass", 5000, 3000, 0.18, 0.1 * v);
+      break;
+    case "lightning":
+      noiseHit(a, t, "highpass", 3000, 900, 0.22, 0.4 * v);
+      break;
+    case "earth":
+      noiseHit(a, t, "lowpass", 380, 60, 0.6, 0.55 * v);
+      break;
+    case "holy":
+      for (const f of [659.25, 830.61, 987.77]) bell(a, f, t, 1.1, 0.06 * v);
+      break;
+    case "light":
+      bell(a, 1318.51, t, 0.8, 0.06 * v);
+      break;
+    case "steel":
+      bell(a, 1975.53, t, 0.25, 0.05 * v);
+      noiseHit(a, t, "bandpass", 3500, 2500, 0.12, 0.15 * v);
+      break;
+    case "gadget":
+      noiseHit(a, t, "bandpass", 1800, 1200, 0.07, 0.25 * v);
+      noiseHit(a, t + 0.08, "bandpass", 2400, 1600, 0.06, 0.18 * v);
+      break;
+  }
+}

@@ -22,6 +22,8 @@ import type { RaceId } from "./races";
 import type { StatBlock } from "./stats";
 import { createBaseStats, STAT_IDS } from "./stats";
 import { normalizeDaily, type DailyMissions } from "./missions";
+import { normalizeMagic, type MagicProgress } from "./magic";
+import { normalizeSkillBar } from "./skillBar";
 import { normalizePurchaseLots, normalizeTransferDay, type PurchaseLot, type TransferDay } from "./transfers";
 
 export const COLLECTIONS = {
@@ -121,6 +123,10 @@ export interface ProgressDoc {
   grants: { initialSpawn?: boolean; levelGrant?: boolean; controlsCard?: boolean; firstPurchase?: boolean };
   /** Extra gear bag slots bought with Nexium (economy.ts BAG_UPGRADE). */
   bagSlots?: number;
+  /** A Mage's elemental affinities and mastery (magic.ts). */
+  magic?: MagicProgress;
+  /** The skill bar: what sits in each slot (skillBar.ts); absent until the Legend arranges it. */
+  skillBar?: string[];
   /** Today's daily missions (missions.ts); written by the server only. */
   daily?: DailyMissions;
   /** Nexium sent and received today (transfers.ts), for the daily limits. */
@@ -149,7 +155,8 @@ export interface LedgerEntry {
     | "class-change"
     | "bag"
     | "revive"
-    | "reroll";
+    | "reroll"
+    | "refund";
   /** Grant name, skill id, item id, portal route or run id. */
   ref: string;
   quantity: number;
@@ -247,6 +254,8 @@ export function normalizeProgress(data: unknown): ProgressDoc {
   const daily = normalizeDaily(d.daily);
   const transfers = normalizeTransferDay(d.transfers);
   const purchaseLots = normalizePurchaseLots(d.purchaseLots);
+  const magic = normalizeMagic(d.magic);
+  const skillBar = normalizeSkillBar(d.skillBar, skills);
 
   return {
     level: Math.max(1, nonNegativeInt(d.level, 1)),
@@ -269,6 +278,8 @@ export function normalizeProgress(data: unknown): ProgressDoc {
       ...(typeof grants.controlsCard === "boolean" ? { controlsCard: grants.controlsCard } : {}),
       ...(grants.firstPurchase === true ? { firstPurchase: true } : {}),
     },
+    ...(magic ? { magic } : {}),
+    ...(skillBar ? { skillBar } : {}),
     ...(nonNegativeInt(d.bagSlots, 0) > 0 ? { bagSlots: Math.min(BAG_UPGRADE.maxExtra, nonNegativeInt(d.bagSlots, 0)) } : {}),
     ...(daily ? { daily } : {}),
     ...(transfers ? { transfers } : {}),

@@ -14,6 +14,7 @@ import {
   BUILT_FLOORS,
   DEFAULT_APPEARANCE,
   DUNGEON_MESSAGES,
+  ELEMENT_IDS,
   MONSTERS,
   PORTAL_FEE_TERRA,
   SKILL_LIST,
@@ -63,7 +64,9 @@ function soloSim(
 ) {
   const stats = { ...build.stats, ...over };
   const v = maxVitals(stats);
-  const skills = SKILL_LIST.filter((s) => s.classId === classId).map((s) => s.id);
+  // A Mage of one element (it rotates with the seed), as real Legends are.
+  const element = ELEMENT_IDS[seed % ELEMENT_IDS.length];
+  const skills = SKILL_LIST.filter((s) => s.classId === classId && (!s.element || s.element === element)).map((s) => s.id);
   const sim = new DungeonSim(hooks, seed);
   const p = sim.addPlayer({
     id: "p",
@@ -203,7 +206,7 @@ test("A fresh Legend fights from floor 1 to the Warden of the First Gate, levell
     const a = bot.think(simView(sim, "p"), dt);
     if (a.move && sim.walkable(a.move.x, a.move.z)) Object.assign(p, { x: a.move.x, z: a.move.z, rotY: a.move.rotY });
     if (a.potion) sim.heal("p", potionFor(p.level), 0);
-    if (a.skill) sim.skill("p", a.skill.id, a.skill.aim);
+    if (a.skill) sim.skill("p", a.skill.id, a.skill.aim, a.skill.dist);
     if (a.attack !== null) sim.attack("p", a.attack);
     if (a.descend && sim.canDescend()) {
       sim.startFloor(sim.floor + 1);
@@ -248,7 +251,7 @@ function autoplay(sim: DungeonSim, bot: DungeonBot, done: () => boolean, limit: 
     const a = bot.think(simView(sim, "p"), dt);
     if (a.move && sim.walkable(a.move.x, a.move.z)) Object.assign(p, { x: a.move.x, z: a.move.z, rotY: a.move.rotY });
     if (a.potion) sim.heal("p", potionFor(p.level), 0);
-    if (a.skill) sim.skill("p", a.skill.id, a.skill.aim);
+    if (a.skill) sim.skill("p", a.skill.id, a.skill.aim, a.skill.dist);
     if (a.attack !== null) sim.attack("p", a.attack);
     if (a.descend && sim.canDescend()) sim.startFloor(sim.floor + 1);
     sim.step(dt);
@@ -516,7 +519,7 @@ async function play(room: Room, welcome: DungeonWelcome, classId: ClassId, done:
       const r = (await room.request(DUNGEON_MESSAGES.potion, { itemId: a.potion })) as PotionResponse;
       assert.ok(r.ok, JSON.stringify(r));
     }
-    if (a.skill) void room.request(DUNGEON_MESSAGES.skill, { skillId: a.skill.id, aim: a.skill.aim });
+    if (a.skill) void room.request(DUNGEON_MESSAGES.skill, { skillId: a.skill.id, aim: a.skill.aim, dist: a.skill.dist });
     if (a.attack !== null) room.send(DUNGEON_MESSAGES.attack, { aim: a.attack });
     if (a.descend) {
       const r = (await room.request(DUNGEON_MESSAGES.descend)) as DescendResponse;

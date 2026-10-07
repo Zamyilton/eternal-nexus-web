@@ -4,6 +4,10 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ELEMENTS,
+  MASTERY_TIERS,
+  MASTER_TIER,
+  canChooseAffinity,
   BASIC_ATTACKS,
   EMOTES,
   type EmoteId,
@@ -42,6 +46,7 @@ import { TouchControls } from "../play/TouchControls";
 import { Scene3D } from "../three/Scene3D";
 import { createCombatInput } from "./combatInput";
 import { SEALED_DOOR_TRANSLATION } from "./glyphs";
+import { SkillBarEditor } from "../play/Magic";
 import { Dungeon2D } from "./Dungeon2D";
 import { EmoteWheel } from "../play/EmoteWheel";
 import { KeyLabel } from "../play/KeyLabel";
@@ -86,6 +91,7 @@ export function TerraView() {
   const [snap, setSnap] = useState<TerraSnapshot | null>(null);
   const [banner, setBanner] = useState<{ title: string; sub: string; key: number } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [masteryNote, setMasteryNote] = useState<string | null>(null);
   const [fell, setFell] = useState<Fell | null>(null);
   /** A Revival Charm on offer since falling (and until when). */
   const [offer, setOffer] = useState<(RevivalOffer & { until: number }) | null>(null);
@@ -255,6 +261,16 @@ export function TerraView() {
     conn.onGrowth = (m) => {
       setProgress(m.progress);
       setInventory(m.progress.inventory);
+      // Elemental mastery reached a new tier (saved when the floor was cleared).
+      if (m.mastery?.length) {
+        const text = m.mastery.map((x) => `${ELEMENTS[x.element].name} mastery: ${MASTERY_TIERS[x.tier]!.name}!`).join(" ");
+        const opens = m.mastery.some((x) => x.tier === MASTER_TIER) && m.progress.magic && canChooseAffinity("mage", m.progress.magic);
+        setTimeout(() => {
+          setMasteryNote(opens ? `${text} A new affinity is open: choose it with Thalorin.` : text);
+          playLevelUp();
+          setTimeout(() => setMasteryNote(null), 6000);
+        }, 900);
+      }
       if (m.levelsGained) {
         // The light shows at once (the server's levelup event); the banner waits for the floor's own banner to pass.
         const level = m.progress.level;
@@ -341,6 +357,10 @@ export function TerraView() {
 
   const use = useCallback(
     async (slot: ActionSlot) => {
+      if (slot.kind === "empty") {
+        setToast(`Slot ${slot.key} is empty. Fill it from the stats panel.`);
+        return;
+      }
       if (!conn || slot.disabled) {
         if (slot.locked) setToast(slot.locked);
         return;
@@ -359,8 +379,19 @@ export function TerraView() {
 
   const slots =
     conn && user && state.status === "signedIn" && state.legend && state.legend !== "loading"
-      ? actionSlots(state.legend.classId, skills, inventory, snap?.mana ?? 0, build ? manaCostOf(build.stats) : 1)
+      ? actionSlots(state.legend.classId, { skills, skillBar: progress?.skillBar }, inventory, snap?.mana ?? 0, build ? manaCostOf(build.stats) : 1)
       : [];
+
+  // Light Orb: the server toggles it (mana to light it), everyone sees it.
+  const lightOn = Boolean(conn?.me?.light);
+  const toggleLight = useCallback(() => {
+    if (!conn) return;
+    if (!skills.includes("light-orb")) {
+      setToast("Learn Light Orb from High Priestess Lyanna at the Church in Aetheria.");
+      return;
+    }
+    void conn.skill("light-orb", conn.me?.rotY ?? 0).then((r) => !r.ok && setToast(r.error));
+  }, [conn, skills]);
 
   // The player's keys (lib/input.ts): skill and potion slots, attack (held), chat, the controls, the emote wheel.
   const keyAttack = useRef(false);
@@ -368,7 +399,7 @@ export function TerraView() {
     installInput();
     const offTyping = addTypingCheck(() => controls.typing);
     const off = onPress((action) => {
-      const m = /^slot([1-4])$/.exec(action);
+      const m = /^slot([1-8])$/.exec(action);
       if (m) {
         const slot = slots.find((s) => s.key === m[1]);
         if (slot) void use(slot);
@@ -380,6 +411,7 @@ export function TerraView() {
         setSettingsOpen((o) => !o);
       } else if (action === "chat") setChatOpen(true);
       else if (action === "emoteWheel") setWheelOpen((o) => !o);
+      else if (action === "light") toggleLight();
     });
     // Attack while its key is held (read here so a click-held attack isn't cancelled by the key's release).
     let raf = 0;
@@ -406,7 +438,7 @@ export function TerraView() {
       cancelAnimationFrame(raf);
       window.removeEventListener("keydown", onKey);
     };
-  }, [slots, use, input, controls]);
+  }, [slots, use, input, controls, toggleLight]);
 
   /** An emote from the wheel: shown at once and sent to the server (which shares it, or says why not). */
   const [wheelOpen, setWheelOpen] = useState(false);
@@ -623,13 +655,33 @@ export function TerraView() {
           allocate={conn?.online ? (points) => conn.allocate(points) : null}
           setPanelState={setPanelState}
           onClose={() => setStatsOpen(false)}
-        />
+        >
+          <h3 className="hub-sub">Skill bar</h3>
+          <SkillBarEditor
+            classId={legend.classId}
+            progress={{ ...progress, skills }}
+            save={
+              conn?.online
+                ? async (bar) => {
+                    const r = await conn.saveSkillBar(bar);
+                    if (r.ok) setProgress(r.progress);
+                    return r;
+                  }
+                : null
+            }
+          />
+        </StatsPanel>
       )}
       {snap?.boss && phase === "fight" && <BossBar boss={snap.boss} />}
       {banner && <Banner key={`banner-${banner.key}`} title={banner.title} sub={banner.sub} />}
       {toast && (
         <div className="terra-toast" role="status">
           {toast}
+        </div>
+      )}
+      {masteryNote && (
+        <div className="mastery-toast" role="status">
+          {masteryNote}
         </div>
       )}
 
@@ -664,6 +716,7 @@ export function TerraView() {
             controls.dodgeQueuedAt = performance.now();
           }}
           rollReadyAt={controls.dodgeReadyAt}
+          light={skills.includes("light-orb") ? { on: lightOn, toggle: toggleLight } : undefined}
         />
       )}
       {wheelOpen && !fell && <EmoteWheel onPick={pickEmote} onClose={() => setWheelOpen(false)} />}

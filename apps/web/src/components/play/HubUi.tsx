@@ -17,6 +17,15 @@ import {
   levelProgress,
   maxVitals,
   skillsTaughtBy,
+  ELEMENT_IDS,
+  ELEMENTS,
+  MASTERY_TIERS,
+  canChooseAffinity,
+  learnBlock,
+  magicOf,
+  masteryProgress,
+  type ElementId,
+  type SkillDefinition,
   type ClassId,
   type HubResponse,
   type NpcDefinition,
@@ -29,6 +38,7 @@ import { ForgePanel, GearShop, Inventory, ReallocTab, SellList, StackShop } from
 import type { SocialClient } from "@/lib/social";
 import { NexiumHistoryList, SendNexium } from "./Nexium";
 import { NpcTalk } from "./NpcTalk";
+import { AffinityPicker, SkillBarEditor } from "./Magic";
 import { useSocial } from "./Social";
 import type { HubConnection, HubStatus } from "@/lib/hub";
 import { GetNexium } from "./GetNexium";
@@ -251,6 +261,7 @@ export function NpcPanel({
                 busy={busy}
                 disabled={offline}
                 onLearn={(id) => run(id, () => hub!.learn(id), `You learned ${SKILLS[id]!.name}.`)}
+                onChoose={(e) => run("affinity", () => hub!.chooseAffinity(e), `${ELEMENTS[e].name} is bound to your mana circuit.`)}
               />
               <Message message={message} />
             </>
@@ -278,6 +289,7 @@ function TrainerList({
   busy,
   disabled,
   onLearn,
+  onChoose,
 }: {
   npcId: NpcId;
   classId: ClassId;
@@ -285,10 +297,86 @@ function TrainerList({
   busy: string | null;
   disabled: boolean;
   onLearn: (skillId: string) => void;
+  onChoose: (element: ElementId) => void;
 }) {
   const skills = skillsTaughtBy(npcId);
   const forClass = skills[0]?.classId;
-  const matches = forClass === classId;
+  const matches = forClass === classId || forClass === "any";
+  const magic = magicOf(progress);
+  const row = (s: SkillDefinition) => {
+    const known = progress.skills.includes(s.id);
+    const why = known ? null : learnBlock(s, classId, progress);
+    const afford = progress.nexium >= s.price;
+    const label = known
+      ? "Learned"
+      : busy === s.id
+        ? "Training…"
+        : !matches
+          ? "Class-locked"
+          : why
+            ? s.tier && s.element && magic.affinities.includes(s.element)
+              ? MASTERY_TIERS[s.tier]!.name
+              : s.level && progress.level < s.level
+                ? `Level ${s.level}`
+                : "Locked"
+            : afford
+              ? "Learn"
+              : "Too costly";
+    return (
+      <li key={s.id} className={`hub-row${s.element ? ` element-${s.element}` : ""}`}>
+        <div className="hub-row-main">
+          <div className="hub-row-name">{s.name}</div>
+          <div className="hub-row-desc">{s.description}</div>
+          <div className="hub-row-meta">
+            {s.manaCost} mana · {s.classId === "any" ? "Any class" : `${CLASSES[s.classId].name} skill`}
+          </div>
+          {why && matches && <div className="hub-row-why">{why}</div>}
+        </div>
+        <div className="hub-row-buy">
+          <span className="hub-price">◈ {s.price}</span>
+          <button
+            type="button"
+            className="btn btn-small btn-gold"
+            disabled={disabled || known || !matches || Boolean(why) || !afford || busy !== null}
+            onClick={() => onLearn(s.id)}
+          >
+            {label}
+          </button>
+        </div>
+      </li>
+    );
+  };
+
+  // Thalorin: the Mage's affinity, then arcane spells, then each element (held ones first).
+  if (npcId === "thalorin" && classId === "mage") {
+    const general = skills.filter((s) => !s.element);
+    const order = [...magic.affinities, ...ELEMENT_IDS.filter((e) => !magic.affinities.includes(e))];
+    return (
+      <>
+        {canChooseAffinity(classId, magic) && (
+          <div className="hub-affinity">
+            <h3 className="hub-sub">{magic.affinities.length ? "A new affinity" : "Your elemental affinity"}</h3>
+            <AffinityPicker magic={magic} busy={busy === "affinity"} disabled={disabled} onPick={onChoose} />
+          </div>
+        )}
+        <ul className="hub-list">{general.map(row)}</ul>
+        {order.map((e) => {
+          const held = magic.affinities.includes(e);
+          const m = masteryProgress(magic.mastery[e] ?? 0);
+          return (
+            <section key={e} className={`hub-element element-${e}${held ? "" : " is-locked"}`} style={{ ["--el" as string]: ELEMENTS[e].color }}>
+              <h3 className="hub-sub">
+                {ELEMENTS[e].name}
+                <span className="muted small"> · {held ? `${m.name} mastery` : "not your affinity"}</span>
+              </h3>
+              <ul className="hub-list">{skills.filter((s) => s.element === e).map(row)}</ul>
+            </section>
+          );
+        })}
+      </>
+    );
+  }
+
   return (
     <>
       {!matches && forClass && (
@@ -297,34 +385,12 @@ function TrainerList({
           {trainerFor(classId)}.
         </p>
       )}
-      <ul className="hub-list">
-        {skills.map((s) => {
-          const known = progress.skills.includes(s.id);
-          const afford = progress.nexium >= s.price;
-          return (
-            <li key={s.id} className="hub-row">
-              <div className="hub-row-main">
-                <div className="hub-row-name">{s.name}</div>
-                <div className="hub-row-desc">{s.description}</div>
-                <div className="hub-row-meta">
-                  {s.manaCost} mana · {CLASSES[s.classId].name} skill
-                </div>
-              </div>
-              <div className="hub-row-buy">
-                <span className="hub-price">◈ {s.price}</span>
-                <button
-                  type="button"
-                  className="btn btn-small btn-gold"
-                  disabled={disabled || known || !matches || !afford || busy !== null}
-                  onClick={() => onLearn(s.id)}
-                >
-                  {known ? "Learned" : busy === s.id ? "Training…" : !matches ? "Class-locked" : afford ? "Learn" : "Too costly"}
-                </button>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+      {forClass === "any" && (
+        <p className="hub-note">
+          The Church teaches every Legend. {classId === "mage" ? "Your deep mana makes you the strongest healer." : "Healing costs you more mana and recovers slower than it does a Mage."}
+        </p>
+      )}
+      <ul className="hub-list">{skills.map(row)}</ul>
     </>
   );
 }
@@ -332,7 +398,7 @@ function TrainerList({
 const PLURAL: Record<ClassId, string> = { swordsman: "Swordsmen", mage: "Mages", merchant: "Merchants" };
 
 function trainerFor(classId: ClassId): string {
-  const npc = NPC_LIST.find((n) => n.role === "trainer" && skillsTaughtBy(n.id)[0]?.classId === classId);
+  const npc = NPC_LIST.find((n) => n.role === "trainer" && skillsTaughtBy(n.id).some((s) => s.classId === classId));
   return npc ? `${npc.name} (${npc.title})` : "another trainer";
 }
 
@@ -364,16 +430,11 @@ export function BagPanel({
     <Panel title="Bag" kicker="Your Legend" onClose={onClose}>
       <Inventory classId={classId} progress={progress} disabled={offline} equip={(r) => hub!.equip(r)} growBag={() => hub!.growBag()} />
 
-      <h3 className="hub-sub">Skills</h3>
-      {progress.skills.length === 0 ? (
-        <p className="muted small">No trained skills yet. Visit your class&apos;s training ground.</p>
-      ) : (
-        <ul className="hub-slots">
-          {progress.skills.map((id) => (
-            <li key={id}>{SKILLS[id]?.name ?? id}</li>
-          ))}
-        </ul>
+      <h3 className="hub-sub" id="bag-skills">Skill bar</h3>
+      {progress.skills.length === 0 && (
+        <p className="muted small">No trained skills yet. Visit your class&apos;s training ground, or High Priestess Lyanna at the Church.</p>
       )}
+      <SkillBarEditor classId={classId} progress={progress} save={offline ? null : (bar) => hub!.saveSkillBar(bar)} />
       <Message message={message} />
 
       <h3 className="hub-sub" id="bag-nexium">

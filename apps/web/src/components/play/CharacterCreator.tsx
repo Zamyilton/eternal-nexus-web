@@ -10,6 +10,7 @@ import {
   CLASS_LIST,
   CLASSES,
   DEFAULT_APPEARANCE,
+  ELEMENTS,
   HAIR_COLORS,
   isValidLegendName,
   LEGEND_NAME_HINT,
@@ -21,11 +22,13 @@ import {
   type AppearanceRecipe,
   type ClassId,
   type ColorOption,
+  type ElementId,
 } from "@eternal-nexus/shared";
 import { createLegend, isNameAvailable, updateAppearance } from "@/lib/legends";
 import { Avatar2D } from "../avatar/Avatar2D";
 import { Scene3D } from "../three/Scene3D";
 import { useAuth } from "./AuthProvider";
+import { ElementCards, setPendingAffinity } from "./Magic";
 import { No3DNotice } from "./No3DNotice";
 import { FirebaseMissing, PlayLoading } from "./PlayStatus";
 
@@ -57,6 +60,7 @@ export function CharacterCreator({ edit }: { edit: boolean }) {
   const [step, setStep] = useState<Step>("look");
   const [recipe, setRecipe] = useState<AppearanceRecipe>(DEFAULT_APPEARANCE);
   const [classId, setClassId] = useState<ClassId>("swordsman");
+  const [element, setElement] = useState<ElementId | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -104,6 +108,10 @@ export function CharacterCreator({ edit }: { edit: boolean }) {
   async function onCreate(e: FormEvent) {
     e.preventDefault();
     const trimmed = name.trim();
+    if (classId === "mage" && !element) {
+      setError("Choose your Mage's element first (Class step).");
+      return;
+    }
     if (!isValidLegendName(trimmed)) {
       setError(LEGEND_NAME_HINT);
       return;
@@ -117,6 +125,8 @@ export function CharacterCreator({ edit }: { edit: boolean }) {
         return;
       }
       await createLegend(uid, trimmed, classId, recipe);
+      // The element goes to the game server on arrival (it decides; the client can't write magic).
+      setPendingAffinity(classId === "mage" ? element : null);
       setLegend({ uid, name: trimmed, classId, appearance: recipe });
       router.replace("/play/aetheria");
     } catch (err) {
@@ -272,6 +282,16 @@ export function CharacterCreator({ edit }: { edit: boolean }) {
                   </dd>
                 </dl>
               </div>
+              {classId === "mage" && !edit && (
+                <div className="creator-affinity">
+                  <h3>Your element</h3>
+                  <p className="muted small">
+                    Every Mage binds one element to their mana circuit. It&apos;s permanent, and its first spell is yours on arrival. Master it
+                    in Terra and another element opens to you.
+                  </p>
+                  <ElementCards value={element} onChange={setElement} />
+                </div>
+              )}
             </section>
           )}
 
@@ -303,6 +323,12 @@ export function CharacterCreator({ edit }: { edit: boolean }) {
                   <span>Class</span>
                   <b>{cls.name}</b>
                 </div>
+                {classId === "mage" && (
+                  <div>
+                    <span>Element</span>
+                    <b>{element ? ELEMENTS[element].name : "Not chosen"}</b>
+                  </div>
+                )}
                 <div>
                   <span>Rank</span>
                   <b>Novice Channeler</b>

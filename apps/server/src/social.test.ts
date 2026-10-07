@@ -339,7 +339,7 @@ async function playMember(p: Player, welcome: DungeonWelcome, classId: ClassId, 
       me = { x: a.move.x, z: a.move.z };
       p.room.send(DUNGEON_MESSAGES.move, { ...me, y: 0, rotY: a.move.rotY, gait: 2, air: false });
     }
-    if (a.skill) void p.room.request(DUNGEON_MESSAGES.skill, { skillId: a.skill.id, aim: a.skill.aim });
+    if (a.skill) void p.room.request(DUNGEON_MESSAGES.skill, { skillId: a.skill.id, aim: a.skill.aim, dist: a.skill.dist });
     if (a.attack !== null) p.room.send(DUNGEON_MESSAGES.attack, { aim: a.attack });
     if (a.descend) await p.room.request(DUNGEON_MESSAGES.descend);
   }

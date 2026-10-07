@@ -5,7 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
+  ELEMENTS,
   EMOTES,
+  elementSpells,
+  magicOf,
+  type ElementId,
   NPCS,
   defaultProgress,
   gearLookOf,
@@ -38,6 +42,7 @@ import { EmoteWheel } from "./EmoteWheel";
 import { KeyLabel, useKeyText } from "./KeyLabel";
 import { TouchControls } from "./TouchControls";
 import { useHub } from "./useHub";
+import { AffinityModal, SkillBarEditor, readPendingAffinity, setPendingAffinity } from "./Magic";
 
 type OpenPanel =
   | { kind: "npc"; id: NpcId }
@@ -94,6 +99,11 @@ export function AetheriaView() {
   const [levelUp, setLevelUp] = useState<{ level: number; at: number } | null>(null);
   const lastLevel = useRef(0);
   const friendAsks = social?.state.friendRequests.incoming.length ?? 0;
+  // Light Orb (seen by everyone) and a Mage's elemental affinity, both decided by the server.
+  const [lightOn, setLightOn] = useState(false);
+  const [affinityBusy, setAffinityBusy] = useState(false);
+  const [affinityError, setAffinityError] = useState<string | null>(null);
+  const [affinityAsked, setAffinityAsked] = useState(false);
 
   // Touch controls on phones and tablets, and as soon as anyone touches the screen.
   useEffect(() => {
@@ -315,6 +325,50 @@ export function AetheriaView() {
     };
   }, [panel, talk, openChat, controls]);
 
+  const toggleLight = useCallback(async () => {
+    if (!progress.skills.includes("light-orb")) {
+      flash("Learn Light Orb from High Priestess Lyanna at the Church.");
+      return;
+    }
+    if (!hub || !online) {
+      flash("Not connected to the Aetheria server.");
+      return;
+    }
+    const res = await hub.light(!lightOn);
+    if (res.ok) setLightOn(res.on);
+    else flash(res.error);
+  }, [progress.skills, hub, online, lightOn, flash]);
+  useEffect(() => {
+    installInput();
+    return onPress((action) => {
+      if (action === "light") void toggleLight();
+    });
+  }, [toggleLight]);
+
+  // A Mage without an element: the one chosen in the creator goes to the server on arrival; otherwise, ask.
+  const isMage = legendRef.current?.classId === "mage";
+  const needsAffinity = isMage && online && Boolean(hub?.welcome) && magicOf(progress).affinities.length === 0;
+  const chooseAffinity = useCallback(
+    async (element: ElementId) => {
+      if (!hub) return;
+      setAffinityBusy(true);
+      setAffinityError(null);
+      const res = await hub.chooseAffinity(element);
+      setAffinityBusy(false);
+      if (res.ok) {
+        setPendingAffinity(null);
+        flash(`${ELEMENTS[element].name} is bound to your mana circuit. ${elementSpells(element)[0]!.name} is yours.`, 6000);
+      } else setAffinityError(res.error);
+    },
+    [hub, flash],
+  );
+  useEffect(() => {
+    if (!needsAffinity || affinityAsked) return;
+    setAffinityAsked(true);
+    const pending = readPendingAffinity();
+    if (pending) void chooseAffinity(pending);
+  }, [needsAffinity, affinityAsked, chooseAffinity]);
+
   // Back where they left off: say so once.
   const arrivalTold = useRef(false);
   useEffect(() => {
@@ -343,6 +397,7 @@ export function AetheriaView() {
               levelUpAt={levelUp?.at ?? 0}
               controls={controls}
               hub={hub}
+              lightOn={lightOn}
             />
             <div className="no3d-dock">
               <No3DNotice reason={reason} onRetry={retry} compact />
@@ -374,6 +429,7 @@ export function AetheriaView() {
           gear={gear}
           statsPanel={panelState}
           levelUpAt={levelUp?.at ?? 0}
+          lightOn={lightOn}
         />
         {touch && !bannerOpen && !panel && (
           <TouchControls
@@ -429,6 +485,18 @@ export function AetheriaView() {
         <button type="button" className="btn btn-small" onClick={() => setPanel(panel?.kind === "bag" ? null : { kind: "bag" })}>
           Bag
         </button>
+        {progress.skills.includes("light-orb") && (
+          <button
+            type="button"
+            className={`btn btn-small btn-light${lightOn ? " is-on" : ""}`}
+            aria-pressed={lightOn}
+            title="Light Orb: lights your way, and others see it"
+            onClick={() => void toggleLight()}
+          >
+            Light
+            {!touch && <KeyLabel action="light" className="btn-key" />}
+          </button>
+        )}
         {/* Phones: these live in the Menu, so the dock stays short and clear of the party button. */}
         {!touch && (
           <>
@@ -472,7 +540,10 @@ export function AetheriaView() {
           allocate={online && hub ? (points) => hub.allocate(points) : null}
           setPanelState={setPanelState}
           onClose={() => setPanel(null)}
-        />
+        >
+          <h3 className="hub-sub">Skill bar</h3>
+          <SkillBarEditor classId={legend.classId} progress={progress} save={online && hub ? (bar) => hub.saveSkillBar(bar) : null} />
+        </StatsPanel>
       )}
       {panel?.kind === "peek" && <PeekPanel peek={panel.peek} onClose={() => setPanel(null)} />}
       {levelUp && (
@@ -617,8 +688,12 @@ export function AetheriaView() {
         </button>
       </nav>
 
+      {needsAffinity && !bannerOpen && affinityAsked && !affinityBusy && (
+        <AffinityModal magic={magicOf(progress)} busy={affinityBusy} error={affinityError} onPick={(e) => void chooseAffinity(e)} />
+      )}
+
       {/* A brand-new Legend's first visit: the controls, once (the server remembers it was closed). */}
-      {!bannerOpen && progress.grants.controlsCard === false && !controlsClosed && (
+      {!bannerOpen && !needsAffinity && progress.grants.controlsCard === false && !controlsClosed && (
         <ControlsCard
           touch={touch}
           onClose={(more) => {
@@ -635,7 +710,8 @@ export function AetheriaView() {
           <p>You stand in the central plaza of Aetheria&apos;s capital — neutral ground, rich in mana, where every Legend begins.</p>
           <p className="muted small">
             Train a skill with your class&apos;s master (Kaelan at the Swordmaster&apos;s Guild, Thalorin at the Mage Tower, Commander Rorik
-            at the Combat Training Ground) and stock up at the Market. Other Legends online walk here with you.
+            at the Combat Training Ground), learn healing and light from High Priestess Lyanna at the Church, and stock up at the Market.
+            Other Legends online walk here with you.
           </p>
           <button type="button" className="btn btn-gold btn-small" onClick={() => setBannerOpen(false)}>
             Look around

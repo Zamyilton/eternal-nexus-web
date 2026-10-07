@@ -41,6 +41,7 @@ import {
   type EmoteId,
   type EmoteResponse,
   type SaveControlsResponse,
+  type SkillBarRequest,
 } from "@eternal-nexus/shared";
 import { applySkyState } from "./sky";
 import { connectControlPrefs, disconnectControlPrefs } from "./controlPrefs";
@@ -81,6 +82,10 @@ export interface LegendState {
   emote?: string;
   emoteSeq?: number;
   crouch?: boolean;
+  /** Light Orb on. */
+  light?: boolean;
+  /** Hidden in a smoke cloud (monsters lose them). */
+  cloaked?: boolean;
 }
 export interface MonsterState {
   kind: string;
@@ -94,6 +99,32 @@ export interface MonsterState {
   rooted: boolean;
   /** A boss behind its anchors' ward: can't be hurt. */
   shielded: boolean;
+  /** Conditions on it (dungeon/protocol.ts MONSTER_FX bits: burning, slowed, frozen, stunned, rooted). */
+  fx?: number;
+}
+/** A lasting spell area: Inferno, Blizzard, Thunderstorm, Caltrops, Smoke Bomb (`look`). */
+export interface FieldState {
+  look: string;
+  x: number;
+  z: number;
+  r: number;
+  left: number;
+  seconds: number;
+}
+/** Terraform's stone wall. */
+export interface WallState {
+  x: number;
+  z: number;
+  angle: number;
+  len: number;
+  thick: number;
+  left: number;
+}
+export interface TurretState {
+  x: number;
+  z: number;
+  rotY: number;
+  left: number;
 }
 export interface ShotState {
   kind: string;
@@ -152,6 +183,9 @@ export interface TerraStateView {
   marks: ReadMap<MarkState>;
   traps: ReadMap<TrapState>;
   chests: ReadMap<ChestState>;
+  fields?: ReadMap<FieldState>;
+  walls?: ReadMap<WallState>;
+  turrets?: ReadMap<TurretState>;
   /** Party runs: who leads the way down (their key in `legends`). */
   leaderId: string;
   /** Party runs: members still on their way (the fight waits for them). */
@@ -344,8 +378,13 @@ export class TerraConnection {
     this.room!.send(DUNGEON_MESSAGES.attack, { aim });
   }
 
-  async skill(skillId: string, aim: number): Promise<SkillResponse> {
-    return this.ask(DUNGEON_MESSAGES.skill, { skillId, aim });
+  /** A skill, aimed; `dist` places area spells (Inferno, Blizzard…) that far ahead. */
+  async skill(skillId: string, aim: number, dist?: number): Promise<SkillResponse> {
+    return this.ask(DUNGEON_MESSAGES.skill, dist === undefined ? { skillId, aim } : { skillId, aim, dist });
+  }
+  /** Saves the skill bar's arrangement (mid-run too). */
+  async saveSkillBar(bar: string[]): Promise<HubResponse> {
+    return this.ask<HubResponse>(GROWTH_MESSAGES.skillBar, { bar, requestId: newRequestId() } satisfies SkillBarRequest);
   }
   async potion(itemId: string): Promise<PotionResponse> {
     return this.ask(DUNGEON_MESSAGES.potion, { itemId });

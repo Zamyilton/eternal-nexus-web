@@ -37,7 +37,7 @@ const USES: Array<{ name: string; price: string; what: string }> = [
   {
     name: "Training",
     price: `from ${n(Math.min(...SKILL_LIST.map((s) => s.price)))}`,
-    what: "Learn your class's skills from Kaelan, Thalorin and Rorik at the training grounds.",
+    what: "Learn your class's skills from Kaelan, Thalorin and Rorik at the training grounds, and healing and light from High Priestess Lyanna at the Church.",
   },
   {
     name: "Potions",

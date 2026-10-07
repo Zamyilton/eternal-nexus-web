@@ -10,6 +10,9 @@ import {
   defaultProgress,
   GROWTH_MESSAGES,
   HUB_MESSAGES,
+  MAGIC_MESSAGES,
+  SKILLS,
+  skillBarOf,
   STARTING_NEXIUM,
   INTERACT_RADIUS,
   aetheriaTown,
@@ -33,6 +36,11 @@ mem.legends.set("bram", { name: "Bram", classId: "mage", appearance: DEFAULT_APP
 // An existing Legend from before the starting grant: has Nexium but no grant yet.
 mem.progress.set("cyr", { ...defaultProgress(), nexium: 40 });
 mem.legends.set("cyr", { name: "Cyr", classId: "merchant", appearance: DEFAULT_APPEARANCE });
+// A Mage from before affinities, holding the old starter spell.
+mem.progress.set("dara", { ...defaultProgress(), nexium: 1000, grants: { initialSpawn: true }, skills: ["mana-bolt"] });
+mem.legends.set("dara", { name: "Dara", classId: "mage", appearance: DEFAULT_APPEARANCE });
+mem.progress.set("eli", { ...defaultProgress(), nexium: 2000, grants: { initialSpawn: true } });
+mem.legends.set("eli", { name: "Eli", classId: "swordsman", appearance: DEFAULT_APPEARANCE });
 
 before(async () => {
   await server.listen(PORT);
@@ -113,7 +121,7 @@ test("Trainers check class, distance and Nexium; purchases are idempotent", asyn
   const learn = (skillId: string, requestId = rid()) => b.room.request(HUB_MESSAGES.learn, { skillId, requestId }) as Promise<HubResponse>;
 
   // Too far from Thalorin.
-  let r = await learn("mana-bolt");
+  let r = await learn("arcane-ward");
   assert.equal(r.ok, false);
 
   // Travel to Thalorin, then learn.
@@ -121,19 +129,19 @@ test("Trainers check class, distance and Nexium; purchases are idempotent", asyn
   assert.equal(t.ok, true);
   await new Promise((res) => setTimeout(res, 50));
   const id = rid();
-  r = await learn("mana-bolt", id);
+  r = await learn("arcane-ward", id);
   assert.ok(r.ok, JSON.stringify(r));
-  assert.equal(r.progress.nexium, STARTING_NEXIUM - 120);
-  assert.deepEqual(r.progress.skills, ["mana-bolt"]);
+  assert.equal(r.progress.nexium, STARTING_NEXIUM - 180);
+  assert.deepEqual(r.progress.skills, ["arcane-ward"]);
 
   // Same request id again: no second charge (one skill charge in the ledger; a daily
   // "buy something" mission may have paid its reward in between, so the balance alone can't tell).
-  r = await learn("mana-bolt", id);
+  r = await learn("arcane-ward", id);
   assert.ok(r.ok);
   assert.equal(mem.ledgerEntries.get("bram")!.filter((e) => e.kind === "skill").length, 1);
 
   // A new request for a known skill is refused.
-  r = await learn("mana-bolt");
+  r = await learn("arcane-ward");
   assert.equal(r.ok, false);
 
   // Class lock: a mage can't learn a sword skill (even standing at Kaelan).
@@ -211,7 +219,7 @@ test("Joining needs a valid token and an existing Legend", async () => {
 
 test("Every NPC stands where a Legend can reach and talk to them", () => {
   const town = aetheriaTown();
-  assert.equal(town.npcs.length, 6);
+  assert.equal(town.npcs.length, 7);
   for (const n of town.npcs) {
     const spot = visitSpot(town, n.id);
     assert.ok(spot, `${n.id}: has a clear spot to travel to`);
@@ -234,4 +242,57 @@ test("The camera stops in front of buildings but sees over low things", () => {
   assert.ok(hit < len, `blocked before the guild's centre (${hit} < ${len})`);
   // Looking steeply down from high above, nothing is in the way.
   assert.equal(clearDistance(town, { x: 0, y: 40, z: 3 }, { x: 0.3, y: 0.95, z: 0 }, 18), 18);
+});
+
+test("Magic: an existing Mage picks an affinity free (Mana Bolt converted and refunded), the Church teaches every class, light is seen by others, the skill bar saves", async () => {
+  const d = await join("dara");
+  const a = await join("eli"); // swordsman
+  const choose = (element: string, requestId = rid()) =>
+    d.room.request(MAGIC_MESSAGES.choose, { element, requestId }) as Promise<HubResponse>;
+
+  const id = rid();
+  let r = await choose("ice", id);
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(r.progress.magic?.affinities, ["ice"]);
+  assert.ok(r.progress.skills.includes("frost-bolt") && !r.progress.skills.includes("mana-bolt"));
+  assert.equal(r.progress.nexium, 1000 + SKILLS["mana-bolt"]!.price);
+  assert.ok(skillBarOf(r.progress, "mage").includes("frost-bolt"));
+  // The same request again changes nothing; a second affinity needs a mastered element.
+  r = await choose("ice", id);
+  assert.equal(r.ok && r.progress.nexium, 1000 + SKILLS["mana-bolt"]!.price);
+  r = await choose("fire");
+  assert.equal(r.ok, false);
+  // A Swordsman has no affinity to choose.
+  r = (await a.room.request(MAGIC_MESSAGES.choose, { element: "fire", requestId: rid() })) as HubResponse;
+  assert.equal(r.ok, false);
+
+  // Light needs Light Orb, learned from Lyanna at the Church: any class can.
+  let light = (await a.room.request(HUB_MESSAGES.light, { on: true })) as { ok: boolean };
+  assert.equal(light.ok, false);
+  await a.room.request(HUB_MESSAGES.travel, { npcId: "lyanna" });
+  await new Promise((res) => setTimeout(res, 50));
+  r = (await a.room.request(HUB_MESSAGES.learn, { skillId: "light-orb", requestId: rid() })) as HubResponse;
+  assert.ok(r.ok, JSON.stringify(r));
+  r = (await a.room.request(HUB_MESSAGES.learn, { skillId: "mend", requestId: rid() })) as HubResponse;
+  assert.ok(r.ok, JSON.stringify(r));
+  light = (await a.room.request(HUB_MESSAGES.light, { on: true })) as { ok: boolean };
+  assert.equal(light.ok, true);
+  await waitFor(() => (presenceOf(d.room, a.room.sessionId) as unknown as { light: boolean } | undefined)?.light === true);
+
+  // The skill bar: learned skills only, no repeats; potions are always allowed.
+  const bar = (b: string[]) => a.room.request(GROWTH_MESSAGES.skillBar, { bar: b, requestId: rid() }) as Promise<HubResponse>;
+  assert.equal((await bar(["whirlwind"])).ok, false);
+  assert.equal((await bar(["mend", "mend"])).ok, false);
+  r = await bar(["mend", "", "potion:hp", "light-orb"]);
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(r.progress.skillBar, ["mend", "", "potion:hp", "light-orb", "", "", "", ""]);
+  // Learning a new skill puts it in the first free slot.
+  await new Promise((res) => setTimeout(res, 2100)); // travel cooldown
+  await a.room.request(HUB_MESSAGES.travel, { npcId: "kaelan" });
+  await new Promise((res) => setTimeout(res, 50));
+  r = (await a.room.request(HUB_MESSAGES.learn, { skillId: "rising-slash", requestId: rid() })) as HubResponse;
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(r.progress.skillBar?.[1], "rising-slash");
+  await a.room.leave();
+  await d.room.leave();
 });

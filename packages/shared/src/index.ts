@@ -5,6 +5,8 @@ export * from "./races";
 export * from "./appearance";
 export * from "./legend";
 export * from "./economy";
+export * from "./magic";
+export * from "./skillBar";
 export * from "./town/townLayout";
 export * from "./protocol";
 export * from "./store";

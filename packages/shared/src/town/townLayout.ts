@@ -373,6 +373,7 @@ export function buildTown(): TownLayout {
       faces: [-1, -1],
       footprint: 0.6,
       landmark: { id: "church", name: "The Church", subtitle: "High Priestess Lyanna", height: 2.1 },
+      npc: { id: "lyanna", forward: 1.0 },
     },
     {
       hex: [4, -1],

@@ -10,7 +10,7 @@
 // Architect rather than to "Who are you?".
 
 import { CLASSES, type ClassId } from "../classes";
-import { itemsSoldBy, skillsTaughtBy, type NpcId } from "../economy";
+import { SKILL_LIST, itemsSoldBy, skillForClass, skillsTaughtBy, type NpcId } from "../economy";
 import { MATERIALS, gearSoldBy } from "../growth/gear";
 import { reallocationFee } from "../growth/statMath";
 import { FORBIDDEN_PHRASES } from "./forbidden";
@@ -134,7 +134,8 @@ export function fits(when: When | undefined, ctx: DialogueContext, npcId: NpcId)
   if (when.missions === "open" && ctx.openMissions.length === 0) return false;
   if (when.missions === "done" && (ctx.missionCount === 0 || ctx.openMissions.length > 0)) return false;
   if (when.trained !== undefined) {
-    const trained = skillsTaughtBy(npcId).some((s) => ctx.skills.includes(s.id));
+    // Retired skills (Mana Bolt) still count: the Legend did train here.
+    const trained = SKILL_LIST.some((s) => s.trainer === npcId && ctx.skills.includes(s.id));
     if (trained !== when.trained) return false;
   }
   return true;
@@ -157,7 +158,8 @@ function waresOf(npcId: NpcId, classId: ClassId): string {
 
 function fill(text: string, ctx: DialogueContext, npcId: NpcId): string {
   const next = Math.min(100, Math.max(10, Math.floor(ctx.checkpointFloor / 10) * 10 + 10));
-  const skills = skillsTaughtBy(npcId).filter((s) => s.classId === ctx.classId);
+  // What this Legend could learn now: elemental spells beyond the first of each element come with mastery, others with level.
+  const skills = skillsTaughtBy(npcId).filter((s) => skillForClass(s, ctx.classId) && (s.tier ?? 0) === 0 && (s.level ?? 1) <= ctx.level);
   const values: Record<string, string> = {
     name: ctx.name,
     class: CLASSES[ctx.classId].name,

@@ -31,6 +31,7 @@ import { useQuality } from "../fx/quality";
 import { SwingArcs, type SwingFx } from "../terra/CombatActors";
 import { Denizens } from "./Denizens";
 import { OtherLegends } from "./HubPeople";
+import { LightOrbs, type OrbSource } from "../fx/LightOrbs";
 import { WalkingLegend, type Teleport } from "./WalkingLegend";
 
 // Aetheria's capital: the KayKit Medieval Hexagon town (packages/shared
@@ -228,6 +229,7 @@ export default function AetheriaWorld({
   gear,
   statsPanel = 0,
   levelUpAt = 0,
+  lightOn = false,
 }: {
   /** The nearest free seat (or null). */
   onNearSeat: (seat: Seat | null) => void;
@@ -239,6 +241,8 @@ export default function AetheriaWorld({
   statsPanel?: PanelState;
   /** performance.now() of their latest level-up. */
   levelUpAt?: number;
+  /** Their Light Orb is on. */
+  lightOn?: boolean;
   hub: HubConnection | null;
   controls: Controls;
   /** Lower-case names of Legends this player muted (no bubbles from them). */
@@ -257,6 +261,18 @@ export default function AetheriaWorld({
   const walkable = useMemo(() => (x: number, z: number) => isWalkable(layout, x, z), [layout]);
   const clear = useMemo<Clearance>(() => (from, dir, max) => clearDistance(layout, from, dir, max), [layout]);
   const { spawn } = layout;
+  const lightRef = useRef(lightOn);
+  lightRef.current = lightOn;
+  const orbs = useMemo(
+    () => () => {
+      const out: OrbSource[] = [];
+      const me = body.current?.position;
+      if (lightRef.current && me) out.push({ key: "me", x: me.x, y: me.y, z: me.z });
+      if (hub) for (const o of hub.others.values()) if (o.light) out.push({ key: o.sessionId, x: o.x, y: o.y, z: o.z });
+      return out;
+    },
+    [hub],
+  );
 
   return (
     <Canvas
@@ -295,6 +311,7 @@ export default function AetheriaWorld({
       <PortalVeil layout={layout} fxApi={fxApi} />
       <FxLayer api={fxApi} />
       <SwingArcs api={swing} />
+      <LightOrbs sources={orbs} />
 
       <FollowCamera body={body} clear={clear} controls={controls} />
     </Canvas>

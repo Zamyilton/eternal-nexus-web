@@ -1,5 +1,5 @@
 // The shape of a Denizen's dialogue. Each Denizen has one data file in this
-// folder (kaelan.ts, thalorin.ts, rorik.ts, marketTrader.ts, reallocator.ts,
+// folder (kaelan.ts, thalorin.ts, rorik.ts, lyanna.ts, marketTrader.ts, reallocator.ts,
 // blacksmith.ts). To add or change
 // what they say, edit only those files:
 //

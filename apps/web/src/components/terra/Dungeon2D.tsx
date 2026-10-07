@@ -3,6 +3,8 @@
 import { useEffect, useRef } from "react";
 import {
   CROUCH_SPEED,
+  ELEMENTS,
+  MONSTER_FX,
   DODGE,
   EMOTES,
   SPRINT_SPEED,
@@ -28,6 +30,7 @@ import { isActive, runCombatFrame, type CombatInput } from "./combatInput";
 import { architectGlyphs, drawGlyphs } from "./glyphs";
 import { Fx2D, drawCircle2D } from "../fx/fx2d";
 import { CIRCLES } from "../fx/spells";
+import { playSpell } from "@/lib/sound";
 
 // Terra for devices that can't run the 3D scene: the same fight, seen from
 // above on a 2D canvas. Same server, same rules, same controls (the player's
@@ -63,6 +66,19 @@ const PLAYER_SHOT_COLORS: Record<string, string> = {
   "mana-bolt": "#A98BFF",
   "crossbow-bolt": "#E8C46A",
   "lucky-shot": "#FF8A3D",
+  fireball: "#FF8A3D",
+  "frost-bolt": "#8FD8FF",
+  "lightning-bolt": "#FFE27A",
+  "turret-bolt": "#E8C46A",
+};
+
+/** Lasting spell areas, from above. */
+const FIELD_2D: Record<string, { fill: string; edge: string }> = {
+  inferno: { fill: "rgba(255,138,61,0.28)", edge: "#FF8A3D" },
+  blizzard: { fill: "rgba(143,216,255,0.22)", edge: "#EAF8FF" },
+  thunderstorm: { fill: "rgba(40,36,60,0.45)", edge: "#FFE27A" },
+  caltrops: { fill: "rgba(156,142,122,0.25)", edge: "#E8C46A" },
+  smoke: { fill: "rgba(123,116,134,0.55)", edge: "#B9B2C4" },
 };
 
 const GLYPHS = architectGlyphs(7);
@@ -178,6 +194,9 @@ export function Dungeon2D({
     let placedFloor = 0;
     let view = { ppm: 20, ox: 0, oy: 0 };
     const floats: Float[] = [];
+    /** Chain Lightning arcs and Stone Spikes, for a moment. */
+    const arcs: Array<{ points: Array<[number, number]>; born: number }> = [];
+    let spikes: Array<{ x: number; z: number; at: number }> = [];
     const lastDescendAt = { current: 0 };
     let shake = 0;
     let hurtAt = -Infinity;
@@ -205,7 +224,7 @@ export function Dungeon2D({
             born: performance.now(),
             color: e.player ? "#E5484D" : e.crit ? "#FF8A3D" : "#EDE6D6",
           });
-          fx.impact(e.x, e.z, e.crit, e.player ? "#E5484D" : e.crit ? "#E8C46A" : "#FFF3D6");
+          fx.impact(e.x, e.z, e.crit, e.player ? "#E5484D" : e.el ? ELEMENTS[e.el].color : e.crit ? "#E8C46A" : "#FFF3D6");
           if (e.id === mine) {
             hurtAt = performance.now();
             onHurt();
@@ -254,6 +273,33 @@ export function Dungeon2D({
             fx.ring(at.x, at.z, 2.4, "#E8C46A", 0.9);
             fx.burst(at.x, at.z, "#E8C46A", 36, 2.2, 1.2);
           }
+        } else if (e.t === "heal") {
+          const l = e.id === mine ? pos : conn.state?.legends.get(e.id);
+          if (l && (e.id === mine || e.by)) {
+            floats.push({ text: `+${e.amount}`, x: l.x, z: l.z, born: performance.now(), color: "#7CF2B0" });
+            fx.burst(l.x, l.z, "#7CF2B0", 12, 1.2, 0.8);
+          }
+        } else if (e.t === "chain") {
+          arcs.push({ points: e.points, born: performance.now() });
+          e.points.slice(1).forEach(([x, z]) => fx.flash(x, z, 0.9, ELEMENTS.lightning.color));
+          playSpell("lightning");
+        } else if (e.t === "spikes") {
+          const n = Math.max(3, Math.round(e.len / 0.7));
+          for (let i = 0; i < n; i++) {
+            const d = (i + 0.7) * (e.len / n);
+            spikes.push({ x: e.x + Math.sin(e.angle) * d, z: e.z + Math.cos(e.angle) * d, at: performance.now() + 300 + i * 25 });
+          }
+          window.setTimeout(() => playSpell("earth"), 300);
+        } else if (e.t === "parry") {
+          floats.push({ text: "Parry!", x: e.x, z: e.z, born: performance.now(), color: "#E8C46A" });
+          fx.flash(e.x, e.z, 1.2, "#FFF3D6");
+          fx.burst(e.x, e.z, "#E8C46A", 14, 4, 0.3);
+          playSpell("steel");
+        } else if (e.t === "burst") {
+          const c = e.el ? ELEMENTS[e.el] : null;
+          fx.ring(e.x, e.z, e.r, c?.color ?? "#E8C46A", 0.4);
+          fx.burst(e.x, e.z, c?.color ?? "#E8C46A", 18, e.r * 2.5, 0.45);
+          if (e.el) playSpell(e.el, 0.7);
         } else if (e.t === "banked" && e.id === mine) {
           fx.ring(pos.x, pos.z, 3, "#E8C46A", 0.6);
           fx.burst(pos.x, pos.z, "#E8C46A", 30, 2.5, 1);
@@ -371,7 +417,10 @@ export function Dungeon2D({
         input,
         pos,
         face: (aim) => (pos.rotY = aim),
-        onAction: (_kind, aim, _melee, attackId) => fx.cast(attackId, pos.x, pos.z, aim),
+        onAction: (_kind, aim, _melee, attackId) => {
+          fx.cast(attackId, pos.x, pos.z, aim);
+          fx.sound(attackId);
+        },
         onSkillError,
         lastDescendAt,
       });
@@ -507,6 +556,74 @@ export function Dungeon2D({
       });
       // Traps: small green circles, waiting.
       st.traps.forEach((t) => drawCircle2D(ctx, X(t.x), Y(t.z), t.r * ppm, CIRCLES.trap, now / 700, 1, 0.75 + Math.sin(now / 250) * 0.15));
+      // Lasting spell areas, Terraform's walls and Clockwork Turrets.
+      st.fields?.forEach((f) => {
+        const look = FIELD_2D[f.look] ?? FIELD_2D.caltrops!;
+        ctx.globalAlpha = Math.min(1, f.left / 0.6);
+        ctx.fillStyle = look.fill;
+        ctx.strokeStyle = look.edge;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 5]);
+        ctx.lineDashOffset = -now / 60;
+        ctx.beginPath();
+        ctx.arc(X(f.x), Y(f.z), f.r * ppm, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (Math.random() < 0.5) {
+          const a = Math.random() * Math.PI * 2;
+          const r = Math.sqrt(Math.random()) * f.r;
+          fx.mote(f.x + Math.cos(a) * r, f.z + Math.sin(a) * r, look.edge, f.look === "smoke" ? 6 : 2.5);
+        }
+        if (f.look === "thunderstorm" && Math.random() < 0.06) {
+          const a = Math.random() * Math.PI * 2;
+          const r = Math.sqrt(Math.random()) * f.r;
+          fx.flash(f.x + Math.cos(a) * r, f.z + Math.sin(a) * r, 0.9, ELEMENTS.lightning.color);
+        }
+        ctx.globalAlpha = 1;
+      });
+      st.walls?.forEach((w) => {
+        ctx.save();
+        ctx.translate(X(w.x), Y(w.z));
+        // Screen y grows with z (Y), so a world angle turns the other way on screen.
+        ctx.rotate(-w.angle);
+        ctx.fillStyle = "#8C7458";
+        ctx.strokeStyle = "#F2DFC0";
+        ctx.lineWidth = 2;
+        ctx.fillRect((-w.thick / 2) * ppm, (-w.len / 2) * ppm, w.thick * ppm, w.len * ppm);
+        ctx.strokeRect((-w.thick / 2) * ppm, (-w.len / 2) * ppm, w.thick * ppm, w.len * ppm);
+        ctx.restore();
+      });
+      st.turrets?.forEach((tu) => {
+        ctx.fillStyle = "#B08A3E";
+        ctx.strokeStyle = "#3A3940";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(X(tu.x), Y(tu.z), 0.3 * ppm, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(X(tu.x), Y(tu.z));
+        ctx.lineTo(X(tu.x + Math.sin(tu.rotY) * 0.55), Y(tu.z + Math.cos(tu.rotY) * 0.55));
+        ctx.stroke();
+      });
+      // Stone Spikes: little stone triangles bursting up along the line.
+      spikes = spikes.filter((k) => now - k.at < 1400);
+      for (const k of spikes) {
+        const age = (now - k.at) / 1000;
+        if (age < 0) continue;
+        const up = age < 0.12 ? age / 0.12 : age > 1 ? Math.max(0, 1 - (age - 1) / 0.4) : 1;
+        const r = 0.35 * ppm * up;
+        ctx.fillStyle = "#8C7458";
+        ctx.strokeStyle = "#F2DFC0";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(X(k.x), Y(k.z) - r);
+        ctx.lineTo(X(k.x) + r * 0.85, Y(k.z) + r * 0.6);
+        ctx.lineTo(X(k.x) - r * 0.85, Y(k.z) + r * 0.6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
       // Circles and shockwaves on the ground.
       fx.drawGround(ctx, X, Y, ppm, now);
       // Chests.
@@ -561,6 +678,7 @@ export function Dungeon2D({
           ctx.fillStyle = "#E5484D";
           ctx.fillRect(X(m.x) - r, Y(m.z) - r - 7, r * 2 * Math.max(0, m.hp / m.maxHp), 4);
         }
+        drawConditions(ctx, X(m.x), Y(m.z), r, m.fx ?? 0, now);
         ctx.globalAlpha = 1;
       });
       // Party Legends.
@@ -668,6 +786,57 @@ export function Dungeon2D({
         ctx.arc(X(s.x), Y(s.z), r * 2.2, 0, Math.PI * 2);
         ctx.fill();
       });
+      // Chain Lightning: jagged arcs, flickering out.
+      for (let i = arcs.length - 1; i >= 0; i--) {
+        const a = arcs[i]!;
+        const t = (now - a.born) / 1000;
+        if (t > 0.35) {
+          arcs.splice(i, 1);
+          continue;
+        }
+        ctx.globalAlpha = 1 - t / 0.35;
+        ctx.strokeStyle = "#FFFFFF";
+        ctx.shadowColor = ELEMENTS.lightning.color;
+        ctx.shadowBlur = 12;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        a.points.forEach(([x, z], k) => {
+          if (k === 0) ctx.moveTo(X(x), Y(z));
+          else {
+            const [px, pz] = a.points[k - 1]!;
+            for (let s = 1; s < 5; s++) {
+              const f = s / 5;
+              ctx.lineTo(X(px + (x - px) * f) + (Math.random() - 0.5) * 10, Y(pz + (z - pz) * f) + (Math.random() - 0.5) * 10);
+            }
+            ctx.lineTo(X(x), Y(z));
+          }
+        });
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.globalAlpha = 1;
+      }
+      // Light Orbs: a warm glow over each lit Legend's shoulder.
+      st.legends.forEach((l, id) => {
+        if (!l.light || !l.alive) return;
+        const at = id === conn.welcome?.playerId ? pos : l;
+        const ox = X(at.x) + 0.5 * ppm;
+        const oy = Y(at.z) - 0.6 * ppm + Math.sin(now / 400) * 2;
+        ctx.globalCompositeOperation = "lighter";
+        const pool = ctx.createRadialGradient(X(at.x), Y(at.z), 0, X(at.x), Y(at.z), 4.5 * ppm);
+        pool.addColorStop(0, "rgba(255,241,184,0.28)");
+        pool.addColorStop(1, "rgba(255,241,184,0)");
+        ctx.fillStyle = pool;
+        ctx.fillRect(X(at.x) - 4.5 * ppm, Y(at.z) - 4.5 * ppm, 9 * ppm, 9 * ppm);
+        const orb = ctx.createRadialGradient(ox, oy, 0, ox, oy, 0.35 * ppm);
+        orb.addColorStop(0, "rgba(255,255,255,1)");
+        orb.addColorStop(0.4, "rgba(255,241,184,0.85)");
+        orb.addColorStop(1, "rgba(255,241,184,0)");
+        ctx.fillStyle = orb;
+        ctx.beginPath();
+        ctx.arc(ox, oy, 0.35 * ppm, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalCompositeOperation = "source-over";
+      });
       fx.drawAir(ctx, X, Y, ppm, now, dt);
       // Floating numbers.
       ctx.font = "bold 15px Grenze, serif";
@@ -698,4 +867,53 @@ export function Dungeon2D({
   }, [conn, classId, controls, input, onSkillError, onHurt]);
 
   return <canvas ref={canvas} className="terra-2d" aria-label="The dungeon floor, seen from above" />;
+}
+
+/** Conditions on a monster, from above: flames, frost, an ice shell, stars, a root ring (MONSTER_FX bits). */
+function drawConditions(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, bits: number, now: number) {
+  if (!bits) return;
+  if (bits & MONSTER_FX.burning) {
+    ctx.strokeStyle = `rgba(255,138,61,${0.6 + Math.sin(now / 80) * 0.3})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, y, r + 3, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  if (bits & MONSTER_FX.frozen) {
+    ctx.fillStyle = "rgba(191,234,255,0.55)";
+    ctx.strokeStyle = "#EAF8FF";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2;
+      ctx[k === 0 ? "moveTo" : "lineTo"](x + Math.cos(a) * (r + 5), y + Math.sin(a) * (r + 5));
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (bits & MONSTER_FX.slowed) {
+    ctx.strokeStyle = "rgba(143,216,255,0.8)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([3, 4]);
+    ctx.beginPath();
+    ctx.arc(x, y, r + 4, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  if (bits & MONSTER_FX.rooted) {
+    ctx.strokeStyle = "#C8A070";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, y, r + 7, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  if (bits & MONSTER_FX.stunned) {
+    ctx.fillStyle = "#FFE27A";
+    for (let k = 0; k < 3; k++) {
+      const a = now / 200 + (k * Math.PI * 2) / 3;
+      ctx.beginPath();
+      ctx.arc(x + Math.cos(a) * (r * 0.8), y - r - 6 + Math.sin(a) * 3, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
 }

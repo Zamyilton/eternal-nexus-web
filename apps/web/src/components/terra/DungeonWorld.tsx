@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
 import {
   BASIC_ATTACKS,
+  ELEMENTS,
   RARITY,
   SKILL_COMBAT,
   TIER_INDEX,
@@ -29,6 +30,8 @@ import { FxLayer, type FxApi } from "../fx/FxLayer";
 import { useQuality } from "../fx/quality";
 import { screenFlash } from "../fx/screen";
 import { castFx, deathFx, impactFx, moveFor } from "../fx/spells";
+import { LightOrbs, type OrbSource } from "../fx/LightOrbs";
+import { SpellFields } from "./SpellFields";
 import { ContextLossWatcher } from "../three/ContextLossWatcher";
 import type { Controls } from "../play/controls";
 import { FollowCamera } from "../play/FollowCamera";
@@ -117,6 +120,20 @@ function Floor({
   const [dead, setDead] = useState(false);
   const arena = useMemo(() => arenaFor(floor), [floor]);
   const body = useRef<THREE.Group>(null);
+  // Light Orbs: the Legend's own follows their body; others' come from the fight's state.
+  const orbs = useMemo(
+    () => () => {
+      const out: OrbSource[] = [];
+      const mine = conn.welcome?.playerId;
+      conn.state?.legends.forEach((l, id) => {
+        if (!l.light || !l.alive) return;
+        const p = id === mine ? body.current?.position : null;
+        out.push(p ? { key: id, x: p.x, y: p.y, z: p.z } : { key: id, x: l.x, y: l.y, z: l.z });
+      });
+      return out;
+    },
+    [conn],
+  );
   // Fallen in a party run: the camera follows a party member still standing.
   const watch = useRef<THREE.Group>(null);
   const [spectating, setSpectating] = useState(false);
@@ -177,7 +194,7 @@ function Floor({
             const kind = e.player ? "hurt" : e.crit ? "crit" : "dmg";
             const y = e.player ? 2.1 : 1.9;
             floats.current?.add(e.crit ? `${e.amount}!` : String(e.amount), e.x, y, e.z, kind);
-            impactFx(fxl, e.x, 1.05, e.z, e.crit, e.player ? "#E5484D" : e.crit ? "#E8C46A" : "#FFF3D6", screen, !e.player);
+            impactFx(fxl, e.x, 1.05, e.z, e.crit, e.player ? "#E5484D" : e.el ? ELEMENTS[e.el].color : e.crit ? "#E8C46A" : "#FFF3D6", screen, !e.player);
             if (e.id === mine) {
               myFlash.current = performance.now();
               shake.current += 3;
@@ -250,6 +267,14 @@ function Floor({
             }
             break;
           case "heal":
+            // Healed by someone else (Restoring Touch, Sanctuary): everyone sees it land.
+            if (e.id !== mine && e.by) {
+              const l = conn.state?.legends.get(e.id);
+              if (l) {
+                floats.current?.add(`+${e.amount}`, l.x, 2.3, l.z, "heal");
+                fxl?.burst({ at: { x: l.x, y: 0.3, z: l.z }, color: "#7CF2B0", color2: "#FFF6D6", count: 16, speed: 1.1, life: 0.9, size: 0.11, gravity: -2.2, drag: 1 });
+              }
+            }
             if (e.id === mine && body.current) {
               floats.current?.add(`+${e.amount}`, body.current.position.x, 2.3, body.current.position.z, "heal");
               const p = body.current.position;
@@ -453,6 +478,8 @@ function Floor({
       <Traps conn={conn} />
       <Marks conn={conn} />
       <Shots conn={conn} fxApi={fxApi} />
+      <SpellFields conn={conn} fxApi={fxApi} />
+      <LightOrbs sources={orbs} />
       <SwingArcs api={swing} />
       <FloatingText layer={floatLayer} api={floats} />
       <FollowCamera body={spectating ? watch : body} controls={controls} shake={shake} minPitch={0.35} />

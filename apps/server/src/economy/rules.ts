@@ -5,10 +5,23 @@
 
 import {
   ADMIN_GRANT_MAX,
+  ELEMENTS,
   ITEMS,
+  MASTERY_TIERS,
   SKILLS,
+  SKILL_BAR_SLOTS,
   STARTING_NEXIUM,
+  canChooseAffinity,
+  elementSpells,
+  isElementId,
+  learnBlock,
+  magicOf,
+  masteryTier,
+  normalizeSkillBar,
+  skillForClass,
   type ClassId,
+  type ElementId,
+  type MasteryTier,
   type LedgerEntry,
   type LootDrop,
   type ProgressDoc,
@@ -49,12 +62,17 @@ export function markControlsSeen(current: ProgressDoc): Outcome {
 export function learnSkill(current: ProgressDoc, classId: ClassId, skillId: string): Outcome {
   const skill = SKILLS[skillId];
   if (!skill) return refuse("That skill isn't taught here.");
-  if (skill.classId !== classId) return refuse("Your mana circuit rejects skills from another class.");
-  if (current.skills.includes(skillId)) return refuse("You already know this skill.");
+  const why = learnBlock(skill, classId, current);
+  if (why) return refuse(why);
   if (current.nexium < skill.price) return refuse("Not enough Nexium.");
   const p = clone(current);
   p.nexium -= skill.price;
   p.skills.push(skillId);
+  // On an arranged bar, a new skill takes the first free slot (Light Orb has its own key).
+  if (p.skillBar && skillId !== "light-orb" && !p.skillBar.includes(skillId)) {
+    const at = p.skillBar.indexOf("");
+    if (at >= 0) p.skillBar[at] = skillId;
+  }
   return {
     ok: true,
     progress: p,
@@ -147,4 +165,90 @@ export function refundRevive(current: ProgressDoc, cost: number, ref: string): O
   const p = clone(current);
   p.nexium += cost;
   return { ok: true, progress: p, changed: true, entry: { kind: "revive", ref: `${ref}:refund`, quantity: 1, nexium: cost, balanceAfter: p.nexium } };
+}
+
+/* ---------- Magic: affinities, mastery, the skill bar ---------- */
+
+/**
+ * Choose an elemental affinity (magic.ts): a Mage's first (free, at creation or
+ * on their next visit), or another once mastery opens a slot. The element's
+ * first spell comes with it. Mana Bolt, the old starter, is retired at the
+ * first choice: taken off and its price refunded.
+ */
+export function chooseAffinity(current: ProgressDoc, classId: ClassId, element: unknown): Outcome {
+  if (classId !== "mage") return refuse("Only Mages hold an elemental affinity.");
+  if (!isElementId(element)) return refuse("Choose fire, ice, lightning or earth.");
+  const magic = magicOf(current);
+  if (magic.affinities.includes(element)) return refuse(`You already hold ${ELEMENTS[element].name}.`);
+  if (!canChooseAffinity(classId, magic)) return refuse("Master an element first: only then does your circuit open to another.");
+  const p = clone(current);
+  p.magic = { affinities: [...magic.affinities, element], mastery: { ...magic.mastery } };
+  const first = elementSpells(element)[0]!;
+  if (!p.skills.includes(first.id)) p.skills.push(first.id);
+  let refund = 0;
+  if (p.skills.includes("mana-bolt")) {
+    refund = SKILLS["mana-bolt"]!.price;
+    p.skills = p.skills.filter((id) => id !== "mana-bolt");
+    p.nexium += refund;
+  }
+  // The new spell takes Mana Bolt's place on the bar, or the first free slot.
+  if (p.skillBar) {
+    const bar = [...p.skillBar];
+    const at = bar.indexOf("mana-bolt") >= 0 ? bar.indexOf("mana-bolt") : bar.indexOf("");
+    if (at >= 0 && !bar.includes(first.id)) bar[at] = first.id;
+    p.skillBar = bar.map((x) => (x === "mana-bolt" ? "" : x));
+  }
+  return {
+    ok: true,
+    progress: p,
+    changed: true,
+    entry: refund
+      ? { kind: "refund", ref: `mana-bolt:${element}`, quantity: 1, nexium: refund, balanceAfter: p.nexium }
+      : { kind: "skill", ref: `affinity:${element}`, quantity: 1, nexium: 0, balanceAfter: p.nexium },
+  };
+}
+
+/**
+ * Saves mastery earned in a run (only for elements the Legend holds). `reached`
+ * collects the tiers crossed, for the moment on screen.
+ */
+export function masteryRule(points: Partial<Record<ElementId, number>>, reached: Array<{ element: ElementId; tier: MasteryTier }>) {
+  return (current: ProgressDoc): Outcome => {
+    reached.length = 0;
+    const magic = current.magic;
+    if (!magic) return { ok: true, progress: current, changed: false };
+    const mastery = { ...magic.mastery };
+    let changed = false;
+    for (const element of magic.affinities) {
+      const add = Math.max(0, Math.floor(points[element] ?? 0));
+      if (!add) continue;
+      const before = mastery[element] ?? 0;
+      // Mastery stops counting at Master (nothing more to reach).
+      const cap = MASTERY_TIERS[MASTERY_TIERS.length - 1]!.points;
+      const after = Math.min(cap, before + add);
+      if (after === before) continue;
+      mastery[element] = after;
+      changed = true;
+      const from = masteryTier(before);
+      const to = masteryTier(after);
+      if (to > from) reached.push({ element, tier: to });
+    }
+    if (!changed) return { ok: true, progress: current, changed: false };
+    const p = clone(current);
+    p.magic = { affinities: [...magic.affinities], mastery };
+    return { ok: true, progress: p, changed: true };
+  };
+}
+
+/** Arrange the skill bar: only learned skills and the potion slots, each once. */
+export function setSkillBar(current: ProgressDoc, classId: ClassId, bar: unknown): Outcome {
+  if (!Array.isArray(bar) || bar.length > SKILL_BAR_SLOTS) return refuse("Bad request.");
+  const usable = current.skills.filter((id) => SKILLS[id] && skillForClass(SKILLS[id]!, classId));
+  const clean = normalizeSkillBar(bar, usable);
+  if (!clean) return refuse("Bad request.");
+  if (JSON.stringify(clean) !== JSON.stringify(bar.map((x) => (typeof x === "string" ? x : "")).concat(Array(SKILL_BAR_SLOTS).fill("")).slice(0, SKILL_BAR_SLOTS)))
+    return refuse("Only skills you've learned can go on your bar, each once.");
+  const p = clone(current);
+  p.skillBar = clean;
+  return { ok: true, progress: p, changed: true };
 }

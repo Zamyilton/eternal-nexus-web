@@ -91,16 +91,34 @@ export const THALORIN: NpcDialogue = {
         },
         "My lessons are for mages, I'm afraid. Commander Rorik teaches Merchants their traps and the hand crossbow.",
       ],
-      next: ["mana-bolt", "arcane-ward", "schools"],
+      next: ["affinity", "mastery", "arcane-ward"],
+    },
+    {
+      id: "affinity",
+      ask: "What is an elemental affinity?",
+      keywords: ["affinity", "my element", "choose element", "which element"],
+      answer: [
+        "Every mage's mana leans toward one element: fire, ice, lightning or earth. That is your affinity. Fire burns over time, ice slows and freezes, lightning leaps and stuns, earth holds the ground and walls it off. Choose the temper that suits yours.",
+      ],
+      next: ["mastery", "elements"],
+    },
+    {
+      id: "mastery",
+      ask: "How do I master an element?",
+      keywords: ["mastery", "master", "adept", "expert", "novice", "second element", "another element"],
+      answer: [
+        "Only by using it where it matters, young mind. Each spell of your element that strikes a foe in Terra deepens your mastery: Novice, Adept, Expert, Master. Casting at the air teaches nothing. As you rise I can teach you more of its spells, and once you truly master an element, your circuit opens to a second.",
+      ],
+      next: ["elements"],
     },
     {
       id: "mana-bolt",
-      ask: "What is Mana Bolt?",
+      ask: "What happened to Mana Bolt?",
       keywords: ["mana bolt", "bolt"],
       menu: false,
       show: { class: "mage" },
       answer: [
-        "A bolt of raw mana fired from the staff. The simplest sentence a mage can speak. Simple, mind you, is not the same as weak.",
+        "Raw mana, unshaped. A fine first word, but a mage who has chosen an element speaks that element's tongue instead. When you choose, your Mana Bolt becomes your element's first spell, and I return what you paid for it.",
       ],
     },
     {
@@ -186,7 +204,7 @@ export const THALORIN: NpcDialogue = {
       answer: [
         {
           when: { class: "mage", maxCheckpoint: 0 },
-          text: "Learn Mana Bolt, keep your distance, and carry a Mana Potion through the Portal Gate. When the ground glows under a foe's attack, step aside. Then speak your spell.",
+          text: "Learn your element's first spell, keep your distance, and carry a Mana Potion through the Portal Gate. When the ground glows under a foe's attack, step aside. Then speak your spell.",
         },
         {
           when: { class: "mage", minCheckpoint: 10 },

@@ -463,3 +463,45 @@ Still never for sale: Elite and Legendary gear (drop only), 1-of-1 weapons and L
 - **Short, plain and final**: terms, privacy and refund pages rewritten in plain language with no placeholders, brackets, owner notes or "draft" banners. They say what's true today: 18+ with self-declared age; what data is collected and why (account, age, Legend, progress, purchases, chat reports, technical logs) and that players can ask for deletion by email; Nexium has no cash value, can't be withdrawn, no gambling or paid random rewards; purchases are final once delivered, and a payment that goes through without Nexium arriving is credited or refunded; cheating, harassment and real-money trading can lead to bans.
 - **Who runs it**: Console Villa, an independent game studio based in Nigeria, business registration in progress; contact hello@eternalnexus.app. No CAC number or address is shown. All of it lives in `siteInfo.ts`: when registration comes through, setting `registration` (and `address`, if wanted) is a one-line change that appears on the contact and terms pages.
 - Closing an account is by email (the owner runs the close-account script), so the pages say that rather than pointing at a Settings button that doesn't exist.
+
+## Magic: elemental affinity and mastery, the Church, more skills, the skill bar (2026-10-07)
+
+Beta testers found the kits too thin. Canon (Classes → Mage → Elementalist; Notable Places → The Church, Mage Tower) names the elements, the spells and the Church's healing; the numbers and pacing below are ours and are **placeholders** until the owner tunes them.
+
+### Elemental affinity (Mages)
+- **Every Mage holds an elemental affinity**: fire, ice, lightning or earth, the four Elementalist branches in canon. New Mages pick it in the character creator (Class step); it's sent to the game server when they arrive in Aetheria, because only the server writes progress (no Firestore rules change). Existing Mages are asked once, on their next visit, free.
+- **Mana Bolt is retired.** A Mage who learned it gets its 120 Nexium back (a "refund" line in the ledger) and it's swapped on their skill bar for their element's first spell, which they get for free. Mages who never bought it simply get the first spell. Its combat numbers stay in the code so nothing breaks for a Legend mid-run.
+- **Thalorin teaches each element's line as mastery grows**, using canon's spells (Elementalist key abilities): Fire: Fireball, Flame Wave, Inferno · Ice: Frost Bolt, Frost Nova, Blizzard · Lightning: Lightning Bolt, Chain Lightning, Thunderstorm · Earth: Stone Spikes, Earthquake, Terraform. First spell at Novice (120 Nexium), second at Adept (450), third at Expert (1,200). Arcane Ward stays an affinity-free Mage spell.
+- **How each element plays** (canon's descriptions, given mechanics): fire burns over time and bursts (Fireball explodes, Flame Wave sets a cone alight, Inferno is a burning area); ice slows and freezes (Frost Bolt slows, Frost Nova freezes all round, Blizzard slows everything in it); lightning chains and stuns (Lightning Bolt stuns briefly, Chain Lightning leaps to up to 3 more foes, Thunderstorm strikes inside its storm); earth controls the ground and blocks (Stone Spikes erupt along a line and root, Earthquake stuns all round, Terraform raises a wall monsters can't cross and their shots break on). Canon's Cryomancer "barriers of ice" are not built yet; Terraform's wall is the blocking spell.
+- **Bosses shake conditions off faster**: they're slowed, frozen, stunned and rooted for 35% as long, so control spells help without trivialising the guardians.
+
+### Elemental mastery
+- **Tiers**: Novice 0 → Adept 150 → Expert 600 → Master 1,500 points (placeholders).
+- **Earned only in real combat**: a point when a spell of that element hits a monster and deals damage, more on deeper floors (+1 per 10 floors). Casting at nothing, hitting a boss's warded shield, summoned monsters and burn ticks don't count, so it can't be farmed on a training dummy or by kiting adds. It's saved when a floor is cleared or the Legend leaves, and only for elements the Legend holds.
+- **Reaching Master opens one more affinity** (chosen free with Thalorin), and so on up to all four. Mastered elements stay usable; nothing is given up. Progress shows in the stats panel (a bar per element), and reaching a tier shows a moment in Terra.
+- **When the Ranks sprint adds the Elementalist subclass**, its branch (Pyromancer, Cryomancer, Electromancer or Geomancer) will be chosen from an element the Legend has mastered. Adaptation: canon lists the branches as subclasses unlocked with rank; here a Mage plays an element from creation, and the rank-locked branch deepens one they've mastered rather than introducing it.
+
+### The Church (High Priestess Lyanna)
+- **Lyanna now stands at the Church** and teaches every Legend, whatever their class: Mend (heal yourself, 150), Restoring Touch (heal the most wounded ally within 7 m, 400, level 5, after Mend), Sanctuary (heal everyone within 5 m, 900, level 12, after Restoring Touch), and Light Orb (60). Canon: the Church is "open to all Legends" and Lyanna "teaches the art of healing magic". **Adaptation:** canon's rule that skills are class-locked "by default" is relaxed for the Church's healing and light only; everything else stays class-locked.
+- **Dedicated healers stay best**: healing power scales with Intelligence like a Mage's spells, and Swordsmen and Merchants heal for 75% as much, with 1.5× the cooldown and 1.3× the mana cost. In the browser test a Swordsman's Restoring Touch healed 67 and a Mage's of the same level 89.
+- **Light Orb**: a small orb that floats over the Legend's shoulder and lights the way (a real light on nearby ones, a pool of light for everyone else's), seen by other Legends in the capital and in Terra, 2D included. Illumination only, no damage. Free to keep lit in Aetheria (a Safe Zone); in Terra lighting it costs 4 mana. Key L (rebindable) or the Light button.
+- Lyanna's appearance, manner and lines are placeholders written to fit canon.
+
+### New Swordsman and Merchant skills
+Starter-tier skills so no class feels limited, from canon's abilities where they exist:
+- **Swordsman (Kaelan)**: Shield Bash (stuns; Guardian: "blocking attacks … crowd control"), Parry (turn the next blow and answer it; True Duelist: "parry and counter"), Whirlwind (hits all round; **placeholder**, canon names no such ability).
+- **Merchant (Rorik)**: Smoke Bomb (monsters lose you for a moment; Smuggler: "stealth, deception, and evading"), Clockwork Turret (a gadget that fires on its own; Inventor: "gadgets, devices"), Caltrops (a patch that slows; **placeholder** gadget in the Inventor/Smuggler flavour of CLAUDE.md).
+- Parry needs level 4 and Whirlwind and the Turret level 6; Smoke Bomb level 4.
+
+### The skill bar
+- **Eight slots** (keys 1–8, rebindable in Settings → Controls; buttons on phones), filled from learned skills and the two potion kinds. Arranged in the Bag or the stats panel (in Terra too). The server keeps the arrangement with the Legend and only lets a slot hold something they've learned; a newly learned skill drops into the first free slot. Until a Legend arranges it, the bar is their class's skills, then the Church's, then the potions. On phones only the filled slots show.
+- Light Orb has its own key (L) and button, so it doesn't take a slot (it can still be put on one).
+
+### Effects and sounds
+- Each element has its own circle colour, cast burst and impact sparks (fire orange, ice pale blue, lightning yellow-white, earth sand), drawn in 3D and in the 2D view; lasting areas, walls, turrets, chains, spikes and the conditions on monsters (flames, frost, an ice shell, stars, a root ring) too. Small synthesised sounds (no audio files) for each element, the Church, steel and gadgets, off when sound is off.
+
+### Canon gaps (for the owner)
+- Mastery tier names (Novice, Adept, Expert, Master), points and pacing; spell prices, mana, damage, cooldowns and durations; healing amounts; the class healing penalty: all placeholders.
+- What Mana Bolt was in canon (it wasn't named there; it was our Phase 2 starter spell).
+- Whirlwind and Caltrops are invented placeholders; Lyanna's dialogue is written by us.
+- Cryomancer ice barriers, Geomancer rockslides and Electromancer "manipulating currents" aren't built yet.

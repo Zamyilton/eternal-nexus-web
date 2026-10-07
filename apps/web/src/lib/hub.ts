@@ -11,6 +11,12 @@ import {
   AETHERIA_ROOM,
   GROWTH_MESSAGES,
   HUB_MESSAGES,
+  MAGIC_MESSAGES,
+  type ChooseAffinityRequest,
+  type ElementId,
+  type LightRequest,
+  type LightResponse,
+  type SkillBarRequest,
   NPC_TALK_MESSAGES,
   MOVE_SEND_RATE,
   MOVE_SEND_RATE_AIR,
@@ -101,6 +107,8 @@ export interface RemoteLegend {
   /** Dodge rolls: a count that changes with each one, and which way the last one went. */
   roll: number;
   rollKind: DodgeKind;
+  /** Their Light Orb is on (read every frame by the scene). */
+  light: boolean;
 }
 
 interface PresenceState {
@@ -122,6 +130,7 @@ interface PresenceState {
   crouch?: boolean;
   roll?: number;
   rollKind?: string;
+  light?: boolean;
 }
 
 /** The slice of Colyseus's state-callbacks API used here (the server owns the schema types). */
@@ -245,6 +254,7 @@ export class HubConnection {
           crouch: Boolean(p.crouch),
           roll: p.roll ?? 0,
           rollKind: isDodgeKind(p.rollKind) ? p.rollKind : "forward",
+          light: Boolean(p.light),
         };
         this.others.set(sessionId, remote);
         let gearJson = p.gear;
@@ -262,6 +272,7 @@ export class HubConnection {
           remote.crouch = Boolean(p.crouch);
           remote.rollKind = isDodgeKind(p.rollKind) ? p.rollKind : "forward";
           remote.roll = p.roll ?? 0;
+          remote.light = Boolean(p.light);
           // Things React shows (the gesture, a new weapon, a level-up) re-render; movement doesn't.
           let changed = false;
           if ((p.level ?? 1) > remote.level) {
@@ -485,6 +496,26 @@ export class HubConnection {
 
   reallocate() {
     return this.ask(GROWTH_MESSAGES.reallocate, { requestId: newRequestId() });
+  }
+
+  /** A Mage's elemental affinity (the first is free; more open with mastery). */
+  chooseAffinity(element: ElementId) {
+    return this.ask(MAGIC_MESSAGES.choose, { element, requestId: newRequestId() } satisfies ChooseAffinityRequest);
+  }
+
+  /** Saves the skill bar's arrangement. */
+  saveSkillBar(bar: string[]) {
+    return this.ask(GROWTH_MESSAGES.skillBar, { bar, requestId: newRequestId() } satisfies SkillBarRequest);
+  }
+
+  /** Light Orb on or off (everyone sees it). */
+  async light(on: boolean): Promise<LightResponse> {
+    if (!this.room || !this.online) return { ok: false, error: "Not connected to the Aetheria server." };
+    try {
+      return (await this.room.request(HUB_MESSAGES.light, { on } satisfies LightRequest)) as LightResponse;
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : "The server didn't answer." };
+    }
   }
 
   /** The stats panel opened, closed or changed sharing (others see the gesture). */

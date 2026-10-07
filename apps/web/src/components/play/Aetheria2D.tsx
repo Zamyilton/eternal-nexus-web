@@ -56,6 +56,7 @@ export function Aetheria2D({
   levelUpAt = 0,
   controls,
   hub,
+  lightOn = false,
 }: {
   recipe: AppearanceRecipe;
   classId: ClassId;
@@ -66,6 +67,8 @@ export function Aetheria2D({
   controls?: Controls;
   /** Other Legends online (their emotes, for the feed). */
   hub?: HubConnection | null;
+  /** The Legend's Light Orb is on. */
+  lightOn?: boolean;
 }) {
   const [emote, setEmote] = useState<{ id: EmoteId; seq: number; until: number } | null>(null);
   const [feed, setFeed] = useState<FeedLine[]>([]);
@@ -74,6 +77,7 @@ export function Aetheria2D({
   useEffect(() => {
     let lastSeq = 0;
     const seen = new Map<string, number>();
+    const lit = new Map<string, boolean>();
     let key = 0;
     const id = window.setInterval(() => {
       const now = performance.now();
@@ -89,6 +93,9 @@ export function Aetheria2D({
       }
       setEmote((e) => (e && now > e.until ? null : e));
       hub?.others.forEach((o) => {
+        const wasLit = lit.get(o.sessionId);
+        lit.set(o.sessionId, o.light);
+        if (wasLit !== undefined && !wasLit && o.light) setFeed((f) => [...f.slice(-3), { key: ++key, text: `${o.name} lights a Light Orb`, at: now }]);
         const before = seen.get(o.sessionId);
         seen.set(o.sessionId, o.emoteSeq);
         if (before === undefined || before === o.emoteSeq || !o.emote) return;
@@ -138,6 +145,13 @@ export function Aetheria2D({
       )}
       {/* The clock and weather, simplified: tinted for the time of day, with rain, fog and dust on top. */}
       <Sky2D zone="aetheria" />
+      {/* Light Orb: over the shoulder, with its pool of light cutting through the night tint. */}
+      {lightOn && (
+        <>
+          <div className="light-pool-2d" aria-hidden="true" />
+          <div className="light-orb-2d" aria-label="Your Light Orb" role="img" />
+        </>
+      )}
       {levelUpAt > 0 && <div key={levelUpAt} className="levelup-2d" aria-hidden="true" />}
     </div>
   );

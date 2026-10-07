@@ -32,6 +32,7 @@ import {
   GROWTH_MESSAGES,
   ITEMS,
   MONSTERS,
+  MONSTER_FX,
   PLAYER_COMBAT,
   PORTAL_FEE_TERRA,
   RECONNECT_SECONDS,
@@ -58,6 +59,9 @@ import {
   type CombatEvent,
   type CooldownMessage,
   type RevivalOffer,
+  type ElementId,
+  type MasteryTier,
+  type SkillBarRequest,
   type ReviveResponse,
   type DescendResponse,
   type DungeonWelcome,
@@ -88,7 +92,7 @@ import {
 } from "@eternal-nexus/shared";
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin } from "../admin/tools";
 import { trackMissions } from "../missions";
-import { bankRun, chargePortal, consumePotion, readOnly, refundRevive, reviveRule } from "../economy/rules";
+import { bankRun, chargePortal, consumePotion, masteryRule, readOnly, refundRevive, reviveRule, setSkillBar } from "../economy/rules";
 import { allocatePoints, awardXp, grantLevels } from "../economy/growth";
 import { progressListeners, type ProgressListener } from "./live";
 import { allowBurst, checkMove, newMoveTracker, resetMoveTracker, type MoveTracker } from "../movement";
@@ -138,6 +142,10 @@ export const DungeonLegend = schema(
     emote: t.string(),
     emoteSeq: t.uint16(),
     crouch: t.boolean(),
+    /** The Light Orb is on. */
+    light: t.boolean(),
+    /** Hidden in smoke (monsters can't see them). */
+    cloaked: t.boolean(),
   },
   "DungeonLegend",
 );
@@ -156,6 +164,8 @@ export const DungeonMonster = schema(
     rooted: t.boolean(),
     /** Can't be hurt right now (a boss behind its phylacteries' ward). */
     shielded: t.boolean(),
+    /** Conditions from Legends' skills (dungeon/protocol.ts MONSTER_FX bits). */
+    fx: t.uint8(),
   },
   "DungeonMonster",
 );
@@ -203,6 +213,24 @@ export type DungeonTrap = SchemaType<typeof DungeonTrap>;
 export const DungeonChest = schema({ x: t.float32(), z: t.float32(), gold: t.boolean(), opened: t.boolean() }, "DungeonChest");
 export type DungeonChest = SchemaType<typeof DungeonChest>;
 
+/** A Legend's area spell or field (Inferno, Blizzard, Thunderstorm, Caltrops, smoke). */
+export const DungeonField = schema(
+  { look: t.string(), x: t.float32(), z: t.float32(), r: t.float32(), left: t.float32(), seconds: t.float32() },
+  "DungeonField",
+);
+export type DungeonField = SchemaType<typeof DungeonField>;
+
+/** Terraform's stone wall. */
+export const DungeonWall = schema(
+  { x: t.float32(), z: t.float32(), angle: t.float32(), len: t.float32(), thick: t.float32(), left: t.float32() },
+  "DungeonWall",
+);
+export type DungeonWall = SchemaType<typeof DungeonWall>;
+
+/** A Clockwork Turret. */
+export const DungeonTurret = schema({ x: t.float32(), z: t.float32(), rotY: t.float32(), left: t.float32() }, "DungeonTurret");
+export type DungeonTurret = SchemaType<typeof DungeonTurret>;
+
 export const TerraState = schema(
   {
     floor: t.uint8(),
@@ -220,6 +248,9 @@ export const TerraState = schema(
     marks: t.map(DungeonMark),
     traps: t.map(DungeonTrap),
     chests: t.map(DungeonChest),
+    fields: t.map(DungeonField),
+    walls: t.map(DungeonWall),
+    turrets: t.map(DungeonTurret),
     /** Party runs: the Legend who leads the way down (their key in `legends`). */
     leaderId: t.string(),
     /** Party runs: members still on their way through the Portal Gate (the fight waits for them). */
@@ -344,6 +375,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
         onFloorXp: (awards) => void this.saveFloorXp(awards),
         isNight: () => sky().isNight(),
         onFloorCleared: (boss, standing) => {
+          for (const x of this.sessions.values()) void this.flushMastery(x.playerId, x.uid);
           const party = this.sim.players.size > 1;
           for (const p of standing) {
             this.missionEvent(p.id, { kind: "floorCleared", party });
@@ -378,7 +410,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     this.onMessage(DUNGEON_MESSAGES.skill, (client, m: SkillMessage): SkillResponse => {
       const s = this.sessions.get(client.sessionId);
       if (!s?.ready || s.done || typeof m?.skillId !== "string" || typeof m.aim !== "number") return { ok: false, error: "Bad request." };
-      const error = this.sim.skill(s.playerId, m.skillId, m.aim);
+      const error = this.sim.skill(s.playerId, m.skillId, m.aim, typeof m.dist === "number" && Number.isFinite(m.dist) ? m.dist : undefined);
       return error ? { ok: false, error } : { ok: true };
     });
     this.onMessage(DUNGEON_MESSAGES.potion, (client, m: PotionRequest) => this.handlePotion(client, m));
@@ -393,6 +425,14 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     registerControlsHandlers(this, (client) => this.sessions.get(client.sessionId)?.uid);
     this.onMessage(DUNGEON_MESSAGES.emote, (client, m: EmoteRequest) => this.handleEmote(client, m));
     this.onMessage(DUNGEON_MESSAGES.revive, (client) => this.handleRevive(client));
+    this.onMessage(GROWTH_MESSAGES.skillBar, async (client, m: SkillBarRequest) => {
+      const s = this.sessions.get(client.sessionId);
+      if (!s) return { ok: false, error: "Not in Terra." };
+      if (typeof m?.requestId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(m.requestId)) return { ok: false, error: "Bad request." };
+      const out = await getServices().store.mutate(s.uid, null, (cur) => setSkillBar(cur, s.classId, m.bar));
+      if (out.ok) s.welcome = { ...s.welcome, progress: out.progress };
+      return out.ok ? { ok: true, progress: out.progress } : { ok: false, error: out.error };
+    });
     this.onMessage(DUNGEON_MESSAGES.decline, (client) => {
       const s = this.sessions.get(client.sessionId);
       if (s && !this.sim.players.get(s.playerId)?.alive) s.declined = true;
@@ -727,6 +767,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   }
 
   private removePlayer(playerId: string, uid: string) {
+    // Mastery earned is never lost: it's saved as they go.
+    void this.flushMastery(playerId, uid);
     this.sim.removePlayer(playerId);
     this.state.legends.delete(playerId);
     this.members.delete(uid);
@@ -865,6 +907,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       l.damage = p.damage;
       l.level = p.level;
       l.loot = p.loot.length;
+      l.light = p.light;
+      l.cloaked = sim.time < p.cloakUntil;
     }
 
     sync(st.monsters, sim.monsters, DungeonMonster, (o, m) => {
@@ -878,6 +922,12 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       o.anim = m.anim;
       o.rooted = sim.time < m.rootedUntil;
       o.shielded = m.shielded;
+      o.fx =
+        (sim.time < m.burnUntil ? MONSTER_FX.burning : 0) |
+        (sim.time < m.slowUntil ? MONSTER_FX.slowed : 0) |
+        (sim.time < m.frozenUntil ? MONSTER_FX.frozen : 0) |
+        (sim.time < m.stunUntil ? MONSTER_FX.stunned : 0) |
+        (sim.time < m.rootedUntil ? MONSTER_FX.rooted : 0);
     });
     sync(st.shots, sim.shots, DungeonShot, (o, s) => {
       o.kind = s.kind;
@@ -913,6 +963,28 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       o.z = c.z;
       o.gold = c.gold;
       o.opened = c.opened;
+    });
+    sync(st.fields, sim.fields, DungeonField, (o, f) => {
+      o.look = f.look;
+      o.x = f.x;
+      o.z = f.z;
+      o.r = f.r;
+      o.left = f.left;
+      o.seconds = f.seconds;
+    });
+    sync(st.walls, sim.walls, DungeonWall, (o, w) => {
+      o.x = w.x;
+      o.z = w.z;
+      o.angle = w.angle;
+      o.len = w.len;
+      o.thick = w.thick;
+      o.left = w.left;
+    });
+    sync(st.turrets, sim.turrets, DungeonTurret, (o, u) => {
+      o.x = u.x;
+      o.z = u.z;
+      o.rotY = u.rotY;
+      o.left = u.left;
     });
   }
 
@@ -1191,6 +1263,33 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   private onProgress: ProgressListener = () => {};
 
   /** Saves each standing Legend's XP for the floor just cleared; a level-up refills them on the spot. */
+  /**
+   * Saves the elemental mastery a Legend earned (magic.ts): only spells that
+   * hit monsters count. A tier reached is a moment on their screen.
+   */
+  private async flushMastery(playerId: string, uid: string) {
+    const p = this.sim.players.get(playerId);
+    if (!p) return;
+    const points = p.masteryPending;
+    if (!Object.values(points).some((n) => (n ?? 0) > 0)) return;
+    p.masteryPending = {};
+    const reached: Array<{ element: ElementId; tier: MasteryTier }> = [];
+    try {
+      const out = await getServices().store.mutate(uid, null, masteryRule(points, reached));
+      if (!out.ok) throw new Error(out.error);
+      const s = [...this.sessions.values()].find((x) => x.playerId === playerId);
+      if (s) {
+        s.welcome = { ...s.welcome, progress: out.progress };
+        this.sendTo(playerId, GROWTH_MESSAGES.progress, { progress: out.progress, ...(reached.length ? { mastery: reached } : {}) } satisfies ProgressMessage);
+      }
+    } catch (e) {
+      console.error("mastery save failed", e);
+      // Keep it for the next try if they're still here.
+      const still = this.sim.players.get(playerId);
+      if (still) for (const [k, v] of Object.entries(points)) still.masteryPending[k as ElementId] = (still.masteryPending[k as ElementId] ?? 0) + (v ?? 0);
+    }
+  }
+
   private async saveFloorXp(awards: FloorXpAward[]) {
     for (const a of awards) {
       const s = [...this.sessions.values()].find((x) => x.playerId === a.player.id);

@@ -28,11 +28,39 @@ export function reachOf(classId: ClassId): number {
   return shape.kind === "melee" ? shape.range + 1 : shape.range;
 }
 
-/** Skill reach (for attack skills); utility skills aim where the Legend faces. */
+/** Skill reach (attacks and aimed spells); utility skills aim where the Legend faces. */
 export function skillReach(skillId: string): number {
   const e = SKILL_COMBAT[skillId]?.effect;
-  if (e?.kind !== "attack") return 0;
-  return e.attack.shape.kind === "melee" ? e.attack.shape.range + 1 : e.attack.shape.range;
+  if (!e) return 0;
+  switch (e.kind) {
+    case "attack":
+      return e.attack.shape.kind === "melee" ? e.attack.shape.range + 1 : e.attack.shape.range;
+    case "zone":
+      return e.castRange > 0 ? e.castRange + e.radius * 0.5 : 0;
+    case "chain":
+    case "turret":
+      return e.range;
+    case "line":
+      return e.len;
+    case "wall":
+      return e.castRange + 2;
+    default:
+      return 0;
+  }
+}
+
+/** How far ahead to place an area spell: where the player clicked, else the monster it's aimed at, else part-way. */
+export function aimDistance(state: TerraStateView | null, me: { x: number; z: number }, aim: number, max: number, input: CombatInput): number {
+  const now = performance.now();
+  if (input.clickAim && now - input.clickAim.at < 350) return Math.min(max, Math.hypot(input.clickAim.x - me.x, input.clickAim.z - me.z));
+  let best = Infinity;
+  state?.monsters.forEach((m) => {
+    if (!isActive(m)) return;
+    const d = Math.hypot(m.x - me.x, m.z - me.z);
+    const a = Math.atan2(m.x - me.x, m.z - me.z);
+    if (d <= max + 1 && Math.abs(Math.atan2(Math.sin(a - aim), Math.cos(a - aim))) < 0.5 && d < best) best = d;
+  });
+  return Number.isFinite(best) ? Math.min(max, best) : max * 0.6;
 }
 
 export const isActive = (m: MonsterState) => m.anim !== "dead" && m.anim !== "spawn" && m.y < 1.5;
@@ -107,8 +135,12 @@ export function runCombatFrame(opts: {
     const def = SKILL_COMBAT[skillId];
     if (def && conn.isReady(skillId)) {
       const aim = chooseAim(st, pos, skillReach(skillId) || reachOf(classId), input);
-      if (def.effect.kind === "attack") face(aim);
-      void conn.skill(skillId, aim).then((r) => {
+      const e = def.effect;
+      if (e.kind === "attack" || e.kind === "chain" || e.kind === "line" || e.kind === "zone" || e.kind === "wall") face(aim);
+      const dist = e.kind === "zone" && e.castRange > 0 ? aimDistance(st, pos, aim, e.castRange, input) : e.kind === "wall" // between the Legend and what's coming
+          ? Math.max(1.5, aimDistance(st, pos, aim, e.castRange + 1.5, input) - 1.5)
+          : undefined;
+      void conn.skill(skillId, aim, dist).then((r) => {
         if (!r.ok) {
           onSkillError(r.error);
           return;

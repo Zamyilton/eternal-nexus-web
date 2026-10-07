@@ -3,7 +3,9 @@
 import { architectGlyphs, type Glyph } from "../terra/glyphs";
 import type { CircleStyle } from "./MagicCircle";
 import { quality } from "./quality";
-import { CIRCLES } from "./spells";
+import { SKILL_COMBAT, skillElement } from "@eternal-nexus/shared";
+import { playSpell } from "@/lib/sound";
+import { CIRCLES, elementLook, skillSound } from "./spells";
 
 // The 2D dungeon's version of the 3D effects: the same magic circles (rings,
 // a band of the Architect's glyphs, a star polygram), sparks, shockwave rings
@@ -240,7 +242,50 @@ export class Fx2D {
       case "snare-trap":
         this.burst(fx, fz, "#7CF2B0", 10, 1.5, 0.5);
         break;
+      default:
+        this.skill(attackId, x, z, aim);
     }
+  }
+
+  /** The elemental spells, the Church's magic and the newer skills: the circle in the element's colour, then its burst. */
+  private skill(skillId: string, x: number, z: number, aim: number) {
+    const e = SKILL_COMBAT[skillId]?.effect;
+    if (!e) return;
+    const look = elementLook(skillElement(skillId) ?? (e.kind === "heal" ? "holy" : e.kind === "light" ? "light" : undefined));
+    const fx = x + Math.sin(aim) * 0.7;
+    const fz = z + Math.cos(aim) * 0.7;
+    const later = (ms: number, fn: () => void) => window.setTimeout(fn, ms);
+    if (e.kind === "attack" && e.attack.shape.kind === "shot") {
+      this.circle(fx, fz, 1.3, look.style, 0.3, 0.1, 0.3, 3);
+      later(300, () => {
+        this.flash(fx, fz, 1.3, look.color);
+        this.burst(fx, fz, look.color, 12, 4, 0.4);
+      });
+    } else if (e.kind === "attack" && e.attack.shape.kind === "melee") {
+      const shape = e.attack.shape;
+      const all = shape.arc >= 359;
+      this.circle(x, z, shape.range * (all ? 2 : 1.2), look.style, 0.3, 0.15, 0.4, 2);
+      later(300, () => {
+        if (all) this.ring(x, z, shape.range, look.color, 0.45);
+        const cx = all ? x : x + Math.sin(aim) * shape.range * 0.6;
+        const cz = all ? z : z + Math.cos(aim) * shape.range * 0.6;
+        this.burst(cx, cz, look.color, all ? 34 : 24, shape.range * 2, 0.45);
+        this.flash(cx, cz, all ? 2.4 : 1.6, look.color);
+      });
+    } else if (e.kind === "heal") {
+      this.circle(x, z, e.target === "area" ? e.radius * 2 : 2.4, look.style, 0.3, 0.5, 0.5, 0.7);
+      later(300, () => this.burst(x, z, look.color, 16, 1.4, 0.9));
+    } else if (e.kind === "light") {
+      this.circle(x, z, 1.2, look.style, 0.25, 0.1, 0.3, 2);
+    } else {
+      this.circle(x, z, 2, look.style, 0.3, 0.25, 0.4, 1.6);
+    }
+  }
+
+  /** The own Legend's cast also makes its sound (the 3D view does this in castFx). */
+  sound(skillId: string) {
+    const s = skillSound(skillId);
+    if (s) playSpell(s, 0.9);
   }
 
   impact(x: number, z: number, crit: boolean, color: string) {

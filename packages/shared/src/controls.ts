@@ -32,7 +32,12 @@ export type ActionId =
   | "slot1"
   | "slot2"
   | "slot3"
-  | "slot4";
+  | "slot4"
+  | "slot5"
+  | "slot6"
+  | "slot7"
+  | "slot8"
+  | "light";
 
 /** Where an action works. Two actions only clash if they can be used in the same place. */
 export type ActionContext = "everywhere" | "town" | "fight";
@@ -59,6 +64,7 @@ export const ACTIONS: ActionDef[] = [
   { id: "chat", label: "Chat", group: "Actions", context: "everywhere", held: false },
   { id: "emoteWheel", label: "Emote wheel", group: "Actions", context: "everywhere", held: false },
   { id: "controls", label: "Show controls", group: "Actions", context: "everywhere", held: false },
+  { id: "light", label: "Light orb on/off", group: "Actions", context: "everywhere", held: false },
   { id: "camLeft", label: "Turn camera left", group: "Camera", context: "everywhere", held: true },
   { id: "camRight", label: "Turn camera right", group: "Camera", context: "everywhere", held: true },
   { id: "camUp", label: "Tilt camera up", group: "Camera", context: "everywhere", held: true },
@@ -70,7 +76,14 @@ export const ACTIONS: ActionDef[] = [
   { id: "slot2", label: "Skill or potion 2", group: "Combat", context: "fight", held: false },
   { id: "slot3", label: "Skill or potion 3", group: "Combat", context: "fight", held: false },
   { id: "slot4", label: "Skill or potion 4", group: "Combat", context: "fight", held: false },
+  { id: "slot5", label: "Skill or potion 5", group: "Combat", context: "fight", held: false },
+  { id: "slot6", label: "Skill or potion 6", group: "Combat", context: "fight", held: false },
+  { id: "slot7", label: "Skill or potion 7", group: "Combat", context: "fight", held: false },
+  { id: "slot8", label: "Skill or potion 8", group: "Combat", context: "fight", held: false },
 ];
+
+/** The skill bar's slots, in order (skillBar.ts). */
+export const SLOT_ACTIONS = ["slot1", "slot2", "slot3", "slot4", "slot5", "slot6", "slot7", "slot8"] as const satisfies readonly ActionId[];
 
 export const ACTION_IDS = ACTIONS.map((a) => a.id);
 export const ACTION_BY_ID = Object.fromEntries(ACTIONS.map((a) => [a.id, a])) as Record<ActionId, ActionDef>;
@@ -103,6 +116,11 @@ export const DEFAULT_BINDINGS: Bindings = {
   slot2: ["Digit2", null],
   slot3: ["Digit3", null],
   slot4: ["Digit4", null],
+  slot5: ["Digit5", null],
+  slot6: ["Digit6", null],
+  slot7: ["Digit7", null],
+  slot8: ["Digit8", null],
+  light: ["KeyL", null],
 };
 
 export type HoldMode = "hold" | "toggle";

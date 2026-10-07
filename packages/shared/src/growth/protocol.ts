@@ -8,6 +8,7 @@ import type { ProgressDoc } from "../legend";
 import type { StatBlock, StatId } from "../stats";
 import { GEAR, type GearInstance, type GearLook, type GearSlot, type Rarity } from "./gear";
 import { equippedGear } from "./build";
+import type { ElementId, MasteryTier } from "../magic";
 
 export const GROWTH_MESSAGES = {
   /** Place unspent stat points (Aetheria or Terra). */
@@ -22,6 +23,8 @@ export const GROWTH_MESSAGES = {
   upgrade: "growth:upgrade",
   /** Buy more gear bag space (Aetheria, from the Bag; economy.ts BAG_UPGRADE). */
   bag: "growth:bag",
+  /** Arrange the skill bar (skillBar.ts SkillBarRequest; Aetheria or Terra). */
+  skillBar: "growth:skillBar",
   /** The stats panel opened or closed (others see the gesture). */
   panel: "growth:panel",
   /** Ask to see another Legend's stats (only if they share them). */
@@ -80,6 +83,8 @@ export interface ProgressMessage {
   levelsGained?: number;
   /** XP just awarded. */
   xp?: number;
+  /** Elemental mastery tiers just reached (magic.ts): a moment for the Legend. */
+  mastery?: Array<{ element: ElementId; tier: MasteryTier }>;
 }
 
 export interface ClassChangedMessage {

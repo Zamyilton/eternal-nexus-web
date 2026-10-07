@@ -5,6 +5,8 @@ import type { MoveName } from "../avatar/moves";
 import { MOVES } from "../avatar/moves";
 import type { FxApi } from "./FxLayer";
 import type { CircleStyle } from "./MagicCircle";
+import { SKILL_COMBAT, skillElement, type ElementId } from "@eternal-nexus/shared";
+import { playSpell, type SpellSound } from "@/lib/sound";
 import { screenFlash } from "./screen";
 
 // How each class's attacks and skills look: the move the body plays, the
@@ -33,6 +35,9 @@ export const CIRCLES = {
   frost: { color: "#8FD8FF", accent: "#EAF8FF", points: 6, step: 1, runes: 20, spin: 1 },
   storm: { color: "#FFE27A", accent: "#FFFFFF", points: 7, step: 2, runes: 20, spin: 2.6 },
   stone: { color: "#C8A070", accent: "#F2DFC0", points: 4, step: 1, runes: 14, spin: 0.7 },
+  // The Church: healing and light.
+  holy: { color: HEAL, accent: "#FFF6D6", points: 8, step: 3, runes: 24, spin: 0.9 },
+  light: { color: "#FFF1B8", accent: "#FFFFFF", points: 6, step: 1, runes: 16, spin: 1.4 },
   hostile: { color: BLOOD, accent: "#FFB0B2", points: 5, step: 2, runes: 16, spin: -1.8 },
 } satisfies Record<string, CircleStyle>;
 
@@ -72,10 +77,71 @@ export function moveFor(attackId: string, combo = 0): MoveName {
     case "lucky-shot":
       return "luckyShot";
     case "snare-trap":
+    case "caltrops":
+    case "smoke-bomb":
+    case "clockwork-turret":
       return "trap";
+    case "fireball":
+    case "frost-bolt":
+    case "lightning-bolt":
+    case "chain-lightning":
+      return "channel";
+    case "flame-wave":
+    case "frost-nova":
+    case "earthquake":
+    case "stone-spikes":
+    case "inferno":
+    case "blizzard":
+    case "thunderstorm":
+    case "terraform":
+    case "light-orb":
+      return "conjure";
+    case "mend":
+    case "restoring-touch":
+    case "sanctuary":
+      return "ward";
+    case "shield-bash":
+      return "thrust";
+    case "parry":
+      return "guard";
+    case "whirlwind":
+      return "slash";
     default:
       return "attack";
   }
+}
+
+/** Circle style and colours for an element (or the Church). */
+export function elementLook(el: ElementId | "holy" | "light" | undefined): { style: CircleStyle; color: string; accent: string } {
+  switch (el) {
+    case "fire":
+      return { style: CIRCLES.fire, color: CIRCLES.fire.color, accent: CIRCLES.fire.accent };
+    case "ice":
+      return { style: CIRCLES.frost, color: CIRCLES.frost.color, accent: CIRCLES.frost.accent };
+    case "lightning":
+      return { style: CIRCLES.storm, color: CIRCLES.storm.color, accent: CIRCLES.storm.accent };
+    case "earth":
+      return { style: CIRCLES.stone, color: CIRCLES.stone.color, accent: CIRCLES.stone.accent };
+    case "holy":
+      return { style: CIRCLES.holy, color: CIRCLES.holy.color, accent: CIRCLES.holy.accent };
+    case "light":
+      return { style: CIRCLES.light, color: CIRCLES.light.color, accent: CIRCLES.light.accent };
+    default:
+      return { style: CIRCLES.guard, color: GOLD, accent: "#FFF3D6" };
+  }
+}
+
+/** The sound a skill makes as it goes off (lib/sound.ts). */
+export function skillSound(skillId: string): SpellSound | null {
+  const el = skillElement(skillId);
+  if (el) return el;
+  const e = SKILL_COMBAT[skillId]?.effect;
+  if (!e) return null;
+  if (e.kind === "heal") return "holy";
+  if (e.kind === "light") return "light";
+  if (e.kind === "turret" || e.kind === "trap" || (e.kind === "zone" && !e.element)) return "gadget";
+  if (skillId === "shield-bash" || skillId === "parry" || skillId === "whirlwind") return "steel";
+  return null;
 }
 
 const later = (seconds: number, fn: () => void) => (seconds <= 0 ? fn() : window.setTimeout(fn, seconds * 1000));
@@ -216,6 +282,95 @@ export function castFx(fx: FxApi | null, attackId: string, move: MoveName, c: Ca
       later(impact, () =>
         fx.burst({ at: ahead(0.4, 0.15), color: HEAL, color2: GOLD, count: 12, speed: 1.6, life: 0.5, size: 0.1, gravity: 2 }),
       );
+      break;
+    default:
+      skillFx(fx, attackId, impact, c, { f, tip, ahead, chest }, screen, mine);
+  }
+  if (mine) {
+    const sound = skillSound(attackId);
+    if (sound) later(impact * 0.6, () => playSpell(sound, 0.9));
+  }
+}
+
+/**
+ * The elemental spells, the Church's magic and the newer Swordsman and
+ * Merchant skills: a circle in the element's colour as it forms, then a
+ * burst shaped by what the skill does (a cone, a ring all round, a bolt from
+ * the hand). Lasting areas, walls, turrets, chains and spikes are drawn from
+ * the fight's state and events (SpellFields.tsx).
+ */
+function skillFx(
+  fx: FxApi,
+  skillId: string,
+  impact: number,
+  c: Caster,
+  h: { f: THREE.Vector3; tip: () => THREE.Vector3; ahead: (d: number, y: number) => THREE.Vector3; chest: () => THREE.Vector3 },
+  screen: HTMLElement | null,
+  mine: boolean,
+) {
+  const e = SKILL_COMBAT[skillId]?.effect;
+  if (!e) return;
+  const el = skillElement(skillId);
+  const look = elementLook(el ?? (e.kind === "heal" ? "holy" : e.kind === "light" ? "light" : undefined));
+  const ground = v(c.x, 0.05, c.z);
+  const tint = (alpha: number) => {
+    const col = new THREE.Color(look.color);
+    return `rgba(${Math.round(col.r * 255)},${Math.round(col.g * 255)},${Math.round(col.b * 255)},${alpha})`;
+  };
+  switch (e.kind) {
+    case "attack": {
+      const shape = e.attack.shape;
+      if (shape.kind === "shot") {
+        // A bolt from the hand: a small circle there, a bigger one underfoot.
+        fx.circle({ style: look.style, size: 1.4, at: () => h.tip(), facing: facingAim(c.aim), formIn: impact, hold: 0.1, fadeOut: 0.3, turn: 3 });
+        fx.circle({ style: look.style, size: 2, at: ground, formIn: impact, hold: 0.12, fadeOut: 0.35, turn: -1 });
+        later(impact, () => {
+          fx.flash({ at: h.tip(), color: look.color, size: 1.6, life: 0.2 });
+          fx.burst({ at: h.tip(), color: look.color, color2: look.accent, count: 18, speed: 5, life: 0.35, size: 0.12, gravity: 0, dir: h.f, spread: 0.7 });
+          if (mine) screenFlash(screen, tint(0.45), 0.3, 220);
+        });
+      } else {
+        // A cone or a ring all round: the circle underfoot, then the blast along the ground.
+        const all = shape.arc >= 359;
+        fx.circle({ style: look.style, size: shape.range * (all ? 2 : 1.2), at: ground, formIn: impact, hold: 0.15, fadeOut: 0.4, turn: all ? 1.5 : 2.5 });
+        later(impact, () => {
+          if (all) {
+            fx.ring({ at: v(c.x, 0.08, c.z), color: look.color, radius: shape.range, life: 0.45 });
+            fx.burst({ at: v(c.x, 0.4, c.z), color: look.color, color2: look.accent, count: 50, speed: shape.range * 2.4, life: 0.5, size: 0.15, gravity: el === "earth" ? 9 : 1, up: el === "earth" ? 1 : 0 });
+          } else {
+            fx.burst({ at: h.ahead(0.6, 0.6), color: look.color, color2: look.accent, count: 40, speed: shape.range * 2.6, life: 0.45, size: 0.15, gravity: el === "fire" ? -1.5 : 2, dir: h.f, spread: (shape.arc * Math.PI) / 360 });
+          }
+          fx.flash({ at: h.ahead(all ? 0 : 1, 1), color: look.color, size: all ? 3 : 2.2, life: 0.22 });
+          if (mine) screenFlash(screen, tint(0.5), 0.35, 280);
+        });
+      }
+      break;
+    }
+    case "zone":
+    case "wall":
+    case "line":
+    case "chain":
+      fx.circle({ style: look.style, size: 2.2, at: ground, formIn: impact, hold: 0.25, fadeOut: 0.4, turn: 1.6 });
+      later(impact, () => fx.burst({ at: h.chest(), color: look.color, color2: look.accent, count: 14, speed: 1.8, life: 0.5, size: 0.11, gravity: -1.5, drag: 2 }));
+      break;
+    case "heal":
+      fx.circle({ style: look.style, size: e.kind === "heal" && e.target === "area" ? e.radius * 2 : 2.4, at: ground, formIn: impact, hold: 0.5, fadeOut: 0.5, turn: 0.7 });
+      later(impact, () => {
+        fx.burst({ at: v(c.x, 0.2, c.z), color: look.color, color2: look.accent, count: 22, speed: 1.4, life: 1, size: 0.12, gravity: -2.4, drag: 1 });
+        if (mine) screenFlash(screen, "rgba(124,242,176,0.45)", 0.25, 320, true);
+      });
+      break;
+    case "light":
+      fx.circle({ style: look.style, size: 1.2, at: () => h.tip(), facing: facingAim(c.aim), formIn: impact, hold: 0.1, fadeOut: 0.3, turn: 2 });
+      later(impact, () => fx.flash({ at: v(c.x, 2.1, c.z), color: look.color, size: 1.4, life: 0.3 }));
+      break;
+    case "parry":
+      fx.circle({ style: CIRCLES.guard, size: 1.4, at: h.ahead(0.55, 1), facing: facingAim(c.aim), formIn: 0.1, hold: 0.6, fadeOut: 0.3, turn: 1.2 });
+      break;
+    case "turret":
+      fx.circle({ style: CIRCLES.trap, size: 1.6, at: h.ahead(0.9, 0.05), formIn: impact, hold: 0.3, fadeOut: 0.4, turn: 2 });
+      break;
+    default:
       break;
   }
 }

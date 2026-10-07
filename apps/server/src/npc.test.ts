@@ -176,7 +176,9 @@ test("Answers fit the Legend: class, floors reached, skills learned and today's 
   const say = (id: NpcId, topicId: string, over: Partial<DialogueContext>) =>
     respond(DIALOGUES[id], { kind: "topic", topicId }, ctx(over), first).answer;
 
-  assert.match(say("kaelan", "teach", { classId: "swordsman" }), /Rising Slash \(120 Nexium\) and Guard Stance \(180 Nexium\)/);
+  assert.match(say("kaelan", "teach", { classId: "swordsman" }), /Rising Slash \(120 Nexium\), Guard Stance \(180 Nexium\) and Shield Bash \(200 Nexium\)/);
+  assert.match(say("kaelan", "teach", { classId: "swordsman", level: 6 }), /Parry \(300 Nexium\) and Whirlwind \(350 Nexium\)/);
+  assert.match(say("lyanna", "teach", { classId: "merchant" }), /Mend \(150 Nexium\) and Light Orb \(60 Nexium\)/);
   assert.match(say("kaelan", "teach", { classId: "mage" }), /Thalorin/);
   assert.match(say("kaelan", "teach", { classId: "merchant" }), /Rorik/);
   assert.match(say("thalorin", "teach", { classId: "mage", skills: ["mana-bolt"] }), /started well/);

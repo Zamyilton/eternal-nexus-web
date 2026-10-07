@@ -155,7 +155,15 @@ export const HUB_MESSAGES = {
   stand: "stand",
   /** A dodge roll (DodgeMessage). */
   dodge: "dodge",
+  /** The light orb on or off (LightRequest, answered with LightResponse). */
+  light: "light",
 } as const;
+
+/** Light orb (the Church's Light Orb skill): on or off. Everyone nearby sees it. */
+export interface LightRequest {
+  on: boolean;
+}
+export type LightResponse = { ok: true; on: boolean } | { ok: false; error: string };
 
 /** Request ids: 8–64 URL-safe characters. */
 export const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;

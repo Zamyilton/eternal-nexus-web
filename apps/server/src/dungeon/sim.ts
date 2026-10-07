@@ -15,8 +15,14 @@ import {
   MATERIALS,
   MONSTERS,
   PLAYER_COMBAT,
+  HEALING_BY_CLASS,
   SKILL_COMBAT,
   SKILLS,
+  STATUS_BOSS_SHARE,
+  masteryPerHit,
+  skillForClass,
+  type ElementId,
+  type HitEffects,
   arenaFor,
   arenaWalkable,
   blocksShot,
@@ -54,6 +60,7 @@ import {
   type LootSource,
   type Arena,
   type AttackDef,
+  type SkillCombat,
   type ClassId,
   type CombatEvent,
   type DodgeKind,
@@ -151,6 +158,16 @@ export interface SimPlayer {
   guardReduction: number;
   wardUntil: number;
   wardLeft: number;
+  /** Parry: the next blow before this time is turned aside and answered. */
+  parryUntil: number;
+  parryCounter: number;
+  parryStun: number;
+  /** Hidden from monsters until then (Smoke Bomb). */
+  cloakUntil: number;
+  /** The light orb is on (others see it). */
+  light: boolean;
+  /** Elemental mastery earned this run and not yet saved (the room saves it: magic.ts). */
+  masteryPending: Partial<Record<ElementId, number>>;
   readyAt: Map<string, number>;
 }
 
@@ -187,6 +204,15 @@ export interface SimMonster {
   /** Seconds left in the death animation before removal. */
   deadLeft: number;
   rootedUntil: number;
+  /** Conditions from Legends' skills (combat.ts HitEffects). */
+  burnUntil: number;
+  burnDps: number;
+  burnBy: string | null;
+  burnTickAt: number;
+  slowUntil: number;
+  slowFactor: number;
+  frozenUntil: number;
+  stunUntil: number;
   /** Knockback velocity. */
   kx: number;
   kz: number;
@@ -229,6 +255,55 @@ export interface SimShot {
   pierce: boolean;
   knockback: number;
   hit: Set<string>;
+  /** Legends' spells: the element (mastery), what a hit does, and a burst where it lands. */
+  element?: ElementId;
+  onHit?: HitEffects;
+  burst?: { radius: number; share: number };
+}
+
+/** A Legend's lasting area spell or gadget field (Inferno, Blizzard, Thunderstorm, Caltrops, Smoke Bomb). */
+export interface SimField {
+  id: string;
+  ownerId: string;
+  look: string;
+  element?: ElementId;
+  x: number;
+  z: number;
+  r: number;
+  left: number;
+  seconds: number;
+  tick: number;
+  nextTick: number;
+  damage: number;
+  mode: "all" | "strike";
+  onHit?: HitEffects;
+}
+
+/** Terraform's stone wall: monsters can't pass it, their shots break on it. */
+export interface SimWall {
+  id: string;
+  x: number;
+  z: number;
+  /** Direction the wall runs along (radians). */
+  angle: number;
+  len: number;
+  thick: number;
+  left: number;
+}
+
+/** A Clockwork Turret. */
+export interface SimTurret {
+  id: string;
+  ownerId: string;
+  x: number;
+  z: number;
+  rotY: number;
+  left: number;
+  interval: number;
+  next: number;
+  damage: number;
+  range: number;
+  critBonus: number;
 }
 
 /**
@@ -361,6 +436,9 @@ export class DungeonSim {
   readonly traps = new Map<string, SimTrap>();
   readonly chests = new Map<string, SimChest>();
   readonly hazards = new Map<string, SimHazard>();
+  readonly fields = new Map<string, SimField>();
+  readonly walls = new Map<string, SimWall>();
+  readonly turrets = new Map<string, SimTurret>();
   private pending: Pending[] = [];
   /** When each Legend last took a hazard tick. */
   private hazardTickAt = new Map<string, number>();
@@ -401,6 +479,9 @@ export class DungeonSim {
     this.traps.clear();
     this.chests.clear();
     this.hazards.clear();
+    this.fields.clear();
+    this.walls.clear();
+    this.turrets.clear();
     this.pending = [];
     this.trapsAt = this.plan.traps.every > 0 ? 4 : Infinity;
     let i = 0;
@@ -461,6 +542,12 @@ export class DungeonSim {
       | "guardReduction"
       | "wardUntil"
       | "wardLeft"
+      | "parryUntil"
+      | "parryCounter"
+      | "parryStun"
+      | "cloakUntil"
+      | "light"
+      | "masteryPending"
       | "readyAt"
       | "away"
       | "damage"
@@ -504,6 +591,12 @@ export class DungeonSim {
       guardReduction: 0,
       wardUntil: 0,
       wardLeft: 0,
+      parryUntil: 0,
+      parryCounter: 0,
+      parryStun: 0,
+      cloakUntil: 0,
+      light: false,
+      masteryPending: {},
       readyAt: new Map(),
     };
     this.players.set(p.id, p);
@@ -563,7 +656,7 @@ export class DungeonSim {
     let best: SimPlayer | null = null;
     let bestD = Infinity;
     for (const p of this.players.values()) {
-      if (!p.alive || p.away) continue;
+      if (!p.alive || p.away || this.time < p.cloakUntil) continue;
       const d = Math.hypot(p.x - x, p.z - z);
       if (d < bestD) {
         bestD = d;
@@ -595,20 +688,31 @@ export class DungeonSim {
     return null;
   }
 
-  skill(playerId: string, skillId: string, aim: number): string | null {
+  /**
+   * A skill from the bar. `dist`: how far ahead the Legend aimed (area spells
+   * and walls land there, clamped to their reach). Returns an error message,
+   * or null if it happened.
+   */
+  skill(playerId: string, skillId: string, aim: number, dist?: number): string | null {
     const p = this.players.get(playerId);
     const def = SKILL_COMBAT[skillId];
     const info = SKILLS[skillId];
     if (!p || !p.alive || !def || !info || !Number.isFinite(aim)) return "Can't use that now.";
-    if (info.classId !== p.classId) return "That skill belongs to another class.";
+    if (!skillForClass(info, p.classId)) return "That skill belongs to another class.";
     if (!p.skills.has(skillId)) return "You haven't learned that skill.";
     if (!this.ready(p, skillId)) return "Still recovering.";
-    // Stamina: skills cost less mana.
-    const cost = Math.max(1, Math.round(info.manaCost * p.fx.manaCost));
-    if (p.mana < cost) return "Not enough mana.";
-    p.mana -= cost;
-    this.startCooldown(p, skillId, def.cooldown / p.fx.attackSpeed);
     const e = def.effect;
+    // The Church's healing: other classes heal less, less often, for more mana (combat.ts HEALING_BY_CLASS).
+    const heal = e.kind === "heal" ? HEALING_BY_CLASS[p.classId] : null;
+    // Stamina: skills cost less mana. Turning the light off is free.
+    const free = e.kind === "light" && p.light;
+    const cost = free ? 0 : Math.max(1, Math.round(info.manaCost * p.fx.manaCost * (heal?.mana ?? 1)));
+    if (p.mana < cost) return "Not enough mana.";
+    // Healing an ally needs someone (or yourself) to heal; check before spending anything.
+    if (e.kind === "heal" && !this.healTargets(p, e.target, e.radius).length) return "No one here needs healing.";
+    p.mana -= cost;
+    this.startCooldown(p, skillId, (def.cooldown * (heal?.cooldown ?? 1)) / p.fx.attackSpeed);
+    const reach = (max: number) => Math.max(0, Math.min(max, Number.isFinite(dist) ? (dist as number) : max * 0.6));
     switch (e.kind) {
       case "attack":
         p.rotY = aim;
@@ -630,8 +734,217 @@ export class DungeonSim {
         this.emit({ t: "swing", id: p.id, attack: skillId });
         break;
       }
+      case "zone": {
+        p.rotY = aim;
+        const d = reach(e.castRange);
+        const id = this.id("f");
+        const at = this.clampToFloor(p.x + dirX(aim) * d, p.z + dirZ(aim) * d);
+        this.fields.set(id, {
+          id,
+          ownerId: p.id,
+          look: e.look,
+          ...(e.element ? { element: e.element } : {}),
+          x: at.x,
+          z: at.z,
+          r: e.radius,
+          left: e.seconds,
+          seconds: e.seconds,
+          tick: e.tick,
+          nextTick: 0.15,
+          damage: e.damage,
+          mode: e.mode,
+          ...(e.onHit ? { onHit: e.onHit } : {}),
+        });
+        if (e.cloak) p.cloakUntil = this.time + e.cloak;
+        this.emit({ t: "swing", id: p.id, attack: skillId });
+        break;
+      }
+      case "chain":
+        p.rotY = aim;
+        this.emit({ t: "swing", id: p.id, attack: skillId });
+        this.chainLightning(p, aim, e);
+        break;
+      case "line": {
+        p.rotY = aim;
+        const x = p.x;
+        const z = p.z;
+        this.emit({ t: "swing", id: p.id, attack: skillId });
+        this.emit({ t: "spikes", id: p.id, x, z, angle: aim, len: e.len, width: e.width });
+        this.pending.push({
+          at: this.time + e.delay,
+          markIds: [],
+          run: () => {
+            const mult = damageMultiplier(p.classId, p.stats, p.power);
+            for (const m of this.monsters.values()) {
+              if (m.anim === "dead" || m.spawnLeft > 0) continue;
+              const along = (m.x - x) * dirX(aim) + (m.z - z) * dirZ(aim);
+              const across = Math.abs((m.x - x) * dirZ(aim) - (m.z - z) * dirX(aim));
+              if (along < -m.radius || along > e.len + m.radius || across > e.width / 2 + m.radius) continue;
+              const crit = this.rand() < critChance(p.stats, 0.05);
+              this.hurtMonster(m, e.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit, p, 0.3, e.element, e.onHit);
+            }
+          },
+        });
+        break;
+      }
+      case "wall": {
+        p.rotY = aim;
+        const d = Math.max(1.5, reach(e.castRange));
+        const at = this.clampToFloor(p.x + dirX(aim) * d, p.z + dirZ(aim) * d);
+        const id = this.id("w");
+        const wall: SimWall = { id, x: at.x, z: at.z, angle: aim + Math.PI / 2, len: e.len, thick: e.thick, left: e.seconds };
+        this.walls.set(id, wall);
+        // Whatever stood where it rose is shoved out and held for a moment.
+        for (const m of this.monsters.values()) {
+          if (m.anim === "dead" || this.immovable(m) || !this.inWall(wall, m.x, m.z, m.radius)) continue;
+          const side = Math.sign((m.x - wall.x) * dirX(aim) + (m.z - wall.z) * dirZ(aim)) || 1;
+          m.x += dirX(aim) * side * (wall.thick / 2 + m.radius + 0.1);
+          m.z += dirZ(aim) * side * (wall.thick / 2 + m.radius + 0.1);
+          this.applyHit(m, { root: 0.8 });
+        }
+        this.emit({ t: "swing", id: p.id, attack: skillId });
+        this.emit({ t: "shake", amount: 3 });
+        break;
+      }
+      case "heal": {
+        const mult = damageMultiplier("mage", p.stats, 0) * (heal?.power ?? 1);
+        this.emit({ t: "swing", id: p.id, attack: skillId });
+        for (const target of this.healTargets(p, e.target, e.radius)) this.healPlayer(target, Math.round(e.amount * mult), p);
+        break;
+      }
+      case "light":
+        p.light = !p.light;
+        this.emit({ t: "swing", id: p.id, attack: skillId });
+        break;
+      case "parry":
+        p.parryUntil = this.time + e.window;
+        p.parryCounter = e.counter;
+        p.parryStun = e.stun;
+        this.emit({ t: "swing", id: p.id, attack: skillId });
+        break;
+      case "turret": {
+        p.rotY = aim;
+        const at = this.clampToFloor(p.x + dirX(aim) * 1.2, p.z + dirZ(aim) * 1.2);
+        const id = this.id("u");
+        this.turrets.set(id, {
+          id,
+          ownerId: p.id,
+          x: at.x,
+          z: at.z,
+          rotY: aim,
+          left: e.seconds,
+          interval: e.interval,
+          next: 0.3,
+          damage: e.damage,
+          range: e.range,
+          critBonus: e.critBonus,
+        });
+        this.emit({ t: "swing", id: p.id, attack: skillId });
+        break;
+      }
     }
     return null;
+  }
+
+  /** Who a heal reaches: the Legend; the most wounded ally in reach (or the Legend, if no ally is hurt); or everyone in reach. Only the wounded. */
+  private healTargets(p: SimPlayer, target: "self" | "ally" | "area", radius: number): SimPlayer[] {
+    const hurt = (q: SimPlayer) => q.alive && !q.away && q.hp < q.maxHp;
+    if (target === "self") return hurt(p) ? [p] : [];
+    const near = this.alivePlayers().filter((q) => hurt(q) && Math.hypot(q.x - p.x, q.z - p.z) <= radius);
+    if (target === "area") return near;
+    const allies = near.filter((q) => q.id !== p.id).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp);
+    if (allies.length) return [allies[0]!];
+    return hurt(p) ? [p] : [];
+  }
+
+  private healPlayer(q: SimPlayer, amount: number, by: SimPlayer) {
+    const before = q.hp;
+    q.hp = Math.min(q.maxHp, q.hp + amount);
+    if (q.hp > before) this.emit({ t: "heal", id: q.id, amount: Math.round(q.hp - before), ...(by.id !== q.id ? { by: by.id } : {}) });
+  }
+
+  /** Chain Lightning: the nearest foe in front, then leaps to the next nearest, weaker each time. */
+  private chainLightning(p: SimPlayer, aim: number, e: Extract<SkillCombat["effect"], { kind: "chain" }>) {
+    const live = [...this.monsters.values()].filter((m) => m.anim !== "dead" && m.spawnLeft <= 0);
+    let first: SimMonster | null = null;
+    let bestD = Infinity;
+    for (const m of live) {
+      const d = Math.hypot(m.x - p.x, m.z - p.z);
+      if (d > e.range + m.radius || d >= bestD) continue;
+      if (d > m.radius && angleDiff(angleTo(p.x, p.z, m.x, m.z), aim) > e.arc / 2) continue;
+      first = m;
+      bestD = d;
+    }
+    const points: Array<[number, number]> = [[p.x, p.z]];
+    if (!first) {
+      points.push([p.x + dirX(aim) * e.range * 0.6, p.z + dirZ(aim) * e.range * 0.6]);
+      this.emit({ t: "chain", id: p.id, points });
+      return;
+    }
+    const mult = damageMultiplier(p.classId, p.stats, p.power);
+    const hit = new Set<string>();
+    let cur: SimMonster | null = first;
+    for (let i = 0; cur && i <= e.jumps; i++) {
+      hit.add(cur.id);
+      points.push([cur.x, cur.z]);
+      const crit = this.rand() < critChance(p.stats, 0.05);
+      this.hurtMonster(cur, e.damage * Math.pow(e.falloff, i) * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit, p, 0.2, e.element, e.onHit);
+      const from: SimMonster = cur;
+      cur = null;
+      let near = Infinity;
+      for (const m of live) {
+        if (hit.has(m.id) || m.anim === "dead") continue;
+        const d = Math.hypot(m.x - from.x, m.z - from.z);
+        if (d <= e.jumpRange && d < near) {
+          near = d;
+          cur = m;
+        }
+      }
+    }
+    this.emit({ t: "chain", id: p.id, points });
+  }
+
+  /** A point kept inside the floor (area spells, walls, turrets). */
+  private clampToFloor(x: number, z: number) {
+    const pt = { x, z };
+    clampToArena(this.arena, pt, 0.5);
+    return pt;
+  }
+
+  /** Is (x, z), with this radius, inside a wall? */
+  inWall(w: SimWall, x: number, z: number, radius: number) {
+    const along = (x - w.x) * dirX(w.angle) + (z - w.z) * dirZ(w.angle);
+    const across = (x - w.x) * dirZ(w.angle) - (z - w.z) * dirX(w.angle);
+    return Math.abs(along) <= w.len / 2 + radius && Math.abs(across) <= w.thick / 2 + radius;
+  }
+
+  private blockedByWall(x: number, z: number, radius: number) {
+    for (const w of this.walls.values()) if (this.inWall(w, x, z, radius)) return true;
+    return false;
+  }
+
+  /** Conditions a hit leaves (bosses shrug them off faster). */
+  applyHit(m: SimMonster, fx: HitEffects | undefined, by?: SimPlayer) {
+    if (!fx || m.anim === "dead") return;
+    const share = this.immovable(m) ? STATUS_BOSS_SHARE : 1;
+    if (fx.burn) {
+      m.burnUntil = this.time + fx.burn.seconds;
+      m.burnDps = Math.max(fx.burn.dps * (by ? damageMultiplier(by.classId, by.stats, by.power) : 1), this.time < m.burnUntil ? m.burnDps : 0);
+      m.burnBy = by?.id ?? m.burnBy;
+      if (m.burnTickAt <= this.time) m.burnTickAt = this.time + 1;
+    }
+    if (fx.slow) {
+      m.slowUntil = Math.max(m.slowUntil, this.time + fx.slow.seconds * share);
+      m.slowFactor = Math.min(this.time < m.slowUntil ? m.slowFactor : 1, fx.slow.factor);
+    }
+    if (fx.freeze) m.frozenUntil = Math.max(m.frozenUntil, this.time + fx.freeze * share);
+    if (fx.stun) m.stunUntil = Math.max(m.stunUntil, this.time + fx.stun * share);
+    if (fx.root) m.rootedUntil = Math.max(m.rootedUntil, this.time + fx.root * share);
+  }
+
+  /** Frozen or stunned: can't act. */
+  disabled(m: SimMonster) {
+    return this.time < m.frozenUntil || this.time < m.stunUntil;
   }
 
   private performAttack(p: SimPlayer, atk: AttackDef, aim: number) {
@@ -645,7 +958,7 @@ export class DungeonSim {
         if (d > range + m.radius) continue;
         if (d > m.radius && angleDiff(angleTo(p.x, p.z, m.x, m.z), aim) > arc / 2) continue;
         const crit = this.rand() < critChance(p.stats, atk.critBonus);
-        this.hurtMonster(m, atk.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit, p, atk.knockback);
+        this.hurtMonster(m, atk.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit, p, atk.knockback, atk.element, atk.onHit);
       }
     } else {
       const s = atk.shape;
@@ -668,6 +981,9 @@ export class DungeonSim {
         pierce: s.pierce,
         knockback: atk.knockback,
         hit: new Set(),
+        ...(atk.element ? { element: atk.element } : {}),
+        ...(atk.onHit ? { onHit: atk.onHit } : {}),
+        ...(atk.burst ? { burst: atk.burst } : {}),
       });
     }
   }
@@ -709,7 +1025,7 @@ export class DungeonSim {
 
   /* ---------- Damage ---------- */
 
-  private hurtMonster(m: SimMonster, raw: number, crit: boolean, by: SimPlayer, knockback: number) {
+  private hurtMonster(m: SimMonster, raw: number, crit: boolean, by: SimPlayer, knockback: number, element?: ElementId, onHit?: HitEffects) {
     if (m.anim === "dead" || m.spawnLeft > 0) return;
     if (m.shielded) {
       this.emit({ t: "block", id: m.id, x: m.x, z: m.z });
@@ -722,7 +1038,10 @@ export class DungeonSim {
     by.floorDamage += dealt;
     m.hp -= amount;
     m.lastHitBy = by.id;
-    this.emit({ t: "dmg", id: m.id, amount, crit, x: m.x, z: m.z, player: false });
+    this.emit({ t: "dmg", id: m.id, amount, crit, x: m.x, z: m.z, player: false, ...(element ? { el: element } : {}) });
+    // Elemental mastery: only a spell that really hurt a real monster counts (no summons, nothing shielded).
+    if (element && dealt > 0 && !m.summoned) by.masteryPending[element] = (by.masteryPending[element] ?? 0) + masteryPerHit(this.floor);
+    if (m.hp > 0) this.applyHit(m, onHit, by);
     const ai = monsterDef(m.kind).ai;
     if (knockback > 0 && ai !== "boss" && ai !== "anchor") {
       const a = angleTo(by.x, by.z, m.x, m.z);
@@ -774,6 +1093,24 @@ export class DungeonSim {
     if (!trap && !/:(pool|beam)$/.test(by) && this.rand() < p.fx.dodge) {
       p.invulnerableUntil = this.time + PLAYER_COMBAT.invulnerableAfterHit * 0.5;
       this.emit({ t: "dodge", id: p.id, x: p.x, z: p.z });
+      return;
+    }
+    // Parry: the blow is turned aside, and whatever is closest takes the answer.
+    if (this.time < p.parryUntil && !trap && !/:(pool|beam)$/.test(by)) {
+      p.parryUntil = 0;
+      p.invulnerableUntil = this.time + PLAYER_COMBAT.invulnerableAfterHit;
+      this.emit({ t: "parry", id: p.id, x: p.x, z: p.z });
+      let near: SimMonster | null = null;
+      let best = 3;
+      for (const m of this.monsters.values()) {
+        if (m.anim === "dead" || m.spawnLeft > 0) continue;
+        const d = Math.hypot(m.x - p.x, m.z - p.z) - m.radius;
+        if (d < best) {
+          best = d;
+          near = m;
+        }
+      }
+      if (near) this.hurtMonster(near, p.parryCounter * damageMultiplier(p.classId, p.stats, p.power), false, p, 0.8, undefined, { stun: p.parryStun });
       return;
     }
     let amount = raw * damageTakenMultiplier(p.stats);
@@ -868,6 +1205,14 @@ export class DungeonSim {
       spawnLeft,
       deadLeft: 0,
       rootedUntil: 0,
+      burnUntil: 0,
+      burnDps: 0,
+      burnBy: null,
+      burnTickAt: 0,
+      slowUntil: 0,
+      slowFactor: 1,
+      frozenUntil: 0,
+      stunUntil: 0,
       kx: 0,
       kz: 0,
       t: this.rand() * 10,
@@ -1032,9 +1377,18 @@ export class DungeonSim {
   }
 
   moveMonster(m: SimMonster, angle: number, speed: number, dt: number) {
-    if (this.time < m.rootedUntil) return;
-    m.x += dirX(angle) * speed * dt;
-    m.z += dirZ(angle) * speed * dt;
+    if (this.time < m.rootedUntil || this.disabled(m)) return;
+    const v = speed * (this.time < m.slowUntil ? m.slowFactor : 1) * dt;
+    const nx = m.x + dirX(angle) * v;
+    const nz = m.z + dirZ(angle) * v;
+    // Terraform's walls: slide along them, never through.
+    if (this.walls.size && !this.immovable(m) && this.blockedByWall(nx, nz, m.radius)) {
+      if (!this.blockedByWall(nx, m.z, m.radius)) m.x = nx;
+      else if (!this.blockedByWall(m.x, nz, m.radius)) m.z = nz;
+      return;
+    }
+    m.x = nx;
+    m.z = nz;
   }
 
   private updateMonster(m: SimMonster, dt: number) {
@@ -1058,6 +1412,12 @@ export class DungeonSim {
 
     const target = this.nearestPlayer(m.x, m.z);
     const def = monsterDef(m.kind);
+    // Frozen or stunned: it stands there, does nothing, and can't hurt anyone by touch.
+    if (this.disabled(m)) {
+      m.anim = "idle";
+      if (def.ai !== "anchor") clampToArena(this.arena, m, m.radius);
+      return;
+    }
     if (m.boss) this.updateBoss(m, target, dt);
     else if (m.director) m.director.update(target, dt);
     else if (target) {
@@ -1698,6 +2058,10 @@ export class DungeonSim {
     this.separateMonsters();
     this.updateShots(dt);
     this.updateTraps(dt);
+    this.updateBurns();
+    this.updateFields(dt);
+    this.updateWalls(dt);
+    this.updateTurrets(dt);
     this.runPending();
     this.updateHazards(dt);
     for (const k of [...this.marks.values()]) {
@@ -1824,7 +2188,10 @@ export class DungeonSim {
           if (m.anim === "dead" || m.spawnLeft > 0 || s.hit.has(m.id) || m.y > 1.5) continue;
           if (Math.hypot(m.x - s.x, m.z - s.z) < m.radius + s.radius) {
             s.hit.add(m.id);
-            if (owner) this.hurtMonster(m, s.damage, s.crit, owner, s.knockback);
+            if (owner) {
+              this.hurtMonster(m, s.damage, s.crit, owner, s.knockback, s.element, s.onHit);
+              if (s.burst) this.burstAt(s, owner, m.id);
+            }
             if (!s.pierce) {
               this.shots.delete(s.id);
               break;
@@ -1832,6 +2199,11 @@ export class DungeonSim {
           }
         }
       } else {
+        if (this.walls.size && this.blockedByWall(s.x, s.z, s.radius)) {
+          this.emit({ t: "block", id: s.id, x: s.x, z: s.z });
+          this.shots.delete(s.id);
+          continue;
+        }
         for (const p of this.alivePlayers()) {
           if (p.y > 0.9) continue; // a well-timed jump clears a low orb
           if (Math.hypot(p.x - s.x, p.z - s.z) < PLAYER_COMBAT.radius + s.radius) {
@@ -1841,6 +2213,113 @@ export class DungeonSim {
           }
         }
       }
+    }
+  }
+
+  /** A spell burst where a shot hit (Fireball): the rest of the blast catches everything near. */
+  private burstAt(s: SimShot, owner: SimPlayer, hitId: string) {
+    const b = s.burst!;
+    this.emit({ t: "burst", x: s.x, z: s.z, r: b.radius, ...(s.element ? { el: s.element } : {}) });
+    for (const m of this.monsters.values()) {
+      if (m.id === hitId || m.anim === "dead" || m.spawnLeft > 0) continue;
+      if (Math.hypot(m.x - s.x, m.z - s.z) < b.radius + m.radius) this.hurtMonster(m, s.damage * b.share, false, owner, 0.3, s.element, s.onHit);
+    }
+  }
+
+  /** Burning monsters take their burn once a second. */
+  private updateBurns() {
+    for (const m of this.monsters.values()) {
+      if (m.anim === "dead" || this.time >= m.burnUntil || this.time < m.burnTickAt) continue;
+      m.burnTickAt = this.time + 1;
+      const by = m.burnBy ? this.players.get(m.burnBy) : undefined;
+      // Burning ticks don't add mastery: only the spell's own hits do.
+      if (by) this.hurtMonster(m, m.burnDps, false, by, 0);
+    }
+  }
+
+  private updateFields(dt: number) {
+    for (const f of [...this.fields.values()]) {
+      f.left -= dt;
+      if (f.left <= 0) {
+        this.fields.delete(f.id);
+        continue;
+      }
+      f.nextTick -= dt;
+      if (f.nextTick > 0) continue;
+      f.nextTick += f.tick;
+      const owner = this.players.get(f.ownerId);
+      if (!owner) continue;
+      const inside = [...this.monsters.values()].filter(
+        (m) => m.anim !== "dead" && m.spawnLeft <= 0 && m.y < 1.5 && Math.hypot(m.x - f.x, m.z - f.z) < f.r + m.radius,
+      );
+      if (!inside.length) continue;
+      const mult = damageMultiplier(owner.classId, owner.stats, owner.power);
+      const targets = f.mode === "strike" ? [inside[Math.floor(this.rand() * inside.length)]!] : inside;
+      for (const m of targets) {
+        if (f.damage > 0) {
+          const crit = f.mode === "strike" && this.rand() < critChance(owner.stats, 0.05);
+          this.hurtMonster(m, f.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit, owner, 0, f.element, f.onHit);
+          if (f.mode === "strike") this.emit({ t: "burst", x: m.x, z: m.z, r: 0.9, ...(f.element ? { el: f.element } : {}) });
+        } else this.applyHit(m, f.onHit, owner);
+      }
+    }
+  }
+
+  private updateWalls(dt: number) {
+    for (const w of [...this.walls.values()]) {
+      w.left -= dt;
+      if (w.left <= 0) this.walls.delete(w.id);
+    }
+  }
+
+  /** Clockwork Turrets fire at the nearest monster in range. */
+  private updateTurrets(dt: number) {
+    for (const u of [...this.turrets.values()]) {
+      u.left -= dt;
+      const owner = this.players.get(u.ownerId);
+      if (u.left <= 0 || !owner) {
+        this.turrets.delete(u.id);
+        continue;
+      }
+      u.next -= dt;
+      if (u.next > 0) continue;
+      let target: SimMonster | null = null;
+      let best = u.range;
+      for (const m of this.monsters.values()) {
+        if (m.anim === "dead" || m.spawnLeft > 0 || m.y > 1.5) continue;
+        const d = Math.hypot(m.x - u.x, m.z - u.z);
+        if (d < best) {
+          best = d;
+          target = m;
+        }
+      }
+      if (!target) {
+        u.next = 0.2;
+        continue;
+      }
+      u.next = u.interval;
+      const aim = angleTo(u.x, u.z, target.x, target.z);
+      u.rotY = aim;
+      const crit = this.rand() < critChance(owner.stats, u.critBonus);
+      const id = this.id("s");
+      this.shots.set(id, {
+        id,
+        from: "player",
+        ownerId: owner.id,
+        ownerKind: "legend",
+        kind: "turret-bolt",
+        x: u.x + dirX(aim) * 0.4,
+        z: u.z + dirZ(aim) * 0.4,
+        vx: dirX(aim) * 18,
+        vz: dirZ(aim) * 18,
+        radius: 0.2,
+        damage: u.damage * damageMultiplier(owner.classId, owner.stats, owner.power) * (crit ? PLAYER_COMBAT.critMultiplier : 1),
+        crit,
+        rangeLeft: u.range + 1,
+        pierce: false,
+        knockback: 0.15,
+        hit: new Set(),
+      });
     }
   }
 

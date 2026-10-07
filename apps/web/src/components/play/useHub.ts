@@ -19,6 +19,8 @@ export function useHub(user: User | null, ownName = "") {
   useEffect(() => {
     if (!user) return;
     const h = new HubConnection(user, arrive, () => ownName);
+    // E2E tests only: let the browser tests read the room.
+    if (process.env.NEXT_PUBLIC_E2E === "1") (window as unknown as { __hub?: HubConnection }).__hub = h;
     setHub(h);
     void h.connect();
     return () => {

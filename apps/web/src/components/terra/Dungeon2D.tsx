@@ -641,7 +641,10 @@ export function Dungeon2D({
           }
         }
       });
-      st.monsters.forEach((m) => {
+      st.monsters.forEach((raw, id) => {
+        // Drawn a moment behind, sliding between updates (interp.ts), like the 3D view.
+        const at = conn.tracks.observe(id, now, raw.x, raw.z, raw.rotY).sample(now, { x: raw.x, z: raw.z, rot: raw.rotY });
+        const m = { kind: raw.kind, x: at.x, z: at.z, y: raw.y, rotY: at.rot, hp: raw.hp, maxHp: raw.maxHp, anim: raw.anim, shielded: raw.shielded, fx: raw.fx, rooted: raw.rooted };
         const def = monsterDef(m.kind);
         const r = def.radius * ppm;
         ctx.globalAlpha = m.anim === "dead" ? 0.3 : (isActive(m) ? 1 : 0.55) * Math.max(0.6, def.look.opacity);
@@ -685,6 +688,7 @@ export function Dungeon2D({
       const party = new Set((conn.social.state.party?.members ?? []).map((m) => m.name));
       st.legends.forEach((l, id) => {
         if (id === conn.welcome?.playerId) return;
+        const at = conn.tracks.observe(id, now, l.x, l.z, l.rotY).sample(now, { x: l.x, z: l.z, rot: l.rotY });
         // Dropped out: a faint ring where they'll come back.
         ctx.globalAlpha = l.away ? 0.3 : 1;
         // A roll leaves a short streak; crouching shows them smaller.
@@ -694,38 +698,38 @@ export function Dungeon2D({
           ctx.lineWidth = 0.6 * ppm;
           ctx.lineCap = "round";
           ctx.beginPath();
-          ctx.moveTo(X(l.x), Y(l.z));
-          ctx.lineTo(X(l.x - Math.sin(l.rotY) * 1.4), Y(l.z - Math.cos(l.rotY) * 1.4));
+          ctx.moveTo(X(at.x), Y(at.z));
+          ctx.lineTo(X(at.x - Math.sin(at.rot) * 1.4), Y(at.z - Math.cos(at.rot) * 1.4));
           ctx.stroke();
           ctx.lineCap = "butt";
         }
         ctx.fillStyle = l.alive ? "#7CF2B0" : "#555";
         ctx.beginPath();
-        ctx.arc(X(l.x), Y(l.z), (l.crouch ? 0.34 : 0.45) * ppm, 0, Math.PI * 2);
+        ctx.arc(X(at.x), Y(at.z), (l.crouch ? 0.34 : 0.45) * ppm, 0, Math.PI * 2);
         ctx.fill();
         const look = parseGearLook(l.gear);
         if (look.r && look.r !== "common") {
           ctx.strokeStyle = RARITY[look.r].color;
           ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.arc(X(l.x), Y(l.z), 0.45 * ppm + 3, 0, Math.PI * 2);
+          ctx.arc(X(at.x), Y(at.z), 0.45 * ppm + 3, 0, Math.PI * 2);
           ctx.stroke();
         }
-        if (l.panel) drawStatsCard(ctx, X(l.x) + 0.45 * ppm, Y(l.z) - 0.45 * ppm - 4, l.panel === 2, now);
-        drawLevelUp(ctx, X(l.x), Y(l.z), ppm, levelUps.get(id), now);
+        if (l.panel) drawStatsCard(ctx, X(at.x) + 0.45 * ppm, Y(at.z) - 0.45 * ppm - 4, l.panel === 2, now);
+        drawLevelUp(ctx, X(at.x), Y(at.z), ppm, levelUps.get(id), now);
         ctx.font = "13px Grenze, serif";
         ctx.textAlign = "center";
         ctx.fillStyle = "#EDE6D6";
-        ctx.fillText(`${l.name} · ${l.level ?? 1}`, X(l.x), Y(l.z) - 0.45 * ppm - 6);
+        ctx.fillText(`${l.name} · ${l.level ?? 1}`, X(at.x), Y(at.z) - 0.45 * ppm - 6);
         if (isEmoteId(l.emote)) {
           ctx.font = "italic 13px Grenze, serif";
           ctx.fillStyle = "#E8C46A";
-          ctx.fillText(EMOTE_WORDS[l.emote] ?? "", X(l.x), Y(l.z) + 0.45 * ppm + 14);
+          ctx.fillText(EMOTE_WORDS[l.emote] ?? "", X(at.x), Y(at.z) + 0.45 * ppm + 14);
         }
         // Party members: a gold crest above the name (only your party sees it).
         if (party.has(l.name)) {
-          const cx = X(l.x);
-          const cy = Y(l.z) - 0.45 * ppm - 24 + Math.sin(now / 300) * 2;
+          const cx = X(at.x);
+          const cy = Y(at.z) - 0.45 * ppm - 24 + Math.sin(now / 300) * 2;
           ctx.fillStyle = "#E8C46A";
           ctx.shadowColor = "#E8C46A";
           ctx.shadowBlur = 8;

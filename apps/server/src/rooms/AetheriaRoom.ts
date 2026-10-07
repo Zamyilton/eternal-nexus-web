@@ -28,13 +28,20 @@
 //   gone from Terra any other way, new, or nothing saved, at the plaza.
 
 import { CloseCode, Room, matchMaker, type AuthContext, type Client } from "@colyseus/core";
-import { schema, t, type SchemaType } from "@colyseus/schema";
+import { StateView, schema, t, type SchemaType } from "@colyseus/schema";
 import {
   ADMIN_MESSAGES,
   BUILT_FLOORS,
   GEAR,
   GROWTH_MESSAGES,
   HUB_MESSAGES,
+  AETHERIA_FAR,
+  AETHERIA_FAR_UPDATE_MS,
+  AETHERIA_NEAR,
+  AETHERIA_NEAR_MAX,
+  AETHERIA_PATCH_MS,
+  INTEREST_HYSTERESIS,
+  HUB_RECONNECT_SECONDS,
   INTERACT_RADIUS,
   ITEMS,
   MATERIALS,
@@ -120,6 +127,11 @@ import { sky, type SkyListener } from "../world/sky";
 import { monitorSessions } from "../security/sessions";
 import { ABUSE_ERROR, allowEconomy } from "../security/limits";
 import { RoomChat, registerSocialHandlers } from "../social/rooms";
+import { timed } from "../perf";
+
+/** The capital's extent, metres (it's about 100 across). */
+const COORD = { min: -64, max: 64 };
+const HEIGHT = { min: 0, max: 4, bits: 8 as const };
 
 export const LegendPresence = schema(
   {
@@ -127,11 +139,17 @@ export const LegendPresence = schema(
     classId: t.string(),
     /** Compact appearance recipe, JSON-encoded. */
     appearance: t.string(),
-    x: t.float32(),
-    z: t.float32(),
+    /*
+     * Position, sent as small integers (quantized: a few millimetres' steps,
+     * 2 bytes instead of 4). In the synced copy this is the coarse position
+     * (every AETHERIA_FAR_UPDATE_MS); smooth movement for Legends nearby
+     * rides `motion`.
+     */
+    x: t.quantized(COORD),
+    z: t.quantized(COORD),
     /** Height above the ground (jumps). */
-    y: t.float32(),
-    rotY: t.float32(),
+    y: t.quantized(HEIGHT),
+    rotY: t.angle({ bits: 8 }),
     /** 0 standing, 1 walking, 2 sprinting. */
     gait: t.uint8(),
     /** In the air (jumping). */
@@ -158,9 +176,53 @@ export const LegendPresence = schema(
 );
 export type LegendPresence = SchemaType<typeof LegendPresence>;
 
+/**
+ * A Legend as the server knows them, at full precision (positions are only
+ * rounded on their way out). Same fields as the presence; never sent itself.
+ */
+export class LegendBody {
+  name = "";
+  classId = "";
+  appearance = "";
+  x = 0;
+  z = 0;
+  y = 0;
+  rotY = 0;
+  gait = 0;
+  air = false;
+  level = 1;
+  panel = 0;
+  gear = "";
+  emote = "";
+  emoteSeq = 0;
+  seat = "";
+  crouch = false;
+  roll = 0;
+  rollKind = "";
+  light = false;
+}
+/** Where a Legend is, every patch: only sent to Legends within AETHERIA_NEAR. */
+export const LegendMotion = schema(
+  {
+    x: t.quantized(COORD),
+    z: t.quantized(COORD),
+    y: t.quantized(HEIGHT),
+    rotY: t.angle({ bits: 8 }),
+    gait: t.uint8(),
+    air: t.boolean(),
+  },
+  "LegendMotion",
+);
+export type LegendMotion = SchemaType<typeof LegendMotion>;
+
 export const AetheriaState = schema(
   {
-    legends: t.map(LegendPresence),
+    /** Each Legend's look and coarse position, for those within AETHERIA_FAR (per-player views). */
+    legends: t.map(LegendPresence).view(),
+    /** Movement of Legends within AETHERIA_NEAR (per-player views). */
+    motion: t.map(LegendMotion).view(),
+    /** How many Legends are in this room (all of them, near or not). */
+    online: t.uint16(),
   },
   "AetheriaState",
 );
@@ -223,11 +285,24 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   override maxMessagesPerSecond = 40;
   override state = new AetheriaState();
   private sessions = new Map<string, Session>();
+  /**
+   * Each Legend as the server knows them, moment to moment (never sent as is).
+   * What players receive is copied out each patch (syncViews): the look and a
+   * coarse position to those within AETHERIA_FAR, movement to those within
+   * AETHERIA_NEAR.
+   */
+  private bodies = new Map<string, LegendBody>();
+  /** Dropped connections waiting to come back (HUB_RECONNECT_SECONDS). */
+  private reconnecting = new Map<string, ReturnType<Room["allowReconnection"]>>();
+  private coarseAt = new Map<string, number>();
+  private lastViewsAt = 0;
   private chat = new RoomChat(this, HUB_MESSAGES.chatLine);
   /** Who sits where: seat id → session id. */
   private seated = new Map<string, string>();
 
   override onCreate() {
+    // 10 state patches a second: other Legends are drawn smoothly between them (interpolation).
+    this.patchRate = AETHERIA_PATCH_MS;
     monitorSessions(this, (client) => this.sessions.get(client.sessionId));
     sky().listeners.add(this.onSky);
     this.onMessage(HUB_MESSAGES.hello, (client) => {
@@ -244,7 +319,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     // The Light Orb: a learned skill, free to use in the capital (a Safe Zone keeps mana full).
     this.onMessage(HUB_MESSAGES.light, (client, m: LightRequest): LightResponse => {
       const s = this.sessions.get(client.sessionId);
-      const p = this.state.legends.get(client.sessionId);
+      const p = this.bodies.get(client.sessionId);
       if (!s || !p) return { ok: false, error: "Not connected." };
       if (!s.progress.skills.includes("light-orb")) return { ok: false, error: "Learn Light Orb from High Priestess Lyanna at the Church first." };
       p.light = m?.on === true;
@@ -351,14 +426,14 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     );
     this.onMessage(GROWTH_MESSAGES.panel, (client, m: PanelMessage) => {
       const s = this.sessions.get(client.sessionId);
-      const p = this.state.legends.get(client.sessionId);
+      const p = this.bodies.get(client.sessionId);
       if (!s || !p) return;
       // The room's message limit keeps this from flooding; only the latest state matters.
       p.panel = m?.state === 1 || m?.state === 2 ? m.state : 0;
     });
     this.onMessage(GROWTH_MESSAGES.peek, (client, m: PeekRequest): PeekResponse => {
       const other = typeof m?.id === "string" ? this.sessions.get(m.id) : undefined;
-      const presence = typeof m?.id === "string" ? this.state.legends.get(m.id) : undefined;
+      const presence = typeof m?.id === "string" ? this.bodies.get(m.id) : undefined;
       if (!other || !presence || !this.sessions.has(client.sessionId)) return { ok: false, error: "They're not here." };
       if (presence.panel !== 2) return { ok: false, error: `${other.name} keeps their stats to themselves.` };
       const b = buildOf(other.progress);
@@ -415,7 +490,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       for (const [sessionId, s] of this.sessions) {
         if (s.uid !== uid) continue;
         s.classId = classId;
-        const p = this.state.legends.get(sessionId);
+        const p = this.bodies.get(sessionId);
         if (p) p.classId = classId;
       }
       this.applyProgress(uid, progress);
@@ -443,7 +518,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     for (const [sessionId, s] of this.sessions) {
       if (s.uid !== uid) continue;
       s.progress = progress;
-      const p = this.state.legends.get(sessionId);
+      const p = this.bodies.get(sessionId);
       if (p) {
         p.level = progress.level;
         p.gear = JSON.stringify(gearLookOf(progress));
@@ -487,9 +562,11 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     let takeOver: { x: number; z: number; rotY: number } | null = null;
     for (const [sessionId, other] of this.sessions) {
       if (other.uid !== auth.uid) continue;
-      const p = this.state.legends.get(sessionId);
+      const p = this.bodies.get(sessionId);
       if (p) takeOver = { x: p.x, z: p.z, rotY: p.rotY };
       this.clients.getById(sessionId)?.leave(CloseCode.CONSENTED, "Signed in from another tab");
+      // A dropped phone that reloads: end the old seat now, or its body would linger until the wait runs out.
+      this.reconnecting.get(sessionId)?.reject(new Error("Rejoined from a new connection"));
     }
 
     // Where they arrive: the capital's zone policy (saved spot, Portal Gate or plaza).
@@ -499,7 +576,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       { spawn: spawnSpot, portal: portalSpot },
     );
     const spot = { x: arrived.x, z: arrived.z, rotY: arrived.rotY };
-    const presence = new LegendPresence();
+    const presence = new LegendBody();
     presence.name = auth.legend.name;
     presence.classId = auth.legend.classId;
     presence.appearance = JSON.stringify(auth.legend.appearance);
@@ -518,7 +595,13 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     presence.crouch = false;
     presence.roll = 0;
     presence.rollKind = "";
-    this.state.legends.set(client.sessionId, presence);
+    this.bodies.set(client.sessionId, presence);
+    this.state.legends.set(client.sessionId, new LegendPresence());
+    this.state.motion.set(client.sessionId, new LegendMotion());
+    client.view = new StateView();
+    // Seen at once by those already near, and they at once by the newcomer.
+    this.copyOut(client.sessionId, presence, true);
+    this.updateViews(true);
     this.sessions.set(client.sessionId, {
       uid: auth.uid,
       token: auth.token,
@@ -562,13 +645,38 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     void trackMissions(auth.uid, []);
   }
 
+  /** Where the server has a Legend (tests and owner tools). */
+  bodyOf(sessionId: string): LegendBody | undefined {
+    return this.bodies.get(sessionId);
+  }
+
+  /** A dropped connection (mobile data): the Legend keeps their place while the client reconnects. */
+  override onDrop(client: Client) {
+    const wait = this.allowReconnection(client, HUB_RECONNECT_SECONDS);
+    this.reconnecting.set(client.sessionId, wait);
+    const done = () => this.reconnecting.delete(client.sessionId);
+    wait.then(done, done);
+  }
+
+  override onReconnect(client: Client) {
+    // A fresh view: everything near is sent again.
+    client.view = new StateView();
+    this.updateViews(true);
+    const b = this.bodies.get(client.sessionId);
+    if (b) client.send(HUB_MESSAGES.snap, { x: b.x, z: b.z } satisfies SnapMessage);
+  }
+
   override onLeave(client: Client) {
     const s = this.sessions.get(client.sessionId);
-    const p = this.state.legends.get(client.sessionId);
+    const p = this.bodies.get(client.sessionId);
     // Saved positions: where they stood as they left (or dropped), seated or not.
     if (s && p) this.saveSpot(s, p, true);
     this.leaveSeat(client.sessionId);
+    this.bodies.delete(client.sessionId);
+    this.coarseAt.delete(client.sessionId);
     this.state.legends.delete(client.sessionId);
+    this.state.motion.delete(client.sessionId);
+    this.state.online = this.bodies.size;
     this.sessions.delete(client.sessionId);
     this.chat.leave(client.sessionId);
     if (s) {
@@ -578,11 +686,103 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     }
   }
 
+  /** Encoding and sending the state's changes, timed (slow ones are logged). */
+  override broadcastPatch(): boolean {
+    return timed("aetheria.patch", this.roomId, 25, () => super.broadcastPatch(), () => `${this.clients.length} Legends`);
+  }
+
+  /** Before each patch: copy the Legends out to what players see, and who sees whom. */
+  override onBeforePatch() {
+    timed("aetheria.views", this.roomId, 10, () => {
+      for (const [id, body] of this.bodies) this.copyOut(id, body, false);
+      this.state.online = this.bodies.size;
+      this.updateViews(false);
+    });
+  }
+
+  /**
+   * Copies one Legend out. Movement goes to `motion` every patch (only nearby
+   * players get it); the coarse position on their presence moves at most every
+   * AETHERIA_FAR_UPDATE_MS, or at once after a jump across town (a teleport).
+   * Values that didn't change aren't sent; quantizing hides sub-millimetre jitter.
+   */
+  private copyOut(id: string, b: LegendBody, force: boolean) {
+    const p = this.state.legends.get(id);
+    const m = this.state.motion.get(id);
+    if (!p || !m) return;
+    m.x = b.x;
+    m.z = b.z;
+    m.y = b.y;
+    m.rotY = b.rotY;
+    m.gait = b.gait;
+    m.air = b.air;
+    const now = Date.now();
+    const far = Math.hypot(p.x - b.x, p.z - b.z);
+    // Sitting down or standing up moves them at once (onto the seat, or in front of it).
+    if (force || far > 6 || p.seat !== b.seat || (now - (this.coarseAt.get(id) ?? 0) >= AETHERIA_FAR_UPDATE_MS && (far > 0.05 || p.rotY !== b.rotY || p.gait !== b.gait))) {
+      this.coarseAt.set(id, now);
+      p.x = b.x;
+      p.z = b.z;
+      p.rotY = b.rotY;
+      p.gait = b.gait;
+    }
+    p.y = b.air ? b.y : 0;
+    p.air = b.air;
+    p.name = b.name;
+    p.classId = b.classId;
+    p.appearance = b.appearance;
+    p.level = b.level;
+    p.panel = b.panel;
+    p.gear = b.gear;
+    p.emote = b.emote;
+    p.emoteSeq = b.emoteSeq;
+    p.seat = b.seat;
+    p.crouch = b.crouch;
+    p.roll = b.roll;
+    p.rollKind = b.rollKind;
+    p.light = b.light;
+  }
+
+  /**
+   * Who sees whom (four times a second, or at once when someone joins): each
+   * player's view holds the Legends within AETHERIA_FAR and the movement of
+   * those within AETHERIA_NEAR, with a few metres' slack before they're dropped.
+   */
+  private updateViews(now: boolean) {
+    const t = Date.now();
+    if (!now && t - this.lastViewsAt < 250) return;
+    this.lastViewsAt = t;
+    for (const client of this.clients) {
+      const view = client.view;
+      const me = this.bodies.get(client.sessionId);
+      if (!view || !me) continue;
+      // Nearest first: in a crowd, only the closest AETHERIA_NEAR_MAX move at full rate.
+      const others = [...this.bodies].map(([id, b]) => ({ id, b, d: Math.hypot(b.x - me.x, b.z - me.z) })).sort((a, b) => a.d - b.d);
+      let fullRate = 0;
+      for (const { id, d } of others) {
+        const p = this.state.legends.get(id);
+        const m = this.state.motion.get(id);
+        if (!p || !m) continue;
+        const self = id === client.sessionId;
+        const seen = view.has(p);
+        if (self || (seen ? d <= AETHERIA_FAR + INTEREST_HYSTERESIS : d <= AETHERIA_FAR)) {
+          if (!seen) view.add(p);
+        } else if (seen) view.remove(p);
+        // Their own movement isn't sent back to them (the client moves itself).
+        const close = view.has(m);
+        if (!self && fullRate < AETHERIA_NEAR_MAX && (close ? d <= AETHERIA_NEAR + INTEREST_HYSTERESIS : d <= AETHERIA_NEAR)) {
+          fullRate++;
+          if (!close) view.add(m);
+        } else if (close) view.remove(m);
+      }
+    }
+  }
+
   /* ---------- Movement ---------- */
 
   private handleMove(client: Client, m: MoveMessage) {
     const s = this.sessions.get(client.sessionId);
-    const p = this.state.legends.get(client.sessionId);
+    const p = this.bodies.get(client.sessionId);
     if (!s || !p) return;
     const now = Date.now();
     const verdict = checkMove(s, p, m, (x, z) => isWalkable(town, x, z, SERVER_WALK_RADIUS), now);
@@ -616,7 +816,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
 
   private handleEmote(client: Client, m: EmoteRequest): EmoteResponse {
     const s = this.sessions.get(client.sessionId);
-    const p = this.state.legends.get(client.sessionId);
+    const p = this.bodies.get(client.sessionId);
     if (!s || !p) return { ok: false, error: "Not in Aetheria." };
     const id = m?.emote;
     if (!isEmoteId(id)) return { ok: false, error: "Unknown emote." };
@@ -641,7 +841,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
 
   private handleSit(client: Client, m: SitRequest): SitResponse {
     const s = this.sessions.get(client.sessionId);
-    const p = this.state.legends.get(client.sessionId);
+    const p = this.bodies.get(client.sessionId);
     if (!s || !p) return { ok: false, error: "Not in Aetheria." };
     const seat = typeof m?.seatId === "string" ? seatById.get(m.seatId) : undefined;
     if (!seat) return { ok: false, error: "There's no seat there." };
@@ -666,7 +866,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   /** Up from a seat: onto the clear spot in front of it (the client glides there as they get up). */
   private handleStand(client: Client) {
     const s = this.sessions.get(client.sessionId);
-    const p = this.state.legends.get(client.sessionId);
+    const p = this.bodies.get(client.sessionId);
     const seat = p?.seat ? seatById.get(p.seat) : undefined;
     this.standUp(client.sessionId);
     if (!s || !p || !seat) return;
@@ -678,12 +878,12 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   /** Off the seat (if any) and out of any emote. */
   private standUp(sessionId: string) {
     this.leaveSeat(sessionId);
-    const p = this.state.legends.get(sessionId);
+    const p = this.bodies.get(sessionId);
     if (p) p.emote = "";
   }
 
   private leaveSeat(sessionId: string) {
-    const p = this.state.legends.get(sessionId);
+    const p = this.bodies.get(sessionId);
     if (p?.seat) {
       if (this.seated.get(p.seat) === sessionId) this.seated.delete(p.seat);
       p.seat = "";
@@ -693,7 +893,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   /** A dodge roll: allowed once the last one's cooldown is over; the next few moves may cover the extra distance. */
   private handleDodge(client: Client, m: DodgeMessage) {
     const s = this.sessions.get(client.sessionId);
-    const p = this.state.legends.get(client.sessionId);
+    const p = this.bodies.get(client.sessionId);
     if (!s || !p || p.seat || !isDodgeKind(m?.kind) || !Number.isFinite(m?.dir)) return;
     const now = Date.now();
     // A little slack: the client times its own cooldown and the network jitters.
@@ -711,12 +911,12 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   /** Saves the spots of Legends who have moved since their last save (at the zone's pace), or all of them (`all`). */
   private saveSpots(all: boolean) {
     for (const [sessionId, s] of this.sessions) {
-      const p = this.state.legends.get(sessionId);
+      const p = this.bodies.get(sessionId);
       if (p) this.saveSpot(s, p, all);
     }
   }
 
-  private saveSpot(s: Session, p: LegendPresence, force: boolean) {
+  private saveSpot(s: Session, p: LegendBody, force: boolean) {
     const policy = ZONE_POLICIES.aetheria;
     if (!policy.remembersPosition) return;
     const now = Date.now();
@@ -739,7 +939,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   /** Walk-free trip to a Denizen (used by the 2D view and the "Places" list). */
   private handleTravel(client: Client, m: TravelRequest): HubResponse | { ok: true; x: number; z: number; rotY: number } {
     const s = this.sessions.get(client.sessionId);
-    const p = this.state.legends.get(client.sessionId);
+    const p = this.bodies.get(client.sessionId);
     const stand = typeof m?.npcId === "string" && m.npcId in NPCS ? npcStand(m.npcId) : undefined;
     if (!s || !p) return { ok: false, error: "Not in Aetheria." };
     if (!stand) return { ok: false, error: "Unknown place." };
@@ -776,7 +976,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   }
 
   private isNear(client: Client, npc: NpcId): boolean {
-    const p = this.state.legends.get(client.sessionId);
+    const p = this.bodies.get(client.sessionId);
     const stand = npcStand(npc);
     return Boolean(p && stand && Math.hypot(p.x - stand.x, p.z - stand.z) <= INTERACT_RADIUS);
   }
@@ -825,7 +1025,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   }
 
   private isNearPortal(client: Client): boolean {
-    const p = this.state.legends.get(client.sessionId);
+    const p = this.bodies.get(client.sessionId);
     const { stand } = town.portal;
     return Boolean(p && Math.hypot(p.x - stand.x, p.z - stand.z) <= INTERACT_RADIUS + 1.5);
   }

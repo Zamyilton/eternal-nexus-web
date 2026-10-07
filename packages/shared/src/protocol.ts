@@ -29,6 +29,24 @@ export const JUMP_AIR_TIME = (2 * JUMP_VELOCITY) / GRAVITY;
 export const MOVE_SEND_RATE = 10;
 export const MOVE_SEND_RATE_AIR = 15;
 
+/*
+ * Interest management in Aetheria (mobile data is expensive): each player is
+ * sent only the Legends near them. Within NEAR metres their movement arrives
+ * every patch; between NEAR and FAR only a coarse position, every
+ * FAR_UPDATE_MS; beyond FAR nothing (just the count online). A Legend leaves
+ * a range a few metres further out than they enter it, so nobody flickers at
+ * the edge.
+ */
+export const AETHERIA_PATCH_MS = 100;
+export const AETHERIA_NEAR = 22;
+/** At most this many Legends get full-rate movement (the nearest); in a crowd the rest are coarse. */
+export const AETHERIA_NEAR_MAX = 16;
+export const AETHERIA_FAR = 64;
+export const AETHERIA_FAR_UPDATE_MS = 500;
+export const INTEREST_HYSTERESIS = 6;
+/** Seconds a dropped connection keeps its place in Aetheria (the Legend stays standing meanwhile). */
+export const HUB_RECONNECT_SECONDS = 60;
+
 /** 0 standing, 1 walking, 2 sprinting. */
 export type Gait = 0 | 1 | 2;
 

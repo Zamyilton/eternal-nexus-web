@@ -4149,3 +4149,64 @@
     animation: none;
   }
 }
+
+/* ---------- Connection quality (ping) and performance ---------- */
+
+.ping-chip {
+  --ping: var(--heal);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  padding: 0 6px;
+  font-size: 0.74rem;
+  line-height: 1.5;
+  border-radius: 999px;
+  background: rgba(14, 11, 26, 0.55);
+  color: var(--ink);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.ping-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ping);
+  box-shadow: 0 0 6px var(--ping);
+}
+.ping-good {
+  --ping: var(--heal);
+}
+.ping-fair {
+  --ping: var(--gold);
+}
+.ping-poor,
+.ping-offline {
+  --ping: var(--blood);
+}
+.terra-clock-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.terra-clock-line .ping-chip {
+  margin-left: 0;
+}
+.net-panel {
+  display: grid;
+  gap: 6px;
+}
+.net-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.net-label {
+  font-size: 0.9rem;
+}
+.net-panel .ping-chip {
+  margin-left: 0;
+  font-size: 0.82rem;
+}

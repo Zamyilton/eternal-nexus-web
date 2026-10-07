@@ -505,3 +505,35 @@ Starter-tier skills so no class feels limited, from canon's abilities where they
 - What Mana Bolt was in canon (it wasn't named there; it was our Phase 2 starter spell).
 - Whirlwind and Caltrops are invented placeholders; Lyanna's dialogue is written by us.
 - Cryomancer ice barriers, Geomancer rockslides and Electromancer "manipulating currents" aren't built yet.
+
+## Smooth play on mobile data and budget phones (2026-10-07)
+
+Nothing here changes canon; these are performance adaptations.
+
+### Network
+- **Ping in the HUD and in Settings**: a dot and the round trip in ms (green under 150 ms, yellow under 300 ms, red above). Settings → Connection and performance shows the ping beside the frame rate with a line of advice, so a slow network ("other Legends may move a little behind") can be told from a slow phone ("the device is struggling to draw"). A round trip that spanned a page freeze (a slow phone loading the scene, a hidden tab) isn't counted.
+- **Interest management in Aetheria**: each player is sent movement only for the 16 nearest Legends within 22 m (10 updates a second), a coarse position for the rest of town within 64 m (twice a second), and nothing for those further away (still counted as online). A few metres of hysteresis stop Legends flickering in and out at the edge. Players crowding the plaza therefore cost each phone the same as 16 neighbours.
+- **Terra keeps the whole arena visible.** Arenas are at most about 35 m across and the 2D view and the party need every monster, so nothing is hidden; instead monsters further than 20 m from every living Legend update a third as often, and the patch rate is 15 a second (the fight still simulates at 30). Adaptation of the "only what's near" request, with that reason.
+- **Smaller messages**: positions are sent as two-byte integers (steps of about 2 mm in Aetheria and 1.5 mm in Terra), angles in a byte, timers to a tenth of a second, and unchanged values aren't sent at all. Combat events are batched into one message per patch. The server's own copy keeps full precision, so movement checks are unchanged.
+- **Smoothing**: other Legends and monsters are drawn about one and a half updates behind real time and slide between updates; a short gap is bridged by carrying on for up to 0.22 s; a jump over 5 m (a teleport) snaps. In the browser test on a jittery 3G link, the other Legend never jumped more than 0.3 m in one frame (drawn raw, 7 jumps over 0.5 m in 14 s).
+- **Quiet reconnects**: a dropped connection is held for 60 s in Aetheria and 45 s in Terra (was 20 s). The client retries for about a minute and a half, closes and reopens a connection that has gone silent for 9 s (mobile data often stalls without closing the socket), and shows "Reconnecting…" meanwhile; nobody is sent out of Aetheria or out of a run. A solo run pauses while its Legend is away. A player who reloads the page while the old connection is still held takes over at once (the old seat is ended, so no twin is left standing).
+
+### Phones
+- **Automatic graphics quality** (Settings → Graphics, on by default): on the first visit the device is measured once (graphics chip name, memory, processor cores, a 40 ms speed test) and Low, Medium or High is picked. While playing, if the frame rate stays under 24 for 6 seconds it steps down one level (never in the first 10 s while things load). Picking a quality by hand turns this off; ticking the box turns it back on.
+- **Low quality draws at most 30 frames a second**, saving battery and heat; the game's logic doesn't depend on the frame rate.
+- **Downloads**: models were already compressed (meshopt geometry, WebP textures at 512 px) and load only in the scene that needs them (the town in Aetheria, the dungeon in Terra, the skeleton bundle when monsters appear); sounds are synthesised, so there are no audio files. New: models and images are cached by the browser for a day and then served from cache at once while a newer copy is checked in the background, so returning players skip the downloads; the home page emblem uses the 640 px copy (the 1254 px original isn't loaded).
+
+### Server
+- **Slow tick log**: a Terra tick over its 33 ms budget, or a patch over 25 ms, is logged as `[slow tick] terra room=… took 41ms (budget 33ms) · floor 34 · 18 monsters · 3 Legends` (at most once per 10 s per room). Thresholds can be changed with `SLOW_TICK_MS` and `SLOW_PATCH_MS` without a code change.
+- **Load test** (`npm run loadtest -w @eternal-nexus/server`): bots walk and chat in Aetheria and play solo Terra runs while the server reports CPU, memory, tick and patch times and the download per player. Results on one 2.8 GHz core (one Node process):
+
+| Players at once | Aetheria / Terra | CPU (one core) | Memory | Aetheria patch p95 | Terra tick p95 | Verdict |
+|---|---|---|---|---|---|---|
+| 110 | 100 / 10 | 15% | 182 MB | 3.7 ms | 0.13 ms | comfortable |
+| 220 | 200 / 20 | 22% | 192 MB | 4.2 ms | 0.15 ms | comfortable |
+| 430 | 400 / 30 | 37% | 205 MB | 4.2 ms | 0.11 ms | comfortable |
+| 640 | 600 / 40 | 52% | 243 MB | 4.5 ms | 0.14 ms | comfortable |
+| 960 | 900 / 60 | 69% | 335 MB | 4.5 ms | 0.11 ms | strained |
+| 1,280 | 1,200 / 80 | 81% | 481 MB | 4.7 ms | 0.09 ms | strained |
+
+  Download per player: about 1.3 KB/s in Aetheria (5 MB an hour, down from 15 MB) and 0.8 KB/s in Terra (3 MB an hour, down from 4). Bots don't shop, fight in parties or chat as much as people, so the Render sizing in `docs/setup.md` halves these numbers.

@@ -33,6 +33,7 @@ import { quality } from "../fx/quality";
 import { CIRCLES, spawnFx } from "../fx/spells";
 import { NamePlate } from "../three/NamePlate";
 import { TAG_Y, selectable } from "../play/HubPeople";
+import type { Pose } from "@/lib/interp";
 import { PartyCrest, usePartyNames } from "../three/PartyCrest";
 
 // Everything that moves in a Terra fight, drawn from the room's live state
@@ -163,16 +164,20 @@ function Monster({ id, conn, fx, fxApi }: { id: string; conn: TerraConnection; f
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const pose = useRef<Pose>({ x: 0, z: 0, rot: 0 });
   useFrame((_, rawDt) => {
     const m = conn.state?.monsters.get(id);
     const g = group.current;
     if (!m || !g) return;
     const dt = Math.min(rawDt, 0.1);
     const k = 1 - Math.exp(-dt * 14);
-    g.position.x += (m.x - g.position.x) * k;
-    g.position.z += (m.z - g.position.z) * k;
+    // Drawn a moment behind, sliding between updates (smooth through network hiccups).
+    const now = performance.now();
+    conn.tracks.observe(id, now, m.x, m.z, m.rotY).sample(now, pose.current);
+    g.position.x = pose.current.x;
+    g.position.z = pose.current.z;
     lift.current += (m.y - lift.current) * k;
-    g.rotation.y = lerpAngle(g.rotation.y, m.rotY, k);
+    g.rotation.y = pose.current.rot;
     const a = MONSTER_ANIM[m.anim] ?? "idle";
     if (a !== animRef.current) {
       animRef.current = a;
@@ -352,6 +357,7 @@ function PartyLegend({
     };
   }, [handle]);
 
+  const pose = useRef<Pose>({ x: 0, z: 0, rot: 0 });
   useFrame((_, rawDt) => {
     const l = conn.state?.legends.get(id);
     const g = group.current;
@@ -359,11 +365,11 @@ function PartyLegend({
     // Dropped out (party runs keep their place for a while): hidden until they're back.
     g.visible = !l.away;
     const dt = Math.min(rawDt, 0.1);
-    const k = 1 - Math.exp(-dt * 12);
-    if ((l.x - g.position.x) ** 2 + (l.z - g.position.z) ** 2 > 25) g.position.set(l.x, 0, l.z);
-    g.position.x += (l.x - g.position.x) * k;
-    g.position.z += (l.z - g.position.z) * k;
-    g.rotation.y = lerpAngle(g.rotation.y, l.rotY, k);
+    const now = performance.now();
+    conn.tracks.observe(id, now, l.x, l.z, l.rotY).sample(now, pose.current);
+    g.position.x = pose.current.x;
+    g.position.z = pose.current.z;
+    g.rotation.y = pose.current.rot;
     if (l.air && lift.current === 0 && vy.current === 0) vy.current = JUMP_VELOCITY;
     if (l.air || lift.current > 0) {
       vy.current -= GRAVITY * dt;

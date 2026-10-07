@@ -150,6 +150,49 @@ awake.
 `firestore.rules` changed in this update (purchases ledger, comments). Paste
 it again into Firestore → **Rules** → **Publish**, as in step 1.6.
 
+### 3e. Which Render size to pick (how many players one server carries)
+
+The load test (below) found that one game server stays comfortable up to about
+**640 players at once on one full processor core**, and gets strained at
+around 960. The test players are bots, which shop, chat and fight in parties
+less than people do, so the numbers below are **halved** for safety:
+
+| Render instance type | Processor | Memory | Players at once (comfortable) | Use it for |
+|---|---|---|---|---|
+| Free | 0.1 | 512 MB | about 30 | trying things out (it also sleeps) |
+| **Starter** | 0.5 | 512 MB | **about 150** | **launch** |
+| Standard | 1 | 2 GB | about 300 | when you grow |
+| Pro | 2 | 4 GB | about 350 | not worth it yet: the game runs on one core |
+
+**Recommendation: start on Starter.** Move to **Standard** when Render →
+your service → **Metrics** shows CPU above about 50% at your busiest hour, or
+when you expect more than about 120 Legends online together. Changing it:
+Render → the service → **Settings → Instance Type** → pick one → **Save**
+(it redeploys; players reconnect on their own). Prices are on Render's pricing
+page; at the time of writing Starter is about $7 a month and Standard about $25.
+
+Past about 300 at once, the next step isn't a bigger instance but a second
+server process sharing players through Redis (a future task; tell me when you
+get close).
+
+**Bandwidth:** each player downloads about 5 MB an hour from the server while
+in Aetheria and 3 MB an hour in Terra. For example, 100 players playing 4 hours
+a day for a month is about 60 GB. Check what your Render plan includes under
+**Billing**.
+
+**Slow-tick warnings:** if the server ever struggles, Render → **Logs** shows
+lines like `[slow tick] terra room=Ab12 took 41ms (budget 33ms) · floor 34 ·
+18 monsters · 3 Legends` (search `[slow`). A few during a big fight are fine;
+many every minute mean it's time for a bigger instance. Optional settings
+(Render → **Environment**): `SLOW_TICK_MS` and `SLOW_PATCH_MS` change the
+thresholds (defaults 33 and 25 ms). You don't need to set them.
+
+**Running the load test yourself** (optional, in Claude Code on the web):
+`npm run loadtest -w @eternal-nexus/server`. It starts its own server on the
+machine it runs on (not on Render) and prints CPU, memory and a verdict per
+stage. `LOAD_STAGES="100:10,200:20"` sets the stages (players in Aetheria :
+Terra runs), `LOAD_SECONDS=30` how long each lasts.
+
 ## 4. Chat moderation
 
 - **Edit the blocked words** in `apps/server/src/chat/wordlist.ts` (GitHub →

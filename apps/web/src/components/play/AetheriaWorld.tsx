@@ -32,6 +32,7 @@ import { SwingArcs, type SwingFx } from "../terra/CombatActors";
 import { Denizens } from "./Denizens";
 import { OtherLegends } from "./HubPeople";
 import { LightOrbs, type OrbSource } from "../fx/LightOrbs";
+import { PerfGovernor } from "../fx/PerfGovernor";
 import { WalkingLegend, type Teleport } from "./WalkingLegend";
 
 // Aetheria's capital: the KayKit Medieval Hexagon town (packages/shared
@@ -268,7 +269,14 @@ export default function AetheriaWorld({
       const out: OrbSource[] = [];
       const me = body.current?.position;
       if (lightRef.current && me) out.push({ key: "me", x: me.x, y: me.y, z: me.z });
-      if (hub) for (const o of hub.others.values()) if (o.light) out.push({ key: o.sessionId, x: o.x, y: o.y, z: o.z });
+      if (hub) {
+        const now = performance.now();
+        for (const o of hub.others.values()) {
+          if (!o.light) continue;
+          const at = o.track.sample(now, { x: o.x, z: o.z, rot: o.rotY });
+          out.push({ key: o.sessionId, x: at.x, y: o.y, z: at.z });
+        }
+      }
       return out;
     },
     [hub],
@@ -285,6 +293,7 @@ export default function AetheriaWorld({
       <SkySystem layout={layout} focus={body} />
 
       <ContextLossWatcher />
+      <PerfGovernor />
       <AetheriaTown layout={layout} />
       <WalkingLegend
         recipe={recipe}

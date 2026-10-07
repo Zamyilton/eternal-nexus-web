@@ -371,11 +371,9 @@ test(
     });
     assert.equal((await ask(ava, SOCIAL_MESSAGES.partyRun, { start: 1 })).ok, false, "not at the gate yet");
     // Test-only shortcut: stand Ava at the gate.
-    const hub = matchMaker.getLocalRoomById(ava.room.roomId) as unknown as AetheriaRoom & {
-      state: { legends: Map<string, { x: number; z: number }> };
-    };
+    const hub = matchMaker.getLocalRoomById(ava.room.roomId) as unknown as AetheriaRoom;
     const stand = aetheriaTown().portal.stand;
-    Object.assign(hub.state.legends.get(ava.room.sessionId)!, { x: stand.x, z: stand.z });
+    Object.assign(hub.bodyOf(ava.room.sessionId)!, { x: stand.x, z: stand.z });
 
     // Cyrrus hasn't reached floor 10, so the party can only start on floor 1.
     const tooDeep = await ask(ava, SOCIAL_MESSAGES.partyRun, { start: 10 });
@@ -473,9 +471,9 @@ test("A member who drops for good keeps their place for a while; monsters ignore
   await waitFor(() => (bram.state?.invites.length ?? 0) > 0);
   await ask(bram, SOCIAL_MESSAGES.inviteReply, { id: bram.state!.invites[0]!.id, accept: true });
   await waitFor(() => ava.state?.party?.members.length === 2);
-  const hub = matchMaker.getLocalRoomById(ava.room.roomId) as unknown as { state: { legends: Map<string, { x: number; z: number }> } };
+  const hub = matchMaker.getLocalRoomById(ava.room.roomId) as unknown as AetheriaRoom;
   const stand = aetheriaTown().portal.stand;
-  Object.assign(hub.state.legends.get(ava.room.sessionId)!, { x: stand.x, z: stand.z });
+  Object.assign(hub.bodyOf(ava.room.sessionId)!, { x: stand.x, z: stand.z });
   assert.deepEqual(await ask(ava, SOCIAL_MESSAGES.partyRun, { start: 1 }), { ok: true });
   await waitFor(() => ava.travel !== null && bram.travel !== null);
   const { roomId } = ava.travel!;

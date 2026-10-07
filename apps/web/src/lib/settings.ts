@@ -23,9 +23,13 @@ export type ControlMode = "auto" | "mouse" | "trackpad";
 export type GraphicsQuality = "low" | "medium" | "high";
 export const GRAPHICS_QUALITIES: GraphicsQuality[] = ["low", "medium", "high"];
 
+/** auto: picked for the device on first visit, lowered if the frame rate stays low; manual: the player's choice. */
+export type QualityMode = "auto" | "manual";
+
 export interface PlaySettings {
   controlMode: ControlMode;
   quality: GraphicsQuality;
+  qualityMode: QualityMode;
   /** Camera turn speed multiplier (drag, arrow keys, trackpad swipe). */
   sensitivity: number;
   /** Up and down swapped for tilting the camera. */
@@ -37,9 +41,9 @@ export interface PlaySettings {
 export const SENSITIVITY_RANGE = { min: 0.25, max: 3, step: 0.05 } as const;
 
 const KEY = "en.settings";
-const DEFAULTS: PlaySettings = { controlMode: "auto", quality: "high", sensitivity: 1, invertY: false, sound: true };
+const DEFAULTS: PlaySettings = { controlMode: "auto", quality: "high", qualityMode: "auto", sensitivity: 1, invertY: false, sound: true };
 
-/** First visit: phones and small touch screens start on medium, everything else on high. */
+/** A quick guess before the device has been measured (fx/autoQuality.ts measures it on first load). */
 function defaultQuality(): GraphicsQuality {
   try {
     const touch = window.matchMedia("(pointer: coarse)").matches;
@@ -62,6 +66,7 @@ function load(): PlaySettings {
     return {
       controlMode: mode,
       quality,
+      qualityMode: v.qualityMode === "manual" ? "manual" : "auto",
       sensitivity: Math.min(SENSITIVITY_RANGE.max, Math.max(SENSITIVITY_RANGE.min, s)),
       invertY: v.invertY === true,
       sound: v.sound !== false,

@@ -2,6 +2,7 @@
 
 import { Component, createContext, useCallback, useEffect, useState, type ErrorInfo, type ReactNode } from "react";
 import { detectWebGL } from "@/lib/webgl";
+import { applyAutoQuality } from "../fx/autoQuality";
 
 // Gate for every 3D scene:
 //  1. checks that a WebGL 2 context can really be created before any <Canvas> mounts;
@@ -29,7 +30,10 @@ export function Scene3D({ children, fallback, checking = null }: Scene3DProps) {
   const [mode, setMode] = useState<Mode>({ kind: "checking" });
 
   useEffect(() => {
-    setMode(detectWebGL().ok ? { kind: "3d", attempt: 0 } : { kind: "2d", reason: "unsupported" });
+    const ok = detectWebGL().ok;
+    // First visit: measure the device and pick a graphics quality before the scene mounts.
+    if (ok) applyAutoQuality();
+    setMode(ok ? { kind: "3d", attempt: 0 } : { kind: "2d", reason: "unsupported" });
   }, []);
 
   const report = useCallback((reason: SceneFailure) => setMode({ kind: "2d", reason }), []);

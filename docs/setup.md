@@ -249,6 +249,19 @@ Do these once, in this order. Nothing here needs a code change.
 
 The store's bundles and the prices of everything Nexium buys are in `packages/shared/src/store.ts` and `packages/shared/src/economy.ts` (see `docs/decisions.md` → "Live launch"). Purchases already made are never touched by changing them.
 
+### 6e. The wilds: the Old Forest, the Open Plains, PvP and the dragon
+
+Nothing new to configure: no new accounts, keys or environment variables. The game server opens the forest and the plains as new room types by itself (no Render settings to change), and their models ship with the site. Nothing new is written to Firestore except karma and bounties, which live on each Legend's existing `progress` document (already server-only in the rules, nothing to republish).
+
+To try it on a preview:
+1. In the capital, walk to the **Forest Gate** on the south-east edge (or **Places → Forest Gate**) and press **E**. Read the warning, then **Enter the Old Forest**.
+2. The forest is a PvP Zone: the badge under your name says so. Slimes are near the gate; wolves deeper; the undead in the dark Hollow. Walk to the far (east) gate to reach the **Open Plains**; the gate at the west end takes you home and banks what you carry.
+3. Below level 10 other Legends can't hurt you (and you can't hurt them). With two accounts at level 10+, one attacking the other unprovoked gets a bounty: a red mark over their name, a line in every zone's chat, and the Denizens in the capital refuse them until they pay at the **Enforcers' Bureau** (beside the Forest Gate).
+4. With your admin account, **Admin → The dragon → Flyover now** sends it over every zone within a minute (look up; it sets parts of the wilds on fire). **Land in the plains** brings it down on the Scorched Rise as a world boss about a minute later (it's announced in chat): be in the plains to fight it. **Admin → Sky** changes the time and weather for everyone (rain puts fires out faster).
+5. Use **Admin → Refill HP and mana** in the wilds if a test goes badly.
+
+The numbers (levels, PvP rules, karma, bounties, fees, fire, the dragon's schedule and landing chance) are placeholders in `packages/shared/src/wilds/` and `packages/shared/src/world/events.ts`; see `docs/decisions.md` → "The wilds".
+
 ## 7. The 18+ age check
 
 The game is for adults only. Every account gives a date of birth once (at

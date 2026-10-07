@@ -4,10 +4,11 @@
   "description": "Offline build step for the 3D models (not part of the app's workspaces, so Vercel never installs it).",
   "type": "module",
   "scripts": {
-    "build": "node build.mjs && node build-town.mjs && node build-dungeon.mjs",
+    "build": "node build.mjs && node build-town.mjs && node build-dungeon.mjs && node build-wilds.mjs",
     "build:town": "node build-town.mjs",
     "postcard": "node postcard.mjs",
-    "build:dungeon": "node build-dungeon.mjs"
+    "build:dungeon": "node build-dungeon.mjs",
+    "build:wilds": "node build-wilds.mjs"
   },
   "dependencies": {
     "@gltf-transform/core": "4.5.1",

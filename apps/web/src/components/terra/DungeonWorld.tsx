@@ -184,192 +184,13 @@ function Floor({
 
   // Hit feedback from the server: flashes, sparks, reactions, numbers.
   useEffect(() => {
-    const onFx = (events: CombatEvent[]) => {
-      const mine = conn.welcome?.playerId;
-      const screen = floatLayer.current;
-      const fxl = fxApi.current;
-      for (const e of events) {
-        switch (e.t) {
-          case "dmg": {
-            const kind = e.player ? "hurt" : e.crit ? "crit" : "dmg";
-            const y = e.player ? 2.1 : 1.9;
-            floats.current?.add(e.crit ? `${e.amount}!` : String(e.amount), e.x, y, e.z, kind);
-            impactFx(fxl, e.x, 1.05, e.z, e.crit, e.player ? "#E5484D" : e.el ? ELEMENTS[e.el].color : e.crit ? "#E8C46A" : "#FFF3D6", screen, !e.player);
-            if (e.id === mine) {
-              myFlash.current = performance.now();
-              shake.current += 3;
-              const heavy = e.amount >= Math.max(12, (conn.me?.maxHp ?? 100) * 0.15);
-              // A blow on the guard is caught on it; otherwise a flinch, bigger for a heavy hit.
-              play(conn.me?.guarding ? "blockHit" : heavy ? "hitHeavy" : "hit");
-              onHurt();
-            } else {
-              const a = fx.get(e.id);
-              a.flashAt.current = performance.now();
-              a.hurt?.(e.crit);
-            }
-            break;
-          }
-          case "block":
-            floats.current?.add("Blocked", e.x, 2.2, e.z, "heal");
-            fxl?.flash({ at: { x: e.x, y: 1.1, z: e.z }, color: "#E8C46A", size: 1.4, life: 0.16 });
-            fxl?.ring({ at: { x: e.x, y: 1.05, z: e.z }, color: "#E8C46A", radius: 0.9, life: 0.25, facing: new THREE.Quaternion() });
-            break;
-          case "mattack": {
-            const actor = fx.actors.get(e.id);
-            if (actor?.strike) actor.strike();
-            else actor?.play?.("attack");
-            break;
-          }
-          case "swing":
-            if (e.id !== mine) {
-              const l = conn.state?.legends.get(e.id);
-              const n = othersCombo.current.get(e.id) ?? 0;
-              othersCombo.current.set(e.id, n + 1);
-              const move = moveFor(e.attack, n);
-              const actor = fx.actors.get(e.id);
-              actor?.play?.(move);
-              if (l) {
-                castFx(fxl, e.attack, move, { x: l.x, z: l.z, aim: l.rotY, lift: l.y, hand: actor?.hand }, null, false);
-                const shape = meleeShape(e.attack, l.classId);
-                if (shape)
-                  swing.current?.show(l.x, l.z, l.rotY, shape.range, shape.arc, {
-                    dir: move === "slashBack" ? -1 : 1,
-                    vertical: move === "rising",
-                    delay: MOVES[move].impact,
-                  });
-              }
-            }
-            break;
-          case "death": {
-            const m = conn.state?.monsters.get(e.id);
-            const def = m ? monsterDef(m.kind) : null;
-            deathFx(fxl, e.x, e.z, def?.look.glow ?? "#C9B6FF", def?.ai === "boss");
-            if (def?.ai === "boss") {
-              screenFlash(screen, def.look.glow, 0.5, 600);
-              cinematicMoment("bossKill");
-            }
-            break;
-          }
-          case "loot":
-            if (e.id === mine) {
-              floats.current?.add(`+${e.amount} ◈`, e.x, 1.4, e.z, "loot");
-              fxl?.burst({
-                at: { x: e.x, y: 0.6, z: e.z },
-                color: "#E8C46A",
-                color2: "#FFF3D6",
-                count: e.bonus ? 30 : 10,
-                speed: 2.4,
-                life: 0.7,
-                size: 0.1,
-                gravity: 3,
-                up: 1,
-              });
-            }
-            break;
-          case "heal":
-            // Healed by someone else (Restoring Touch, Sanctuary): everyone sees it land.
-            if (e.id !== mine && e.by) {
-              const l = conn.state?.legends.get(e.id);
-              if (l) {
-                floats.current?.add(`+${e.amount}`, l.x, 2.3, l.z, "heal");
-                fxl?.burst({ at: { x: l.x, y: 0.3, z: l.z }, color: "#7CF2B0", color2: "#FFF6D6", count: 16, speed: 1.1, life: 0.9, size: 0.11, gravity: -2.2, drag: 1 });
-              }
-            }
-            if (e.id === mine && body.current) {
-              floats.current?.add(`+${e.amount}`, body.current.position.x, 2.3, body.current.position.z, "heal");
-              const p = body.current.position;
-              fxl?.burst({
-                at: { x: p.x, y: 0.3, z: p.z },
-                color: "#7CF2B0",
-                count: 16,
-                speed: 1.1,
-                life: 0.9,
-                size: 0.11,
-                gravity: -2.2,
-                drag: 1,
-              });
-            }
-            break;
-          case "banked":
-            if (e.id === mine && body.current) {
-              const p = body.current.position;
-              fxl?.ring({ at: { x: p.x, y: 0.06, z: p.z }, color: "#E8C46A", radius: 3, life: 0.6 });
-              fxl?.burst({
-                at: { x: p.x, y: 0.4, z: p.z },
-                color: "#E8C46A",
-                color2: "#FFF3D6",
-                count: 40,
-                speed: 2.5,
-                life: 1.1,
-                size: 0.12,
-                gravity: -1.2,
-                up: 1,
-              });
-              screenFlash(screen, "rgba(232,196,106,0.6)", 0.35, 500, true);
-            }
-            break;
-          case "roll": {
-            // Someone else rolled: their roll, and a puff of dust where they left from.
-            if (e.id === mine) break;
-            fx.get(e.id).play?.(DODGE_MOVE[e.kind]);
-            const l = conn.state?.legends.get(e.id);
-            if (l) dustPuff(fxl, l.x, l.z);
-            break;
-          }
-          case "dodge":
-            floats.current?.add("Dodged", e.x, 2.2, e.z, "heal");
-            fxl?.burst({
-              at: { x: e.x, y: 0.5, z: e.z },
-              color: "#C8B89A",
-              count: 8,
-              speed: 1.6,
-              life: 0.4,
-              size: 0.12,
-              gravity: 1,
-              drag: 2.5,
-            });
-            break;
-          case "drop": {
-            // A find: a short beam in the best rarity's colour (everyone sees it); the finder sees what it is.
-            const best = e.items.reduce<string | null>(
-              (c, i) => (i.rarity && RARITY_RANK[i.rarity] > RARITY_RANK[(c ?? "common") as Rarity] ? i.rarity : c),
-              null,
-            );
-            const color = best ? RARITY[best as Rarity].color : "#E8C46A";
-            fxl?.burst({
-              at: { x: e.x, y: 0.5, z: e.z },
-              color,
-              color2: "#FFFFFF",
-              count: best ? 24 : 10,
-              speed: 1.4,
-              life: 1,
-              size: 0.1,
-              gravity: -2.5,
-              drag: 1.5,
-              up: 1,
-            });
-            if (best && best !== "common") fxl?.ring({ at: { x: e.x, y: 0.06, z: e.z }, color, radius: 1.4, life: 0.6 });
-            if (e.id === mine)
-              e.items.forEach((i, n) =>
-                floats.current?.add(`${i.count > 1 ? `${i.count} × ` : ""}${i.name}`, e.x, 2.4 + n * 0.35, e.z, "loot"),
-              );
-            break;
-          }
-          case "levelup":
-            if (e.id === mine) myLevelUp.current?.();
-            else fx.actors.get(e.id)?.levelUp?.();
-            break;
-          case "shake":
-            shake.current = Math.min(30, shake.current + e.amount);
-            if (e.amount >= 8) screenFlash(screen, "rgba(14,11,26,0.9)", 0.5, 380, true);
-            break;
-        }
-      }
-    };
+    const onFx = (events: CombatEvent[]) =>
+      combatFeedback(events, { conn, fx, floats, fxApi, floatLayer, myFlash, shake, play, onHurt, swing, othersCombo, body, myLevelUp });
     conn.fxListeners.add(onFx);
     return () => {
       conn.fxListeners.delete(onFx);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conn, fx, onHurt, floatLayer]);
 
   // Every frame: follow the floor; attacks, skills and the way down.
@@ -525,4 +346,205 @@ const BASIC_IDS: Record<string, true> = Object.fromEntries(Object.values(BASIC_A
 /** Dust kicked up by a dodge roll. */
 function dustPuff(fxl: FxApi | null, x: number, z: number) {
   fxl?.burst({ at: { x, y: 0.1, z }, color: "#C8B89A", count: 10, speed: 1.5, life: 0.5, size: 0.16, gravity: 1, drag: 2.5 });
+}
+
+/** What the shared combat feedback needs from a scene (Terra's floors, the wilds). */
+export interface CombatFeedback {
+  conn: TerraConnection;
+  fx: FxRegistry;
+  floats: RefObject<FloatApi | null>;
+  fxApi: RefObject<FxApi | null>;
+  floatLayer: RefObject<HTMLDivElement | null>;
+  myFlash: RefObject<number>;
+  shake: RefObject<number>;
+  play: (name: OneShotName) => void;
+  onHurt: () => void;
+  swing: RefObject<SwingFx | null>;
+  othersCombo: RefObject<Map<string, number>>;
+  body: RefObject<THREE.Group | null>;
+  myLevelUp: RefObject<(() => void) | null>;
+}
+
+/** Hit feedback from the server's combat events: flashes, sparks, reactions, numbers. */
+export function combatFeedback(events: CombatEvent[], c: CombatFeedback) {
+  const mine = c.conn.welcome?.playerId;
+  const screen = c.floatLayer.current;
+  const fxl = c.fxApi.current;
+  for (const e of events) {
+    switch (e.t) {
+      case "dmg": {
+        const kind = e.player ? "hurt" : e.crit ? "crit" : "dmg";
+        const y = e.player ? 2.1 : 1.9;
+        c.floats.current?.add(e.crit ? `${e.amount}!` : String(e.amount), e.x, y, e.z, kind);
+        impactFx(fxl, e.x, 1.05, e.z, e.crit, e.player ? "#E5484D" : e.el ? ELEMENTS[e.el].color : e.crit ? "#E8C46A" : "#FFF3D6", screen, !e.player);
+        if (e.id === mine) {
+          c.myFlash.current = performance.now();
+          c.shake.current += 3;
+          const heavy = e.amount >= Math.max(12, (c.conn.me?.maxHp ?? 100) * 0.15);
+          // A blow on the guard is caught on it; otherwise a flinch, bigger for a heavy hit.
+          c.play(c.conn.me?.guarding ? "blockHit" : heavy ? "hitHeavy" : "hit");
+          c.onHurt();
+        } else {
+          const a = c.fx.get(e.id);
+          a.flashAt.current = performance.now();
+          a.hurt?.(e.crit);
+        }
+        break;
+      }
+      case "block":
+        c.floats.current?.add("Blocked", e.x, 2.2, e.z, "heal");
+        fxl?.flash({ at: { x: e.x, y: 1.1, z: e.z }, color: "#E8C46A", size: 1.4, life: 0.16 });
+        fxl?.ring({ at: { x: e.x, y: 1.05, z: e.z }, color: "#E8C46A", radius: 0.9, life: 0.25, facing: new THREE.Quaternion() });
+        break;
+      case "mattack": {
+        const actor = c.fx.actors.get(e.id);
+        if (actor?.strike) actor.strike();
+        else actor?.play?.("attack");
+        break;
+      }
+      case "swing":
+        if (e.id !== mine) {
+          const l = c.conn.state?.legends.get(e.id);
+          const n = c.othersCombo.current.get(e.id) ?? 0;
+          c.othersCombo.current.set(e.id, n + 1);
+          const move = moveFor(e.attack, n);
+          const actor = c.fx.actors.get(e.id);
+          actor?.play?.(move);
+          if (l) {
+            castFx(fxl, e.attack, move, { x: l.x, z: l.z, aim: l.rotY, lift: l.y, hand: actor?.hand }, null, false);
+            const shape = meleeShape(e.attack, l.classId);
+            if (shape)
+              c.swing.current?.show(l.x, l.z, l.rotY, shape.range, shape.arc, {
+                dir: move === "slashBack" ? -1 : 1,
+                vertical: move === "rising",
+                delay: MOVES[move].impact,
+              });
+          }
+        }
+        break;
+      case "death": {
+        const m = c.conn.state?.monsters.get(e.id);
+        const def = m ? monsterDef(m.kind) : null;
+        deathFx(fxl, e.x, e.z, def?.look.glow ?? "#C9B6FF", def?.ai === "boss");
+        if (def?.ai === "boss") {
+          screenFlash(screen, def.look.glow, 0.5, 600);
+          cinematicMoment("bossKill");
+        }
+        break;
+      }
+      case "loot":
+        if (e.id === mine) {
+          c.floats.current?.add(`+${e.amount} ◈`, e.x, 1.4, e.z, "loot");
+          fxl?.burst({
+            at: { x: e.x, y: 0.6, z: e.z },
+            color: "#E8C46A",
+            color2: "#FFF3D6",
+            count: e.bonus ? 30 : 10,
+            speed: 2.4,
+            life: 0.7,
+            size: 0.1,
+            gravity: 3,
+            up: 1,
+          });
+        }
+        break;
+      case "heal":
+        // Healed by someone else (Restoring Touch, Sanctuary): everyone sees it land.
+        if (e.id !== mine && e.by) {
+          const l = c.conn.state?.legends.get(e.id);
+          if (l) {
+            c.floats.current?.add(`+${e.amount}`, l.x, 2.3, l.z, "heal");
+            fxl?.burst({ at: { x: l.x, y: 0.3, z: l.z }, color: "#7CF2B0", color2: "#FFF6D6", count: 16, speed: 1.1, life: 0.9, size: 0.11, gravity: -2.2, drag: 1 });
+          }
+        }
+        if (e.id === mine && c.body.current) {
+          c.floats.current?.add(`+${e.amount}`, c.body.current.position.x, 2.3, c.body.current.position.z, "heal");
+          const p = c.body.current.position;
+          fxl?.burst({
+            at: { x: p.x, y: 0.3, z: p.z },
+            color: "#7CF2B0",
+            count: 16,
+            speed: 1.1,
+            life: 0.9,
+            size: 0.11,
+            gravity: -2.2,
+            drag: 1,
+          });
+        }
+        break;
+      case "banked":
+        if (e.id === mine && c.body.current) {
+          const p = c.body.current.position;
+          fxl?.ring({ at: { x: p.x, y: 0.06, z: p.z }, color: "#E8C46A", radius: 3, life: 0.6 });
+          fxl?.burst({
+            at: { x: p.x, y: 0.4, z: p.z },
+            color: "#E8C46A",
+            color2: "#FFF3D6",
+            count: 40,
+            speed: 2.5,
+            life: 1.1,
+            size: 0.12,
+            gravity: -1.2,
+            up: 1,
+          });
+          screenFlash(screen, "rgba(232,196,106,0.6)", 0.35, 500, true);
+        }
+        break;
+      case "roll": {
+        // Someone else rolled: their roll, and a puff of dust where they left from.
+        if (e.id === mine) break;
+        c.fx.get(e.id).play?.(DODGE_MOVE[e.kind]);
+        const l = c.conn.state?.legends.get(e.id);
+        if (l) dustPuff(fxl, l.x, l.z);
+        break;
+      }
+      case "dodge":
+        c.floats.current?.add("Dodged", e.x, 2.2, e.z, "heal");
+        fxl?.burst({
+          at: { x: e.x, y: 0.5, z: e.z },
+          color: "#C8B89A",
+          count: 8,
+          speed: 1.6,
+          life: 0.4,
+          size: 0.12,
+          gravity: 1,
+          drag: 2.5,
+        });
+        break;
+      case "drop": {
+        // A find: a short beam in the best rarity's colour (everyone sees it); the finder sees what it is.
+        const best = e.items.reduce<string | null>(
+          (c, i) => (i.rarity && RARITY_RANK[i.rarity] > RARITY_RANK[(c ?? "common") as Rarity] ? i.rarity : c),
+          null,
+        );
+        const color = best ? RARITY[best as Rarity].color : "#E8C46A";
+        fxl?.burst({
+          at: { x: e.x, y: 0.5, z: e.z },
+          color,
+          color2: "#FFFFFF",
+          count: best ? 24 : 10,
+          speed: 1.4,
+          life: 1,
+          size: 0.1,
+          gravity: -2.5,
+          drag: 1.5,
+          up: 1,
+        });
+        if (best && best !== "common") fxl?.ring({ at: { x: e.x, y: 0.06, z: e.z }, color, radius: 1.4, life: 0.6 });
+        if (e.id === mine)
+          e.items.forEach((i, n) =>
+            c.floats.current?.add(`${i.count > 1 ? `${i.count} × ` : ""}${i.name}`, e.x, 2.4 + n * 0.35, e.z, "loot"),
+          );
+        break;
+      }
+      case "levelup":
+        if (e.id === mine) c.myLevelUp.current?.();
+        else c.fx.actors.get(e.id)?.levelUp?.();
+        break;
+      case "shake":
+        c.shake.current = Math.min(30, c.shake.current + e.amount);
+        if (e.amount >= 8) screenFlash(screen, "rgba(14,11,26,0.9)", 0.5, 380, true);
+        break;
+    }
+  }
 }

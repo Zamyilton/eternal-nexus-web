@@ -18,6 +18,7 @@ import {
   type PanelState,
   type NpcId,
   type TownLayout,
+  type TravelPlace,
 } from "@eternal-nexus/shared";
 import type { HubConnection } from "@/lib/hub";
 import { ContextLossWatcher } from "../three/ContextLossWatcher";
@@ -33,6 +34,7 @@ import { Denizens } from "./Denizens";
 import { OtherLegends } from "./HubPeople";
 import { LightOrbs, type OrbSource } from "../fx/LightOrbs";
 import { WalkingLegend, type Teleport } from "./WalkingLegend";
+import { DragonSky } from "../wilds/DragonSky";
 
 // Aetheria's capital: the KayKit Medieval Hexagon town (packages/shared
 // townLayout.ts) with the Legend, the Denizens and every other Legend online.
@@ -113,6 +115,28 @@ function PortalVeil({ layout, fxApi }: { layout: TownLayout; fxApi: RefObject<Fx
   );
 }
 
+/** The Forest Gate: a red-gold shimmer in its doorway and a warning circle before it (beyond is a PvP Zone). */
+function ForestGateVeil({ layout }: { layout: TownLayout }) {
+  const gate = layout.forestGate;
+  const veil = useRef<THREE.MeshBasicMaterial>(null);
+  const pulse = useRef(0.7);
+  const S = 4.5;
+  useFrame(({ clock }) => {
+    if (veil.current) veil.current.opacity = 0.32 + Math.sin(clock.elapsedTime * 1.7) * 0.08;
+    pulse.current = 0.7 + Math.sin(clock.elapsedTime * 1.6) * 0.15;
+  });
+  return (
+    <group position={[gate.x, 0, gate.z]} rotation={[0, gate.rotY, 0]}>
+      <mesh position={[0, 0.42 * S, 0.02 * S]}>
+        <planeGeometry args={[0.86 * S, 0.8 * S]} />
+        <meshBasicMaterial ref={veil} color="#FF8A3D" transparent opacity={0.3} depthWrite={false} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} />
+      </mesh>
+      <MagicCircle style={FOREST_CIRCLE} size={3.4} position={[0, 0.05, 0.95 * S]} opacity={pulse} />
+    </group>
+  );
+}
+const FOREST_CIRCLE = { color: "#E5484D", accent: "#FF8A3D", points: 5, step: 2, runes: 20, spin: -0.7 };
+
 /**
  * Lets the server place the Legend: on arrival, after a refused step, and
  * after travelling to a Denizen (then the camera swings round behind them).
@@ -136,20 +160,23 @@ function ServerPlacement({ hub, teleport, controls }: { hub: HubConnection; tele
   return null;
 }
 
-/** Tells the page which Denizen (if any) the Legend is standing next to, and whether they're at the Portal Gate. */
+/** Tells the page which Denizen (if any) the Legend is standing next to, whether they're at the Portal Gate, and at which place (the Forest Gate, the Enforcers' Bureau). */
 function NpcProximity({
   layout,
   body,
   onNearNpc,
   onNearPortal,
+  onNearPlace,
 }: {
   layout: TownLayout;
   body: RefObject<THREE.Group | null>;
   onNearNpc: (id: NpcId | null) => void;
   onNearPortal: (near: boolean) => void;
+  onNearPlace?: (place: TravelPlace | null) => void;
 }) {
   const current = useRef<NpcId | null>(null);
   const atPortal = useRef(false);
+  const atPlace = useRef<TravelPlace | null>(null);
   useFrame(() => {
     const b = body.current;
     if (!b) return;
@@ -158,6 +185,17 @@ function NpcProximity({
     if (nearPortal !== atPortal.current) {
       atPortal.current = nearPortal;
       onNearPortal(nearPortal);
+    }
+    // A little inside the server's reach, so a press that shows the prompt always works.
+    const within = (p: { x: number; z: number }, r: number) => Math.hypot(p.x - b.position.x, p.z - b.position.z) < r;
+    const place: TravelPlace | null = within(layout.forestGate.stand, INTERACT_RADIUS + 1)
+      ? "forest-gate"
+      : within(layout.bureau.stand, INTERACT_RADIUS + 0.5)
+        ? "enforcers-bureau"
+        : null;
+    if (place !== atPlace.current) {
+      atPlace.current = place;
+      onNearPlace?.(place);
     }
     let near: NpcId | null = null;
     let best = INTERACT_RADIUS - 0.5; // a little inside the server's limit
@@ -224,6 +262,7 @@ export default function AetheriaWorld({
   muted,
   onNearNpc,
   onNearPortal,
+  onNearPlace,
   onSelectLegend,
   onNearSeat,
   gear,
@@ -249,6 +288,8 @@ export default function AetheriaWorld({
   muted: ReadonlySet<string>;
   onNearNpc: (id: NpcId | null) => void;
   onNearPortal: (near: boolean) => void;
+  /** The Forest Gate or the Enforcers' Bureau, when standing at one. */
+  onNearPlace?: (place: TravelPlace | null) => void;
   /** Clicking another Legend opens their card. */
   onSelectLegend?: (name: string) => void;
 }) {
@@ -256,6 +297,7 @@ export default function AetheriaWorld({
   const teleport = useRef<Teleport | null>(null);
   const fxApi = useRef<FxApi | null>(null);
   const swing = useRef<SwingFx | null>(null);
+  const shake = useRef(0);
   const q = useQuality();
   const layout = aetheriaTown();
   const walkable = useMemo(() => (x: number, z: number) => isWalkable(layout, x, z), [layout]);
@@ -306,14 +348,17 @@ export default function AetheriaWorld({
       <Denizens layout={layout} player={body} fxApi={fxApi} swing={swing} hub={hub} />
       {hub && <OtherLegends hub={hub} muted={muted} onSelect={onSelectLegend} />}
       {hub && <ServerPlacement hub={hub} teleport={teleport} controls={controls} />}
-      <NpcProximity layout={layout} body={body} onNearNpc={onNearNpc} onNearPortal={onNearPortal} />
+      <NpcProximity layout={layout} body={body} onNearNpc={onNearNpc} onNearPortal={onNearPortal} onNearPlace={onNearPlace} />
       <SeatProximity layout={layout} body={body} hub={hub} controls={controls} onNearSeat={onNearSeat} />
       <PortalVeil layout={layout} fxApi={fxApi} />
+      <ForestGateVeil layout={layout} />
+      {/* The dragon's flights cross the capital's sky too (no fire: a Safe Zone). */}
+      <DragonSky zone="aetheria" shake={shake} />
       <FxLayer api={fxApi} />
       <SwingArcs api={swing} />
       <LightOrbs sources={orbs} />
 
-      <FollowCamera body={body} clear={clear} controls={controls} />
+      <FollowCamera body={body} clear={clear} controls={controls} shake={shake} />
     </Canvas>
   );
 }

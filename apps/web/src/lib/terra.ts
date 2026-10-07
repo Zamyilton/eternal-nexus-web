@@ -221,9 +221,9 @@ export class TerraConnection {
   /** Saved progress changed: a floor's XP, a level-up, points placed, a checkpoint banked. */
   onGrowth: ((m: ProgressMessage) => void) | null = null;
 
-  private room: Room | null = null;
+  protected room: Room | null = null;
   private listeners = new Set<Listener>();
-  private closed = false;
+  protected closed = false;
   private lastSent: MoveMessage | null = null;
   private lastSentAt = 0;
 
@@ -244,10 +244,10 @@ export class TerraConnection {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
   }
-  private emit() {
+  protected emit() {
     this.listeners.forEach((fn) => fn());
   }
-  private setStatus(status: TerraStatus) {
+  protected setStatus(status: TerraStatus) {
     this.status = status;
     this.emit();
   }
@@ -274,9 +274,7 @@ export class TerraConnection {
       const { Client } = await import("@colyseus/sdk");
       const client = new Client(GAME_SERVER_URL);
       client.auth.token = await this.user.getIdToken();
-      const room = this.runRoomId
-        ? await client.joinById(this.runRoomId, { start: this.start } satisfies TerraJoinOptions)
-        : await client.create(TERRA_ROOM, { start: this.start } satisfies TerraJoinOptions);
+      const room = await this.openRoom(client);
       if (this.closed) {
         void room.leave();
         return;
@@ -296,6 +294,7 @@ export class TerraConnection {
         if (this.welcome) this.welcome = { ...this.welcome, progress: m.progress, inventory: m.progress.inventory };
         this.onGrowth?.(m);
       });
+      this.attachRoom(room);
       this.social.attach(room);
       room.onDrop(() => this.setStatus({ kind: "reconnecting" }));
       room.onReconnect(() => this.setStatus({ kind: "online" }));
@@ -304,16 +303,7 @@ export class TerraConnection {
         this.social.detach();
         disconnectControlPrefs(this.saveControlsFn);
         if (this.closed) return;
-        const party = this.welcome?.party ?? false;
-        this.setStatus({
-          kind: "ended",
-          reason: reason?.includes("another tab")
-            ? reason
-            : party
-              ? `The connection to Terra was lost. Your party keeps your place for ${REJOIN_SECONDS} seconds: rejoin to carry on.`
-              : "The connection to Terra was lost. Your run's uncollected Nexium is forfeit.",
-          rejoin: party && !reason?.includes("another tab"),
-        });
+        this.setStatus(this.endedStatus(reason));
       });
       this.setStatus({ kind: "online" });
       this.emit();
@@ -321,10 +311,34 @@ export class TerraConnection {
       if (this.closed) return;
       const message = e instanceof Error ? e.message : String(e);
       console.warn("Terra server:", message);
-      this.setStatus({ kind: "error", message: friendlyError(message) });
+      this.setStatus({ kind: "error", message: this.friendly(message) });
     } finally {
       clearTimeout(slowTimer);
     }
+  }
+
+  /** Opens the room: a new solo run, or a party run's room. */
+  protected openRoom(client: import("@colyseus/sdk").Client): Promise<Room> {
+    return this.runRoomId
+      ? client.joinById(this.runRoomId, { start: this.start } satisfies TerraJoinOptions)
+      : client.create(TERRA_ROOM, { start: this.start } satisfies TerraJoinOptions);
+  }
+
+  /** More messages to listen for (the wilds add their own). */
+  protected attachRoom(_room: Room) {}
+
+  /** What the page says when the room is gone. */
+  protected endedStatus(reason: string | undefined): TerraStatus {
+    const party = this.welcome?.party ?? false;
+    return {
+      kind: "ended",
+      reason: reason?.includes("another tab")
+        ? reason
+        : party
+          ? `The connection to Terra was lost. Your party keeps your place for ${REJOIN_SECONDS} seconds: rejoin to carry on.`
+          : "The connection to Terra was lost. Your run's uncollected Nexium is forfeit.",
+      rejoin: party && !reason?.includes("another tab"),
+    };
   }
 
   /** Says hello: the fight starts once the client has the floor on screen. */
@@ -339,6 +353,10 @@ export class TerraConnection {
     }
     this.emit();
     return this.welcome;
+  }
+
+  protected friendly(message: string): string {
+    return friendlyError(message);
   }
 
   close() {
@@ -424,7 +442,7 @@ export class TerraConnection {
     return this.ask<PeekResponse>(GROWTH_MESSAGES.peek, { id });
   }
 
-  private async ask<T extends { ok: boolean }>(type: string, payload: unknown): Promise<T | { ok: false; error: string }> {
+  protected async ask<T extends { ok: boolean }>(type: string, payload: unknown): Promise<T | { ok: false; error: string }> {
     if (!this.room || !this.online) return { ok: false, error: "Not connected to Terra." };
     try {
       return (await this.room.request(type, payload)) as T;

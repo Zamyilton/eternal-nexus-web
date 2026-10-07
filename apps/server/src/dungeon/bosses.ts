@@ -99,7 +99,7 @@ export class BossDirector {
     for (let i = 0; i < 40; i++) {
       const p = { x: (this.rand() * 2 - 1) * (a.halfW - pad), z: (this.rand() * 2 - 1) * (a.halfD - pad) };
       if (!arenaWalkable(a, p.x, p.z, pad * 0.6)) continue;
-      if (awayFrom > 0 && this.sim.alivePlayers().some((pl) => Math.hypot(pl.x - p.x, pl.z - p.z) < awayFrom)) continue;
+      if (awayFrom > 0 && this.sim.bossFoes(this.m).some((pl) => Math.hypot(pl.x - p.x, pl.z - p.z) < awayFrom)) continue;
       return p;
     }
     return { x: 0, z: 0 };
@@ -192,7 +192,7 @@ export class BossDirector {
     m.x += dirX(mo.angle) * mo.speed * dt;
     m.z += dirZ(mo.angle) * mo.speed * dt;
     clampToArena(this.sim.arena, m, m.radius);
-    for (const p of this.sim.alivePlayers()) {
+    for (const p of this.sim.bossFoes(this.m)) {
       if (mo.hit.has(p.id)) continue;
       if (Math.hypot(p.x - m.x, p.z - m.z) < m.radius + PLAYER_COMBAT.radius + 0.1) {
         mo.hit.add(p.id);
@@ -326,7 +326,7 @@ const lanes =
     let angles: number[];
     if (aim === "cross") angles = [0, 1, 2, 3].map((i) => (i * Math.PI) / 2 + d.spin);
     else if (aim === "diagonal") angles = [0, 1, 2, 3].map((i) => (i * Math.PI) / 2 + Math.PI / 4 + d.spin);
-    else if (aim === "each-player") angles = d.sim.alivePlayers().map((p) => angleTo(d.m.x, d.m.z, p.x, p.z));
+    else if (aim === "each-player") angles = d.sim.bossFoes(d.m).map((p) => angleTo(d.m.x, d.m.z, p.x, p.z));
     else if (aim === "fan") angles = Array.from({ length: count }, (_, i) => base - 0.9 + (1.8 * i) / Math.max(1, count - 1));
     else angles = Array.from({ length: count }, (_, i) => base + (i - (count - 1) / 2) * 0.55);
     const marks = angles.map((angle) => d.mark({ shape: "line", x: d.m.x, z: d.m.z, len: 30, width, angle, duration: delay * d.pace }));
@@ -387,7 +387,7 @@ const strikes =
   (d) => {
     for (let i = 0; i < count; i++)
       d.after(i * interval * d.pace, () => {
-        for (const p of d.sim.alivePlayers()) {
+        for (const p of d.sim.bossFoes(d.m)) {
           const mk = d.mark({ shape: "circle", x: p.x, z: p.z, r: radius, duration: 0.95, heavy: false });
           d.strike([mk], 0.95, 0.75, "strike", () => {
             if (pool) d.sim.addHazard(mk.x, mk.z, pool, `${d.m.kind}:pool`);
@@ -406,7 +406,7 @@ const storm =
       const p = d.spot(radius);
       marks.push(d.mark({ shape: "circle", x: p.x, z: p.z, r: radius, duration: 1.25 * d.pace }));
     }
-    for (const p of d.sim.alivePlayers()) marks.push(d.mark({ shape: "circle", x: p.x, z: p.z, r: radius, duration: 1.25 * d.pace }));
+    for (const p of d.sim.bossFoes(d.m)) marks.push(d.mark({ shape: "circle", x: p.x, z: p.z, r: radius, duration: 1.25 * d.pace }));
     d.strike(marks, 1.25 * d.pace, 1, "storm", () => {
       if (pool) for (const mk of marks.slice(0, 3)) d.sim.addHazard(mk.x, mk.z, pool, `${d.m.kind}:pool`);
     });
@@ -469,7 +469,7 @@ const safeZones =
   (d) => {
     const safe: Array<{ x: number; z: number }> = [];
     // One within a short run (3–6 m) of each Legend, so it's always reachable in time; the rest anywhere.
-    for (const pl of d.sim.alivePlayers().slice(0, count)) {
+    for (const pl of d.sim.bossFoes(d.m).slice(0, count)) {
       for (let tries = 0; tries < 30; tries++) {
         const a = d.rand() * TAU;
         const r = 3 + d.rand() * 3;
@@ -492,7 +492,7 @@ const safeZones =
     d.sim.emit({ t: "banner", title: "Find the light", sub: "Stand in a safe circle" });
     d.sim.telegraph(marks, t, () => {
       if (!d.alive) return;
-      for (const p of d.sim.alivePlayers()) {
+      for (const p of d.sim.bossFoes(d.m)) {
         if (safe.some((s) => Math.hypot(p.x - s.x, p.z - s.z) < radius)) continue;
         d.sim.hurtPlayer(p, d.dmg(1.5), `${d.m.kind}:wail`);
       }
@@ -576,7 +576,56 @@ const shield =
 
 /* ---------- The bosses ---------- */
 
+/** The dragon's breath (the wilds' world boss): sweeping cones of fire that set the ground alight. */
+const breath =
+  (arc: number, radius: number, sweeps: number): Move =>
+  (d) => {
+    const step = 1.1 * d.pace;
+    for (let i = 0; i < sweeps; i++)
+      d.after(i * step, () => {
+        const angle = d.aim() + (i % 2 === 0 ? -1 : 1) * arc * 0.3;
+        const mk = d.mark({ shape: "cone", x: d.m.x, z: d.m.z, r: radius, angle, arc, duration: 1.0 * d.pace });
+        d.strike([mk], 1.0 * d.pace, 1.25, "breath", () => {
+          d.sim.emit({ t: "breath", id: d.m.id, x: d.m.x, z: d.m.z, angle, len: radius, arc });
+          // The fire takes hold along the cone.
+          for (const k of [0.35, 0.6, 0.85]) d.sim.scorch(d.m.x + dirX(angle) * radius * k, d.m.z + dirZ(angle) * radius * k, radius * k * Math.sin(arc / 2));
+        });
+      });
+    return sweeps * step + 0.3;
+  };
+
+/** Fire rains on everyone near: a circle under each Legend, again and again, each leaving the ground burning. */
+const fireRain =
+  (count: number, radius: number): Move =>
+  (d) => {
+    for (let i = 0; i < count; i++)
+      d.after(i * 0.9 * d.pace, () => {
+        for (const p of d.sim.bossFoes(d.m)) {
+          const mk = d.mark({ shape: "circle", x: p.x, z: p.z, r: radius, duration: 1.0, heavy: true });
+          d.strike([mk], 1.0, 0.8, "firefall", () => d.sim.scorch(mk.x, mk.z, radius));
+        }
+      });
+    return count * 0.9 * d.pace + 0.6;
+  };
+
 const SCRIPTS: Record<string, Script> = {
+  // The wilds' world boss (world/events.ts): Emberwing hovers, sweeps fire across the ground, rains it on
+  // everyone near, and throws rings of flame. Its fire sets the plains alight (wilds/fire.ts).
+  "sky-tyrant": {
+    range: 6,
+    phase1: [
+      [3, breath(1.1, 12, 2)],
+      [2, fireRain(3, 2.4)],
+      [2, ring(14, 2, 6)],
+    ],
+    phase2: [
+      [3, breath(1.3, 14, 3)],
+      [2, fireRain(4, 2.7)],
+      [2, ring(16, 3, 6.5)],
+      [1, spiral(3, 2.4, 5)],
+    ],
+    phase2Banner: { title: "Emberwing rages", sub: "The sky itself burns" },
+  },
   // Floor 20: a commander. Arrow volleys sweep the hall row by row while it leaps in.
   "bone-marshal": {
     range: 3.5,
@@ -738,5 +787,5 @@ export function hasBossScript(kind: string): boolean {
   return kind in SCRIPTS;
 }
 
-/** Every scripted boss (for tests). */
-export const SCRIPTED_BOSSES = Object.keys(SCRIPTS);
+/** Terra's scripted bosses, for tests (the wilds' world boss is scripted too, but lives outside Terra). */
+export const SCRIPTED_BOSSES = Object.keys(SCRIPTS).filter((id) => id !== "sky-tyrant");

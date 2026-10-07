@@ -65,6 +65,7 @@ import {
   type CombatEvent,
   type DodgeKind,
   type FloorPlan,
+  type MonsterDef,
   type MonsterKind,
   type PoolSpec,
   type StatBlock,
@@ -154,6 +155,8 @@ export interface SimPlayer {
   floorDamage: number;
   floorKills: number;
   invulnerableUntil: number;
+  /** Spawn protection (the wilds): untouchable until then, unless they attack first. */
+  shieldUntil: number;
   guardUntil: number;
   guardReduction: number;
   wardUntil: number;
@@ -396,6 +399,8 @@ export interface SimHooks {
   onFloorXp?(awards: FloorXpAward[]): void;
   /** Whether it's night in the game clock (asked as each floor begins: stronger monsters, richer rewards). */
   isNight?(): boolean;
+  /** Something fiery (the dragon's breath) hit the ground here: the wilds set it alight. */
+  onScorch?(x: number, z: number, r: number): void;
 }
 
 export interface FloorXpAward {
@@ -447,9 +452,11 @@ export class DungeonSim {
   private seq = 0;
   private waveDelay = 0;
   readonly rand: () => number;
+  /** Floors, waves and spike traps run (Terra); the wilds turn them off and spawn their own monsters. */
+  protected floors = true;
 
   constructor(
-    private hooks: SimHooks = {},
+    protected hooks: SimHooks = {},
     seed = Date.now(),
   ) {
     this.rand = rng(seed);
@@ -538,6 +545,7 @@ export class DungeonSim {
       | "fallen"
       | "revived"
       | "invulnerableUntil"
+      | "shieldUntil"
       | "guardUntil"
       | "guardReduction"
       | "wardUntil"
@@ -587,6 +595,7 @@ export class DungeonSim {
       floorDamage: 0,
       floorKills: 0,
       invulnerableUntil: 0,
+      shieldUntil: 0,
       guardUntil: 0,
       guardReduction: 0,
       wardUntil: 0,
@@ -681,6 +690,8 @@ export class DungeonSim {
     if (!p || !p.alive || !Number.isFinite(aim)) return "Can't attack now.";
     const atk = BASIC_ATTACKS[p.classId];
     if (!this.ready(p, atk.id)) return null; // still recovering: ignore quietly
+    // Attacking ends spawn protection.
+    p.shieldUntil = 0;
     // Agility: faster attacks.
     this.startCooldown(p, atk.id, atk.cooldown / p.fx.attackSpeed);
     p.rotY = aim;
@@ -711,6 +722,7 @@ export class DungeonSim {
     // Healing an ally needs someone (or yourself) to heal; check before spending anything.
     if (e.kind === "heal" && !this.healTargets(p, e.target, e.radius).length) return "No one here needs healing.";
     p.mana -= cost;
+    if (e.kind !== "light" && e.kind !== "heal" && e.kind !== "guard" && e.kind !== "ward") p.shieldUntil = 0;
     this.startCooldown(p, skillId, (def.cooldown * (heal?.cooldown ?? 1)) / p.fx.attackSpeed);
     const reach = (max: number) => Math.max(0, Math.min(max, Number.isFinite(dist) ? (dist as number) : max * 0.6));
     switch (e.kind) {
@@ -782,6 +794,13 @@ export class DungeonSim {
               if (along < -m.radius || along > e.len + m.radius || across > e.width / 2 + m.radius) continue;
               const crit = this.rand() < critChance(p.stats, 0.05);
               this.hurtMonster(m, e.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit, p, 0.3, e.element, e.onHit);
+            }
+            for (const q of this.foesOf(p)) {
+              const along = (q.x - x) * dirX(aim) + (q.z - z) * dirZ(aim);
+              const across = Math.abs((q.x - x) * dirZ(aim) - (q.z - z) * dirX(aim));
+              if (along < -PLAYER_COMBAT.radius || along > e.len + PLAYER_COMBAT.radius || across > e.width / 2 + PLAYER_COMBAT.radius) continue;
+              const crit = this.rand() < critChance(p.stats, 0.05);
+              this.hurtFoe(q, e.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit, p, e.element);
             }
           },
         });
@@ -863,15 +882,21 @@ export class DungeonSim {
     if (q.hp > before) this.emit({ t: "heal", id: q.id, amount: Math.round(q.hp - before), ...(by.id !== q.id ? { by: by.id } : {}) });
   }
 
-  /** Chain Lightning: the nearest foe in front, then leaps to the next nearest, weaker each time. */
+  /** Chain Lightning: the nearest foe in front, then leaps to the next nearest, weaker each time (other Legends too, where they may be fought). */
   private chainLightning(p: SimPlayer, aim: number, e: Extract<SkillCombat["effect"], { kind: "chain" }>) {
-    const live = [...this.monsters.values()].filter((m) => m.anim !== "dead" && m.spawnLeft <= 0);
-    let first: SimMonster | null = null;
+    type Link = { id: string; x: number; z: number; r: number; hit: (amount: number, crit: boolean) => void };
+    const live: Link[] = [
+      ...[...this.monsters.values()]
+        .filter((m) => m.anim !== "dead" && m.spawnLeft <= 0)
+        .map((m) => ({ id: m.id, x: m.x, z: m.z, r: m.radius, hit: (a: number, c: boolean) => this.hurtMonster(m, a, c, p, 0.2, e.element, e.onHit) })),
+      ...this.foesOf(p).map((q) => ({ id: q.id, x: q.x, z: q.z, r: PLAYER_COMBAT.radius, hit: (a: number, c: boolean) => this.hurtFoe(q, a, c, p, e.element) })),
+    ];
+    let first: Link | null = null;
     let bestD = Infinity;
     for (const m of live) {
       const d = Math.hypot(m.x - p.x, m.z - p.z);
-      if (d > e.range + m.radius || d >= bestD) continue;
-      if (d > m.radius && angleDiff(angleTo(p.x, p.z, m.x, m.z), aim) > e.arc / 2) continue;
+      if (d > e.range + m.r || d >= bestD) continue;
+      if (d > m.r && angleDiff(angleTo(p.x, p.z, m.x, m.z), aim) > e.arc / 2) continue;
       first = m;
       bestD = d;
     }
@@ -883,17 +908,17 @@ export class DungeonSim {
     }
     const mult = damageMultiplier(p.classId, p.stats, p.power);
     const hit = new Set<string>();
-    let cur: SimMonster | null = first;
+    let cur: Link | null = first;
     for (let i = 0; cur && i <= e.jumps; i++) {
       hit.add(cur.id);
       points.push([cur.x, cur.z]);
       const crit = this.rand() < critChance(p.stats, 0.05);
-      this.hurtMonster(cur, e.damage * Math.pow(e.falloff, i) * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit, p, 0.2, e.element, e.onHit);
-      const from: SimMonster = cur;
+      cur.hit(e.damage * Math.pow(e.falloff, i) * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit);
+      const from: Link = cur;
       cur = null;
       let near = Infinity;
       for (const m of live) {
-        if (hit.has(m.id) || m.anim === "dead") continue;
+        if (hit.has(m.id) || (this.monsters.get(m.id)?.anim ?? "") === "dead") continue;
         const d = Math.hypot(m.x - from.x, m.z - from.z);
         if (d <= e.jumpRange && d < near) {
           near = d;
@@ -960,6 +985,13 @@ export class DungeonSim {
         const crit = this.rand() < critChance(p.stats, atk.critBonus);
         this.hurtMonster(m, atk.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit, p, atk.knockback, atk.element, atk.onHit);
       }
+      for (const q of this.foesOf(p)) {
+        const d = Math.hypot(q.x - p.x, q.z - p.z);
+        if (d > range + PLAYER_COMBAT.radius) continue;
+        if (d > PLAYER_COMBAT.radius && angleDiff(angleTo(p.x, p.z, q.x, q.z), aim) > arc / 2) continue;
+        const crit = this.rand() < critChance(p.stats, atk.critBonus);
+        this.hurtFoe(q, atk.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit, p, atk.element);
+      }
     } else {
       const s = atk.shape;
       const id = this.id("s");
@@ -1025,7 +1057,7 @@ export class DungeonSim {
 
   /* ---------- Damage ---------- */
 
-  private hurtMonster(m: SimMonster, raw: number, crit: boolean, by: SimPlayer, knockback: number, element?: ElementId, onHit?: HitEffects) {
+  protected hurtMonster(m: SimMonster, raw: number, crit: boolean, by: SimPlayer, knockback: number, element?: ElementId, onHit?: HitEffects) {
     if (m.anim === "dead" || m.spawnLeft > 0) return;
     if (m.shielded) {
       this.emit({ t: "block", id: m.id, x: m.x, z: m.z });
@@ -1040,7 +1072,7 @@ export class DungeonSim {
     m.lastHitBy = by.id;
     this.emit({ t: "dmg", id: m.id, amount, crit, x: m.x, z: m.z, player: false, ...(element ? { el: element } : {}) });
     // Elemental mastery: only a spell that really hurt a real monster counts (no summons, nothing shielded).
-    if (element && dealt > 0 && !m.summoned) by.masteryPending[element] = (by.masteryPending[element] ?? 0) + masteryPerHit(this.floor);
+    if (element && dealt > 0 && !m.summoned) by.masteryPending[element] = (by.masteryPending[element] ?? 0) + masteryPerHit(this.floorOf(m));
     if (m.hp > 0) this.applyHit(m, onHit, by);
     const ai = monsterDef(m.kind).ai;
     if (knockback > 0 && ai !== "boss" && ai !== "anchor") {
@@ -1064,6 +1096,15 @@ export class DungeonSim {
     const def = monsterDef(m.kind);
     const killer = m.lastHitBy ? this.players.get(m.lastHitBy) : undefined;
     if (killer) killer.floorKills++;
+    this.rewardKill(m, def);
+    if (m.id === this.bossId) this.bossDefeated(m);
+    else this.emit({ t: "shake", amount: def.ai === "heavy" ? 6 : 2 });
+    // A boss's anchors: when the last falls, its shield drops.
+    if (m.ownerId) this.monsters.get(m.ownerId)?.director?.onMinionDown(m);
+  }
+
+  /** What a kill gives, and to whom (Terra: every Legend standing on the floor). */
+  protected rewardKill(m: SimMonster, def: MonsterDef) {
     if (!m.summoned) this.hooks.onKill?.(m.kind, this.alivePlayers());
     // Drops go to every Legend still standing (party-friendly), more deeper down; Charisma finds more Nexium.
     // Summoned monsters drop nothing and give no XP (no farming a summoner).
@@ -1080,26 +1121,30 @@ export class DungeonSim {
         if (def.ai !== "boss" && def.ai !== "anchor") this.giveLoot(p, source, m.x, m.z);
       }
     }
-    if (m.id === this.bossId) this.bossDefeated(m);
-    else this.emit({ t: "shake", amount: def.ai === "heavy" ? 6 : 2 });
-    // A boss's anchors: when the last falls, its shield drops.
-    if (m.ownerId) this.monsters.get(m.ownerId)?.director?.onMinionDown(m);
   }
 
-  hurtPlayer(p: SimPlayer, raw: number, by: string) {
-    if (!p.alive || p.away || this.time < p.invulnerableUntil || this.phase === "cleared") return;
+  /**
+   * Hurts a Legend. `attacker`: another Legend (the wilds' PvP), whose blow
+   * a parry answers. Returns the damage dealt (0 if it didn't land).
+   */
+  hurtPlayer(p: SimPlayer, raw: number, by: string, attacker?: SimPlayer): number {
+    if (!p.alive || p.away || this.time < p.invulnerableUntil || this.time < p.shieldUntil || this.phase === "cleared") return 0;
     const trap = by.startsWith("trap:");
     // Agility: a chance to dodge a monster's blow (not traps or lingering hazards).
     if (!trap && !/:(pool|beam)$/.test(by) && this.rand() < p.fx.dodge) {
       p.invulnerableUntil = this.time + PLAYER_COMBAT.invulnerableAfterHit * 0.5;
       this.emit({ t: "dodge", id: p.id, x: p.x, z: p.z });
-      return;
+      return 0;
     }
     // Parry: the blow is turned aside, and whatever is closest takes the answer.
     if (this.time < p.parryUntil && !trap && !/:(pool|beam)$/.test(by)) {
       p.parryUntil = 0;
       p.invulnerableUntil = this.time + PLAYER_COMBAT.invulnerableAfterHit;
       this.emit({ t: "parry", id: p.id, x: p.x, z: p.z });
+      if (attacker) {
+        this.hurtFoe(attacker, p.parryCounter * damageMultiplier(p.classId, p.stats, p.power), false, p);
+        return 0;
+      }
       let near: SimMonster | null = null;
       let best = 3;
       for (const m of this.monsters.values()) {
@@ -1111,7 +1156,7 @@ export class DungeonSim {
         }
       }
       if (near) this.hurtMonster(near, p.parryCounter * damageMultiplier(p.classId, p.stats, p.power), false, p, 0.8, undefined, { stun: p.parryStun });
-      return;
+      return 0;
     }
     let amount = raw * damageTakenMultiplier(p.stats);
     // Perception: traps spotted in time hurt less.
@@ -1125,7 +1170,7 @@ export class DungeonSim {
     }
     p.invulnerableUntil = this.time + PLAYER_COMBAT.invulnerableAfterHit;
     amount = Math.round(amount);
-    if (amount <= 0) return;
+    if (amount <= 0) return 0;
     p.hp -= amount;
     p.floorTaken += Math.min(amount, p.hp + amount);
     this.emit({ t: "dmg", id: p.id, amount, crit: false, x: p.x, z: p.z, player: true });
@@ -1139,16 +1184,41 @@ export class DungeonSim {
       p.uncollected = 0;
       p.loot = [];
       p.xpPending = 0;
-      const source = by.split(":")[0]!;
-      this.emit({
-        t: "fell",
-        id: p.id,
-        lost,
-        items,
-        by: source === "trap" ? "a spike trap" : (MONSTERS[source]?.name ?? "the dungeon"),
-      });
+      this.emit({ t: "fell", id: p.id, lost, items, by: this.sourceName(by) });
       this.hooks.onFell?.(p, lost);
     }
+    return amount;
+  }
+
+  /** Who or what a damage source ("kind:move") is, for "fell to …". */
+  protected sourceName(by: string): string {
+    const source = by.split(":")[0]!;
+    return source === "trap" ? "a spike trap" : (MONSTERS[source]?.name ?? "the dungeon");
+  }
+
+  /* ---------- Other Legends (the wilds' PvP; none in Terra) ---------- */
+
+  /** Legends `p` might hurt with an attack: none in Terra (WildsSim lists Legends in reach who aren't allies). */
+  protected foesOf(_p: SimPlayer): SimPlayer[] {
+    return [];
+  }
+
+  /** `by` struck another Legend; the wilds decide whether it lands (WildsSim). */
+  protected hurtFoe(_q: SimPlayer, _raw: number, _crit: boolean, _by: SimPlayer, _element?: ElementId): void {}
+
+  /** Legends a boss's moves go after (Terra: everyone on the floor; the wilds: those near it). */
+  bossFoes(_m: SimMonster): SimPlayer[] {
+    return this.alivePlayers();
+  }
+
+  /** Fire landed here (the dragon): the wilds set the ground alight. */
+  scorch(x: number, z: number, r: number) {
+    this.hooks.onScorch?.(x, z, r);
+  }
+
+  /** The Terra floor a monster's numbers (mastery, loot) come from. */
+  protected floorOf(_m: SimMonster): number {
+    return this.floor;
   }
 
   /**
@@ -1180,15 +1250,16 @@ export class DungeonSim {
 
   /* ---------- Monsters ---------- */
 
-  spawn(kind: MonsterKind, x: number, z: number, spawnLeft = 0.9): SimMonster {
+  spawn(kind: MonsterKind, x: number, z: number, spawnLeft = 0.9, scale?: { hp: number; damage: number }): SimMonster {
     const def = monsterDef(kind);
     // Bosses and their anchors have their own HP; other monsters toughen with depth. Both grow with the party.
+    const custom = scale;
     const own = def.ai === "boss" || def.ai === "anchor";
     const extra = this.partySize() - 1;
-    const scale = own
+    const scaleHp = custom ? 0 : own
       ? this.plan.bossHpScale * (1 + PARTY_SCALING.bossHp * extra)
       : this.plan.hpScale * (1 + PARTY_SCALING.monsterHp * extra);
-    const hp = Math.round(def.hp * scale);
+    const hp = Math.round(def.hp * (custom ? custom.hp : scaleHp));
     const m: SimMonster = {
       id: this.id("m"),
       kind,
@@ -1198,7 +1269,7 @@ export class DungeonSim {
       rotY: 0,
       hp,
       maxHp: hp,
-      damage: def.damage * this.plan.damageScale,
+      damage: def.damage * (custom ? custom.damage : this.plan.damageScale),
       radius: def.radius,
       speed: def.speed,
       anim: "spawn",
@@ -1410,7 +1481,7 @@ export class DungeonSim {
     m.kx *= fade;
     m.kz *= fade;
 
-    const target = this.nearestPlayer(m.x, m.z);
+    const target = this.targetFor(m);
     const def = monsterDef(m.kind);
     // Frozen or stunned: it stands there, does nothing, and can't hurt anyone by touch.
     if (this.disabled(m)) {
@@ -1451,7 +1522,7 @@ export class DungeonSim {
           m.anim = "idle";
       }
     } else {
-      m.anim = "idle";
+      this.idleMonster(m, dt);
     }
     if (def.ai !== "anchor") clampToArena(this.arena, m, m.radius);
 
@@ -1473,6 +1544,16 @@ export class DungeonSim {
         }
       }
     }
+  }
+
+  /** Who a monster goes after (Terra: the nearest Legend; the wilds: only those who come close, within its leash). */
+  protected targetFor(m: SimMonster): { p: SimPlayer; d: number } | null {
+    return this.nearestPlayer(m.x, m.z);
+  }
+
+  /** A monster with no one to chase (Terra: stands; the wilds: wanders home). */
+  protected idleMonster(m: SimMonster, _dt: number) {
+    m.anim = "idle";
   }
 
   private updateShade(m: SimMonster, _p: SimPlayer, d: number, a: number, dt: number) {
@@ -1989,8 +2070,8 @@ export class DungeonSim {
   }
 
   /** Rolls one Legend's loot (growth/loot.ts) into their run bag and shows the find. */
-  private giveLoot(p: SimPlayer, source: LootSource, x: number, z: number): DropView[] {
-    const drops = rollLoot(source, this.floor, p.classId, p.fx.rarityTilt, this.rand, source === "chest" ? p.fx.hiddenLoot : 0);
+  protected giveLoot(p: SimPlayer, source: LootSource, x: number, z: number, floor = this.floor): DropView[] {
+    const drops = rollLoot(source, floor, p.classId, p.fx.rarityTilt, this.rand, source === "chest" ? p.fx.hiddenLoot : 0);
     if (!drops.length) return [];
     p.loot.push(...drops);
     const items: DropView[] = drops.map((d) =>
@@ -2029,7 +2110,9 @@ export class DungeonSim {
     }
 
     // Phases.
-    if (this.phase === "intro") {
+    if (!this.floors) {
+      // The wilds: always in the fight; their own spawning.
+    } else if (this.phase === "intro") {
       this.phaseT -= dt;
       if (this.phaseT <= 0) {
         this.phase = "fight";
@@ -2052,7 +2135,7 @@ export class DungeonSim {
       }
     }
 
-    if (this.phase === "fight") this.springSpikes();
+    if (this.floors && this.phase === "fight") this.springSpikes();
 
     for (const m of [...this.monsters.values()]) this.updateMonster(m, dt);
     this.separateMonsters();
@@ -2184,6 +2267,7 @@ export class DungeonSim {
       }
       if (s.from === "player") {
         const owner = this.players.get(s.ownerId);
+        if (owner && this.shotHitsFoe(s, owner)) continue;
         for (const m of this.monsters.values()) {
           if (m.anim === "dead" || m.spawnLeft > 0 || s.hit.has(m.id) || m.y > 1.5) continue;
           if (Math.hypot(m.x - s.x, m.z - s.z) < m.radius + s.radius) {
@@ -2216,6 +2300,22 @@ export class DungeonSim {
     }
   }
 
+  /** A Legend's shot reaching another Legend it may hurt: true if the shot is spent. */
+  private shotHitsFoe(s: SimShot, owner: SimPlayer): boolean {
+    for (const q of this.foesOf(owner)) {
+      if (s.hit.has(q.id) || q.y > 1.5) continue;
+      if (Math.hypot(q.x - s.x, q.z - s.z) >= PLAYER_COMBAT.radius + s.radius) continue;
+      s.hit.add(q.id);
+      this.hurtFoe(q, s.damage, s.crit, owner, s.element);
+      if (s.burst) this.burstAt(s, owner, q.id);
+      if (!s.pierce) {
+        this.shots.delete(s.id);
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** A spell burst where a shot hit (Fireball): the rest of the blast catches everything near. */
   private burstAt(s: SimShot, owner: SimPlayer, hitId: string) {
     const b = s.burst!;
@@ -2223,6 +2323,10 @@ export class DungeonSim {
     for (const m of this.monsters.values()) {
       if (m.id === hitId || m.anim === "dead" || m.spawnLeft > 0) continue;
       if (Math.hypot(m.x - s.x, m.z - s.z) < b.radius + m.radius) this.hurtMonster(m, s.damage * b.share, false, owner, 0.3, s.element, s.onHit);
+    }
+    for (const q of this.foesOf(owner)) {
+      if (q.id === hitId) continue;
+      if (Math.hypot(q.x - s.x, q.z - s.z) < b.radius + PLAYER_COMBAT.radius) this.hurtFoe(q, s.damage * b.share, false, owner, s.element);
     }
   }
 
@@ -2249,6 +2353,10 @@ export class DungeonSim {
       f.nextTick += f.tick;
       const owner = this.players.get(f.ownerId);
       if (!owner) continue;
+      if (f.damage > 0 && f.mode === "all") {
+        const mult = damageMultiplier(owner.classId, owner.stats, owner.power);
+        for (const q of this.foesOf(owner)) if (Math.hypot(q.x - f.x, q.z - f.z) < f.r + PLAYER_COMBAT.radius) this.hurtFoe(q, f.damage * mult, false, owner, f.element);
+      }
       const inside = [...this.monsters.values()].filter(
         (m) => m.anim !== "dead" && m.spawnLeft <= 0 && m.y < 1.5 && Math.hypot(m.x - f.x, m.z - f.z) < f.r + m.radius,
       );

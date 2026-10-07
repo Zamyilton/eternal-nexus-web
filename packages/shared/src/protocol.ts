@@ -62,8 +62,11 @@ export interface BuyItemRequest {
 /** Equip an owned piece (its slot comes from the piece), or empty a slot. */
 export type EquipRequest = { gearId: string } | { slot: GearSlot; gearId: null };
 
+/** Walk-free travel in the capital: to a Denizen, or to one of its places (the Forest Gate, the Enforcers' Bureau). */
+export type TravelPlace = "forest-gate" | "enforcers-bureau";
 export interface TravelRequest {
-  npcId: NpcId;
+  npcId?: NpcId;
+  place?: TravelPlace;
 }
 
 export type HubResponse = { ok: true; progress: ProgressDoc } | { ok: false; error: string; progress?: ProgressDoc };

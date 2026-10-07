@@ -16,7 +16,23 @@ export const OFFLINE_GRACE_MS = 3 * 60_000;
 export const REJOIN_SECONDS = 90;
 
 /** Where a party member is right now. */
-export type MemberLocation = "aetheria" | "terra" | "offline";
+export type MemberLocation = "aetheria" | "terra" | "forest" | "plains" | "offline";
+
+/** Where a friend or party member is, in a few words. */
+export function locationLabel(location: MemberLocation, floor: number, alive = true): string {
+  switch (location) {
+    case "terra":
+      return alive ? `Terra · floor ${floor}` : `Terra · floor ${floor} · fallen`;
+    case "forest":
+      return "The Old Forest";
+    case "plains":
+      return "The Open Plains";
+    case "offline":
+      return "Offline";
+    default:
+      return "Aetheria";
+  }
+}
 
 export interface PartyMemberView {
   name: string;

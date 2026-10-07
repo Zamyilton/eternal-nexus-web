@@ -1,0 +1,481 @@
+// The wilds' fight: the Terra simulation (dungeon/sim.ts) opened out into a
+// zone of Aetheria. No floors or waves: monsters live in camps (wilds/zones.ts),
+// wander until a Legend comes close, chase within a leash, and come back on a
+// timer. Their level is the camp's (rising with distance from the capital);
+// night makes them stronger and richer. Kills reward the Legends who fought
+// them (and their party nearby), at once: XP is saved by the room as it comes,
+// Nexium and loot are carried until the Legend gets back to the capital.
+//
+// Other Legends can be fought here (a Contested Zone, canon): the base
+// simulation offers every attack to `foesOf` / `hurtFoe`, and this decides,
+// with the rules in wilds/pvp.ts (new-player protection, spawn protection,
+// party and friends). Karma, bounties and drops are the room's business
+// (rooms/WildsRoom.ts), told through the hooks.
+
+import {
+  BossDirector,
+} from "../dungeon/bosses";
+import {
+  DRAGON_LEVEL,
+  DEATH_DROP,
+  KILLING_BLOW_BONUS,
+  MONSTERS,
+  PLAYER_COMBAT,
+  PVP_RULES,
+  WILDS_TUNING,
+  floorPlan,
+  monsterDef,
+  pvpBlock,
+  wildsKillXp,
+  wildsLayout,
+  wildsScale,
+  wildsWalkable,
+  type Arena,
+  type ElementId,
+  type LootSource,
+  type MonsterDef,
+  type PvpBlock,
+  type SpawnCamp,
+  type WildsLayout,
+  type WildsZoneId,
+} from "@eternal-nexus/shared";
+import { DungeonSim, type SimHooks, type SimMonster, type SimPlayer } from "../dungeon/sim";
+
+const angleTo = (fromX: number, fromZ: number, toX: number, toZ: number) => Math.atan2(toX - fromX, toZ - fromZ);
+
+/** How far a boss looks for Legends to fight, metres. */
+const BOSS_REACH = 45;
+/** How far an attack is offered to other Legends (anything further can't be reached anyway), metres. */
+const FOE_REACH = 30;
+/** Party members this close share a kill's rewards, metres. */
+const SHARE_REACH = 28;
+/** Legends this close when the dragon falls are "present" (canon: boss loot to all present), metres. */
+const PRESENT_REACH = 60;
+
+export interface WildsHooks extends SimHooks {
+  /** Party members or friends: they can't hurt each other. */
+  allies?(a: SimPlayer, b: SimPlayer): "party" | "friend" | null;
+  /** In the same party (they share kills). */
+  sameParty?(a: SimPlayer, b: SimPlayer): boolean;
+  /** XP earned (the room saves it). */
+  onXp?(p: SimPlayer, xp: number): void;
+  /** A wild monster fell; `credited` are the Legends rewarded. */
+  onWildKill?(kind: string, level: number, credited: SimPlayer[]): void;
+  /** One Legend hit another (dealt > 0). */
+  onPvpHit?(attacker: SimPlayer, victim: SimPlayer, dealt: number): void;
+  /** One Legend felled another. */
+  onPvpKill?(attacker: SimPlayer, victim: SimPlayer): void;
+  /** An attack on a Legend was nullified. */
+  onPvpBlocked?(attacker: SimPlayer, victim: SimPlayer, why: PvpBlock): void;
+  /** The dragon fell (killer: who landed the blow). */
+  onDragonSlain?(killer: SimPlayer | null, present: SimPlayer[]): void;
+}
+
+interface CampSlot {
+  camp: SpawnCamp;
+  /** The monster alive in this slot, or when it comes back (sim time). */
+  monsterId: string | null;
+  respawnAt: number;
+}
+
+/** What the wilds know about one of their monsters. */
+interface WildMeta {
+  camp: SpawnCamp | null;
+  level: number;
+  floor: number;
+  home: { x: number; z: number };
+  /** Legends who hurt it (for rewards). */
+  taggers: Set<string>;
+  /** Who it's angry with, and until when (sim time). */
+  angryWith: string | null;
+  angryUntil: number;
+  /** Where it's wandering to. */
+  wander: { x: number; z: number } | null;
+  wanderAt: number;
+  night: boolean;
+}
+
+/** The arena the base simulation clamps to: the zone's bounds (trees are checked through the layout's grid). */
+function zoneArena(L: WildsLayout): Arena {
+  return {
+    floor: 1,
+    layout: "hall" as Arena["layout"],
+    halfW: L.halfW,
+    halfD: L.halfD,
+    tiles: [],
+    walls: [],
+    props: [],
+    solids: [],
+    boxes: [],
+    spikes: [],
+    start: { ...L.gates[0]!.stand },
+    exit: { x: 0, z: -L.halfD },
+    spawns: [],
+    chest: { x: 0, z: 0 },
+    sealedDoor: null,
+  };
+}
+
+export class WildsSim extends DungeonSim {
+  readonly layout: WildsLayout;
+  private slots: CampSlot[] = [];
+  readonly meta = new Map<string, WildMeta>();
+  /** The landed dragon's id, if it's here. */
+  dragonId: string | null = null;
+  private wildsHooks: WildsHooks;
+
+  constructor(
+    readonly zone: WildsZoneId,
+    hooks: WildsHooks = {},
+    seed = Date.now(),
+  ) {
+    super(hooks, seed);
+    this.wildsHooks = hooks;
+    this.layout = wildsLayout(zone);
+    this.floors = false;
+    this.floor = 1;
+    this.plan = floorPlan(1);
+    this.arena = zoneArena(this.layout);
+    this.phase = "fight";
+    for (const camp of this.layout.camps) for (let i = 0; i < camp.count; i++) this.slots.push({ camp, monsterId: null, respawnAt: i * 0.4 });
+  }
+
+  override walkable(x: number, z: number, radius = PLAYER_COMBAT.radius - 0.15) {
+    return wildsWalkable(this.layout, x, z, radius);
+  }
+
+  /** Night now (asked as each monster spawns: it keeps that strength). */
+  private isNight() {
+    return !!this.wildsHooks.isNight?.();
+  }
+
+  override step(dt: number) {
+    super.step(dt);
+    for (const slot of this.slots) {
+      const m = slot.monsterId ? this.monsters.get(slot.monsterId) : null;
+      if (m) continue;
+      if (slot.monsterId) {
+        // It fell (and its body has gone): come back later.
+        slot.monsterId = null;
+        slot.respawnAt = this.time + slot.camp.respawn * (0.8 + this.rand() * 0.4);
+      }
+      if (this.time >= slot.respawnAt) this.spawnInCamp(slot);
+    }
+  }
+
+  private spawnInCamp(slot: CampSlot) {
+    const camp = slot.camp;
+    const total = camp.kinds.reduce((s, [, w]) => s + w, 0);
+    let roll = this.rand() * total;
+    let kind = camp.kinds[0]![0];
+    for (const [k, w] of camp.kinds) {
+      roll -= w;
+      if (roll <= 0) {
+        kind = k;
+        break;
+      }
+    }
+    // A spot in the camp a Legend isn't standing on.
+    let x = camp.x;
+    let z = camp.z;
+    for (let i = 0; i < 12; i++) {
+      const a = this.rand() * Math.PI * 2;
+      const r = this.rand() * camp.r;
+      const tx = camp.x + Math.sin(a) * r;
+      const tz = camp.z + Math.cos(a) * r;
+      if (!wildsWalkable(this.layout, tx, tz, 0.6)) continue;
+      if (this.alivePlayers().some((p) => Math.hypot(p.x - tx, p.z - tz) < 4)) continue;
+      x = tx;
+      z = tz;
+      break;
+    }
+    const level = Math.max(1, camp.level + Math.round((this.rand() * 2 - 1) * WILDS_TUNING.spread));
+    const m = this.spawnWild(kind, x, z, level, camp);
+    slot.monsterId = m.id;
+  }
+
+  /** A wild monster of `level` (its strength at night if it's night now). */
+  spawnWild(kind: string, x: number, z: number, level: number, camp: SpawnCamp | null, spawnLeft = 0.9): SimMonster {
+    const night = this.isNight();
+    const sc = wildsScale(level, night);
+    const m = this.spawn(kind, x, z, spawnLeft, { hp: sc.hp, damage: sc.damage });
+    m.rotY = this.rand() * Math.PI * 2;
+    this.meta.set(m.id, {
+      camp,
+      level,
+      floor: sc.floor,
+      home: { x, z },
+      taggers: new Set(),
+      angryWith: null,
+      angryUntil: 0,
+      wander: null,
+      wanderAt: this.time + 1 + this.rand() * 4,
+      night,
+    });
+    return m;
+  }
+
+  levelOf(m: SimMonster): number {
+    return this.meta.get(m.id)?.level ?? 1;
+  }
+
+  protected override floorOf(m: SimMonster): number {
+    return this.meta.get(m.id)?.floor ?? 1;
+  }
+
+  /* ---------- Monsters: noticing Legends, leashes, wandering ---------- */
+
+  protected override targetFor(m: SimMonster): { p: SimPlayer; d: number } | null {
+    const meta = this.meta.get(m.id);
+    if (!meta) return this.nearestPlayer(m.x, m.z);
+    if (m.id === this.dragonId) {
+      const near = this.nearestPlayer(m.x, m.z);
+      return near && near.d < BOSS_REACH ? near : null;
+    }
+    const fromHome = Math.hypot(m.x - meta.home.x, m.z - meta.home.z);
+    if (fromHome > WILDS_TUNING.leash) {
+      // Too far from home: give up, go back, and heal on the way.
+      meta.angryWith = null;
+      return null;
+    }
+    // Someone who hurt it: it goes after them for a while.
+    if (meta.angryWith && this.time < meta.angryUntil) {
+      const p = this.players.get(meta.angryWith);
+      if (p && p.alive && !p.away && this.time >= p.cloakUntil) return { p, d: Math.hypot(p.x - m.x, p.z - m.z) };
+    }
+    const near = this.nearestPlayer(m.x, m.z);
+    const aggro = meta.night ? WILDS_TUNING.aggroNight : WILDS_TUNING.aggro;
+    if (!near || near.d > aggro) return null;
+    if (this.time < near.p.shieldUntil) return null; // just arrived: left alone a moment
+    return near;
+  }
+
+  protected override idleMonster(m: SimMonster, dt: number) {
+    const meta = this.meta.get(m.id);
+    if (!meta) {
+      m.anim = "idle";
+      return;
+    }
+    const home = meta.home;
+    const away = Math.hypot(m.x - home.x, m.z - home.z);
+    // Back home: heals as it goes (no wearing a monster down by pulling it to and fro).
+    if (away > (meta.camp?.r ?? 6) + 2) {
+      m.hp = Math.min(m.maxHp, m.hp + m.maxHp * 0.2 * dt);
+      this.moveMonster(m, angleTo(m.x, m.z, home.x, home.z), m.speed * 0.9, dt);
+      m.rotY = angleTo(m.x, m.z, home.x, home.z);
+      m.anim = "walk";
+      return;
+    }
+    if (!meta.wander && this.time >= meta.wanderAt) {
+      const a = this.rand() * Math.PI * 2;
+      const r = this.rand() * (meta.camp?.r ?? 5);
+      meta.wander = { x: home.x + Math.sin(a) * r, z: home.z + Math.cos(a) * r };
+    }
+    if (meta.wander) {
+      const d = Math.hypot(meta.wander.x - m.x, meta.wander.z - m.z);
+      if (d < 0.4) {
+        meta.wander = null;
+        meta.wanderAt = this.time + 2 + this.rand() * 5;
+        m.anim = "idle";
+        return;
+      }
+      const a = angleTo(m.x, m.z, meta.wander.x, meta.wander.z);
+      m.rotY = a;
+      this.moveMonster(m, a, m.speed * 0.35, dt);
+      m.anim = "walk";
+      return;
+    }
+    m.anim = "idle";
+  }
+
+  /** Monsters walk round trees and rocks (sliding along them). */
+  override moveMonster(m: SimMonster, angle: number, speed: number, dt: number) {
+    const bx = m.x;
+    const bz = m.z;
+    super.moveMonster(m, angle, speed, dt);
+    if (m.id === this.dragonId || wildsWalkable(this.layout, m.x, m.z, m.radius * 0.7)) return;
+    const nx = m.x;
+    const nz = m.z;
+    m.x = bx;
+    m.z = bz;
+    if (wildsWalkable(this.layout, nx, bz, m.radius * 0.7)) m.x = nx;
+    else if (wildsWalkable(this.layout, bx, nz, m.radius * 0.7)) m.z = nz;
+    else {
+      // Stuck: try going round to one side.
+      const side = angle + (this.rand() < 0.5 ? 1.2 : -1.2);
+      const sx = bx + Math.sin(side) * speed * dt;
+      const sz = bz + Math.cos(side) * speed * dt;
+      if (wildsWalkable(this.layout, sx, sz, m.radius * 0.7)) {
+        m.x = sx;
+        m.z = sz;
+      }
+    }
+  }
+
+  protected override hurtMonster(
+    m: SimMonster,
+    raw: number,
+    crit: boolean,
+    by: SimPlayer,
+    knockback: number,
+    element?: ElementId,
+    onHit?: Parameters<DungeonSim["applyHit"]>[1],
+  ) {
+    const meta = this.meta.get(m.id);
+    if (meta && m.anim !== "dead" && m.spawnLeft <= 0) {
+      meta.taggers.add(by.id);
+      meta.angryWith = by.id;
+      meta.angryUntil = this.time + 8;
+    }
+    super.hurtMonster(m, raw, crit, by, knockback, element, onHit);
+  }
+
+  /* ---------- Rewards ---------- */
+
+  protected override rewardKill(m: SimMonster, def: MonsterDef) {
+    const meta = this.meta.get(m.id);
+    if (m.summoned || !meta) return;
+    if (m.id === this.dragonId) {
+      this.dragonDefeated(m, def, meta);
+      return;
+    }
+    // Those who fought it, and their party nearby.
+    const fought = [...meta.taggers].map((id) => this.players.get(id)).filter((p): p is SimPlayer => !!p && p.alive && !p.away);
+    const credited = new Set(fought);
+    for (const p of this.alivePlayers()) {
+      if (credited.has(p) || Math.hypot(p.x - m.x, p.z - m.z) > SHARE_REACH) continue;
+      if (fought.some((f) => this.wildsHooks.sameParty?.(f, p))) credited.add(p);
+    }
+    const sc = wildsScale(meta.level, meta.night);
+    const source: LootSource = def.ai === "heavy" || def.ai === "summoner" ? "heavy" : "kill";
+    for (const p of credited) {
+      const drop = Math.max(1, Math.round(def.nexium * sc.reward * p.fx.nexiumGain));
+      p.uncollected += drop;
+      this.emit({ t: "loot", amount: drop, x: m.x, z: m.z, id: p.id });
+      this.giveLoot(p, source, m.x, m.z, sc.floor);
+      const xp = wildsKillXp(meta.level, m.kind, p.level, meta.night);
+      this.emit({ t: "xp", id: p.id, amount: xp });
+      this.wildsHooks.onXp?.(p, xp);
+    }
+    this.hooks.onKill?.(m.kind, [...credited]);
+    this.wildsHooks.onWildKill?.(m.kind, meta.level, [...credited]);
+  }
+
+  /* ---------- Other Legends ---------- */
+
+  protected override foesOf(p: SimPlayer): SimPlayer[] {
+    const out: SimPlayer[] = [];
+    for (const q of this.players.values()) {
+      if (q === p || !q.alive || q.away) continue;
+      if (Math.abs(q.x - p.x) > FOE_REACH || Math.abs(q.z - p.z) > FOE_REACH) continue;
+      if (this.wildsHooks.allies?.(p, q)) continue;
+      out.push(q);
+    }
+    return out;
+  }
+
+  protected override hurtFoe(q: SimPlayer, raw: number, crit: boolean, by: SimPlayer, element?: ElementId) {
+    if (!q.alive || q.away || !by.alive) return;
+    const ally = this.wildsHooks.allies?.(by, q);
+    const why: PvpBlock | null =
+      ally ?? pvpBlock({ uid: by.id, level: by.level, protectedUntil: 0 }, { uid: q.id, level: q.level, protectedUntil: q.shieldUntil }, this.time);
+    if (why) {
+      if (why !== "self") {
+        this.emit({ t: "nullify", id: q.id, x: q.x, z: q.z });
+        this.wildsHooks.onPvpBlocked?.(by, q, why);
+      }
+      return;
+    }
+    const dealt = this.hurtPlayer(q, raw * PVP_RULES.damageShare, `legend:${by.id}`, by);
+    if (dealt <= 0) return;
+    if (crit) this.emit({ t: "shake", amount: 2 });
+    void element;
+    this.wildsHooks.onPvpHit?.(by, q, dealt);
+    if (!q.alive) this.wildsHooks.onPvpKill?.(by, q);
+  }
+
+  protected override sourceName(by: string): string {
+    if (by.startsWith("legend:")) return this.players.get(by.slice(7))?.name ?? "another Legend";
+    if (by.startsWith("fire:")) return "the flames";
+    return super.sourceName(by);
+  }
+
+  override bossFoes(m: SimMonster): SimPlayer[] {
+    return this.alivePlayers().filter((p) => Math.hypot(p.x - m.x, p.z - m.z) < BOSS_REACH);
+  }
+
+  /** Spawn protection: untouchable (by Legends and monsters) for a moment, unless they attack first. */
+  shield(p: SimPlayer, seconds = PVP_RULES.spawnProtection) {
+    p.shieldUntil = this.time + seconds;
+  }
+
+  /* ---------- The dragon (world/events.ts) ---------- */
+
+  spawnDragon(x: number, z: number): SimMonster {
+    const level = DRAGON_LEVEL;
+    const m = this.spawnWild("sky-tyrant", x, z, level, null, 2);
+    // A world boss: tougher with every Legend nearby when it lands.
+    const near = this.bossFoes(m).length;
+    m.hp = m.maxHp = Math.round(m.maxHp * (1 + 0.6 * Math.max(0, near - 1)));
+    m.director = new BossDirector(this, m);
+    this.dragonId = m.id;
+    this.emit({ t: "shake", amount: 20 });
+    return m;
+  }
+
+  /** The dragon flies off (not slain in time). */
+  dismissDragon() {
+    const m = this.dragonId ? this.monsters.get(this.dragonId) : null;
+    if (m) this.monsters.delete(m.id);
+    this.dragonId = null;
+  }
+
+  /** Canon (Dungeon Rewards → Boss Rewards): loot to every Legend present; the killing blow gets a bonus roll. */
+  private dragonDefeated(m: SimMonster, def: MonsterDef, meta: WildMeta) {
+    const present = this.alivePlayers().filter((p) => Math.hypot(p.x - m.x, p.z - m.z) < PRESENT_REACH);
+    const sc = wildsScale(meta.level, meta.night);
+    for (const p of present) {
+      const drop = Math.max(1, Math.round(def.nexium * sc.reward * p.fx.nexiumGain));
+      p.uncollected += drop;
+      this.emit({ t: "loot", amount: drop, x: m.x, z: m.z, id: p.id });
+      this.giveLoot(p, "boss", m.x, m.z, sc.floor);
+      const xp = wildsKillXp(meta.level, m.kind, p.level, meta.night) * 4;
+      this.emit({ t: "xp", id: p.id, amount: xp });
+      this.wildsHooks.onXp?.(p, xp);
+    }
+    const killer = m.lastHitBy ? (this.players.get(m.lastHitBy) ?? null) : null;
+    if (killer && killer.alive) {
+      const bonus = Math.max(1, Math.round(KILLING_BLOW_BONUS * sc.reward * 4 * (0.5 + this.rand()) * killer.fx.nexiumGain));
+      killer.uncollected += bonus;
+      this.emit({ t: "loot", amount: bonus, x: m.x, z: m.z, id: killer.id, bonus: true });
+      this.giveLoot(killer, "boss", m.x, m.z, sc.floor);
+    }
+    this.emit({ t: "banner", title: `${def.name.split(",")[0]} falls`, sub: killer ? `${killer.name} landed the killing blow` : "The sky is quiet again" });
+    this.emit({ t: "shake", amount: 24 });
+    this.dragonId = null;
+    this.hooks.onKill?.(m.kind, present);
+    this.wildsHooks.onWildKill?.(m.kind, meta.level, present);
+    this.wildsHooks.onDragonSlain?.(killer, present);
+  }
+
+  /* ---------- Falling in the wilds ---------- */
+
+  /** What a fallen Legend drops (canon: a random selection of carried items, a portion of carried Nexium). */
+  splitDrop(p: SimPlayer): { nexium: number; items: SimPlayer["loot"]; keptNexium: number; keptItems: SimPlayer["loot"] } {
+    const held = p.fallen ?? { uncollected: p.uncollected, loot: p.loot };
+    const nexium = Math.floor(held.uncollected * DEATH_DROP.nexiumShare);
+    const items: SimPlayer["loot"] = [];
+    const keptItems: SimPlayer["loot"] = [];
+    for (const it of held.loot) (this.rand() < DEATH_DROP.itemChance ? items : keptItems).push(it);
+    if (!items.length && keptItems.length) items.push(keptItems.splice(Math.floor(this.rand() * keptItems.length), 1)[0]!);
+    return { nexium, items, keptNexium: held.uncollected - nexium, keptItems };
+  }
+}
+
+/** Every wild kind's def is real (a typo in a camp would spawn the default monster). */
+export function checkCamps(): string[] {
+  const bad: string[] = [];
+  for (const zone of ["forest", "plains"] as const)
+    for (const c of wildsLayout(zone).camps) for (const [k] of c.kinds) if (!MONSTERS[k] || monsterDef(k).kind !== k) bad.push(`${zone}/${c.id}: ${k}`);
+  return bad;
+}

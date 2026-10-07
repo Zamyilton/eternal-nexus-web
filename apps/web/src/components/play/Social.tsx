@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
-import { CLASSES, PARTY_MAX, type ChatLine, type PartyMemberView } from "@eternal-nexus/shared";
+import { CLASSES, PARTY_MAX, locationLabel, type ChatLine, type PartyMemberView } from "@eternal-nexus/shared";
 import type { SocialClient } from "@/lib/social";
 
 // Party and player UI shared by Aetheria and the Terra dungeon: the party
@@ -228,8 +228,8 @@ function Meter({ value, max, kind }: { value: number; max: number; kind: "hp" | 
 }
 
 function where(m: PartyMemberView) {
-  if (m.location === "offline") return "Offline";
   if (m.location === "terra") return m.alive ? `Floor ${m.floor}` : `Floor ${m.floor} · fallen`;
+  if (m.location !== "aetheria") return locationLabel(m.location, m.floor, m.alive);
   return "Aetheria";
 }
 

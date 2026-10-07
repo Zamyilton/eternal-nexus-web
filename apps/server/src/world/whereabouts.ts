@@ -39,16 +39,22 @@ export type ArrivalSpot = { kind: Arrival["kind"]; x: number; z: number; rotY: n
 
 /**
  * Where a Legend arrives in the capital: their saved spot (moved to the
- * nearest safe one if it's no longer walkable), the Portal Gate, or the
- * central spawn. `spawn` and `portal` pick a free spot near those.
+ * nearest safe one if it's no longer walkable), the Portal Gate, the gate
+ * to the Old Forest, or the central spawn. `spawn`, `portal` and
+ * `forestGate` pick a free spot near those.
  */
 export function aetheriaArrival(
   layout: TownLayout,
   w: Whereabouts | null,
-  places: { spawn: () => { x: number; z: number; rotY: number }; portal: () => { x: number; z: number; rotY: number } },
+  places: {
+    spawn: () => { x: number; z: number; rotY: number };
+    portal: () => { x: number; z: number; rotY: number };
+    forestGate?: () => { x: number; z: number; rotY: number };
+  },
 ): ArrivalSpot {
   const arrival = ZONE_POLICIES.aetheria.arrival(w);
   if (arrival.kind === "portal") return { kind: "portal", ...places.portal() };
+  if (arrival.kind === "forestGate" && places.forestGate) return { kind: "forestGate", ...places.forestGate() };
   if (arrival.kind === "saved") {
     const safe = nearestSafeSpot(layout, arrival.spot.x, arrival.spot.z);
     if (safe) return { kind: "saved", x: safe.x, z: safe.z, rotY: Number.isFinite(arrival.spot.rotY) ? arrival.spot.rotY : 0 };

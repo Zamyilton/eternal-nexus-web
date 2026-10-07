@@ -1389,7 +1389,7 @@ function validStart(n: unknown): number | null {
 }
 
 /** Keeps a schema map in step with a sim map: adds, updates and removes entries. */
-function sync<S, O extends object>(
+export function sync<S, O extends object>(
   target: { get(k: string): O | undefined; set(k: string, v: O): unknown; delete(k: string): unknown; keys(): IterableIterator<string> },
   source: Map<string, S>,
   Ctor: new () => O,

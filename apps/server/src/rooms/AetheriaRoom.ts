@@ -26,6 +26,15 @@
 //   spot that is). Where they arrive is decided by the capital's zone policy
 //   (shared world/zones.ts): back from Terra through the gate, at the gate;
 //   gone from Terra any other way, new, or nothing saved, at the plaza.
+//   Back from the Old Forest through its gate, at that gate.
+// - The Forest Gate leads out to the wilds (WildsRoom): the server checks the
+//   Legend stands at it and hands them a single-use ticket (world/travel.ts).
+// - Canon (Karma & Bounty System): Legends with a bounty are marked above
+//   their name, refused service by the Denizens, and detained by the guards
+//   (escorted to the Enforcers' Bureau) if they linger. The Bureau, by the
+//   Forest Gate, keeps the bounty board and takes the Redemption Fee.
+// - World events (world/events.ts): the dragon's flights cross the capital's
+//   sky too, and world announcements reach its chat.
 
 import { CloseCode, Room, matchMaker, type AuthContext, type Client } from "@colyseus/core";
 import { schema, t, type SchemaType } from "@colyseus/schema";
@@ -104,6 +113,20 @@ import {
   type SitRequest,
   type SitResponse,
   type Whereabouts,
+  BOUNTY,
+  WILDS_MESSAGES,
+  WORLD_MESSAGES,
+  bountyNow,
+  redemptionFee,
+  standingOf,
+  type AdminDragonRequest,
+  type BoardResponse,
+  type GateRequest,
+  type GateResponse,
+  type RedeemResponse,
+  type StandingMessage,
+  type WorldEvent,
+  type WorldNow,
 } from "@eternal-nexus/shared";
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin, testKit } from "../admin/tools";
 import { trackMissions } from "../missions";
@@ -120,6 +143,9 @@ import { sky, type SkyListener } from "../world/sky";
 import { monitorSessions } from "../security/sessions";
 import { ABUSE_ERROR, allowEconomy } from "../security/limits";
 import { RoomChat, registerSocialHandlers } from "../social/rooms";
+import { redeemRule } from "../economy/standing";
+import { dragonTool, worldEvents, type WorldListener } from "../world/events";
+import { issueTicket } from "../world/travel";
 
 export const LegendPresence = schema(
   {
@@ -153,6 +179,10 @@ export const LegendPresence = schema(
     rollKind: t.string(),
     /** The Light Orb is on (the Church's light magic). */
     light: t.boolean(),
+    /** A bounty on them (Nexium now; 0 none): marked above their name (canon). */
+    bounty: t.uint32(),
+    /** How NPCs see them: "marked", "neutral" or "noble" (karma itself stays hidden, canon). */
+    standing: t.string(),
   },
   "LegendPresence",
 );
@@ -203,6 +233,8 @@ interface Session {
   welcome: WelcomeMessage;
   /** Their latest saved progress (refreshed by every request that changes it). */
   progress: ProgressDoc;
+  /** Since when (ms) they've been in the capital with a bounty (the guards detain those who linger). */
+  wantedSince: number | null;
 }
 
 export const MAX_LEGENDS = 60;
@@ -233,7 +265,10 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     this.onMessage(HUB_MESSAGES.hello, (client) => {
       const welcome = this.sessions.get(client.sessionId)?.welcome ?? null;
       // The sky (clock and weather) once the client is listening; changes follow as they happen.
-      if (welcome) client.send(SKY_MESSAGES.state, sky().state("aetheria"));
+      if (welcome) {
+        client.send(SKY_MESSAGES.state, sky().state("aetheria"));
+        client.send(WORLD_MESSAGES.now, { serverTime: Date.now(), events: worldEvents().current() } satisfies WorldNow);
+      }
       return welcome;
     });
     this.onMessage(HUB_MESSAGES.move, (client, message: MoveMessage) => this.handleMove(client, message));
@@ -272,6 +307,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         const skill = typeof message?.skillId === "string" ? SKILLS[message.skillId] : undefined;
         if (!skill) return { ok: false, error: "That skill isn't taught here." };
         if (!validRequestId(message.requestId)) return { ok: false, error: "Bad request." };
+        if (wanted(s)) return { ok: false, error: refusal(NPCS[skill.trainer].name) };
         if (!this.isNear(client, skill.trainer)) return { ok: false, error: `Stand next to ${NPCS[skill.trainer].name} to train.` };
         const out = await getServices().store.mutate(s.uid, `skill-${message.requestId}`, (p) => learnSkill(p, s.classId, skill.id));
         if (out.ok && !out.duplicate) void trackMissions(s.uid, [{ kind: "purchase" }]);
@@ -286,6 +322,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         const seller = item?.seller ?? (MATERIALS[id]?.price != null ? "market-trader" : undefined);
         if (!seller) return { ok: false, error: "That item isn't sold here." };
         if (!validRequestId(message.requestId)) return { ok: false, error: "Bad request." };
+        if (wanted(s)) return { ok: false, error: refusal(NPCS[seller].name) };
         if (!this.isNear(client, seller)) return { ok: false, error: `Visit the ${NPCS[seller].name} to buy this.` };
         const out = await getServices().store.mutate(s.uid, `item-${message.requestId}`, (p) => buyItem(p, id, Number(message.quantity)));
         if (out.ok && !out.duplicate) void trackMissions(s.uid, [{ kind: "purchase" }]);
@@ -310,6 +347,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         const base = typeof m?.baseId === "string" ? GEAR[m.baseId] : undefined;
         if (!base?.seller) return { ok: false, error: "That isn't for sale." };
         if (!validRequestId(m.requestId)) return { ok: false, error: "Bad request." };
+        if (wanted(s)) return { ok: false, error: refusal(NPCS[base.seller].name) };
         if (!this.isNear(client, base.seller)) return { ok: false, error: `Visit ${NPCS[base.seller].name} to buy this.` };
         const out = await getServices().store.mutate(s.uid, `gear-${m.requestId}`, (p) => buyGear(p, s.classId, base.id, m.rarity));
         if (out.ok && !out.duplicate) void trackMissions(s.uid, [{ kind: "purchase" }]);
@@ -320,6 +358,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       this.economy(client, async (s) => {
         if (!validRequestId(m?.requestId)) return { ok: false, error: "Bad request." };
         if (!this.isNear(client, "market-trader")) return { ok: false, error: "Visit the Market Trader to sell." };
+        if (wanted(s)) return { ok: false, error: refusal(NPCS["market-trader"].name) };
         return getServices().store.mutate(s.uid, `sell-${m.requestId}`, (p) => sellToMarket(p, m.gear, m.items));
       }),
     );
@@ -327,6 +366,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       this.economy(client, async (s) => {
         if (typeof m?.gearId !== "string" || !validRequestId(m.requestId)) return { ok: false, error: "Bad request." };
         if (!this.isNear(client, "blacksmith")) return { ok: false, error: "Visit the Blacksmith to upgrade gear." };
+        if (wanted(s)) return { ok: false, error: refusal(NPCS.blacksmith.name) };
         return getServices().store.mutate(s.uid, `upgrade-${m.requestId}`, (p) => upgradeGear(p, m.gearId));
       }),
     );
@@ -346,6 +386,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       this.economy(client, async (s) => {
         if (!validRequestId(m?.requestId)) return { ok: false, error: "Bad request." };
         if (!this.isNear(client, "reallocator")) return { ok: false, error: "Visit the Stat Reallocator at the Grand Library." };
+        if (wanted(s)) return { ok: false, error: refusal(NPCS.reallocator.name) };
         return getServices().store.mutate(s.uid, `realloc-${m.requestId}`, reallocatePoints);
       }),
     );
@@ -375,6 +416,22 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     registerSocialHandlers(this, (client) => this.sessions.get(client.sessionId)?.uid);
     this.onMessage(SOCIAL_MESSAGES.partyRun, (client, message: PartyRunRequest) => this.handlePartyRun(client, message));
 
+    // Out to the wilds through the Forest Gate; the Enforcers' Bureau beside it.
+    this.onMessage(WILDS_MESSAGES.gate, (client, m: GateRequest) => this.handleGate(client, m));
+    this.onMessage(WILDS_MESSAGES.board, (client): BoardResponse => {
+      const s = this.sessions.get(client.sessionId);
+      if (!s) return { ok: false, error: "Not in Aetheria." };
+      const amount = bountyNow(s.progress.bounty, Date.now());
+      return { ok: true, bounties: socialHub().board(Date.now()), mine: amount > 0 ? { amount, fee: redemptionFee(amount) } : null };
+    });
+    this.onMessage(WILDS_MESSAGES.redeem, (client) => this.handleRedeem(client));
+    // The guards: a bounty Legend who lingers is escorted to the Bureau.
+    this.clock.setInterval(() => this.patrol(), 5000);
+    // The dragon crosses this sky too; world news reaches this chat.
+    worldEvents().start();
+    worldEvents().listeners.add(this.onWorld);
+    worldEvents().announcers.add(this.onAnnounce);
+
     // Owner tools: checked against the `admin` claim, logged, invisible to everyone else.
     this.onMessage(ADMIN_MESSAGES.floor, (client, m: AdminFloorRequest) =>
       runAdmin(this.actor(client), "floor", { floor: Number(m?.floor) || 0 }, "aetheria", () => {
@@ -399,6 +456,9 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     );
     this.onMessage(ADMIN_MESSAGES.refill, (client) =>
       runAdmin(this.actor(client), "refill", {}, "aetheria", () => ({ ok: true, note: "HP and mana are always full in Aetheria." })),
+    );
+    this.onMessage(ADMIN_MESSAGES.dragon, (client, m: AdminDragonRequest) =>
+      runAdmin(this.actor(client), "dragon", { kind: String(m?.kind) }, "aetheria", () => dragonTool(m)),
     );
     this.onMessage(ADMIN_MESSAGES.kit, (client, m: AdminKitRequest) => {
       const actor = this.actor(client);
@@ -432,8 +492,13 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     if (zone === "aetheria") this.broadcast(SKY_MESSAGES.state, state);
   };
 
+  private onWorld: WorldListener = (e: WorldEvent) => this.broadcast(WORLD_MESSAGES.event, e);
+  private onAnnounce = (text: string) => this.chat.system(text);
+
   override onDispose() {
     sky().listeners.delete(this.onSky);
+    worldEvents().listeners.delete(this.onWorld);
+    worldEvents().announcers.delete(this.onAnnounce);
     classChangeListeners.delete(this.onClassChange);
     progressListeners.delete(this.onProgress);
   }
@@ -447,7 +512,10 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       if (p) {
         p.level = progress.level;
         p.gear = JSON.stringify(gearLookOf(progress));
+        p.bounty = bountyNow(progress.bounty, Date.now());
+        p.standing = standingOf(progress.karma ?? 0);
       }
+      if (!wanted(s)) s.wantedSince = null;
     }
     socialHub().update(uid, hubStatus(progress));
   }
@@ -496,7 +564,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const arrived = aetheriaArrival(
       town,
       takeOver ? { zone: "aetheria", leftBy: null, spots: { aetheria: { ...takeOver, at: Date.now() } }, updatedAt: Date.now() } : auth.whereabouts,
-      { spawn: spawnSpot, portal: portalSpot },
+      { spawn: spawnSpot, portal: portalSpot, forestGate: forestGateSpot },
     );
     const spot = { x: arrived.x, z: arrived.z, rotY: arrived.rotY };
     const presence = new LegendPresence();
@@ -518,6 +586,8 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     presence.crouch = false;
     presence.roll = 0;
     presence.rollKind = "";
+    presence.bounty = bountyNow(auth.progress.bounty, Date.now());
+    presence.standing = standingOf(auth.progress.karma ?? 0);
     this.state.legends.set(client.sessionId, presence);
     this.sessions.set(client.sessionId, {
       uid: auth.uid,
@@ -542,7 +612,9 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         controls: auth.controls,
       },
       progress: auth.progress,
+      wantedSince: presence.bounty > 0 ? Date.now() : null,
     });
+    socialHub().setBounty(auth.uid, auth.legend.name, auth.progress.bounty);
     // They're in the capital now (Terra's "left by" no longer applies).
     void getServices()
       .store.saveWhereabouts(auth.uid, { zone: "aetheria", leftBy: null, updatedAt: Date.now() })
@@ -742,11 +814,13 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const p = this.state.legends.get(client.sessionId);
     const stand = typeof m?.npcId === "string" && m.npcId in NPCS ? npcStand(m.npcId) : undefined;
     if (!s || !p) return { ok: false, error: "Not in Aetheria." };
-    if (!stand) return { ok: false, error: "Unknown place." };
+    const place = m?.place === "forest-gate" ? town.forestGate.stand : m?.place === "enforcers-bureau" ? town.bureau.stand : null;
+    if (!stand && !place) return { ok: false, error: "Unknown place." };
     const now = Date.now();
     if (now - s.lastTravelAt < TRAVEL_COOLDOWN_MS) return { ok: false, error: "Catch your breath first." };
     s.lastTravelAt = now;
-    const spot = visitSpot(town, stand.id);
+    // A place's stand (facing it), or a clear spot in front of a Denizen.
+    const spot = place ? { x: place.x, z: place.z, rotY: m?.place === "forest-gate" ? place.rotY + Math.PI : place.rotY } : visitSpot(town, stand!.id);
     if (!spot) return { ok: false, error: "Unknown place." };
     const { x, z } = spot;
     this.standUp(client.sessionId);
@@ -767,6 +841,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const npcId = m?.npcId;
     if (typeof npcId !== "string" || !(npcId in NPCS)) return { ok: false, error: "Nobody by that name here." };
     if (!this.isNear(client, npcId)) return { ok: false, error: `Walk over to ${NPCS[npcId].name} to talk.` };
+    if (wanted(s)) return { ok: false, error: refusal(NPCS[npcId].name) };
     try {
       return await talk(s, m, async () => (await getServices().store.mutate(s.uid, null, readOnly)).progress);
     } catch (e) {
@@ -779,6 +854,77 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const p = this.state.legends.get(client.sessionId);
     const stand = npcStand(npc);
     return Boolean(p && stand && Math.hypot(p.x - stand.x, p.z - stand.z) <= INTERACT_RADIUS);
+  }
+
+  /* ---------- The Forest Gate and the Enforcers' Bureau ---------- */
+
+  /** Out through the Forest Gate: a ticket for the Old Forest (the client then joins it). */
+  private handleGate(client: Client, m: GateRequest): GateResponse {
+    const s = this.sessions.get(client.sessionId);
+    const p = this.state.legends.get(client.sessionId);
+    if (!s || !p) return { ok: false, error: "Not in Aetheria." };
+    if (m?.gateId !== "forest") return { ok: false, error: "There's no such gate." };
+    const { stand } = town.forestGate;
+    if (Math.hypot(p.x - stand.x, p.z - stand.z) > INTERACT_RADIUS + 1.5) return { ok: false, error: "Walk up to the Forest Gate first." };
+    this.saveSpot(s, p, true);
+    return { ok: true, to: "forest", ticket: issueTicket(s.uid, "aetheria", "forest") };
+  }
+
+  /** Canon: the Redemption Fee at the Enforcers' Bureau clears a bounty (and gets the Denizens serving them again). */
+  private async handleRedeem(client: Client): Promise<RedeemResponse> {
+    const p = this.state.legends.get(client.sessionId);
+    const { stand } = town.bureau;
+    if (p && Math.hypot(p.x - stand.x, p.z - stand.z) > INTERACT_RADIUS + 1) return { ok: false, error: "Pay the fee at the Enforcers' Bureau, by the Forest Gate." };
+    let paid = 0;
+    const out = await this.economy(client, async (s) => {
+      const r = await getServices().store.mutate(s.uid, null, (cur) => {
+        const res = redeemRule(cur, Date.now());
+        if (res.ok) paid = res.fee ?? 0;
+        return res;
+      });
+      if (r.ok) {
+        socialHub().setBounty(s.uid, s.name, r.progress.bounty);
+        this.chat.system(`${s.name} paid the Redemption Fee at the Enforcers' Bureau. Their bounty is lifted.`);
+      }
+      return r;
+    });
+    return out.ok ? { ok: true, progress: out.progress, paid } : { ok: false, error: out.error };
+  }
+
+  /** The guards' rounds: a bounty Legend who lingers in the capital is escorted to the Bureau. */
+  private patrol() {
+    const now = Date.now();
+    for (const [sessionId, s] of this.sessions) {
+      const p = this.state.legends.get(sessionId);
+      if (!p) continue;
+      // Bounties decay as time passes (canon).
+      const amount = bountyNow(s.progress.bounty, now);
+      if (p.bounty !== amount) p.bounty = amount;
+      if (amount <= 0) {
+        s.wantedSince = null;
+        continue;
+      }
+      s.wantedSince ??= now;
+      if (now - s.wantedSince < BOUNTY.lingerSeconds * 1000) continue;
+      s.wantedSince = now;
+      const { stand } = town.bureau;
+      if (Math.hypot(p.x - stand.x, p.z - stand.z) < INTERACT_RADIUS + 1) continue;
+      this.standUp(sessionId);
+      p.x = stand.x;
+      p.z = stand.z;
+      p.rotY = stand.rotY;
+      p.y = 0;
+      p.gait = 0;
+      p.air = false;
+      resetMoveTracker(s, now);
+      const c = this.clients.getById(sessionId);
+      c?.send(HUB_MESSAGES.snap, { x: p.x, z: p.z } satisfies SnapMessage);
+      c?.send(WILDS_MESSAGES.standing, {
+        standing: standingOf(s.progress.karma ?? 0),
+        bounty: amount,
+        note: `The city guard detains you and marches you to the Enforcers' Bureau. Pay the ${redemptionFee(amount).toLocaleString()} Nexium Redemption Fee, or leave the capital.`,
+      } satisfies StandingMessage);
+    }
   }
 
   /* ---------- Parties ---------- */
@@ -870,6 +1016,26 @@ function portalSpot() {
     if (isWalkable(town, x, z, 0.4)) return { x, z, rotY: stand.rotY };
   }
   return { ...stand };
+}
+
+/** A free spot just inside the Forest Gate (back from the Old Forest). */
+function forestGateSpot() {
+  const { stand } = town.forestGate;
+  for (let i = 0; i < 12; i++) {
+    const x = stand.x + (Math.random() - 0.5) * 2;
+    const z = stand.z + (Math.random() - 0.5) * 2;
+    if (isWalkable(town, x, z, 0.4)) return { x, z, rotY: stand.rotY };
+  }
+  return { ...stand };
+}
+
+/** A Legend with a bounty right now (canon: NPC guards and Denizens refuse them service). */
+function wanted(s: { progress: ProgressDoc }) {
+  return bountyNow(s.progress.bounty, Date.now()) > 0;
+}
+
+function refusal(name: string) {
+  return `${name} won't serve someone with a bounty on their head. Pay the Redemption Fee at the Enforcers' Bureau first.`;
 }
 
 /** A free spot near the plaza spawn, so arriving Legends don't stand inside each other. */

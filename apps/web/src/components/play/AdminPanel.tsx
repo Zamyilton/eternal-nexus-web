@@ -19,6 +19,7 @@ import {
   WEATHERS,
   WEATHER_LOOK,
   type AdminSkyRequest,
+  type AdminDragonRequest,
 } from "@eternal-nexus/shared";
 import { newRequestId } from "@/lib/hub";
 import type { SocialClient } from "@/lib/social";
@@ -35,7 +36,7 @@ export default function AdminPanel({
   onClose,
 }: {
   social: SocialClient | null;
-  where: "aetheria" | "terra";
+  where: "aetheria" | "terra" | "forest" | "plains";
   /** Aetheria: the server agreed; go to Terra on this floor. */
   onEnterFloor?: (floor: number) => void;
   onClose: () => void;
@@ -115,6 +116,7 @@ export default function AdminPanel({
       <p className="muted small">
         Only your account sees this. The server checks your admin claim on every use and logs who, what and when.
       </p>
+      {(where === "aetheria" || where === "terra") && (
       <form className="admin-row" onSubmit={jump}>
         <label>
           <span>{where === "aetheria" ? "Enter Terra on floor" : "Jump this run to floor"}</span>
@@ -124,6 +126,7 @@ export default function AdminPanel({
           {where === "aetheria" ? "Go" : "Jump"}
         </button>
       </form>
+      )}
       {where === "terra" && (
         <p className="muted small">Moves everyone in this run. Arriving on a checkpoint floor banks and saves it, as usual.</p>
       )}
@@ -147,7 +150,7 @@ export default function AdminPanel({
           Grant
         </button>
       </form>
-      {where === "terra" && (
+      {where !== "aetheria" && (
         <div className="admin-row">
           <button type="button" className="btn btn-small" disabled={busy} onClick={() => void run(ADMIN_MESSAGES.refill, {})}>
             Refill HP and mana
@@ -196,7 +199,7 @@ export default function AdminPanel({
         </p>
       )}
       <div className="admin-row admin-sky">
-        <span>Sky over {where === "terra" ? "Terra (the dungeon's atmosphere)" : "Aetheria"}</span>
+        <span>Sky over {where === "terra" ? "Terra (the dungeon's atmosphere)" : "Aetheria (the capital and the wilds)"}</span>
         <div className="admin-sky-buttons" role="group" aria-label="Weather">
           {WEATHERS.map((w) => (
             <button
@@ -204,7 +207,7 @@ export default function AdminPanel({
               type="button"
               className="btn btn-small"
               disabled={busy}
-              onClick={() => void run(ADMIN_MESSAGES.sky, { zone: where, weather: w } satisfies AdminSkyRequest)}
+              onClick={() => void run(ADMIN_MESSAGES.sky, { zone: where === "terra" ? "terra" : "aetheria", weather: w } satisfies AdminSkyRequest)}
             >
               {WEATHER_LOOK[w].name}
             </button>
@@ -217,7 +220,7 @@ export default function AdminPanel({
               type="button"
               className="btn btn-small"
               disabled={busy}
-              onClick={() => void run(ADMIN_MESSAGES.sky, { zone: where, phase: p } satisfies AdminSkyRequest)}
+              onClick={() => void run(ADMIN_MESSAGES.sky, { zone: where === "terra" ? "terra" : "aetheria", phase: p } satisfies AdminSkyRequest)}
             >
               {p === "noon" ? "Midday" : p[0]!.toUpperCase() + p.slice(1)}
             </button>
@@ -227,6 +230,33 @@ export default function AdminPanel({
           Weather changes over 20 seconds and holds for 20 minutes. A time of day moves the clock forward to its start, for everyone online.
         </span>
       </div>
+      {where !== "terra" && (
+        <div className="admin-row admin-sky">
+          <span>The dragon (every zone at once)</span>
+          <div className="admin-sky-buttons" role="group" aria-label="The dragon">
+            <button
+              type="button"
+              className="btn btn-small"
+              disabled={busy}
+              onClick={() => void run(ADMIN_MESSAGES.dragon, { kind: "flyover" } satisfies AdminDragonRequest)}
+            >
+              Flyover now
+            </button>
+            <button
+              type="button"
+              className="btn btn-small btn-danger"
+              disabled={busy}
+              onClick={() => void run(ADMIN_MESSAGES.dragon, { kind: "landing" } satisfies AdminDragonRequest)}
+            >
+              Land in the plains
+            </button>
+          </div>
+          <span className="muted small">
+            A flyover crosses the plains, the forest and the capital in about a minute. A landing crosses the other way and lands on the
+            Scorched Rise as a world boss, announced in every zone.
+          </span>
+        </div>
+      )}
       {where === "aetheria" && (
         <form className="admin-row" onSubmit={kit}>
           <label>

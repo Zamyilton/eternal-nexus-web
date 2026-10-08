@@ -964,40 +964,6 @@ export function Inventory({
   );
 }
 
-/* ---------- The level-up moment ---------- */
-
-/** A banner for the Legend's own level-up (the 3D/2D views add the light and the chime). */
-export function LevelUpBanner({
-  level,
-  points,
-  onDone,
-  children,
-  low = false,
-}: {
-  level: number;
-  points: number;
-  onDone: () => void;
-  children?: ReactNode;
-  /** Sit low on the screen (Terra: the floor banners use the top). */
-  low?: boolean;
-}) {
-  useEffect(() => {
-    const t = setTimeout(onDone, 4200);
-    return () => clearTimeout(t);
-  }, [level, onDone]);
-  return (
-    <div className={`levelup-banner${low ? " is-low" : ""}`} role="status" aria-live="polite">
-      <div className="levelup-rays" aria-hidden="true" />
-      <div className="kicker">Level up</div>
-      <div className="levelup-level">Level {level}</div>
-      <div className="levelup-sub">
-        HP and mana restored{points > 0 ? ` · ${points} stat point${points === 1 ? "" : "s"} to place` : ""}
-      </div>
-      {children}
-    </div>
-  );
-}
-
 /** "Bigger bag (+10 slots) · 300 Nexium": the next step of BAG_UPGRADE. */
 function BagGrowth({ progress, disabled, grow }: { progress: ProgressDoc; disabled: boolean; grow: () => void }) {
   const price = bagUpgradePrice(progress);

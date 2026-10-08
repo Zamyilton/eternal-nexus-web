@@ -12,7 +12,6 @@ import {
   EMOTES,
   type EmoteId,
   BUILT_FLOORS,
-  RARITY,
   bandOf,
   buildOf,
   gearLookOf,
@@ -21,7 +20,6 @@ import {
   moveSpeedOf,
   monsterDef,
   type CombatEvent,
-  type DropView,
   type FloorSummaryRow,
   type PanelState,
   type ProgressDoc,
@@ -31,7 +29,7 @@ import { Sky2D } from "../sky/Sky2D";
 import { cinematicMoment } from "../fx/look";
 import { MomentBars } from "../fx/MomentBars";
 import { playLevelUp, playRareFind } from "@/lib/sound";
-import { LevelUpBanner, StatsPanel } from "../play/Growth";
+import { StatsPanel } from "../play/Growth";
 import { TerraConnection, type TerraStatus } from "@/lib/terra";
 import { cardLineOf } from "@/lib/rankText";
 import { useAuth } from "../play/AuthProvider";
@@ -53,7 +51,10 @@ import { EmoteWheel } from "../play/EmoteWheel";
 import { KeyLabel } from "../play/KeyLabel";
 import { addTypingCheck, held, installInput, onPress } from "@/lib/input";
 import { RevivalCharm } from "./RevivalCharm";
-import { ActionBar, Banner, BossBar, TerraPlate, actionSlots, readSnapshot, type ActionSlot, type TerraSnapshot } from "./TerraHud";
+import { ActionBar, BossBar, TerraPlate, actionSlots, readSnapshot, type ActionSlot, type TerraSnapshot } from "./TerraHud";
+import { Announcement, MainMenu, NoticeHost, RotatePrompt, type MenuItem } from "../hud/GameHud";
+import { noticeBanner, noticeFinds, noticeLevelUp } from "../hud/fightNotices";
+import { clearNotices, notify } from "@/lib/notices";
 
 // A run of the Architect's dungeon on Planet Terra, reached through the
 // Portal Gate in Aetheria. The fight runs on the game server; this page draws
@@ -90,9 +91,11 @@ export function TerraView() {
   const [conn, setConn] = useState<TerraConnection | null>(null);
   const [status, setStatus] = useState<TerraStatus>({ kind: "connecting", slow: false });
   const [snap, setSnap] = useState<TerraSnapshot | null>(null);
-  const [banner, setBanner] = useState<{ title: string; sub: string; key: number } | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
-  const [masteryNote, setMasteryNote] = useState<string | null>(null);
+  /** Answers to what the player did: notices in the one queue. */
+  const setToast = useCallback((text: string | null) => {
+    if (text) notify({ text, weight: "critical" });
+  }, []);
+  useEffect(() => () => clearNotices(), []);
   const [fell, setFell] = useState<Fell | null>(null);
   /** A Revival Charm on offer since falling (and until when). */
   const [offer, setOffer] = useState<(RevivalOffer & { until: number }) | null>(null);
@@ -120,9 +123,15 @@ export function TerraView() {
   // Growth: saved progress (XP, level, points), the stats panel and its public gesture, finds and level-ups.
   const [progress, setProgress] = useState<ProgressDoc | null>(null);
   const [statsOpen, setStatsOpen] = useState(false);
+  // Falling puts every panel away: the fall and what it costs come first.
+  const fallen = Boolean(fell);
+  useEffect(() => {
+    if (!fallen) return;
+    setStatsOpen(false);
+    setSettingsOpen(false);
+    setSide(null);
+  }, [fallen]);
   const [panelState, setPanelStateLocal] = useState<PanelState>(0);
-  const [levelUp, setLevelUp] = useState<{ level: number; key: number } | null>(null);
-  const [finds, setFinds] = useState<Array<DropView & { key: number }>>([]);
   const ownName = state.status === "signedIn" && state.legend && state.legend !== "loading" ? state.legend.name : "";
   const [, setTick] = useState(0);
   const controls = useRef(createControls()).current;
@@ -202,28 +211,30 @@ export function TerraView() {
   // Banners, toasts and the fall, from the server's combat events.
   useEffect(() => {
     if (!conn) return;
-    let n = 0;
     const onFx = (events: CombatEvent[]) => {
       const mine = conn.welcome?.playerId;
       for (const e of events) {
-        if (e.t === "banner") setBanner({ title: e.title, sub: e.sub, key: ++n });
+        if (e.t === "banner") noticeBanner(e.title, e.sub);
         else if (e.t === "banked" && e.id === mine) {
-          setToast(
-            e.amount > 0
-              ? `Checkpoint: ${e.amount.toLocaleString()} Nexium banked. Your next run can start on floor ${e.checkpoint}.`
-              : `Checkpoint saved. Your next run can start on floor ${e.checkpoint}.`,
-          );
+          notify({
+            title: "CHECKPOINT",
+            text:
+              e.amount > 0
+                ? `${e.amount.toLocaleString()} Nexium banked. Your next run can start on floor ${e.checkpoint}.`
+                : `Saved. Your next run can start on floor ${e.checkpoint}.`,
+            weight: "important",
+            tone: "gold",
+          });
         } else if (e.t === "fell" && e.id === mine) setFell({ lost: e.lost, by: e.by, floor: conn.state?.floor ?? 0, items: e.items ?? 0 });
         else if (e.t === "revive" && e.id === mine) {
           setFell(null);
           setOffer(null);
-          setToast("Back on your feet. The Revival Charm kept everything you'd collected.");
+          notify({ text: "Back on your feet. The Revival Charm kept everything you'd collected.", weight: "important", tone: "good" });
         }
         else if (e.t === "summary") setSummary({ floor: e.floor, rows: e.rows });
-        else if (e.t === "xp" && e.id === mine) setToast(`Floor cleared: +${e.amount.toLocaleString()} XP.`);
+        else if (e.t === "xp" && e.id === mine) notify({ text: `Floor cleared: +${e.amount.toLocaleString()} XP.`, weight: "info", tone: "gold", group: "floor-xp" });
         else if (e.t === "drop" && e.id === mine) {
-          const items = e.items.map((i) => ({ ...i, key: ++n }));
-          setFinds((f) => [...f, ...items].slice(-5));
+          noticeFinds(e.items);
           const best = Math.max(
             0,
             ...e.items.map((i) => (i.rarity === "legendary" ? 3 : i.rarity === "elite" ? 2 : i.rarity === "rare" ? 1 : 0)),
@@ -238,27 +249,9 @@ export function TerraView() {
     };
   }, [conn]);
 
-  useEffect(() => {
-    if (!banner) return;
-    const id = setTimeout(() => setBanner(null), 2600);
-    return () => clearTimeout(id);
-  }, [banner]);
-  useEffect(() => {
-    if (!toast) return;
-    const id = setTimeout(() => setToast(null), 5000);
-    return () => clearTimeout(id);
-  }, [toast]);
-  // Finds fade out of the feed after a while.
-  useEffect(() => {
-    if (!finds.length) return;
-    const id = setTimeout(() => setFinds((f) => f.slice(1)), 4000);
-    return () => clearTimeout(id);
-  }, [finds]);
-
   // Saved progress from the server: XP after each floor, level-ups (refilled on the spot), points placed.
   useEffect(() => {
     if (!conn) return;
-    let n = 0;
     conn.onGrowth = (m) => {
       setProgress(m.progress);
       setInventory(m.progress.inventory);
@@ -267,16 +260,16 @@ export function TerraView() {
         const text = m.mastery.map((x) => `${ELEMENTS[x.element].name} mastery: ${MASTERY_TIERS[x.tier]!.name}!`).join(" ");
         const opens = m.mastery.some((x) => x.tier === MASTER_TIER) && m.progress.magic && canChooseAffinity("mage", m.progress.magic);
         setTimeout(() => {
-          setMasteryNote(opens ? `${text} A new affinity is open: choose it with Thalorin.` : text);
+          notify({ title: "MASTERY", text: opens ? `${text} A new affinity is open: choose it with Thalorin.` : text, weight: "important", tone: "void", ms: 6000 });
           playLevelUp();
-          setTimeout(() => setMasteryNote(null), 6000);
         }, 900);
       }
       if (m.levelsGained) {
         // The light shows at once (the server's levelup event); the banner waits for the floor's own banner to pass.
         const level = m.progress.level;
+        const points = m.progress.statPoints;
         setTimeout(() => {
-          setLevelUp({ level, key: ++n });
+          noticeLevelUp(level, points, () => setStatsOpen(true));
           playLevelUp();
           cinematicMoment("levelup");
         }, 1600);
@@ -569,9 +562,69 @@ export function TerraView() {
   const inParty = Boolean(conn?.welcome?.party);
   const spectating = Boolean(fell && snap && snap.othersStanding.length > 0 && phase === "fight");
 
+  const menuItems: MenuItem[] = [
+    { key: "stats", label: "Stats", onSelect: () => setStatsOpen((o) => !o), dot: (progress?.statPoints ?? 0) > 0, active: statsOpen },
+    {
+      key: "friends",
+      label: "Friends",
+      onSelect: () => {
+        setSettingsOpen(false);
+        setSide((x) => (x === "friends" ? null : "friends"));
+      },
+      dot: (social?.state.friendRequests.incoming.length ?? 0) > 0,
+      active: side === "friends",
+    },
+    {
+      key: "missions",
+      label: "Missions",
+      onSelect: () => {
+        setSettingsOpen(false);
+        setSide((x) => (x === "missions" ? null : "missions"));
+      },
+      active: side === "missions",
+    },
+    { key: "store", label: "Store", href: "/store", newTab: true, tone: "gold" },
+    {
+      key: "settings",
+      label: "Settings",
+      onSelect: () => {
+        setSide(null);
+        setSettingsFocus(undefined);
+        setSettingsOpen((o) => !o);
+      },
+      active: settingsOpen && !settingsFocus,
+    },
+    {
+      key: "controls",
+      label: "Controls",
+      onSelect: () => {
+        setSide(null);
+        setSettingsFocus("controls");
+        setSettingsOpen((o) => !o);
+      },
+      hint: !touch ? <KeyLabel action="controls" className="btn-key" /> : undefined,
+    },
+    ...(social?.isAdmin
+      ? [
+          {
+            key: "admin",
+            label: "Admin",
+            tone: "admin" as const,
+            onSelect: () => {
+              setSettingsOpen(false);
+              setSide((x) => (x === "admin" ? null : "admin"));
+            },
+          },
+        ]
+      : []),
+    ...(!canLeave && !fell ? [{ key: "abandon", label: "Abandon run", tone: "danger" as const, onSelect: () => setConfirmAbandon(true) }] : []),
+  ];
+
   return (
     <div
-      className={`aetheria terra${touch ? " is-touch" : ""}${is2d ? " is-2d" : ""}${menuOpen ? " menu-is-open" : ""}`}
+      className={`aetheria terra${touch ? " is-touch" : ""}${is2d ? " is-2d" : ""}${menuOpen ? " menu-is-open" : ""}${chatOpen ? " chat-is-open" : ""}${
+        statsOpen || settingsOpen || side || card || confirmAbandon ? " has-panel" : ""
+      }`}
       onPointerDown={(e) => onStagePointer(e, true)}
       onPointerUp={(e) => onStagePointer(e, false)}
     >
@@ -627,27 +680,126 @@ export function TerraView() {
         </div>
       )}
 
-      <TerraPlate name={legend.name} classId={legend.classId} snap={snap} status={status} progress={progress} />
-      {finds.length > 0 && (
-        <ul className="loot-feed" aria-live="polite" aria-label="Found this run">
-          {finds.map((f) => (
-            <li key={f.key} style={f.rarity ? { color: RARITY[f.rarity].color } : undefined}>
-              {f.count > 1 ? `${f.count} × ` : ""}
-              {f.name}
-              {f.rarity && f.rarity !== "common" && <span className="muted small"> · {RARITY[f.rarity].name}</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-      {levelUp && (
-        <LevelUpBanner key={levelUp.key} low level={levelUp.level} points={progress?.statPoints ?? 0} onDone={() => setLevelUp(null)}>
-          {(progress?.statPoints ?? 0) > 0 && (
-            <button type="button" className="btn btn-small btn-gold" onClick={() => setStatsOpen(true)}>
-              Place points
+      {/* The HUD's zones (play.css): the plate and the party on the left, notices, the boss and the floor at the top, the menu at the right. */}
+      <div className="hud-left">
+        <TerraPlate
+          name={legend.name}
+          classId={legend.classId}
+          snap={snap}
+          status={status}
+          progress={progress}
+          hold={touch && (statsOpen || settingsOpen || side !== null)}
+        />
+        <PartyPanel social={social} ownName={legend.name} onSelect={(name) => setCard({ name })} compact={touch} damage={snap?.damage} />
+      </div>
+      <div className="hud-top-center">
+        <NoticeHost />
+        {snap?.boss && phase === "fight" && <BossBar boss={snap.boss} />}
+        {phase === "fight" && (snap?.gathering ?? 0) > 0 && (
+          <div className="terra-gathering" role="status">
+            Waiting for {snap!.gathering} more party member{snap!.gathering === 1 ? "" : "s"} to come through the gate…
+          </div>
+        )}
+        {canLeave && !fell && !(sealed && snap?.atDoor) && (
+          // Shows for a few seconds, then shrinks to a small button; gone on the next floor.
+          <Announcement
+            id={`cleared-${floor}`}
+            className="terra-cleared"
+            pill={
+              <>
+                <span className="announce-pill-title">{sealed ? "The deepest floor" : isBossFloor(floor) ? `${bossName(floor)} falls` : `Floor ${floor} cleared`}</span>
+                <span className="announce-pill-sub">Go deeper or return · ◈ {(snap?.uncollected ?? 0).toLocaleString()}</span>
+              </>
+            }
+          >
+            {sealed ? (
+              <>
+                <div className="kicker">FLOOR {floor} · CHECKPOINT</div>
+                <h2>The end of the way down</h2>
+                <p>Nothing stirs here. Walk up the hall to the door, or return to Aetheria.</p>
+              </>
+            ) : isBossFloor(floor) ? (
+              <>
+                <div className="kicker">FLOOR {floor} · CHECKPOINT</div>
+                <h2>{bossName(floor)} falls</h2>
+                <p>
+                  {snap?.nearChest ? "Open the guardian's chest, then walk" : "Walk"} through the glowing door to floor {floor + 1}, or return
+                  now and bank <strong>{(snap?.uncollected ?? 0).toLocaleString()} Nexium</strong>. Your next run can start here.
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="kicker">
+                  FLOOR {floor} CLEARED · {bandOf(floor).name.toUpperCase()}
+                </div>
+                <p>
+                  {snap?.nearChest ? "Open the chest, then walk" : "Walk"} through the glowing door to go deeper, or return now and bank{" "}
+                  <strong>{(snap?.uncollected ?? 0).toLocaleString()} Nexium</strong>. Falling below loses everything not yet banked; floor{" "}
+                  {nextCheckpoint} banks it for you.
+                </p>
+              </>
+            )}
+            {summary?.floor === floor && summary.rows.length > 0 && (
+              <ol className="floor-summary" aria-label={`Floor ${floor} summary`}>
+                {summary.rows.map((r) => (
+                  <li key={r.id} className={r.name === legend.name ? "is-me" : ""}>
+                    <span className="floor-summary-name">
+                      {r.name}
+                      {!r.alive && <span className="muted"> (fell)</span>}
+                    </span>
+                    <span className="floor-summary-num">
+                      {r.damage.toLocaleString()} dmg · {r.kills} {r.kills === 1 ? "kill" : "kills"}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            )}
+            {!sealed && snap && !snap.leading && snap.leaderName && (
+              <p className="muted small">
+                {snap.leaderName} leads the party down: the way opens when they walk through the door. You can still bank and return now.
+              </p>
+            )}
+            <button type="button" className="btn btn-gold btn-small" disabled={leaving} onClick={leave}>
+              {leaving ? "Banking…" : "Return to Aetheria"}
             </button>
-          )}
-        </LevelUpBanner>
-      )}
+          </Announcement>
+        )}
+        {sealed && !fell && snap?.atDoor && (
+          <div className="terra-panel terra-sealed" role="dialog" aria-label="The sealed door">
+            <div className="kicker">FLOOR {floor} · THE DEEPEST FLOOR</div>
+            <h2>The sealed door</h2>
+            <p>
+              A single door, impossibly large, with no handle, no lock and no visible mechanism. Carved into it is one phrase in the
+              Architect&apos;s ancient script. The scholars&apos; best translation:
+            </p>
+            <blockquote className="terra-inscription">“{SEALED_DOOR_TRANSLATION}”</blockquote>
+            <p className="muted small">It does not open.</p>
+            <button type="button" className="btn btn-gold btn-small" disabled={leaving} onClick={leave}>
+              {leaving ? "Banking…" : "Return to Aetheria"}
+            </button>
+          </div>
+        )}
+        {fell && spectating && (
+          <div className="terra-panel terra-fell is-spectating" role="status" aria-label="You fell">
+            <div className="kicker">FLOOR {fell.floor} · YOU FELL</div>
+            <p>
+              Struck down by {fell.by}.{" "}
+              {fell.lost > 0 ? (
+                <>
+                  Your <strong>{fell.lost.toLocaleString()} unbanked Nexium</strong> {charm ? "will be lost" : "is lost"}.
+                </>
+              ) : (
+                "You carried nothing unbanked."
+              )}{" "}
+              Watching <strong>{snap!.othersStanding[0]}</strong>: you return to Aetheria when the floor is cleared.
+            </p>
+            {charm}
+            <button type="button" className="btn btn-small" disabled={leaving} onClick={leave}>
+              {leaving ? "Returning…" : "Return now"}
+            </button>
+          </div>
+        )}
+      </div>
       {statsOpen && progress && (
         <StatsPanel
           name={legend.name}
@@ -672,18 +824,6 @@ export function TerraView() {
             }
           />
         </StatsPanel>
-      )}
-      {snap?.boss && phase === "fight" && <BossBar boss={snap.boss} />}
-      {banner && <Banner key={`banner-${banner.key}`} title={banner.title} sub={banner.sub} />}
-      {toast && (
-        <div className="terra-toast" role="status">
-          {toast}
-        </div>
-      )}
-      {masteryNote && (
-        <div className="mastery-toast" role="status">
-          {masteryNote}
-        </div>
       )}
 
       {touch && !fell && (
@@ -722,12 +862,6 @@ export function TerraView() {
       )}
       {wheelOpen && !fell && <EmoteWheel onPick={pickEmote} onClose={() => setWheelOpen(false)} />}
 
-      {phase === "fight" && (snap?.gathering ?? 0) > 0 && (
-        <div className="terra-gathering" role="status">
-          Waiting for {snap!.gathering} more party member{snap!.gathering === 1 ? "" : "s"} to come through the gate…
-        </div>
-      )}
-
       <ChatPanel
         social={social}
         controls={controls}
@@ -739,7 +873,6 @@ export function TerraView() {
         draft={draft}
         roomLabel="this run"
       />
-      <PartyPanel social={social} ownName={legend.name} onSelect={(name) => setCard({ name })} compact={touch} damage={snap?.damage} />
       <SocialToasts social={social} />
       {card && (
         <PlayerCard
@@ -754,194 +887,16 @@ export function TerraView() {
         />
       )}
 
-      <nav className={`hud-actions${menuOpen ? " is-open" : ""}`}>
-        {/* Phones fold these into a menu. */}
-        <button type="button" className="btn btn-small hud-menu-toggle" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>
-          {menuOpen ? "Close" : "Menu"}
-          {!menuOpen && ((social?.state.friendRequests.incoming.length ?? 0) > 0 || (progress?.statPoints ?? 0) > 0) && (
-            <span className="btn-dot" aria-label="something new in the menu" />
-          )}
-        </button>
-        <button
-          type="button"
-          className="btn btn-small hud-menu-item"
-          onClick={() => {
-            setMenuOpen(false);
-            setStatsOpen((o) => !o);
-          }}
-          aria-expanded={statsOpen}
-        >
-          Stats
-          {(progress?.statPoints ?? 0) > 0 && <span className="btn-dot" aria-label="stat points to place" />}
-        </button>
-        <button
-          type="button"
-          className="btn btn-small hud-menu-item"
-          onClick={() => {
-            setMenuOpen(false);
-            setSide(null);
-            setSettingsFocus(undefined);
-            setSettingsOpen((o) => !o);
-          }}
-          aria-expanded={settingsOpen}
-        >
-          Settings
-        </button>
-        <button
-          type="button"
-          className="btn btn-small hud-menu-item"
-          title="Controls"
-          onClick={() => {
-            setMenuOpen(false);
-            setSide(null);
-            setSettingsFocus("controls");
-            setSettingsOpen((o) => !o);
-          }}
-        >
-          Controls
-          {!touch && <KeyLabel action="controls" className="btn-key" />}
-        </button>
-        {(["friends", "missions"] as const).map((k) => (
-          <button
-            key={k}
-            type="button"
-            className="btn btn-small hud-menu-item"
-            onClick={() => {
-              setMenuOpen(false);
-              setSettingsOpen(false);
-              setSide((s) => (s === k ? null : k));
-            }}
-            aria-expanded={side === k}
-          >
-            {k === "friends" ? "Friends" : "Missions"}
-            {k === "friends" && (social?.state.friendRequests.incoming.length ?? 0) > 0 && (
-              <span className="btn-dot" aria-label="friend requests" />
-            )}
-          </button>
-        ))}
-        {social?.isAdmin && (
-          <button
-            type="button"
-            className="btn btn-small hud-menu-item btn-admin"
-            onClick={() => {
-              setMenuOpen(false);
-              setSettingsOpen(false);
-              setSide((s) => (s === "admin" ? null : "admin"));
-            }}
-          >
-            Admin
-          </button>
-        )}
-        {!canLeave && !fell && (
-          <button
-            type="button"
-            className="btn btn-small hud-menu-item"
-            onClick={() => {
-              setMenuOpen(false);
-              setConfirmAbandon(true);
-            }}
-          >
-            Abandon run
-          </button>
-        )}
-      </nav>
-
-      {sealed && !fell && snap?.atDoor && (
-        <div className="terra-panel terra-sealed" role="dialog" aria-label="The sealed door">
-          <div className="kicker">FLOOR {floor} · THE DEEPEST FLOOR</div>
-          <h2>The sealed door</h2>
-          <p>
-            A single door, impossibly large, with no handle, no lock and no visible mechanism. Carved into it is one phrase in the
-            Architect&apos;s ancient script. The scholars&apos; best translation:
-          </p>
-          <blockquote className="terra-inscription">“{SEALED_DOOR_TRANSLATION}”</blockquote>
-          <p className="muted small">It does not open.</p>
-          <button type="button" className="btn btn-gold btn-small" disabled={leaving} onClick={leave}>
-            {leaving ? "Banking…" : "Return to Aetheria"}
-          </button>
-        </div>
-      )}
-
-      {canLeave && !fell && !(sealed && snap?.atDoor) && (
-        <div className="terra-panel terra-cleared">
-          {sealed ? (
-            <>
-              <div className="kicker">FLOOR {floor} · CHECKPOINT</div>
-              <h2>The end of the way down</h2>
-              <p>Nothing stirs here. Walk up the hall to the door, or return to Aetheria.</p>
-            </>
-          ) : isBossFloor(floor) ? (
-            <>
-              <div className="kicker">FLOOR {floor} · CHECKPOINT</div>
-              <h2>{bossName(floor)} falls</h2>
-              <p>
-                {snap?.nearChest ? "Open the guardian's chest, then walk" : "Walk"} through the glowing door to floor {floor + 1}, or return
-                now and bank <strong>{(snap?.uncollected ?? 0).toLocaleString()} Nexium</strong>. Your next run can start here.
-              </p>
-            </>
-          ) : (
-            <>
-              <div className="kicker">
-                FLOOR {floor} CLEARED · {bandOf(floor).name.toUpperCase()}
-              </div>
-              <p>
-                {snap?.nearChest ? "Open the chest, then walk" : "Walk"} through the glowing door to go deeper, or return now and bank{" "}
-                <strong>{(snap?.uncollected ?? 0).toLocaleString()} Nexium</strong>. Falling below loses everything not yet banked; floor{" "}
-                {nextCheckpoint} banks it for you.
-              </p>
-            </>
-          )}
-          {summary?.floor === floor && summary.rows.length > 0 && (
-            <ol className="floor-summary" aria-label={`Floor ${floor} summary`}>
-              {summary.rows.map((r) => (
-                <li key={r.id} className={r.name === legend.name ? "is-me" : ""}>
-                  <span className="floor-summary-name">
-                    {r.name}
-                    {!r.alive && <span className="muted"> (fell)</span>}
-                  </span>
-                  <span className="floor-summary-num">
-                    {r.damage.toLocaleString()} dmg · {r.kills} {r.kills === 1 ? "kill" : "kills"}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          )}
-          {!sealed && snap && !snap.leading && snap.leaderName && (
-            <p className="muted small">
-              {snap.leaderName} leads the party down: the way opens when they walk through the door. You can still bank and return now.
-            </p>
-          )}
-          <button type="button" className="btn btn-gold btn-small" disabled={leaving} onClick={leave}>
-            {leaving ? "Banking…" : "Return to Aetheria"}
-          </button>
-        </div>
-      )}
+      <div className="hud-top-right">
+        <MainMenu items={menuItems} open={menuOpen} onOpenChange={setMenuOpen} />
+      </div>
+      <RotatePrompt />
 
       {settingsOpen && <SettingsPanel combat touch={touch} focus={settingsFocus} onClose={() => setSettingsOpen(false)} />}
       {side === "friends" && <FriendsPanel social={social} ownName={legend.name} onWhisper={whisperTo} onClose={() => setSide(null)} />}
       {side === "missions" && <MissionsPanel social={social} onClose={() => setSide(null)} />}
       {side === "admin" && social?.isAdmin && <AdminPanel social={social} where="terra" onClose={() => setSide(null)} />}
 
-      {fell && spectating && (
-        <div className="terra-panel terra-fell is-spectating" role="status" aria-label="You fell">
-          <div className="kicker">FLOOR {fell.floor} · YOU FELL</div>
-          <p>
-            Struck down by {fell.by}.{" "}
-            {fell.lost > 0 ? (
-              <>
-                Your <strong>{fell.lost.toLocaleString()} unbanked Nexium</strong> {charm ? "will be lost" : "is lost"}.
-              </>
-            ) : (
-              "You carried nothing unbanked."
-            )}{" "}
-            Watching <strong>{snap!.othersStanding[0]}</strong>: you return to Aetheria when the floor is cleared.
-          </p>
-          {charm}
-          <button type="button" className="btn btn-small" disabled={leaving} onClick={leave}>
-            {leaving ? "Returning…" : "Return now"}
-          </button>
-        </div>
-      )}
       {fell && !spectating && (
         <div className="terra-panel terra-fell" role="alertdialog" aria-label="You fell">
           <div className="kicker">FLOOR {fell.floor}</div>

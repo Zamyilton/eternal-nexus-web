@@ -1,7 +1,13 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { SENSITIVITY_RANGE, setSettings, useDetectedPointer, useSettings, type ControlMode, type GraphicsQuality } from "@/lib/settings";
+import { SENSITIVITY_RANGE, setSettings, useDetectedPointer, useSettings, type ControlMode, type GraphicsQuality, type NoticeLevel } from "@/lib/settings";
+
+const NOTICE_CHOICES: Array<{ id: NoticeLevel; label: string; note: string }> = [
+  { id: "all", label: "All", note: "Everything: finds, arrivals, level-ups, news" },
+  { id: "important", label: "Important only", note: "Level-ups, floors cleared, raids, invites" },
+  { id: "minimal", label: "Minimal", note: "Only what needs you: invites, answers, falling" },
+];
 import { Panel } from "./HubUi";
 import { ControlsSettings } from "./ControlsSettings";
 import { KeyLabel } from "./KeyLabel";
@@ -88,6 +94,20 @@ export function SettingsPanel({
           ))}
         </div>
         <p className="muted small">Lower it if the game stutters or your phone gets warm.</p>
+      </fieldset>
+
+      <fieldset className="settings-group">
+        <legend>Notifications</legend>
+        <div className="settings-modes" role="radiogroup" aria-label="Notifications">
+          {NOTICE_CHOICES.map((n) => (
+            <label key={n.id} className={`settings-mode${s.notices === n.id ? " is-on" : ""}`}>
+              <input type="radio" name="notice-level" value={n.id} checked={s.notices === n.id} onChange={() => setSettings({ notices: n.id })} />
+              <span className="settings-mode-name">{n.label}</span>
+              <span className="settings-mode-note">{n.note}</span>
+            </label>
+          ))}
+        </div>
+        <p className="muted small">Notices show one at a time at the top of the screen and fade on their own.</p>
       </fieldset>
 
       <fieldset className="settings-group">

@@ -17,7 +17,9 @@ import { CAMERA_LIMITS, type Controls } from "./controls";
 //    (the joystick lives in its own overlay, so its touches never reach here).
 // Sensitivity and "invert vertical" come from the player's settings (lib/settings.ts).
 // The camera never passes through buildings, trees or hills: it slides in
-// front of whatever blocks its line of sight to the Legend.
+// front of whatever blocks its line of sight to the Legend. Tilted below the
+// horizon it meets the ground and slides in along it, looking up past the
+// Legend at the sky (as in Roblox).
 
 /** Look at the Legend's chest/head, not their feet. */
 const LOOK_HEIGHT = 1.25;
@@ -25,6 +27,8 @@ const ROTATE_SPEED = 0.006; // radians per pixel dragged
 const SWIPE_SPEED = 0.004; // radians per pixel of trackpad scroll
 const KEY_TURN = 1.9; // radians per second with an arrow key held
 const KEY_ZOOM = 1.4; // zoom rate per second with + or − held
+/** How high above the ground (the Legend's feet) the camera stays when looking up. */
+const FLOOR_CLEAR = 0.35;
 
 const offset = new THREE.Vector3();
 const target = new THREE.Vector3();
@@ -196,7 +200,9 @@ export function FollowCamera({
     dir.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
 
     // Stop in front of anything solid between the Legend and the camera.
-    const room = clear ? clear(target, dir, distance + 0.4) - 0.4 : distance;
+    let room = clear ? clear(target, dir, distance + 0.4) - 0.4 : distance;
+    // Looking up: the ground stops the camera, which slides in toward the Legend.
+    if (dir.y < 0) room = Math.min(room, (target.y - FLOOR_CLEAR) / -dir.y);
     const wanted = Math.max(0.8, Math.min(distance, room));
     // Snap in at once (never show the inside of a wall); ease back out.
     shown.current = wanted < shown.current ? wanted : shown.current + (wanted - shown.current) * Math.min(1, dt * 4);

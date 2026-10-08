@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { notify } from "@/lib/notices";
 import { ZONE_KIND, ZONE_NAME, wildsLayout, type GateTarget } from "@eternal-nexus/shared";
 
 // What every zone's HUD says about where the Legend is: a badge (Safe Zone or
@@ -26,26 +27,21 @@ export function ZoneBadge({ zone, inline = false }: { zone: GateTarget; inline?:
   );
 }
 
-/** Shown for a few seconds on arriving in a PvP Zone. */
+/** On arriving in a PvP Zone: a warning in the notice spot (never hidden: it's about the player's safety). */
 export function DangerWarning({ zone, levels, protectedFor }: { zone: GateTarget; levels?: readonly [number, number]; protectedFor?: string | null }) {
-  const [shown, setShown] = useState(true);
   useEffect(() => {
-    const id = setTimeout(() => setShown(false), 6500);
-    return () => clearTimeout(id);
+    if (ZONE_KIND[zone] === "safe") return;
+    notify({
+      title: `⚔ PVP ZONE · ${ZONE_NAME[zone].toUpperCase()}`,
+      text: `Other Legends can attack you here; falling drops part of what you carry.${levels ? ` Monsters: level ${levels[0]}–${levels[1]}.` : ""}${protectedFor ? ` ${protectedFor}` : ""}`,
+      weight: "critical",
+      tone: "danger",
+      ms: 7000,
+    });
+    // Once per arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  if (!shown || ZONE_KIND[zone] === "safe") return null;
-  return (
-    <div className="danger-warning" role="alert">
-      <div className="danger-kicker">⚔ PVP ZONE ⚔</div>
-      <h2>{ZONE_NAME[zone]}</h2>
-      <p>
-        Other Legends can attack you here. If you fall, you drop part of the Nexium and finds you carry; what you&apos;ve banked and what
-        you wear are safe.
-        {levels && ` Monsters here: level ${levels[0]}–${levels[1]}.`}
-      </p>
-      {protectedFor && <p className="danger-protected">{protectedFor}</p>}
-    </div>
-  );
+  return null;
 }
 
 const TRAVEL_KEY = "en:travelling";

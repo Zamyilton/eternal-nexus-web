@@ -8,7 +8,6 @@ import {
   CLASSES,
   EMOTES,
   PVP_RULES,
-  RARITY,
   ZONE_NAME,
   buildOf,
   gearLookOf,
@@ -19,7 +18,6 @@ import {
   wildsLayout,
   type BountyNotice,
   type CombatEvent,
-  type DropView,
   type EmoteId,
   type FellInWilds,
   type GateTarget,
@@ -36,7 +34,7 @@ import { cinematicMoment } from "../fx/look";
 import { MomentBars } from "../fx/MomentBars";
 import { Sky2D } from "../sky/Sky2D";
 import { SkyClock } from "../sky/SkyClock";
-import { LevelUpBanner, StatsPanel } from "../play/Growth";
+import { StatsPanel } from "../play/Growth";
 import { useAuth } from "../play/AuthProvider";
 import { createControls, isTouchPrimary } from "../play/controls";
 import { No3DNotice } from "../play/No3DNotice";
@@ -55,11 +53,14 @@ import { GetNexium } from "../play/GetNexium";
 import { Scene3D } from "../three/Scene3D";
 import { createCombatInput } from "../terra/combatInput";
 import { Dungeon2D } from "../terra/Dungeon2D";
-import { ActionBar, Banner, Bar, BossBar, actionSlots, readSnapshot, type ActionSlot, type TerraSnapshot } from "../terra/TerraHud";
+import { ActionBar, Bar, BossBar, actionSlots, readSnapshot, type ActionSlot, type TerraSnapshot } from "../terra/TerraHud";
 import { DangerWarning, ZoneBadge, ZoneTransition, markTravel, takeTravel } from "./ZoneUi";
 import { wildsGround } from "./wilds2d";
 import { HousePanel, housePrompt, houseTalkLabel } from "../housing/HouseUi";
 import { houseSpotAt, houseSpotKey, useHouses, type HouseSpotNear } from "../housing/Houses3D";
+import { MainMenu, MiniBar, NoticeHost, RotatePrompt, StatsPlate, useVitalsAlert, type MenuItem } from "../hud/GameHud";
+import { noticeBanner, noticeFinds, noticeLevelUp } from "../hud/fightNotices";
+import { clearNotices, notify } from "@/lib/notices";
 
 // The wilds beyond the capital: the Old Forest and the Open Plains, PvP
 // Zones (canon: Contested Zones). The fight runs on the game server
@@ -78,8 +79,11 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
   const [conn, setConn] = useState<WildsConnection | null>(null);
   const [status, setStatus] = useState<TerraStatus>({ kind: "connecting", slow: false });
   const [snap, setSnap] = useState<TerraSnapshot | null>(null);
-  const [banner, setBanner] = useState<{ title: string; sub: string; key: number } | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  /** Answers to what the player did, and the wilds' news: notices in the one queue. */
+  const setToast = useCallback((text: string | null) => {
+    if (text) notify({ text, weight: "critical" });
+  }, []);
+  useEffect(() => () => clearNotices(), []);
   const [fell, setFell] = useState<FellInWilds | null>(null);
   const [inventory, setInventory] = useState<Record<string, number>>({});
   const [skills, setSkills] = useState<string[]>([]);
@@ -101,9 +105,16 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
   const [seenChat, setSeenChat] = useState(0);
   const [progress, setProgress] = useState<ProgressDoc | null>(null);
   const [statsOpen, setStatsOpen] = useState(false);
+  // Falling puts every panel away: the fall and what it costs come first.
+  const fallen = Boolean(fell);
+  useEffect(() => {
+    if (!fallen) return;
+    setStatsOpen(false);
+    setSettingsOpen(false);
+    setSide(null);
+    setHousePlot(null);
+  }, [fallen]);
   const [panelState, setPanelStateLocal] = useState<PanelState>(0);
-  const [levelUp, setLevelUp] = useState<{ level: number; key: number } | null>(null);
-  const [finds, setFinds] = useState<Array<DropView & { key: number }>>([]);
   const [nearGate, setNearGate] = useState<WildsGate | null>(null);
   /** A plot's sign, a house's front door, or inside a house (player housing). */
   const [nearHouse, setNearHouse] = useState<HouseSpotNear>(null);
@@ -197,7 +208,8 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
   // News about their house: raids, being shown out, invites.
   useEffect(() => {
     if (!conn) return;
-    conn.houses.onNotice = (n) => setToast(n.text);
+    conn.houses.onNotice = (n) =>
+      notify({ text: n.text, ms: 7000, weight: n.kind === "info" ? "important" : "critical", tone: n.kind === "raid" ? "danger" : "default" });
     return () => {
       conn.houses.onNotice = null;
     };
@@ -206,53 +218,35 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
   // Banners and finds from the fight; Legends' blows nullified; karma and bounties; falling.
   useEffect(() => {
     if (!conn) return;
-    let n = 0;
     const onFx = (events: CombatEvent[]) => {
       const mine = conn.welcome?.playerId;
       for (const e of events) {
-        if (e.t === "banner") setBanner({ title: e.title, sub: e.sub, key: ++n });
+        if (e.t === "banner") noticeBanner(e.title, e.sub);
         else if (e.t === "drop" && e.id === mine) {
-          setFinds((f) => [...f, ...e.items.map((i) => ({ ...i, key: ++n }))].slice(-5));
+          noticeFinds(e.items);
           const best = Math.max(0, ...e.items.map((i) => (i.rarity === "legendary" ? 3 : i.rarity === "elite" ? 2 : i.rarity === "rare" ? 1 : 0)));
           if (best > 0) playRareFind(best as 1 | 2 | 3);
-        } else if (e.t === "pickup" && e.id === mine) setToast(`You picked up a fallen Legend's pouch: ${e.nexium.toLocaleString()} Nexium${e.items ? ` and ${e.items} find${e.items === 1 ? "" : "s"}` : ""}.`);
+        } else if (e.t === "pickup" && e.id === mine) notify(`You picked up a fallen Legend's pouch: ${e.nexium.toLocaleString()} Nexium${e.items ? ` and ${e.items} find${e.items === 1 ? "" : "s"}` : ""}.`);
       }
     };
     conn.fxListeners.add(onFx);
     conn.onFell = (m) => setFell(m);
-    conn.onBlocked = (m) => setToast(m.text);
+    conn.onBlocked = (m) => notify({ text: m.text, weight: "important", group: "blocked" });
     conn.onStanding = (m) => m.note && setToast(m.note);
     return () => {
       conn.fxListeners.delete(onFx);
       conn.onFell = conn.onBlocked = conn.onStanding = null;
     };
-  }, [conn]);
-
-  useEffect(() => {
-    if (!banner) return;
-    const id = setTimeout(() => setBanner(null), 2600);
-    return () => clearTimeout(id);
-  }, [banner]);
-  useEffect(() => {
-    if (!toast) return;
-    const id = setTimeout(() => setToast(null), 5000);
-    return () => clearTimeout(id);
-  }, [toast]);
-  useEffect(() => {
-    if (!finds.length) return;
-    const id = setTimeout(() => setFinds((f) => f.slice(1)), 4000);
-    return () => clearTimeout(id);
-  }, [finds]);
+  }, [conn, setToast]);
 
   // XP is saved as it comes (every few seconds): level-ups, points placed, karma.
   useEffect(() => {
     if (!conn) return;
-    let n = 0;
     conn.onGrowth = (m) => {
       setProgress(m.progress);
       setInventory(m.progress.inventory);
       if (m.levelsGained) {
-        setLevelUp({ level: m.progress.level, key: ++n });
+        noticeLevelUp(m.progress.level, m.progress.statPoints, () => setStatsOpen(true));
         playLevelUp();
         cinematicMoment("levelup");
       }
@@ -512,12 +506,99 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
   const standing = progress ? standingOf(progress.karma ?? 0) : "neutral";
   const bounty = me?.bounty ?? 0;
   const xp = progress ? levelProgress(progress.xp) : null;
+  // Hurt, or low on HP or mana: the plate opens by itself, and folds again once it's over.
+  const plateAlert = useVitalsAlert(snap?.hp ?? 0, snap?.maxHp ?? 0, snap?.mana ?? 0, snap?.maxMana ?? 0, me?.alive !== false);
   const attackLabel = BASIC_ATTACKS[legend.classId].name;
   const toCapital = nearGate?.to === "aetheria";
 
+  const friendAsks = social?.state.friendRequests.incoming.length ?? 0;
+  const menuItems: MenuItem[] = [
+    ...(conn?.houses.inside ? [{ key: "house", label: "House", onSelect: () => setHousePlot((p) => (p ? null : conn.houses.inside)), active: housePlot !== null }] : []),
+    { key: "stats", label: "Stats", onSelect: () => setStatsOpen((o) => !o), dot: (progress?.statPoints ?? 0) > 0, active: statsOpen },
+    {
+      key: "friends",
+      label: "Friends",
+      onSelect: () => {
+        setSettingsOpen(false);
+        setSide((x) => (x === "friends" ? null : "friends"));
+      },
+      dot: friendAsks > 0,
+      active: side === "friends",
+    },
+    {
+      key: "missions",
+      label: "Missions",
+      onSelect: () => {
+        setSettingsOpen(false);
+        setSide((x) => (x === "missions" ? null : "missions"));
+      },
+      active: side === "missions",
+    },
+    {
+      key: "bounties",
+      label: "Bounties",
+      onSelect: () => {
+        setSettingsOpen(false);
+        if (side === "bounties") setSide(null);
+        else void openBoard();
+      },
+      active: side === "bounties",
+    },
+    { key: "store", label: "Store", href: "/store", newTab: true, tone: "gold" },
+    {
+      key: "settings",
+      label: "Settings",
+      onSelect: () => {
+        setSide(null);
+        setSettingsFocus(undefined);
+        setSettingsOpen((o) => !o);
+      },
+      active: settingsOpen && !settingsFocus,
+    },
+    {
+      key: "controls",
+      label: "Controls",
+      onSelect: () => {
+        setSide(null);
+        setSettingsFocus("controls");
+        setSettingsOpen((o) => !o);
+      },
+      hint: !touch ? <KeyLabel action="controls" className="btn-key" /> : undefined,
+    },
+    ...(social?.isAdmin
+      ? [
+          {
+            key: "admin",
+            label: "Admin",
+            tone: "admin" as const,
+            onSelect: () => {
+              setSettingsOpen(false);
+              setSide((x) => (x === "admin" ? null : "admin"));
+            },
+          },
+        ]
+      : []),
+  ];
+
+  // At a gate: on phones it sits with the notices at the top (the thumbs have the bottom), on desktop above the action bar.
+  const gatePrompt = nearGate && !fell && !travelling && (
+    <div className={`gate-prompt${toCapital ? "" : " is-danger"}`} role="dialog" aria-label={nearGate.label}>
+      <p>
+        <strong>{nearGate.label.split(" · ")[0]}</strong>
+        {toCapital ? " · back to the capital's Safe Zone. What you carry is banked." : " · deeper into the wilds: a PvP Zone. What you carry is banked first."}
+      </p>
+      <button type="button" className={`btn btn-small${toCapital ? " btn-gold" : " btn-danger"}`} onClick={() => void goThrough(nearGate)}>
+        {toCapital ? "Return to the capital" : `Travel to ${ZONE_NAME[nearGate.to]}`}
+        {!touch && <KeyLabel action="talk" className="btn-key" />}
+      </button>
+    </div>
+  );
+
   return (
     <div
-      className={`aetheria terra wilds${touch ? " is-touch" : ""}${is2d ? " is-2d" : ""}${menuOpen ? " menu-is-open" : ""}`}
+      className={`aetheria terra wilds${touch ? " is-touch" : ""}${is2d ? " is-2d" : ""}${menuOpen ? " menu-is-open" : ""}${chatOpen ? " chat-is-open" : ""}${
+        statsOpen || settingsOpen || side || housePlot || card ? " has-panel" : ""
+      }`}
       onPointerDown={(e) => onStagePointer(e, true)}
       onPointerUp={(e) => onStagePointer(e, false)}
     >
@@ -584,71 +665,80 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
         />
       )}
 
-      <div className="hud-plate terra-plate wilds-plate">
-        <div className="hud-name">{legend.name}</div>
-        <div className="hud-line">
-          {CLASSES[legend.classId].name} · Level {level}
-        </div>
-        <ZoneBadge zone={zone} inline />
-        <div className="hud-line terra-band">
-          Monsters level {layout.levels[0]}–{layout.levels[1]}
-        </div>
-        <Bar label="HP" value={snap?.hp ?? 0} max={snap?.maxHp ?? 0} kind="hp" />
-        <Bar label="Mana" value={snap?.mana ?? 0} max={snap?.maxMana ?? 0} kind="mana" />
-        <div className="hud-nexium terra-uncollected" title="Carried: banked when you leave through a gate or the game; part of it drops if you fall here">
-          <span aria-hidden="true">◈</span> {(snap?.uncollected ?? 0).toLocaleString()} carried
-          {(snap?.loot ?? 0) > 0 && ` · ${snap!.loot} find${snap!.loot === 1 ? "" : "s"}`}
-        </div>
-        {progress && (
-          <div className="hud-nexium-row">
-            <div className="hud-line" title="Banked Nexium">
-              {progress.nexium.toLocaleString()} banked
+      {/* The HUD's zones (play.css): the plate and the party on the left, notices and the boss at the top, the menu at the right. */}
+      <div className="hud-left">
+        <StatsPlate
+          className="terra-plate wilds-plate"
+          alert={plateAlert}
+          hold={touch && (statsOpen || settingsOpen || side !== null || housePlot !== null)}
+          compact={
+            <>
+              <div className="plate-head">
+                <span className="plate-name">{legend.name}</span>
+                <span className="plate-level">Lv {level}</span>
+                <span className="plate-money" title="Carried: banked when you leave through a gate">
+                  ◈ {(snap?.uncollected ?? 0).toLocaleString()}
+                </span>
+              </div>
+              <div className="plate-bars">
+                <MiniBar value={snap?.hp ?? 0} max={snap?.maxHp ?? 0} kind="hp" />
+                <MiniBar value={snap?.mana ?? 0} max={snap?.maxMana ?? 0} kind="mana" />
+              </div>
+              {bounty > 0 && <div className="plate-flag is-danger">☠ Bounty {bounty.toLocaleString()} ◈</div>}
+              {status.kind === "reconnecting" && <div className="plate-flag">Reconnecting…</div>}
+            </>
+          }
+        >
+          <div className="hud-line">
+            {CLASSES[legend.classId].name} · Level {level}
+          </div>
+          <ZoneBadge zone={zone} inline />
+          <div className="hud-line terra-band">
+            Monsters level {layout.levels[0]}–{layout.levels[1]}
+          </div>
+          <Bar label="HP" value={snap?.hp ?? 0} max={snap?.maxHp ?? 0} kind="hp" />
+          <Bar label="Mana" value={snap?.mana ?? 0} max={snap?.maxMana ?? 0} kind="mana" />
+          <div className="hud-nexium terra-uncollected" title="Carried: banked when you leave through a gate or the game; part of it drops if you fall here">
+            <span aria-hidden="true">◈</span> {(snap?.uncollected ?? 0).toLocaleString()} carried
+            {(snap?.loot ?? 0) > 0 && ` · ${snap!.loot} find${snap!.loot === 1 ? "" : "s"}`}
+          </div>
+          {progress && (
+            <div className="hud-nexium-row">
+              <div className="hud-line" title="Banked Nexium">
+                {progress.nexium.toLocaleString()} banked
+              </div>
+              <GetNexium compact />
             </div>
-            <GetNexium compact />
-          </div>
-        )}
-        {xp && (
-          <div className="hud-xp" role="meter" aria-label="Experience" aria-valuemin={0} aria-valuemax={xp.needed} aria-valuenow={xp.into}>
-            <span className="hud-xp-fill" style={{ width: `${Math.round(xp.fraction * 100)}%` }} />
-          </div>
-        )}
-        {bounty > 0 && <div className="wilds-chip wilds-chip-bounty">☠ Bounty on you: {bounty.toLocaleString()} ◈</div>}
-        {bounty <= 0 && standing !== "neutral" && (
-          <div className={`wilds-chip wilds-chip-${standing}`}>{standing === "marked" ? "Marked: Denizens eye you warily" : "Noble: Denizens greet you warmly"}</div>
-        )}
-        {newcomer ? (
-          <div className="wilds-chip wilds-chip-protected">New Legend · protected from PvP until level {PVP_RULES.minLevel}</div>
-        ) : protectedLeft > 0 ? (
-          <div className="wilds-chip wilds-chip-protected">Protected · {protectedLeft}s</div>
-        ) : null}
-        <SkyClock zone="aetheria" />
-        {status.kind === "reconnecting" && (
-          <div className="hud-conn hud-conn-wait" role="status">
-            <span className="hud-conn-dot" aria-hidden="true" /> Connection lost · reconnecting…
-          </div>
-        )}
+          )}
+          {xp && (
+            <div className="hud-xp" role="meter" aria-label="Experience" aria-valuemin={0} aria-valuemax={xp.needed} aria-valuenow={xp.into}>
+              <span className="hud-xp-fill" style={{ width: `${Math.round(xp.fraction * 100)}%` }} />
+            </div>
+          )}
+          {bounty > 0 && <div className="wilds-chip wilds-chip-bounty">☠ Bounty on you: {bounty.toLocaleString()} ◈</div>}
+          {bounty <= 0 && standing !== "neutral" && (
+            <div className={`wilds-chip wilds-chip-${standing}`}>{standing === "marked" ? "Marked: Denizens eye you warily" : "Noble: Denizens greet you warmly"}</div>
+          )}
+          {newcomer ? (
+            <div className="wilds-chip wilds-chip-protected">New Legend · protected from PvP until level {PVP_RULES.minLevel}</div>
+          ) : protectedLeft > 0 ? (
+            <div className="wilds-chip wilds-chip-protected">Protected · {protectedLeft}s</div>
+          ) : null}
+          <SkyClock zone="aetheria" />
+          {status.kind === "reconnecting" && (
+            <div className="hud-conn hud-conn-wait" role="status">
+              <span className="hud-conn-dot" aria-hidden="true" /> Connection lost · reconnecting…
+            </div>
+          )}
+        </StatsPlate>
+        <PartyPanel social={social} ownName={legend.name} onSelect={(name) => setCard({ name })} compact={touch} damage={snap?.damage} />
+      </div>
+      <div className="hud-top-center">
+        <NoticeHost />
+        {snap?.boss && <BossBar boss={snap.boss} />}
+        {touch && gatePrompt}
       </div>
 
-      {finds.length > 0 && (
-        <ul className="loot-feed" aria-live="polite" aria-label="Found in the wilds">
-          {finds.map((f) => (
-            <li key={f.key} style={f.rarity ? { color: RARITY[f.rarity].color } : undefined}>
-              {f.count > 1 ? `${f.count} × ` : ""}
-              {f.name}
-              {f.rarity && f.rarity !== "common" && <span className="muted small"> · {RARITY[f.rarity].name}</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-      {levelUp && (
-        <LevelUpBanner key={levelUp.key} low level={levelUp.level} points={progress?.statPoints ?? 0} onDone={() => setLevelUp(null)}>
-          {(progress?.statPoints ?? 0) > 0 && (
-            <button type="button" className="btn btn-small btn-gold" onClick={() => setStatsOpen(true)}>
-              Place points
-            </button>
-          )}
-        </LevelUpBanner>
-      )}
       {statsOpen && progress && (
         <StatsPanel
           name={legend.name}
@@ -674,22 +764,10 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
           />
         </StatsPanel>
       )}
-      {snap?.boss && <BossBar boss={snap.boss} />}
-      {banner && <Banner key={`banner-${banner.key}`} title={banner.title} sub={banner.sub} />}
-      {toast && (
-        <div className="terra-toast" role="status">
-          {toast}
-        </div>
-      )}
 
       {!touch && !fell && !housePlot && conn && (progress ?? conn.welcome?.progress) && housePrompt(nearHouse, conn.houses, (progress ?? conn.welcome?.progress)!, legend.name) && (
         <button type="button" className="btn btn-gold talk-prompt" onClick={() => houseAction(nearHouse)}>
           {housePrompt(nearHouse, conn.houses, (progress ?? conn.welcome?.progress)!, legend.name)} <KeyLabel action="talk" />
-        </button>
-      )}
-      {conn?.houses.inside && !housePlot && (
-        <button type="button" className="btn btn-small house-dock-btn" onClick={() => setHousePlot(conn.houses.inside)}>
-          House
         </button>
       )}
       {housePlot && conn && (progress ?? conn.welcome?.progress) && (
@@ -713,18 +791,7 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
           }}
         />
       )}
-      {nearGate && !fell && !travelling && (
-        <div className={`gate-prompt${toCapital ? "" : " is-danger"}`} role="dialog" aria-label={nearGate.label}>
-          <p>
-            <strong>{nearGate.label.split(" · ")[0]}</strong>
-            {toCapital ? " · back to the capital's Safe Zone. What you carry is banked." : " · deeper into the wilds: a PvP Zone. What you carry is banked first."}
-          </p>
-          <button type="button" className={`btn btn-small${toCapital ? " btn-gold" : " btn-danger"}`} onClick={() => void goThrough(nearGate)}>
-            {toCapital ? "Return to the capital" : `Travel to ${ZONE_NAME[nearGate.to]}`}
-            {!touch && <KeyLabel action="talk" className="btn-key" />}
-          </button>
-        </div>
-      )}
+      {!touch && gatePrompt}
 
       {touch && !fell && (
         <TouchControls
@@ -771,7 +838,6 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
         draft={draft}
         roomLabel={ZONE_NAME[zone]}
       />
-      <PartyPanel social={social} ownName={legend.name} onSelect={(name) => setCard({ name })} compact={touch} damage={snap?.damage} />
       <SocialToasts social={social} />
       {card && (
         <PlayerCard social={social} target={card} ownName={legend.name} muted={muted} onToggleMute={toggleMute} onWhisper={whisperTo}
@@ -780,93 +846,10 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
         />
       )}
 
-      <nav className={`hud-actions${menuOpen ? " is-open" : ""}`}>
-        <button type="button" className="btn btn-small hud-menu-toggle" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>
-          {menuOpen ? "Close" : "Menu"}
-          {!menuOpen && ((social?.state.friendRequests.incoming.length ?? 0) > 0 || (progress?.statPoints ?? 0) > 0) && (
-            <span className="btn-dot" aria-label="something new in the menu" />
-          )}
-        </button>
-        <button
-          type="button"
-          className="btn btn-small hud-menu-item"
-          onClick={() => {
-            setMenuOpen(false);
-            setStatsOpen((o) => !o);
-          }}
-          aria-expanded={statsOpen}
-        >
-          Stats
-          {(progress?.statPoints ?? 0) > 0 && <span className="btn-dot" aria-label="stat points to place" />}
-        </button>
-        <button
-          type="button"
-          className="btn btn-small hud-menu-item"
-          onClick={() => {
-            setMenuOpen(false);
-            setSide(null);
-            setSettingsFocus(undefined);
-            setSettingsOpen((o) => !o);
-          }}
-          aria-expanded={settingsOpen}
-        >
-          Settings
-        </button>
-        <button
-          type="button"
-          className="btn btn-small hud-menu-item"
-          onClick={() => {
-            setMenuOpen(false);
-            setSide(null);
-            setSettingsFocus("controls");
-            setSettingsOpen((o) => !o);
-          }}
-        >
-          Controls
-          {!touch && <KeyLabel action="controls" className="btn-key" />}
-        </button>
-        {(["friends", "missions"] as const).map((k) => (
-          <button
-            key={k}
-            type="button"
-            className="btn btn-small hud-menu-item"
-            onClick={() => {
-              setMenuOpen(false);
-              setSettingsOpen(false);
-              setSide((s) => (s === k ? null : k));
-            }}
-            aria-expanded={side === k}
-          >
-            {k === "friends" ? "Friends" : "Missions"}
-          </button>
-        ))}
-        <button
-          type="button"
-          className="btn btn-small hud-menu-item"
-          onClick={() => {
-            setMenuOpen(false);
-            setSettingsOpen(false);
-            if (side === "bounties") setSide(null);
-            else void openBoard();
-          }}
-          aria-expanded={side === "bounties"}
-        >
-          Bounties
-        </button>
-        {social?.isAdmin && (
-          <button
-            type="button"
-            className="btn btn-small hud-menu-item btn-admin"
-            onClick={() => {
-              setMenuOpen(false);
-              setSettingsOpen(false);
-              setSide((s) => (s === "admin" ? null : "admin"));
-            }}
-          >
-            Admin
-          </button>
-        )}
-      </nav>
+      <div className="hud-top-right">
+        <MainMenu items={menuItems} open={menuOpen} onOpenChange={setMenuOpen} />
+      </div>
+      <RotatePrompt />
 
       {settingsOpen && <SettingsPanel combat touch={touch} focus={settingsFocus} onClose={() => setSettingsOpen(false)} />}
       {side === "friends" && <FriendsPanel social={social} ownName={legend.name} onWhisper={whisperTo} onClose={() => setSide(null)} />}

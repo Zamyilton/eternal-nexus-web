@@ -44,6 +44,7 @@ import { useSocial } from "./Social";
 import type { HubConnection, HubStatus } from "@/lib/hub";
 import { GetNexium } from "./GetNexium";
 import { RankTab, rankTitle } from "./Ranks";
+import { MiniBar, StatsPlate } from "../hud/GameHud";
 
 // Aetheria's HTML overlays: the HUD, Denizen panels (training and the market),
 // the bag, and the places list. Every button asks the server; nothing here
@@ -58,6 +59,7 @@ export function Hud({
   status,
   othersOnline,
   children,
+  hold = false,
 }: {
   name: string;
   classId: ClassId;
@@ -66,13 +68,34 @@ export function Hud({
   othersOnline: number;
   /** Under the name: the zone's badge. */
   children?: ReactNode;
+  /** Keep the plate folded (a panel is open on a small screen). */
+  hold?: boolean;
 }) {
   const vitals = maxVitals(buildOf(progress).stats);
   const rank = getMartialRank(progress.martialRank);
   const xp = levelProgress(progress.xp);
+  const conn = status.kind === "online" ? null : <ConnectionLine status={status} othersOnline={othersOnline} />;
   return (
-    <div className="hud-plate">
-      <div className="hud-name">{name}</div>
+    <StatsPlate
+      hold={hold}
+      compact={
+        <>
+          <div className="plate-head">
+            <span className="plate-name">{name}</span>
+            <span className="plate-level">Lv {progress.level}</span>
+            <span className="plate-money" title="Nexium">
+              ◈ {progress.nexium.toLocaleString()}
+            </span>
+          </div>
+          {/* Aetheria's capital is a Safe Zone, so HP and mana stay full here. */}
+          <div className="plate-bars">
+            <MiniBar value={vitals.hp} max={vitals.hp} kind="hp" />
+            <MiniBar value={vitals.mana} max={vitals.mana} kind="mana" />
+          </div>
+          {conn}
+        </>
+      }
+    >
       <div className="hud-line">
         Human · {CLASSES[classId].name} · Level {progress.level}
       </div>
@@ -80,7 +103,6 @@ export function Hud({
         {rankTitle(classId, progress)}
       </div>
       {children}
-      {/* Aetheria's capital is a Safe Zone, so HP and mana stay full here. */}
       <Bar label="HP" value={vitals.hp} max={vitals.hp} kind="hp" />
       <Bar label="Mana" value={vitals.mana} max={vitals.mana} kind="mana" />
       <div className="hud-xp" role="meter" aria-label="Experience" aria-valuemin={0} aria-valuemax={xp.needed} aria-valuenow={xp.into}>
@@ -93,8 +115,8 @@ export function Hud({
         <GetNexium />
       </div>
       <SkyClock zone="aetheria" />
-      <ConnectionLine status={status} othersOnline={othersOnline} />
-    </div>
+      {!conn && <ConnectionLine status={status} othersOnline={othersOnline} />}
+    </StatsPlate>
   );
 }
 

@@ -492,40 +492,6 @@
   color: var(--gold);
   font-variant-numeric: tabular-nums;
 }
-.hud-actions {
-  position: absolute;
-  right: 14px;
-  top: calc(14px + var(--safe-t));
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-  max-width: 50vw;
-}
-.hud-actions .btn {
-  background: var(--panel);
-}
-.arrival {
-  position: absolute;
-  left: 50%;
-  bottom: calc(18px + var(--safe-b));
-  transform: translateX(-50%);
-  width: min(520px, calc(100% - 32px));
-  padding: 16px 18px;
-  background: var(--panel);
-  border: 1px solid var(--panel-line);
-  border-radius: 4px 18px 4px 4px;
-  text-align: center;
-  animation: rise 0.6s ease both;
-}
-.arrival h1 {
-  font-size: clamp(1.8rem, 6vw, 2.4rem);
-  color: var(--ink);
-  line-height: 1.1;
-}
-.arrival p {
-  margin: 8px 0;
-}
 @keyframes rise {
   from { opacity: 0; transform: translate(-50%, 12px); }
   to { opacity: 1; transform: translate(-50%, 0); }
@@ -712,17 +678,6 @@
 .hud-conn-off .hud-conn-dot {
   background: var(--blood);
 }
-
-.hub-dock {
-  position: absolute;
-  right: 14px;
-  bottom: calc(14px + var(--safe-b));
-  display: flex;
-  gap: 8px;
-}
-.hub-dock .btn {
-  background: var(--panel);
-}
 .talk-prompt {
   position: absolute;
   left: 50%;
@@ -876,16 +831,7 @@
   display: inline-block;
   min-width: 6.5em;
 }
-.hub-dock[hidden] {
-  display: none;
-}
 @media (max-width: 640px) {
-  /* Phones: the account buttons stack on the right so the HUD plate has room. */
-  .hud-actions {
-    flex-direction: column;
-    align-items: flex-end;
-    max-width: none;
-  }
   .hud-plate {
     min-width: 0;
     width: calc(100% - 28px - 128px);
@@ -923,17 +869,6 @@
   font-family: inherit;
   font-size: 0.85em;
   color: var(--ink);
-}
-.hud-menu-toggle {
-  display: none;
-}
-@media (max-width: 640px) {
-  .hud-menu-toggle {
-    display: inline-flex;
-  }
-  .hud-actions:not(.is-open) .hud-menu-item {
-    display: none;
-  }
 }
 
 /* ---------- Chat ---------- */
@@ -1184,7 +1119,7 @@
   text-overflow: ellipsis;
 }
 
-/* Touch layout: chat opens at the top (above the keyboard); Places/Bag move up under the menu. */
+/* Touch layout: chat opens at the top (above the keyboard). */
 .aetheria.is-touch .chat:not(.is-open) {
   display: none;
 }
@@ -1201,25 +1136,8 @@
   opacity: 1;
   background: var(--panel);
 }
-.aetheria.is-touch .hub-dock {
-  top: calc(64px + var(--safe-t));
-  bottom: auto;
-  right: 14px;
-  flex-direction: column;
-  align-items: flex-end;
-}
 .aetheria.is-touch .talk-prompt {
   display: none;
-}
-.aetheria.is-touch .hud-menu-toggle {
-  display: inline-flex;
-}
-.aetheria.is-touch .hud-actions:not(.is-open) .hud-menu-item {
-  display: none;
-}
-.aetheria.is-touch .hud-actions {
-  flex-direction: column;
-  align-items: flex-end;
 }
 
 /* Short screens (phones held sideways): a slimmer HUD so the scene shows. */
@@ -1354,12 +1272,6 @@
   text-align: center;
   pointer-events: none;
 }
-/* The wilds' menu row is wide: the world boss's bar sits below it (and the Admin button). */
-@media (min-width: 641px) {
-  .wilds .boss-bar {
-    top: calc(104px + var(--safe-t));
-  }
-}
 .boss-name {
   font-family: var(--display);
   font-size: 1.35rem;
@@ -1415,64 +1327,6 @@
   bottom: 0;
   width: 2px;
   background: rgba(237, 230, 214, 0.5);
-}
-
-/* Big floor banners. */
-.terra-banner {
-  position: absolute;
-  left: 50%;
-  top: 26%;
-  transform: translate(-50%, -50%);
-  text-align: center;
-  pointer-events: none;
-  animation: banner-in 2.6s ease both;
-  width: calc(100% - 32px);
-}
-.terra-banner-title {
-  font-family: var(--display);
-  font-size: clamp(2rem, 6vw, 3.4rem);
-  color: var(--gold);
-  text-shadow:
-    0 3px 0 rgba(14, 11, 26, 0.9),
-    0 0 24px rgba(232, 196, 106, 0.35);
-  line-height: 1.05;
-}
-.terra-banner-sub {
-  margin-top: 6px;
-  color: var(--ink);
-  font-size: 1.05rem;
-  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.8);
-}
-@keyframes banner-in {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -40%) scale(0.96);
-  }
-  12%,
-  80% {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, -54%);
-  }
-}
-
-.terra-toast {
-  position: absolute;
-  left: 50%;
-  top: calc(96px + var(--safe-t));
-  transform: translateX(-50%);
-  max-width: min(480px, calc(100% - 32px));
-  padding: 8px 16px;
-  background: var(--panel);
-  border: 1px solid var(--panel-line);
-  border-radius: 10px;
-  color: var(--ink);
-  text-align: center;
-  z-index: 5;
-  animation: rise 0.3s ease both;
 }
 
 /* Panels: floor cleared, victory, fell, abandon. */
@@ -2243,11 +2097,6 @@
 .aetheria.is-touch .party-panel.is-empty {
   width: auto;
 }
-/* The open phone Menu runs down the same corner. */
-.aetheria.is-touch.menu-is-open .party-panel,
-.terra.is-touch.menu-is-open .party-panel {
-  visibility: hidden;
-}
 @media (max-height: 500px) {
   .aetheria.is-touch .party-panel,
   .terra.is-touch .party-panel {
@@ -2255,41 +2104,6 @@
     right: auto;
     top: calc(108px + var(--safe-t));
     max-height: calc(100% - 108px - 10px - var(--safe-t) - var(--safe-b));
-  }
-}
-
-/* ---------- Invites and notices ---------- */
-.social-toasts {
-  position: absolute;
-  left: 50%;
-  top: calc(60px + var(--safe-t));
-  transform: translateX(-50%);
-  width: min(420px, calc(100% - 28px));
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  z-index: 12;
-}
-.social-toast {
-  padding: 8px 12px;
-  background: var(--panel);
-  border: 1px solid var(--gold);
-  border-radius: 10px;
-  color: var(--ink);
-  animation: panel-in 0.3s ease both;
-}
-.social-toast.is-notice {
-  border-color: var(--panel-line);
-  text-align: center;
-}
-.social-toast-buttons {
-  display: flex;
-  gap: 6px;
-  margin-top: 6px;
-}
-@media (max-width: 640px) {
-  .social-toasts {
-    top: calc(140px + var(--safe-t));
   }
 }
 
@@ -2495,15 +2309,6 @@
   font-size: 0.78rem;
   color: var(--ink-dim);
   font-variant-numeric: tabular-nums;
-}
-.social-toast.is-mission {
-  padding: 5px 10px;
-  border-color: var(--heal);
-  font-size: 0.88rem;
-}
-.social-toast.is-mission .kicker {
-  color: var(--heal);
-  margin-right: 4px;
 }
 
 /* ---------- Party damage and the floor summary ---------- */
@@ -3030,110 +2835,10 @@
   text-decoration: line-through;
   opacity: 0.75;
 }
-
-.levelup-banner {
-  position: absolute;
-  left: 50%;
-  top: 22%;
-  transform: translateX(-50%);
-  z-index: 12;
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  padding: 16px 30px 18px;
-  text-align: center;
-  pointer-events: none;
-  animation: levelup-in 4.2s ease both;
-}
-.levelup-banner.is-low {
-  top: auto;
-  bottom: calc(150px + var(--safe-b));
-}
 @media (max-width: 640px) {
-  .levelup-banner {
-    padding: 8px 16px 10px;
-  }
-  .levelup-banner .levelup-level {
-    font-size: 2.4rem;
-  }
-  .levelup-banner .levelup-sub {
-    font-size: 0.9rem;
-  }
   /* Above the touch controls. */
-  .levelup-banner.is-low {
-    bottom: calc(350px + var(--safe-b));
-  }
-}
-.levelup-banner .btn {
-  pointer-events: auto;
-}
-.levelup-rays {
-  position: absolute;
-  inset: -60px -40px;
-  background: radial-gradient(ellipse at center, rgba(232, 196, 106, 0.45), rgba(232, 196, 106, 0) 65%);
-  z-index: -1;
-}
-.levelup-level {
-  font-family: var(--display);
-  font-size: clamp(2.6rem, 9vw, 4.4rem);
-  line-height: 1;
-  color: var(--gold);
-  text-shadow:
-    0 0 18px rgba(232, 196, 106, 0.8),
-    0 2px 0 #6b4f12;
-}
-.levelup-sub {
-  color: var(--ink);
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
-}
-@keyframes levelup-in {
-  0% {
-    opacity: 0;
-    transform: translateX(-50%) scale(0.7);
-  }
-  8% {
-    opacity: 1;
-    transform: translateX(-50%) scale(1.08);
-  }
-  14% {
-    transform: translateX(-50%) scale(1);
-  }
-  85% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translateX(-50%) translateY(-12px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .levelup-banner {
-    animation: none;
-  }
-}
 
-.loot-feed {
-  position: absolute;
-  right: 14px;
-  top: calc(140px + var(--safe-t));
-  z-index: 6;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 4px;
-  justify-items: end;
-  pointer-events: none;
 }
-.loot-feed li {
-  padding: 3px 10px;
-  border-radius: 3px 10px 3px 3px;
-  background: rgba(14, 11, 26, 0.75);
-  border: 1px solid rgba(232, 196, 106, 0.25);
-  font-weight: 600;
-  animation: panel-in 0.25s ease both;
-}
-
 .levelup-2d {
   position: absolute;
   left: 50%;
@@ -3982,24 +3687,6 @@
   box-shadow: 0 0 8px var(--el);
   transition: width 0.6s ease;
 }
-.mastery-toast {
-  position: absolute;
-  left: 50%;
-  top: 58%;
-  transform: translateX(-50%);
-  max-width: min(480px, calc(100% - 32px));
-  padding: 10px 18px;
-  background: var(--panel);
-  border: 1px solid var(--void);
-  border-radius: 10px;
-  box-shadow: 0 0 24px rgba(169, 139, 255, 0.4);
-  color: var(--ink);
-  font-family: "Grenze Gotisch", serif;
-  font-size: 1.2rem;
-  text-align: center;
-  z-index: 6;
-  animation: rise 0.3s ease both;
-}
 
 .skillbar-editor {
   display: grid;
@@ -4192,32 +3879,6 @@
 .zone-badge-icon {
   font-size: 14px;
 }
-.danger-warning {
-  position: absolute;
-  left: 50%;
-  top: 22%;
-  transform: translateX(-50%);
-  width: min(520px, calc(100% - 32px));
-  padding: 14px 20px 16px;
-  text-align: center;
-  background: linear-gradient(180deg, rgba(60, 10, 16, 0.92), rgba(14, 11, 26, 0.92));
-  border: 1px solid var(--blood);
-  border-radius: 4px 18px 4px 4px;
-  box-shadow: 0 0 40px rgba(229, 72, 77, 0.35);
-  z-index: 7;
-  animation: rise 0.45s ease both, fade-late 6.5s ease both;
-  pointer-events: none;
-}
-.danger-warning h2 {
-  margin: 2px 0 6px;
-  font-family: var(--display);
-  color: var(--ink);
-  font-size: 30px;
-}
-.danger-warning p {
-  margin: 4px 0;
-  color: var(--ink);
-}
 .danger-kicker {
   color: var(--blood);
   font-family: var(--display);
@@ -4225,15 +3886,6 @@
 }
 .danger-protected {
   color: var(--void);
-}
-@keyframes fade-late {
-  0%,
-  85% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
 }
 .zone-transition {
   position: fixed;
@@ -4779,48 +4431,10 @@
 .trial-objectives li.is-met span[aria-hidden] {
   color: var(--heal);
 }
-.trial-say {
-  position: absolute;
-  left: 50%;
-  bottom: calc(150px + var(--safe-b));
-  transform: translateX(-50%);
-  max-width: min(520px, calc(100% - 32px));
-  padding: 8px 16px;
-  background: rgba(14, 11, 26, 0.85);
-  border: 1px solid var(--panel-line);
-  border-radius: 4px 14px 4px 4px;
-  font-style: italic;
-  text-align: center;
-  pointer-events: none;
-  z-index: 4;
-  animation: rise 0.3s ease both;
-}
 .trial-say-who {
   font-style: normal;
   font-weight: 700;
   color: var(--gold);
-}
-.trial-yield {
-  position: absolute;
-  right: 14px;
-  top: calc(14px + var(--safe-t));
-  z-index: 6;
-}
-.trial-yield-ask {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-  justify-content: flex-end;
-  max-width: 260px;
-  padding: 8px 10px;
-  background: var(--panel);
-  border: 1px solid var(--panel-line);
-  border-radius: 4px 12px 4px 4px;
-}
-.trial-yield-ask p {
-  margin: 0;
-  flex-basis: 100%;
 }
 .trial-result {
   position: absolute;
@@ -4860,9 +4474,6 @@
     min-width: 0;
     max-width: 62vw;
     font-size: 0.85rem;
-  }
-  .trial-say {
-    bottom: calc(210px + var(--safe-b));
   }
 }
 
@@ -4908,12 +4519,6 @@
   background: none;
   border: 0;
   cursor: pointer;
-}
-.house-dock-btn {
-  position: absolute;
-  right: 14px;
-  bottom: calc(118px + var(--safe-b));
-  z-index: 6;
 }
 
 /* The 2D view inside a house: its floor plan. */
@@ -4993,4 +4598,1105 @@
   align-items: center;
   gap: 10px;
   padding: 8px 14px 12px;
+}
+
+/* ======================================================================
+   The HUD's zones (every play screen: the capital, the wilds, Terra, the
+   trial ring). Each piece of the HUD has one zone, so nothing overlaps:
+
+     top left      .hud-left        the Legend's plate, the party (or the trial's asks)
+     top centre    .hud-top-center  notices (one at a time), the boss, floor news
+     top right     .hud-top-right   the Main Menu button and its sheet
+     bottom left   chat (desktop) · the joystick (touch)
+     bottom right  the action bar (desktop) · the thumb pad (touch)
+     the panel slot                 Bag, Stats, Settings…: right column (desktop),
+                                    across the screen under the top row (touch)
+
+   These rules come last on purpose: they replace older per-screen positions.
+   ====================================================================== */
+.aetheria {
+  --edge: 14px;
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --plate-w: 280px;
+  --menu-w: 112px;
+  /* Where the panel slot starts (under the Menu button). */
+  --top-h: 70px;
+  /* Desktop: what the bottom right holds (action bar or the Light dock), and the chat's corner. */
+  --bar-h: 0px;
+  --chat-w: min(380px, 32vw);
+  --chat-h: 290px;
+  /* Touch: the joystick's corner and the thumb pad's. */
+  --stick-w: 170px;
+  --stick-h: 162px;
+  --pad-w: 232px;
+  --pad-h: 212px;
+  --panel-w: min(440px, calc(100% - var(--plate-w) - 3 * var(--edge)));
+}
+.aetheria:not(.is-touch) {
+  --bar-h: 58px;
+}
+.aetheria.terra:not(.is-touch) {
+  --bar-h: 72px;
+}
+.aetheria.is-touch {
+  --edge: 10px;
+  --plate-w: 236px;
+  --menu-w: 96px;
+  --top-h: 80px;
+}
+/* Combat thumb pad (Terra, the wilds, the trial): wider, and taller where a Talk pill can show. */
+.aetheria.terra.is-touch {
+  --pad-w: 372px;
+  --pad-h: 172px;
+}
+.aetheria.wilds.is-touch {
+  --pad-h: 226px;
+}
+
+/* ---------- Top left: the plate and the party ---------- */
+.hud-left {
+  position: absolute;
+  left: calc(var(--edge) + var(--safe-l));
+  top: calc(var(--edge) + var(--safe-t));
+  width: var(--plate-w);
+  max-height: calc(100% - var(--edge) - var(--safe-t) - var(--safe-b) - var(--chat-h));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  z-index: 6;
+  pointer-events: none;
+}
+.aetheria.is-touch .hud-left {
+  max-height: calc(100% - var(--edge) - var(--safe-t) - var(--safe-b) - var(--stick-h) - var(--edge));
+}
+.hud-left > * {
+  pointer-events: auto;
+}
+.aetheria .hud-left .stats-plate.stats-plate {
+  position: relative;
+  left: auto;
+  top: auto;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 7px 12px 8px;
+  font-size: 1rem;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: border-color 0.25s, box-shadow 0.25s;
+}
+.aetheria .hud-left .party-panel.party-panel {
+  position: relative;
+  left: auto;
+  right: auto;
+  top: auto;
+  width: 100%;
+  max-height: none;
+  min-height: 0;
+  flex: 0 1000 auto;
+}
+.aetheria .hud-left .party-panel.is-compact {
+  width: 150px;
+}
+.aetheria .hud-left .party-panel.is-empty {
+  width: auto;
+}
+.hud-card {
+  flex: 0 1000 auto;
+  min-height: 0;
+  overflow-y: auto;
+  width: 100%;
+  padding: 8px 12px 10px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 4px 14px 4px 4px;
+}
+
+/* The plate folded: name, level, Nexium and two thin bars. */
+.plate-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.plate-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--display);
+  font-size: 1.2rem;
+  line-height: 1.15;
+  color: var(--gold);
+}
+.plate-level {
+  flex: none;
+  font-size: 0.85rem;
+  color: var(--ink-dim);
+}
+.plate-money {
+  flex: none;
+  margin-left: auto;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.plate-bars {
+  display: grid;
+  gap: 3px;
+  margin-top: 5px;
+}
+.plate-sub,
+.plate-flag {
+  margin-top: 4px;
+  font-size: 0.78rem;
+  line-height: 1.2;
+  color: var(--ink-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.plate-flag {
+  color: var(--gold);
+}
+.plate-flag.is-danger {
+  color: #ff9a9d;
+}
+.stats-plate .hud-conn {
+  margin-top: 4px;
+}
+.mini-bar {
+  display: block;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(237, 230, 214, 0.14);
+  overflow: hidden;
+}
+.mini-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  transition: width 0.25s;
+}
+.mini-bar-hp .mini-bar-fill {
+  background: linear-gradient(90deg, #b8333a, var(--blood));
+}
+.mini-bar-mana .mini-bar-fill {
+  background: linear-gradient(90deg, #6f55d6, var(--void));
+}
+.mini-bar.is-low {
+  box-shadow: 0 0 0 1px rgba(229, 72, 77, 0.75);
+  animation: low-pulse 1.1s ease-in-out infinite;
+}
+@keyframes low-pulse {
+  50% {
+    box-shadow: 0 0 0 1px rgba(229, 72, 77, 0.2);
+  }
+}
+/* Open: the full plate (its own big bars replace the thin ones). */
+.stats-plate.is-open .plate-bars,
+.stats-plate.is-open .plate-sub {
+  display: none;
+}
+.stats-plate-full {
+  margin-top: 2px;
+  animation: plate-open 0.18s ease both;
+}
+@keyframes plate-open {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.stats-plate.is-alert {
+  border-color: rgba(229, 72, 77, 0.7);
+  box-shadow: 0 0 18px rgba(229, 72, 77, 0.25);
+}
+.stats-plate:focus-visible {
+  outline: 2px solid var(--gold);
+}
+/* Touch: an open plate never runs into the joystick's corner. */
+.aetheria.is-touch .stats-plate.is-folded .plate-sub {
+  font-size: 0.74rem;
+}
+.aetheria.is-touch.has-panel .hud-left .party-panel,
+.aetheria.is-touch.has-panel .hud-left .hud-card,
+.aetheria.is-touch.has-panel .stats-plate .plate-sub {
+  display: none;
+}
+
+/* ---------- Top centre: notices, the boss, floor news ---------- */
+.hud-top-center {
+  position: absolute;
+  top: calc(var(--edge) + var(--safe-t));
+  left: calc(2 * var(--edge) + var(--plate-w) + var(--safe-l));
+  right: calc(2 * var(--edge) + var(--menu-w) + var(--safe-r));
+  max-height: calc(100% - 2 * var(--edge) - var(--safe-t) - var(--safe-b) - var(--bar-h) - 24px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  z-index: 7;
+  pointer-events: none;
+}
+.aetheria.is-touch .hud-top-center {
+  max-height: calc(100% - 3 * var(--edge) - var(--safe-t) - var(--safe-b) - var(--pad-h));
+}
+.hud-top-center > * {
+  pointer-events: auto;
+  max-width: 100%;
+  flex: 0 0 auto;
+}
+/* Desktop: the open panel or menu takes the right side; the top centre steps aside. */
+.aetheria:not(.is-touch).has-panel .hud-top-center {
+  right: calc(2 * var(--edge) + var(--panel-w) + var(--safe-r));
+}
+.aetheria:not(.is-touch).menu-is-open .hud-top-center {
+  right: calc(2 * var(--edge) + 240px + var(--safe-r));
+}
+/* Touch: under a panel or the open menu only notices stay (the rest waits). */
+.aetheria.is-touch.has-panel .hud-top-center > :not(.notice-host),
+.aetheria.is-touch.menu-is-open .hud-top-center {
+  display: none;
+}
+.notice-host {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  pointer-events: none;
+}
+.notice-host:empty {
+  display: none;
+}
+.notice {
+  pointer-events: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  column-gap: 8px;
+  row-gap: 2px;
+  max-width: min(520px, 100%);
+  padding: 7px 14px 8px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-left: 3px solid var(--panel-line);
+  border-radius: 4px 14px 4px 4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  color: var(--ink);
+  font-size: 0.95rem;
+  line-height: 1.3;
+  text-align: center;
+  cursor: pointer;
+  animation: notice-in 0.25s ease both;
+  transition: opacity 0.35s, transform 0.35s;
+}
+.notice.has-actions {
+  cursor: default;
+}
+.notice.is-leaving {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+.notice-title {
+  font-family: var(--display);
+  font-size: 1.05rem;
+  letter-spacing: 0.04em;
+  color: var(--gold);
+}
+.notice-text {
+  overflow-wrap: anywhere;
+}
+.notice-actions {
+  display: flex;
+  flex-basis: 100%;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+.notice-good {
+  border-left-color: var(--heal);
+}
+.notice-good .notice-title {
+  color: var(--heal);
+}
+.notice-danger {
+  border-color: rgba(229, 72, 77, 0.55);
+  border-left-color: var(--blood);
+}
+.notice-danger .notice-title {
+  color: #ff9a9d;
+}
+.notice-gold {
+  border-left-color: var(--gold);
+}
+.notice-void {
+  border-left-color: var(--void);
+}
+.notice-void .notice-title {
+  color: var(--void);
+}
+.aetheria.is-touch .notice {
+  padding: 5px 12px 6px;
+  font-size: 0.88rem;
+}
+.aetheria.is-touch .notice-title {
+  font-size: 0.95rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .notice,
+  .stats-plate-full,
+  .announce-card {
+    animation: none;
+  }
+}
+
+/* Old free-floating pieces, now stacked in the top centre. */
+.aetheria .hud-top-center .boss-bar,
+.aetheria .hud-top-center .terra-gathering,
+.aetheria .hud-top-center .terra-panel,
+.aetheria .hud-top-center .gate-prompt,
+.aetheria .hud-top-center .terra-cleared {
+  position: relative;
+  left: auto;
+  right: auto;
+  top: auto;
+  bottom: auto;
+  transform: none;
+  margin: 0;
+}
+.aetheria .hud-top-center .boss-bar {
+  width: min(520px, 100%);
+}
+.aetheria .hud-top-center .announce-card.terra-cleared {
+  width: min(440px, 100%);
+}
+.aetheria .hud-top-center .announce-pill.terra-cleared {
+  width: auto;
+}
+.aetheria .hud-top-center .terra-panel {
+  width: min(460px, 100%);
+  min-height: 0;
+  flex-shrink: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  animation: notice-in 0.3s ease both;
+}
+.aetheria .hud-top-center .gate-prompt {
+  width: min(440px, 100%);
+  max-width: 100%;
+  animation: notice-in 0.3s ease both;
+}
+.aetheria .hud-top-center .terra-gathering {
+  max-width: 100%;
+  border-radius: 14px;
+  text-align: center;
+}
+
+/* Announcements that shrink to a button (the floor cleared). */
+.announce-card {
+  position: relative;
+  width: min(440px, 100%);
+  min-height: 0;
+  flex-shrink: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 40px 14px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 4px 18px 4px 4px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  text-align: center;
+  animation: notice-in 0.3s ease both;
+}
+.announce-card h2 {
+  margin: 2px 0 6px;
+  color: var(--gold);
+  font-size: 1.5rem;
+  line-height: 1.1;
+}
+.announce-card p {
+  margin: 0 0 10px;
+  font-size: 0.95rem;
+}
+.announce-card .kicker {
+  margin-bottom: 4px;
+}
+.announce-shrink {
+  all: unset;
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--ink-dim);
+  font-size: 1.3rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.announce-shrink:hover,
+.announce-shrink:focus-visible {
+  color: var(--ink);
+  background: rgba(237, 230, 214, 0.1);
+}
+.announce-pill {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 5px 16px 6px;
+  background: var(--panel);
+  border: 1px solid var(--gold);
+  border-radius: 999px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  text-align: center;
+  animation: notice-in 0.25s ease both;
+}
+.announce-pill:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.announce-pill-title {
+  font-family: var(--display);
+  color: var(--gold);
+  font-size: 1rem;
+  line-height: 1.15;
+}
+.announce-pill-sub {
+  font-size: 0.78rem;
+  color: var(--ink-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.aetheria.is-touch .announce-card {
+  padding: 8px 40px 10px;
+}
+.aetheria.is-touch .announce-card h2 {
+  font-size: 1.2rem;
+}
+.aetheria.is-touch .announce-card p {
+  font-size: 0.85rem;
+  margin-bottom: 6px;
+}
+.aetheria.is-touch .announce-shrink {
+  width: 44px;
+  height: 44px;
+  top: 0;
+  right: 0;
+}
+
+/* ---------- Top right: the Main Menu ---------- */
+.hud-top-right {
+  position: absolute;
+  top: calc(var(--edge) + var(--safe-t));
+  right: calc(var(--edge) + var(--safe-r));
+  z-index: 16;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.hud-menu-button {
+  all: unset;
+  box-sizing: border-box;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-width: var(--menu-w);
+  min-height: 44px;
+  padding: 0 14px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 4px 14px 4px 4px;
+  color: var(--ink);
+  font-family: var(--text);
+  font-weight: 600;
+  font-size: 1rem;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.hud-menu-button:hover,
+.hud-menu-button.is-open {
+  border-color: var(--gold);
+}
+.hud-menu-button:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.hud-menu-icon {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  width: 18px;
+}
+.hud-menu-icon span {
+  display: block;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--gold);
+  transition: transform 0.2s, opacity 0.2s;
+}
+.hud-menu-button.is-open .hud-menu-icon span:nth-child(1) {
+  transform: translateY(6px) rotate(45deg);
+}
+.hud-menu-button.is-open .hud-menu-icon span:nth-child(2) {
+  opacity: 0;
+}
+.hud-menu-button.is-open .hud-menu-icon span:nth-child(3) {
+  transform: translateY(-6px) rotate(-45deg);
+}
+.hud-menu-button .btn-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  margin: 0;
+}
+.hud-menu-sheet {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 240px;
+  max-height: calc(100dvh - var(--edge) - var(--safe-t) - 52px - var(--bar-h) - var(--edge) - var(--safe-b));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  background: rgba(18, 14, 32, 0.95);
+  border: 1px solid var(--panel-line);
+  border-radius: 4px 14px 4px 4px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+  animation: panel-in 0.16s ease both;
+  touch-action: pan-y;
+}
+.hud-menu-item {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border-left: 3px solid transparent;
+  color: var(--ink);
+  font-family: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.hud-menu-item:hover,
+.hud-menu-item:focus-visible {
+  background: rgba(232, 196, 106, 0.12);
+}
+.hud-menu-item.is-active {
+  border-left-color: var(--gold);
+  background: rgba(232, 196, 106, 0.08);
+}
+.hud-menu-item.is-gold {
+  color: var(--gold);
+}
+.hud-menu-item.is-admin {
+  color: var(--void);
+}
+.hud-menu-item.is-danger {
+  color: #ff9a9d;
+}
+.hud-menu-item .btn-key,
+.hud-menu-ext {
+  margin-left: auto;
+}
+.hud-menu-ext {
+  color: var(--ink-dim);
+}
+.hud-menu-item .btn-dot {
+  margin-left: 2px;
+}
+/* Touch: big rows in two columns; the thumbs' controls step back while it's open. */
+.aetheria.is-touch .hud-menu-sheet {
+  /* Clear of the plate on its left. */
+  width: min(460px, calc(100vw - var(--plate-w) - 3 * var(--edge) - var(--safe-l) - var(--safe-r)));
+  max-height: calc(100dvh - var(--edge) - var(--safe-t) - 52px - var(--edge) - var(--safe-b));
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.aetheria.is-touch .hud-menu-item {
+  min-height: 48px;
+}
+.aetheria.is-touch .hud-menu-item .btn-key {
+  display: none;
+}
+.aetheria.is-touch.menu-is-open .touch-controls,
+.aetheria.is-touch.menu-is-open .action-bar,
+.aetheria.is-touch.menu-is-open .hud-left .party-panel,
+.aetheria.is-touch.menu-is-open .hud-left .hud-card {
+  visibility: hidden;
+}
+/* Any open menu hides the panel under it. */
+.aetheria.menu-is-open .hub-panel,
+.aetheria.menu-is-open .player-card {
+  visibility: hidden;
+}
+
+/* ---------- The panel slot ---------- */
+.aetheria:not(.is-touch) .hub-panel {
+  top: calc(var(--top-h) + var(--safe-t));
+  bottom: auto;
+  left: auto;
+  right: calc(var(--edge) + var(--safe-r));
+  width: var(--panel-w);
+  max-height: calc(100% - var(--top-h) - var(--safe-t) - var(--bar-h) - var(--edge) - var(--safe-b));
+}
+.aetheria.is-touch .hub-panel,
+.aetheria.is-touch .player-card {
+  top: calc(var(--top-h) + var(--safe-t));
+  bottom: auto;
+  left: calc(var(--edge) + var(--safe-l));
+  right: calc(var(--edge) + var(--safe-r));
+  width: auto;
+  max-width: 560px;
+  margin-inline: auto;
+  max-height: calc(100% - var(--top-h) - var(--safe-t) - var(--edge) - var(--safe-b));
+  transform: none;
+}
+.aetheria.is-touch .player-card {
+  max-width: 420px;
+  overflow-y: auto;
+  animation: panel-in 0.2s ease both;
+}
+/* An invite under a panel: the panel moves down to make room for its buttons. */
+.aetheria.is-touch.has-panel:has(.notice.has-actions) .hub-panel,
+.aetheria.is-touch.has-panel:has(.notice.has-actions) .player-card {
+  top: calc(var(--top-h) + 64px + var(--safe-t));
+  max-height: calc(100% - var(--top-h) - 64px - var(--safe-t) - var(--edge) - var(--safe-b));
+}
+/* The capital (no fighting): a panel puts the thumbs' controls away. */
+.aetheria:not(.terra).is-touch.has-panel .touch-controls {
+  display: none;
+}
+/* A fight: the panel sits clear of the thumb pad, which stays; the joystick steps back under it (and returns with room to spare). */
+.aetheria.terra.is-touch.has-panel .touch-stick-zone {
+  display: none;
+}
+@media (min-width: 762px) {
+  .aetheria.terra.is-touch .hub-panel,
+  .aetheria.terra.is-touch .player-card {
+    right: calc(var(--pad-w) + var(--edge) + var(--safe-r));
+  }
+}
+@media (min-width: 1012px) {
+  .aetheria.terra.is-touch .hub-panel,
+  .aetheria.terra.is-touch .player-card {
+    left: calc(var(--stick-w) + var(--safe-l));
+  }
+  .aetheria.terra.is-touch.has-panel .touch-stick-zone {
+    display: block;
+  }
+}
+@media (max-width: 761px) {
+  .aetheria.terra.is-touch.has-panel .touch-controls,
+  .aetheria.terra.is-touch.has-panel .action-bar.is-touch {
+    display: none;
+  }
+}
+
+/* ---------- Desktop bottom: chat (left), action bar or dock (right), prompts between ---------- */
+.aetheria:not(.is-touch) .chat {
+  width: var(--chat-w);
+}
+/* Ten slots (eight, the Light and the roll) fit beside the chat: the width less each slot's padding and border. */
+.aetheria:not(.is-touch) .action-bar:not(.is-touch) .action-slot {
+  width: clamp(46px, calc((100vw - var(--chat-w) - 3 * var(--edge) - 54px) / 10 - 10px), 74px);
+}
+.hud-play-dock {
+  position: absolute;
+  right: calc(var(--edge) + var(--safe-r));
+  bottom: calc(var(--edge) + var(--safe-b));
+  display: flex;
+  gap: 8px;
+  z-index: 4;
+}
+.hud-play-dock .btn {
+  background: var(--panel);
+}
+.aetheria:not(.is-touch) .talk-prompt,
+.aetheria:not(.is-touch) .gate-prompt {
+  left: calc(var(--chat-w) + 2 * var(--edge) + var(--safe-l));
+  right: calc(var(--edge) + var(--safe-r));
+  bottom: calc(var(--bar-h) + var(--edge) + var(--safe-b));
+  width: fit-content;
+  max-width: calc(100% - var(--chat-w) - 3 * var(--edge));
+  margin-inline: auto;
+  transform: none;
+  animation-name: prompt-in;
+}
+.aetheria:not(.is-touch).has-panel .talk-prompt,
+.aetheria:not(.is-touch).has-panel .gate-prompt {
+  right: calc(2 * var(--edge) + var(--panel-w) + var(--safe-r));
+  max-width: calc(100% - var(--chat-w) - var(--panel-w) - 4 * var(--edge));
+}
+@keyframes prompt-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+/* The floor plan (2D, inside a house) shares the left of the panel slot. */
+.aetheria:not(.is-touch) .floor-plan {
+  top: calc(var(--top-h) + var(--safe-t));
+  right: calc(var(--edge) + var(--safe-r));
+  bottom: calc(var(--bar-h) + var(--edge) + var(--safe-b));
+  width: var(--panel-w);
+}
+.aetheria:not(.is-touch).has-panel .floor-plan {
+  right: calc(2 * var(--edge) + var(--panel-w) + var(--safe-r));
+  width: min(420px, calc(100% - var(--plate-w) - var(--panel-w) - 4 * var(--edge)));
+}
+.aetheria.is-touch .floor-plan {
+  inset: calc(var(--top-h) + var(--safe-t)) calc(var(--edge) + var(--safe-r)) calc(var(--edge) + var(--safe-b)) auto;
+  width: min(420px, calc(100% - var(--plate-w) - 3 * var(--edge)));
+}
+.aetheria.is-touch.has-panel .floor-plan {
+  display: none;
+}
+/* The 2D notice (no 3D on this device): in the top centre's lane, under the notices. */
+.aetheria .no3d-dock {
+  top: calc(var(--top-h) + var(--safe-t));
+  left: calc(2 * var(--edge) + var(--plate-w) + var(--safe-l));
+  right: calc(2 * var(--edge) + var(--menu-w) + var(--safe-r));
+  width: auto;
+  max-width: 440px;
+  margin-inline: auto;
+  transform: none;
+  z-index: 5;
+}
+.aetheria.has-panel .no3d-dock,
+.aetheria.menu-is-open .no3d-dock {
+  display: none;
+}
+
+/* ---------- Touch: the thumb pad (bottom right), exact spots so nothing touches ---------- */
+.aetheria.is-touch .touch-controls .touch-buttons {
+  display: block;
+  width: 0;
+  height: 0;
+  gap: 0;
+  right: calc(var(--edge) + var(--safe-r));
+  bottom: calc(var(--edge) + var(--safe-b));
+}
+.aetheria.is-touch .touch-controls .touch-buttons > * {
+  position: absolute;
+  box-sizing: border-box;
+}
+.aetheria.is-touch .touch-controls .touch-btn {
+  font-size: 0.8rem;
+}
+.touch-light {
+  border-color: rgba(255, 241, 184, 0.6);
+  color: #fff1b8;
+}
+.touch-light.is-on {
+  background: rgba(255, 241, 184, 0.9);
+  border-color: #fff1b8;
+  color: var(--abyss);
+  box-shadow: 0 0 14px rgba(255, 241, 184, 0.6);
+}
+/* The capital: Jump in the corner, Sprint and Light along the bottom, Chat and Emote above. */
+.aetheria.is-touch .touch-controls .touch-jump {
+  right: 0;
+  bottom: 0;
+  width: 80px;
+  height: 80px;
+}
+.aetheria.is-touch .touch-controls .touch-sprint {
+  right: 92px;
+  bottom: 0;
+  width: 62px;
+  height: 62px;
+}
+.aetheria.is-touch .touch-controls .touch-light {
+  right: 166px;
+  bottom: 0;
+  width: 52px;
+  height: 52px;
+}
+.aetheria.is-touch .touch-controls .touch-emote {
+  right: 14px;
+  bottom: 92px;
+  width: 52px;
+  height: 52px;
+}
+.aetheria.is-touch .touch-controls .touch-chat {
+  right: 97px;
+  bottom: 74px;
+  width: 52px;
+  height: 52px;
+}
+.aetheria.is-touch .touch-controls .touch-talk {
+  right: 0;
+  bottom: 156px;
+  max-width: min(320px, calc(100vw - var(--stick-w) - 2 * var(--edge)));
+}
+/* A fight: Attack in the corner, Roll beside it, the skills to its left, Jump and Sprint above. */
+.aetheria.is-touch .touch-controls.is-combat .touch-jump {
+  right: 10px;
+  bottom: 92px;
+  width: 60px;
+  height: 60px;
+  font-size: 0.85rem;
+}
+.aetheria.is-touch .touch-controls.is-combat .touch-sprint {
+  right: 92px;
+  bottom: 68px;
+  width: 52px;
+  height: 52px;
+}
+.aetheria.is-touch .touch-controls.is-combat .touch-chat {
+  right: 156px;
+  bottom: 112px;
+  width: 46px;
+  height: 46px;
+}
+.aetheria.is-touch .touch-controls.is-combat .touch-emote {
+  right: 208px;
+  bottom: 112px;
+  width: 46px;
+  height: 46px;
+  font-size: 0.7rem;
+}
+.aetheria.is-touch .touch-controls.is-combat .touch-talk {
+  right: 156px;
+  bottom: 168px;
+  max-width: min(260px, calc(100vw - var(--stick-w) - 156px - 2 * var(--edge)));
+}
+.aetheria.is-touch .touch-controls.is-combat .touch-stick-zone {
+  width: 45%;
+}
+.aetheria .action-bar.is-touch {
+  display: block;
+  width: 0;
+  height: 0;
+  gap: 0;
+  left: auto;
+  right: calc(var(--edge) + var(--safe-r));
+  bottom: calc(var(--edge) + var(--safe-b));
+  transform: none;
+}
+.aetheria .action-bar.is-touch .action-main {
+  display: contents;
+}
+.aetheria .action-bar.is-touch .action-attack {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 80px;
+  height: 80px;
+}
+.aetheria .action-bar.is-touch .action-roll {
+  position: absolute;
+  right: 90px;
+  bottom: 0;
+  width: 56px;
+  height: 56px;
+}
+.aetheria .action-bar.is-touch .action-light {
+  position: absolute;
+  right: 260px;
+  bottom: 112px;
+  width: 46px;
+  height: 46px;
+}
+/* Skills fill from the thumb outwards: 1–4 on the bottom row, 5–8 above. */
+.aetheria .action-bar.is-touch .action-grid {
+  position: absolute;
+  right: 156px;
+  bottom: 0;
+  width: 202px;
+  display: flex;
+  flex-direction: row-reverse;
+  flex-wrap: wrap-reverse;
+  gap: 6px;
+  direction: ltr;
+}
+.aetheria .action-bar.is-touch .action-grid .action-slot {
+  width: 46px;
+  height: 46px;
+}
+.aetheria .action-bar.is-touch .action-detail {
+  font-size: 0.6rem;
+}
+.aetheria .action-bar.is-touch .action-name {
+  font-size: 0.74rem;
+}
+/* No skills equipped: nothing to the left of Roll, so Chat and Emote come down. */
+.aetheria.is-touch:not(:has(.action-grid .action-slot)) .touch-controls.is-combat .touch-chat,
+.aetheria.is-touch:not(:has(.action-grid .action-slot)) .touch-controls.is-combat .touch-emote {
+  bottom: 0;
+}
+
+/* Phones held upright (if they keep playing that way): the skills go above the corner. */
+@media (orientation: portrait) and (max-width: 600px) {
+  .aetheria.is-touch {
+    --plate-w: min(236px, calc(100vw - 96px - 30px));
+  }
+  .aetheria .action-bar.is-touch .action-grid {
+    right: 0;
+    bottom: 164px;
+  }
+  .aetheria .action-bar.is-touch .action-light {
+    right: 212px;
+    bottom: 216px;
+  }
+  .aetheria.is-touch .touch-controls.is-combat .touch-chat,
+  .aetheria.is-touch:not(:has(.action-grid .action-slot)) .touch-controls.is-combat .touch-chat {
+    right: 212px;
+    bottom: 164px;
+  }
+  .aetheria.is-touch .touch-controls.is-combat .touch-emote,
+  .aetheria.is-touch:not(:has(.action-grid .action-slot)) .touch-controls.is-combat .touch-emote {
+    right: 264px;
+    bottom: 164px;
+  }
+  .aetheria.is-touch .touch-controls.is-combat .touch-talk {
+    right: 0;
+    bottom: 272px;
+  }
+  .aetheria.is-touch .hud-top-center {
+    top: calc(var(--top-h) + var(--safe-t));
+    left: calc(var(--edge) + 160px + var(--safe-l));
+    right: calc(var(--edge) + var(--safe-r));
+    max-height: calc(100% - var(--top-h) - 2 * var(--edge) - var(--safe-t) - var(--safe-b) - 330px);
+  }
+}
+
+/* ---------- Touch targets: comfortable for thumbs ---------- */
+.aetheria.is-touch .btn,
+.aetheria.is-touch .btn-small,
+.aetheria.is-touch .chat-open,
+.aetheria.is-touch .party-head,
+.aetheria.is-touch .party-name {
+  min-height: 44px;
+}
+.aetheria.is-touch .chat-open,
+.aetheria.is-touch .party-head,
+.aetheria.is-touch .party-name {
+  display: flex;
+  align-items: center;
+}
+.aetheria.is-touch .party-panel.is-compact .btn-small {
+  min-height: 44px;
+  padding: 4px 10px;
+}
+
+/* ---------- Phones held upright: please turn sideways ---------- */
+.rotate-prompt {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: calc(24px + var(--safe-t)) 28px calc(24px + var(--safe-b));
+  background: rgba(14, 11, 26, 0.94);
+  text-align: center;
+  touch-action: manipulation;
+}
+.rotate-prompt h2 {
+  margin: 0;
+  font-size: 1.9rem;
+  line-height: 1.1;
+  color: var(--gold);
+}
+.rotate-prompt p {
+  margin: 0;
+  max-width: 320px;
+  color: var(--ink-dim);
+}
+.rotate-prompt .btn {
+  margin-top: 8px;
+  min-height: 44px;
+}
+.rotate-phone {
+  position: relative;
+  width: 44px;
+  height: 76px;
+  margin-bottom: 10px;
+  border: 3px solid var(--gold);
+  border-radius: 9px;
+  animation: rotate-hint 2.4s ease-in-out infinite;
+}
+.rotate-phone span {
+  position: absolute;
+  left: 50%;
+  bottom: 5px;
+  width: 12px;
+  height: 3px;
+  margin-left: -6px;
+  border-radius: 2px;
+  background: var(--gold);
+}
+@keyframes rotate-hint {
+  0%,
+  25% {
+    transform: rotate(0deg);
+  }
+  55%,
+  85% {
+    transform: rotate(-90deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rotate-phone {
+    animation: none;
+    transform: rotate(-90deg);
+  }
+}
+/* Phones sideways: the floor-cleared card keeps its button in view (and leaves the party's tally to wider screens). */
+.aetheria.is-touch .announce-card > .btn:last-child {
+  position: sticky;
+  bottom: 0;
+  box-shadow: 0 -8px 14px rgba(18, 14, 32, 0.9);
+}
+@media (max-height: 430px) {
+  .aetheria.is-touch .announce-card .floor-summary {
+    display: none;
+  }
+}
+/* At a gate on touch: the prompt explains, the thumb pad's pill goes through (one button, not two). */
+.aetheria.is-touch .hud-top-center .gate-prompt .btn {
+  display: none;
+}
+/* Fallen on touch: the Chat button stays clear of any panel. */
+.aetheria.is-touch.has-panel .terra-chat-btn {
+  display: none;
 }

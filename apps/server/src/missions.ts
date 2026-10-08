@@ -46,9 +46,21 @@ export function missionRule(uid: string, events: MissionEvent[], now: number, co
     const daily = fresh ? drawMissions(uid, day, current.checkpointFloor) : current.daily!;
     const out = applyMissionEvents(daily, events);
     const moved = out.daily.missions.some((m, i) => m.progress !== daily.missions[i]?.progress);
-    if (!fresh && !moved) return { ok: true, progress: current, changed: false };
+    // The leaderboards' counts ride along (leaderboards.ts): monsters slain, dragons felled.
+    const kills = events.reduce((n, e) => n + (e.kind === "kill" ? Math.max(0, Math.floor(e.count)) : 0), 0);
+    const dragons = events.filter((e) => e.kind === "dragonSlain").length;
+    if (!fresh && !moved && !kills && !dragons) return { ok: true, progress: current, changed: false };
     const p = structuredClone(current);
     p.daily = out.daily;
+    if (kills || dragons) {
+      const r = { ...p.records };
+      if (kills) r.kills = (r.kills ?? 0) + kills;
+      if (dragons) {
+        r.dragons = (r.dragons ?? 0) + dragons;
+        r.dragonAt = now;
+      }
+      p.records = r;
+    }
     const reward = out.completed.reduce((n, m) => n + m.reward, 0);
     p.nexium += reward;
     for (let i = 0; i < out.completed.length; i++) {

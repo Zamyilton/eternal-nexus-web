@@ -39,7 +39,56 @@ export const WILDS_MESSAGES = {
   fell: "wilds:fell",
   /** Server → one client: an attack on a Legend was nullified, and why (PvpBlockedMessage). */
   blocked: "pvp:blocked",
+  /** Client → server (request): challenge a Legend in this copy of the zone to a duel (DuelChallengeRequest → SocialResponse). */
+  duelChallenge: "duel:challenge",
+  /** Client → server (request): answer a challenge (DuelReplyRequest → SocialResponse). */
+  duelReply: "duel:reply",
+  /** Client → server (request): give up the duel you're in (→ SocialResponse). */
+  duelYield: "duel:yield",
+  /** Server → one client: a Legend challenges you (DuelOffer). */
+  duelOffer: "duel:offer",
+  /** Server → one client: your duel began, or ended and how (DuelState). */
+  duelState: "duel:state",
 } as const;
+
+/*
+ * Duels (canon: a mutually agreed fight; either Legend may challenge, the
+ * other must accept; a bubble isolates it from outside interference; no
+ * karma, no loot, nothing lost). In this build Legends fight only in the
+ * wilds, so duels are fought there (decisions.md). The loser isn't felled:
+ * the blow that would fell them leaves them on 1 HP and ends the duel.
+ */
+export const DUEL = {
+  /** An unanswered challenge lapses after this (ms). */
+  offerMs: 30_000,
+  /** Both must be this close (m) when it's accepted. */
+  startRange: 25,
+  /** Walking this far apart (m) ends it with no winner. */
+  leaveRange: 45,
+  /** It ends with no winner after this long (s). */
+  maxSeconds: 180,
+  /** Seconds of "3, 2, 1" before blows land. */
+  countdown: 3,
+} as const;
+
+export interface DuelChallengeRequest {
+  /** A Legend's name, or the start of it (names.ts). */
+  name: string;
+}
+export interface DuelReplyRequest {
+  id: string;
+  accept: boolean;
+}
+
+export interface DuelOffer {
+  id: string;
+  from: string;
+  expiresAt: number;
+}
+
+export type DuelState =
+  | { kind: "started"; opponent: string; startsAt: number; endsAt: number }
+  | { kind: "ended"; opponent: string; outcome: "won" | "lost" | "draw"; why: "defeated" | "yielded" | "time" | "apart" | "left" };
 
 export interface GateRequest {
   gateId: string;

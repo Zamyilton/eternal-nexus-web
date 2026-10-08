@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   CLASSES,
   DUNGEON_FLOORS,
@@ -24,6 +24,7 @@ import {
   learnBlock,
   magicOf,
   masteryProgress,
+  trainerBoard,
   type ElementId,
   type SkillDefinition,
   type ClassId,
@@ -45,6 +46,7 @@ import type { HubConnection, HubStatus } from "@/lib/hub";
 import { GetNexium } from "./GetNexium";
 import { RankTab, rankTitle } from "./Ranks";
 import { MiniBar, StatsPlate } from "../hud/GameHud";
+import { Leaderboards, socialSource } from "./Leaderboards";
 
 // Aetheria's HTML overlays: the HUD, Denizen panels (training and the market),
 // the bag, and the places list. Every button asks the server; nothing here
@@ -214,7 +216,7 @@ function Message({ message }: { message: { ok: boolean; text: string } | null })
 
 /* ---------- Denizen panel (trainer or market) ---------- */
 
-type NpcTab = "talk" | "train" | "rank" | "weapons" | "wares" | "gear" | "sell" | "upgrade" | "realloc";
+type NpcTab = "talk" | "train" | "rank" | "board" | "weapons" | "wares" | "gear" | "sell" | "upgrade" | "realloc";
 
 /** The class trainers run rank trials (trials.ts CLASS_TRAINER). */
 const RANK_TRAINERS: readonly NpcId[] = ["kaelan", "thalorin", "rorik"];
@@ -224,6 +226,7 @@ const TABS: Record<NpcDefinition["role"], Array<[NpcTab, string]>> = {
     ["talk", "Talk"],
     ["train", "Train"],
     ["rank", "Rank"],
+    ["board", "Board"],
     ["weapons", "Weapons"],
   ],
   shop: [
@@ -271,7 +274,10 @@ export function NpcPanel({
   const offline = !hub || !online;
   const [tab, setTab] = useState<NpcTab>(startTab ?? "talk");
   useEffect(() => setTab(startTab ?? "talk"), [npcId, startTab]);
-  const tabs = TABS[npc.role].filter(([t]) => t !== "rank" || RANK_TRAINERS.includes(npcId));
+  const tabs = TABS[npc.role].filter(([t]) => (t !== "rank" && t !== "board") || RANK_TRAINERS.includes(npcId));
+  // Their class's leaderboard (the board standing beside them in 3D).
+  const classBoard = trainerBoard(npcId);
+  const boardSource = useMemo(() => socialSource(hub?.social ?? null), [hub]);
 
   return (
     <Panel title={npc.name} kicker={npc.title} onClose={onClose}>
@@ -291,6 +297,8 @@ export function NpcPanel({
       </div>
       {tab === "talk" ? (
         <NpcTalk npcId={npcId} hub={hub} online={online} />
+      ) : tab === "board" && classBoard ? (
+        <Leaderboards source={boardSource} initial={classBoard} boards={[classBoard]} />
       ) : (
         <>
           <p className="muted small">{npc.intro}</p>
@@ -541,11 +549,14 @@ export function PlacesPanel({
   onPortal,
   onPlace,
   onHearthward,
+  onBoards,
 }: {
   hub: HubConnection | null;
   online: boolean;
   onClose: () => void;
   onArrive: (npcId: NpcId) => void;
+  /** The Hall of Depths board beside the Portal Gate (how the 2D view reads the leaderboards in the world). */
+  onBoards?: () => void;
   /** The Hearthward's plots (player housing). */
   onHearthward?: () => void;
   /** Opens the Portal Gate (also how the 2D view reaches Terra). */
@@ -569,6 +580,17 @@ export function PlacesPanel({
             </div>
             <button type="button" className="btn btn-small" onClick={onPortal}>
               Open
+            </button>
+          </li>
+        )}
+        {onBoards && (
+          <li className="hub-row">
+            <div className="hub-row-main">
+              <div className="hub-row-name">The Hall of Depths</div>
+              <div className="hub-row-meta">The leaderboards, beside the Portal Gate</div>
+            </div>
+            <button type="button" className="btn btn-small" onClick={onBoards}>
+              Read
             </button>
           </li>
         )}

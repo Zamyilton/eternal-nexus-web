@@ -20,6 +20,8 @@ import {
   type CeremonyMessage,
   type Seat,
   type TravelPlace,
+  type BoardId,
+  type BoardSpot,
 } from "@eternal-nexus/shared";
 import { BureauPanel, ForestGatePanel } from "../wilds/CapitalPanels";
 import { FloorPlan, HousePanel, PlotsPanel, housePrompt, houseTalkLabel } from "../housing/HouseUi";
@@ -38,6 +40,7 @@ import { useAuth } from "./AuthProvider";
 import { ChatPanel, loadMuted, saveMuted } from "./ChatPanel";
 import { FriendsPanel } from "./Friends";
 import { MissionsPanel } from "./Missions";
+import { LeaderboardPanel } from "./LeaderboardPanel";
 import { PartyPanel, PlayerCard, SocialToasts, useSocial, type CardTarget } from "./Social";
 import { createControls, isTouchPrimary } from "./controls";
 import { BagPanel, Hud, NpcPanel, PlacesPanel, PortalPanel } from "./HubUi";
@@ -69,6 +72,7 @@ type OpenPanel =
   | { kind: "peek"; peek: PeekResponse }
   | { kind: "house"; plotId: string }
   | { kind: "plots" }
+  | { kind: "boards"; board?: BoardId; title?: string }
   | null;
 
 // Owner tools: only downloaded by accounts the server says are admins.
@@ -88,6 +92,8 @@ export function AetheriaView() {
   const [nearPortal, setNearPortal] = useState(false);
   /** At the Forest Gate or the Enforcers' Bureau. */
   const [nearPlace, setNearPlace] = useState<TravelPlace | null>(null);
+  /** Standing in front of a leaderboard in the world. */
+  const [nearBoard, setNearBoard] = useState<BoardSpot | null>(null);
   /** Back through a gate: the travel screen stays up until the capital is ready. */
   const [arriving, setArriving] = useState(() => takeTravel(false) === "aetheria");
   /** Out through the Forest Gate: the forest's screen covers the capital. */
@@ -331,8 +337,15 @@ export function AetheriaView() {
       setPanel({ kind: "portal" });
     } else if (nearPlace) {
       setPanel({ kind: nearPlace === "forest-gate" ? "forest" : "bureau" });
+    } else if (nearBoard) {
+      setPanel({ kind: "boards", board: nearBoard.board, title: nearBoard.title });
     } else if (controls.seat || nearSeat) void sitOrStand();
-  }, [nearHouse, hub, flash, nearNpc, nearPortal, nearPlace, nearSeat, controls, sitOrStand]);
+  }, [nearHouse, hub, flash, nearNpc, nearPortal, nearPlace, nearBoard, nearSeat, controls, sitOrStand]);
+
+  // Walking away from a board closes it (the Main Menu's Leaderboards stay open).
+  useEffect(() => {
+    setPanel((p) => (p?.kind === "boards" && p.title && !nearBoard && !twoD.current ? null : p));
+  }, [nearBoard]);
 
   // Walking away from a plot's sign closes its panel (not the house panel opened from inside).
   useEffect(() => {
@@ -520,6 +533,7 @@ export function AetheriaView() {
     { key: "stats", label: "Stats", onSelect: () => togglePanel({ kind: "stats" }), dot: progress.statPoints > 0, active: panel?.kind === "stats" },
     { key: "friends", label: "Friends", onSelect: () => togglePanel({ kind: "friends" }), dot: friendAsks > 0, active: panel?.kind === "friends" },
     { key: "missions", label: "Missions", onSelect: () => togglePanel({ kind: "missions" }), active: panel?.kind === "missions" },
+    { key: "boards", label: "Leaderboards", onSelect: () => togglePanel({ kind: "boards" }), active: panel?.kind === "boards" },
     { key: "store", label: "Store", href: "/store", newTab: true, tone: "gold" },
     { key: "settings", label: "Settings", onSelect: () => togglePanel({ kind: "settings" }), active: panel?.kind === "settings" && !panel.focus },
     {
@@ -602,6 +616,7 @@ export function AetheriaView() {
           onNearNpc={setNearNpc}
           onNearPortal={setNearPortal}
           onNearPlace={setNearPlace}
+          onNearBoard={setNearBoard}
           onSelectLegend={(name) => setCard({ name })}
           onNearSeat={setNearSeat}
           onNearHouse={setNearHouse}
@@ -624,7 +639,9 @@ export function AetheriaView() {
                     ? "Forest Gate"
                     : nearPlace === "enforcers-bureau"
                       ? "Bounty board"
-                      : seated
+                      : nearBoard
+                        ? "Read the board"
+                        : seated
                     ? "Stand up"
                     : nearSeat
                       ? "Sit"
@@ -677,7 +694,12 @@ export function AetheriaView() {
           {nearPlace === "forest-gate" ? "The Forest Gate · PvP Zone beyond" : "The Enforcers' Bureau · bounty board"} <KeyLabel action="talk" />
         </button>
       )}
-      {!touch && !nearNpc && !nearPortal && !nearPlace && !panel && (seated || nearSeat) && (
+      {!touch && !nearHouse && !nearNpc && !nearPortal && !nearPlace && nearBoard && !panel && (
+        <button type="button" className="btn btn-gold talk-prompt" onClick={talk}>
+          Read {nearBoard.title} <KeyLabel action="talk" />
+        </button>
+      )}
+      {!touch && !nearNpc && !nearPortal && !nearPlace && !nearBoard && !panel && (seated || nearSeat) && (
         <button type="button" className="btn btn-gold talk-prompt" onClick={talk} title={talkKey ? `Press ${talkKey}` : undefined}>
           {seated ? "Stand up" : "Sit on the bench"} <KeyLabel action="talk" />
         </button>
@@ -743,6 +765,16 @@ export function AetheriaView() {
         </StatsPanel>
       )}
       {panel?.kind === "peek" && <PeekPanel peek={panel.peek} onClose={() => setPanel(null)} />}
+      {panel?.kind === "boards" && (
+        <LeaderboardPanel
+          key={`${panel.board ?? "floor"}-${panel.title ?? ""}`}
+          social={social}
+          ownName={legend.name}
+          initial={panel.board ?? "floor"}
+          title={panel.title ?? "Leaderboards"}
+          onClose={() => setPanel(null)}
+        />
+      )}
       {chooser && (
         <PathChooser
           kind={chooser}
@@ -823,6 +855,7 @@ export function AetheriaView() {
       {panel?.kind === "places" && (
         <PlacesPanel
           onHearthward={() => setPanel({ kind: "plots" })}
+          onBoards={() => setPanel({ kind: "boards", board: "floor" })}
           onPortal={() => setPanel({ kind: "portal" })}
           onPlace={(place) => {
             setPanel({ kind: place === "forest-gate" ? "forest" : "bureau" });

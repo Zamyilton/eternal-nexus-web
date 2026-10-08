@@ -2,7 +2,7 @@
 // transaction through the Admin SDK (which is exempt from security rules; the
 // rules block clients from these documents entirely).
 
-import { FieldValue } from "firebase-admin/firestore";
+import { FieldPath, FieldValue } from "firebase-admin/firestore";
 import {
   ADMIN_CLAIM,
   ADULT_CLAIM,
@@ -35,6 +35,7 @@ export function firebaseServices(): Services {
       const user = await adminAuth().getUser(decoded.uid);
       const account = await adminDb().collection(COLLECTIONS.accounts).doc(decoded.uid).get();
       if (account.data()?.closed === true) throw new Error("This account has been closed.");
+      if (account.data()?.banned === true) throw new Error("This account has been banned.");
       return {
         uid: decoded.uid,
         email: decoded.email ?? null,
@@ -128,6 +129,45 @@ function firestoreStore(): LegendStore {
       if (typeof found?.uid !== "string") return null;
       const legend = (await db.collection(COLLECTIONS.legends).doc(found.uid).get()).data();
       return typeof legend?.name === "string" ? { uid: found.uid, name: legend.name } : null;
+    },
+
+    async searchLegends(prefix, limit) {
+      const key = prefix.trim().toLowerCase();
+      if (!key || key.includes("/")) return [];
+      // names/{lowercase name}: a range over the ids finds every name starting with the prefix.
+      const snap = await db
+        .collection(COLLECTIONS.names)
+        .orderBy(FieldPath.documentId())
+        .startAt(key)
+        .endAt(`${key}\uf8ff`)
+        .limit(limit)
+        .get();
+      const uids = snap.docs.map((d) => d.data().uid).filter((u): u is string => typeof u === "string");
+      if (!uids.length) return [];
+      const [legends, progress] = await Promise.all([
+        db.getAll(...uids.map((u) => db.collection(COLLECTIONS.legends).doc(u))),
+        db.getAll(...uids.map((u) => db.collection(COLLECTIONS.progress).doc(u)), { fieldMask: ["level"] }),
+      ]);
+      return uids.flatMap((uid, i) => {
+        const l = legends[i]?.data();
+        if (typeof l?.name !== "string" || !isClassId(l.classId)) return [];
+        const level = progress[i]?.data()?.level;
+        return [{ uid, name: l.name, classId: l.classId, level: typeof level === "number" && level >= 1 ? Math.floor(level) : 1 }];
+      });
+    },
+
+    async loadStandings() {
+      // Only what the boards rank by (select keeps each read small).
+      const [legends, progress] = await Promise.all([
+        db.collection(COLLECTIONS.legends).select("name", "classId").get(),
+        db.collection(COLLECTIONS.progress).select("level", "xp", "martialRank", "deepestFloor", "records").get(),
+      ]);
+      const byUid = new Map(progress.docs.map((d) => [d.id, d.data()]));
+      return legends.docs.flatMap((d) => {
+        const l = d.data();
+        if (typeof l.name !== "string" || !isClassId(l.classId)) return [];
+        return [{ uid: d.id, name: l.name, classId: l.classId, progress: normalizeProgress(byUid.get(d.id)) }];
+      });
     },
 
     async saveAdminLog(entry) {

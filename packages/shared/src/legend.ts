@@ -154,6 +154,57 @@ export interface ProgressDoc {
   ceremony?: { tier: MartialRankTier; at: number };
   /** Their house (housing/protocol.ts), absent until they buy one. Server only. */
   house?: OwnedHouse;
+  /** What the leaderboards count and when milestones were reached (leaderboards.ts). Server only. */
+  records?: LegendRecords;
+}
+
+/**
+ * Counts and dates for the leaderboards. The counts start when this was added
+ * (earlier kills aren't known); a missing date means "before dates were kept",
+ * which ranks ahead of any dated tie (it was reached earlier).
+ */
+export interface LegendRecords {
+  /** Monsters slain (Terra and the wilds; a kill counts for every Legend credited with it). */
+  kills?: number;
+  /** Bounties collected (canon: bringing in a Legend with a bounty). */
+  bounties?: number;
+  /** Times this Legend helped slay the dragon (present when it fell). */
+  dragons?: number;
+  /** When the current level, Martial Arts rank, deepest floor and last dragon were reached (epoch ms). */
+  levelAt?: number;
+  rankAt?: number;
+  deepestAt?: number;
+  dragonAt?: number;
+}
+
+const RECORD_KEYS = ["kills", "bounties", "dragons", "levelAt", "rankAt", "deepestAt", "dragonAt"] as const;
+
+function normalizeRecords(v: unknown): LegendRecords | null {
+  const r = v && typeof v === "object" ? (v as Record<string, unknown>) : null;
+  if (!r) return null;
+  const out: LegendRecords = {};
+  for (const k of RECORD_KEYS) {
+    const n = nonNegativeInt(r[k], 0);
+    if (n > 0) out[k] = n;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/**
+ * Dates the milestones a progress change reached (a higher level, rank or
+ * deepest floor), so leaderboard ties go to whoever got there first. The
+ * server runs it on every progress write.
+ */
+export function stampRecords(before: ProgressDoc, after: ProgressDoc, now: number): ProgressDoc {
+  const rise = {
+    levelAt: after.level > before.level,
+    rankAt: after.martialRank > before.martialRank,
+    deepestAt: after.deepestFloor > before.deepestFloor,
+  };
+  if (!rise.levelAt && !rise.rankAt && !rise.deepestAt) return after;
+  const records: LegendRecords = { ...after.records };
+  for (const [k, up] of Object.entries(rise) as Array<[keyof typeof rise, boolean]>) if (up) records[k] = now;
+  return { ...after, records };
 }
 
 /** Where a Legend stands with the trial for their next rank. */
@@ -304,6 +355,7 @@ export function normalizeProgress(data: unknown): ProgressDoc {
   const rankTrial = normalizeRankTrial(d.rankTrial);
   const ceremony = normalizeCeremony(d.ceremony);
   const house = normalizeHouse(d.house);
+  const records = normalizeRecords(d.records);
   const b = d.bounty && typeof d.bounty === "object" ? (d.bounty as Record<string, unknown>) : null;
   const bounty =
     b && nonNegativeInt(b.amount, 0) > 0
@@ -344,6 +396,7 @@ export function normalizeProgress(data: unknown): ProgressDoc {
     ...(rankTrial ? { rankTrial } : {}),
     ...(ceremony ? { ceremony } : {}),
     ...(house ? { house } : {}),
+    ...(records ? { records } : {}),
   };
 }
 

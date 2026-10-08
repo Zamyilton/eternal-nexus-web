@@ -15,7 +15,8 @@
 // their spots here are layout choices (docs/decisions.md). The Red Room is
 // "not openly advertised", so it has no marker.
 
-import type { NpcId } from "../economy";
+import { WORLD_BOARDS, type BoardId } from "../leaderboards";
+import { INTERACT_RADIUS, type NpcId } from "../economy";
 import { makePlot, type Plot } from "../housing/plots";
 import roadTiles from "./roadTiles.json";
 
@@ -861,4 +862,70 @@ export function clearDistance(
     if (from.y + dir.y * t < b.h) best = t;
   }
   return best;
+}
+
+/* ---------- Leaderboards standing in the capital (leaderboards.ts WORLD_BOARDS) ---------- */
+
+/** A leaderboard standing in the world: where, which way it faces, and where a Legend reads it from. */
+export interface BoardSpot {
+  id: string;
+  board: BoardId;
+  title: string;
+  x: number;
+  z: number;
+  rotY: number;
+  /** In front of its face. */
+  read: { x: number; z: number };
+}
+
+/** How close (m) a Legend stands to a board to read it with the interact key. */
+export const BOARD_READ_RADIUS = 2.6;
+
+const boardsCache = new WeakMap<TownLayout, BoardSpot[]>();
+
+/**
+ * Where the boards stand: beside the Portal Gate and each trainer, on open
+ * ground, far enough from the Denizen that the interact key reads the board
+ * rather than starting a conversation. Boards aren't solid (signboards).
+ */
+export function worldBoards(layout: TownLayout): BoardSpot[] {
+  const hit = boardsCache.get(layout);
+  if (hit) return hit;
+  const out: BoardSpot[] = [];
+  const clear = (x: number, z: number, strict: boolean) =>
+    isWalkable(layout, x, z, 1.1) &&
+    isWalkable(layout, x + 0.8, z, 0.6) &&
+    isWalkable(layout, x - 0.8, z, 0.6) &&
+    (!strict || layout.npcs.every((n) => Math.hypot(n.x - x, n.z - z) > INTERACT_RADIUS + BOARD_READ_RADIUS + 0.4)) &&
+    Math.hypot(layout.portal.stand.x - x, layout.portal.stand.z - z) > 5 &&
+    Math.hypot(layout.forestGate.stand.x - x, layout.forestGate.stand.z - z) > 6 &&
+    Math.hypot(layout.bureau.stand.x - x, layout.bureau.stand.z - z) > 6 &&
+    layout.seats.every((s) => Math.hypot(s.x - x, s.z - z) > 2.5) &&
+    out.every((b) => Math.hypot(b.x - x, b.z - z) > 5);
+  for (const def of WORLD_BOARDS) {
+    const anchor = def.npc ? layout.npcs.find((n) => n.id === def.npc) : { x: layout.portal.stand.x, z: layout.portal.stand.z, rotY: layout.portal.stand.rotY };
+    if (!anchor) continue;
+    let spot: BoardSpot | null = null;
+    for (const strict of [true, false]) {
+      for (const dist of [7.5, 8.5, 9.5, 6.8, 10.5]) {
+        for (const turn of [1.2, -1.2, 0.8, -0.8, 1.6, -1.6, 0.4, -0.4, 2.2, -2.2, 0, Math.PI]) {
+          const a = anchor.rotY + turn;
+          const x = anchor.x + Math.sin(a) * dist;
+          const z = anchor.z + Math.cos(a) * dist;
+          if (!clear(x, z, strict)) continue;
+          // Face back towards where Legends come from (the anchor's front), readable from there.
+          const fx = anchor.x + Math.sin(anchor.rotY) * 3;
+          const fz = anchor.z + Math.cos(anchor.rotY) * 3;
+          const rotY = Math.atan2(fx - x, fz - z);
+          spot = { id: def.id, board: def.board, title: def.title, x, z, rotY, read: { x: x + Math.sin(rotY) * 1.6, z: z + Math.cos(rotY) * 1.6 } };
+          break;
+        }
+        if (spot) break;
+      }
+      if (spot) break;
+    }
+    if (spot) out.push(spot);
+  }
+  boardsCache.set(layout, out);
+  return out;
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { WorldBoards } from "./WorldBoards";
+import type { BoardSpot } from "@eternal-nexus/shared";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
@@ -267,6 +269,7 @@ export default function AetheriaWorld({
   onSelectLegend,
   onNearSeat,
   onNearHouse,
+  onNearBoard,
   gear,
   statsPanel = 0,
   levelUpAt = 0,
@@ -277,6 +280,8 @@ export default function AetheriaWorld({
   onNearSeat: (seat: Seat | null) => void;
   /** A plot's sign, a house's front door, or inside a house. */
   onNearHouse?: (near: HouseSpotNear) => void;
+  /** Standing in front of a leaderboard (WorldBoards). */
+  onNearBoard?: (spot: BoardSpot | null) => void;
   recipe: AppearanceRecipe;
   classId: ClassId;
   /** This Legend's equipped gear look. */
@@ -367,6 +372,7 @@ export default function AetheriaWorld({
       {hub && <HousePlots client={hub.houses} />}
       {hub && <HouseInterior client={hub.houses} body={body} />}
       {hub && onNearHouse && <HouseProximity client={hub.houses} body={body} onNear={onNearHouse} />}
+      <WorldBoards layout={layout} social={hub?.social ?? null} body={body} onNearBoard={onNearBoard} />
       <PortalVeil layout={layout} fxApi={fxApi} />
       <ForestGateVeil layout={layout} />
       {/* The dragon's flights cross the capital's sky too (no fire: a Safe Zone). */}

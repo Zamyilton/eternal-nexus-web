@@ -21,6 +21,8 @@ import {
   type SendNexiumRequest,
   type SocialResponse,
   type WhisperRequest,
+  type NameSearchRequest,
+  type NameSearchResponse,
 } from "@eternal-nexus/shared";
 import { filterChat } from "../chat/filter";
 import { CHAT_LIMITS, RateLimiter } from "../chat/limits";
@@ -28,6 +30,7 @@ import { nexiumHistory, nexiumStatus, sendNexium } from "../economy/transfers";
 import { rerollDailyMission, trackMissions } from "../missions";
 import { getServices } from "../services";
 import { socialHub } from "./hub";
+import { registerLeaderboardHandlers } from "../leaderboards";
 import { ABUSE_ERROR, allowEconomy, allowRead, allowSocial, publicChat } from "../security/limits";
 
 /** A chat line plus what only the server knows about it (for reports). */
@@ -238,6 +241,20 @@ export function registerSocialHandlers(room: Room, uidOf: (client: Client) => st
     SOCIAL_MESSAGES.friendRemove,
     guard<NameRequest>((uid, m) => hub.friendRemove(uid, m.name)),
   );
+  // The leaderboards (any room: the boards in the world, the Main Menu's dashboard).
+  registerLeaderboardHandlers(room, uidOf);
+  // Names starting with what's typed, for the pickers (rate-limited in the hub).
+  room.onMessage(SOCIAL_MESSAGES.search, async (client, m: NameSearchRequest): Promise<NameSearchResponse> => {
+    const uid = uidOf(client);
+    if (!uid) return { ok: false, error: "Not connected." };
+    const purpose = m?.purpose === "friend" || m?.purpose === "whisper" || m?.purpose === "duel" ? m.purpose : "invite";
+    try {
+      return await hub.searchNames(uid, m?.query, purpose);
+    } catch (e) {
+      console.error("name search failed", e);
+      return { ok: false, error: "Couldn't search right now. Try again." };
+    }
+  });
   // Nexium transfers to friends and party members, and the Bag's history.
   const sending = new Set<string>();
   room.onMessage(NEXIUM_MESSAGES.status, async (client) => {

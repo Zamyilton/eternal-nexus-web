@@ -69,6 +69,8 @@ export function killerRule(current: ProgressDoc, verdict: KillVerdict, victimNam
       // Canon: the posted reward, a karma boost, no penalty however it was done.
       p.nexium += verdict.amount;
       p.karma = clampKarma((p.karma ?? 0) + KARMA.bountyKill);
+      // The bounties-claimed board (leaderboards.ts).
+      p.records = { ...p.records, bounties: (p.records?.bounties ?? 0) + 1 };
       entry = { kind: "bounty", ref: `bounty-on-${victimName}`, quantity: 1, nexium: verdict.amount, balanceAfter: p.nexium };
       break;
     case "provoked":

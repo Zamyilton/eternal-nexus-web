@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import { CLASSES, PARTY_MAX, locationLabel, type ChatLine, type PartyMemberView } from "@eternal-nexus/shared";
+import { CLASSES, PARTY_MAX, locationLabel, type ChatLine, type NameChoice, type PartyMemberView } from "@eternal-nexus/shared";
 import type { SocialClient } from "@/lib/social";
 import { notify } from "@/lib/notices";
+import { NamePicker, useNameSuggestions } from "./NamePicker";
 
 // Party and player UI shared by Aetheria and the Terra dungeon: the party
 // panel in the HUD, a Legend's card (whisper, invite, mute, block, report,
@@ -115,6 +116,16 @@ export function PlayerCard({
             onClick={() => run(() => social!.invite(name), `Invited ${name} to your party.`)}
           >
             Invite to party
+          </button>
+        )}
+        {social?.duel && (
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={busy || blocked}
+            onClick={() => run(() => social.duel!(name), `You challenged ${name} to a duel.`)}
+          >
+            Challenge to a duel
           </button>
         )}
         {member && iLead && (
@@ -258,7 +269,6 @@ export function PartyPanel({
 }) {
   useSocial(social);
   const [inviting, setInviting] = useState(false);
-  const [name, setName] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [open, setOpen] = useState(true);
   const party = social?.state.party ?? null;
@@ -268,38 +278,12 @@ export function PartyPanel({
     return () => clearTimeout(t);
   }, [msg]);
 
-  const invite = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!social || !name.trim()) return;
-    const res = await social.invite(name.trim());
-    setMsg(res.ok ? (res.note ?? `Invited ${name.trim()}.`) : res.error);
-    if (res.ok) setName("");
-  };
 
   if (!party) {
     return (
       <div className="party-panel is-empty">
         {inviting ? (
-          <form className="party-invite" onSubmit={invite}>
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Legend's name"
-              aria-label="Invite by name"
-              autoFocus
-            />
-            <button type="submit" className="btn btn-small btn-gold">
-              Invite
-            </button>
-            <button
-              type="button"
-              className="btn btn-small btn-ghost"
-              onClick={() => (setInviting(false), setMsg(null))}
-              aria-label="Cancel"
-            >
-              ✕
-            </button>
-          </form>
+          <InviteForm social={social} onMessage={setMsg} onCancel={() => (setInviting(false), setMsg(null))} />
         ) : (
           <button type="button" className="btn btn-small party-start" onClick={() => setInviting(true)}>
             + Party
@@ -374,31 +358,64 @@ export function PartyPanel({
             </button>
           </div>
           {inviting && (
-            <form className="party-invite" onSubmit={invite}>
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Legend's name"
-                aria-label="Invite by name"
-                autoFocus
-              />
-              <button type="submit" className="btn btn-small btn-gold">
-                Invite
-              </button>
-              <button
-                type="button"
-                className="btn btn-small btn-ghost"
-                onClick={() => (setInviting(false), setMsg(null))}
-                aria-label="Cancel"
-              >
-                ✕
-              </button>
-            </form>
+            <InviteForm social={social} onMessage={setMsg} onCancel={() => (setInviting(false), setMsg(null))} />
           )}
           {msg && <div className="party-msg">{msg}</div>}
         </>
       )}
     </div>
+  );
+}
+
+/** Invite by name, or the start of one: Legends here are suggested as it's typed; several matches make a picker. */
+function InviteForm({ social, onMessage, onCancel }: { social: SocialClient | null; onMessage: (text: string) => void; onCancel: () => void }) {
+  const [name, setName] = useState("");
+  const [picks, setPicks] = useState<NameChoice[] | null>(null);
+  const live = useNameSuggestions(social, name, "invite", !picks);
+  const invite = async (n: string) => {
+    if (!social || !n) return;
+    const res = await social.invite(n);
+    if (!res.ok && res.choices?.length) {
+      setPicks(res.choices);
+      onMessage(res.error);
+      return;
+    }
+    setPicks(null);
+    onMessage(res.ok ? (res.note ?? `Invited ${n}.`) : res.error);
+    if (res.ok) setName("");
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void invite(name.trim());
+  };
+  return (
+    <>
+      <form className="party-invite" onSubmit={submit}>
+        <input
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value);
+            setPicks(null);
+          }}
+          placeholder="Name or its start"
+          aria-label="Invite by name"
+          autoComplete="off"
+          maxLength={16}
+          autoFocus
+        />
+        <button type="submit" className="btn btn-small btn-gold">
+          Invite
+        </button>
+        <button type="button" className="btn btn-small btn-ghost" onClick={onCancel} aria-label="Cancel">
+          ✕
+        </button>
+      </form>
+      {picks ? (
+        <NamePicker choices={picks} onPick={(n) => void invite(n)} label="Pick a Legend" />
+      ) : live ? (
+        <NamePicker choices={live.choices} hint={live.choices.length ? null : "Nobody here by that name."} onPick={(n) => void invite(n)} />
+      ) : null}
+    </>
   );
 }
 

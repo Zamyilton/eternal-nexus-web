@@ -57,6 +57,12 @@ const PRESENT_REACH = 60;
 export interface WildsHooks extends SimHooks {
   /** Party members or friends: they can't hurt each other. */
   allies?(a: SimPlayer, b: SimPlayer): "party" | "friend" | null;
+  /**
+   * Duels (wilds/duels.ts): "fight" when the two are duelling (blows land
+   * whatever else is true, with no karma); "bubble" when either is in a duel
+   * with someone else, or theirs hasn't begun (nothing gets in); null otherwise.
+   */
+  duel?(a: SimPlayer, b: SimPlayer): "fight" | "bubble" | null;
   /** In the same party (they share kills). */
   sameParty?(a: SimPlayer, b: SimPlayer): boolean;
   /** XP earned (the room saves it). */
@@ -474,7 +480,8 @@ export class WildsSim extends DungeonSim {
     for (const q of this.players.values()) {
       if (q === p || !q.alive || q.away || isIndoors(q.x, q.z)) continue;
       if (Math.abs(q.x - p.x) > FOE_REACH || Math.abs(q.z - p.z) > FOE_REACH) continue;
-      if (this.wildsHooks.allies?.(p, q)) continue;
+      const duel = this.wildsHooks.duel?.(p, q);
+      if (duel === "bubble" || (duel !== "fight" && this.wildsHooks.allies?.(p, q))) continue;
       out.push(q);
     }
     return out;
@@ -482,6 +489,18 @@ export class WildsSim extends DungeonSim {
 
   protected override hurtFoe(q: SimPlayer, raw: number, crit: boolean, by: SimPlayer, element?: ElementId) {
     if (!q.alive || q.away || !by.alive || isIndoors(q.x, q.z) || isIndoors(by.x, by.z)) return;
+    const duel = this.wildsHooks.duel?.(by, q);
+    if (duel === "bubble") {
+      this.emit({ t: "nullify", id: q.id, x: q.x, z: q.z });
+      this.wildsHooks.onPvpBlocked?.(by, q, "duel");
+      return;
+    }
+    if (duel === "fight") {
+      // A duel: consented, so no protections and no karma (canon); the last blow spares (hooks.spare).
+      const dealt = this.hurtPlayer(q, raw * this.outgoing(by, element) * (crit ? by.mods.critDamage : 1) * PVP_RULES.damageShare, `legend:${by.id}`, by);
+      if (dealt > 0 && crit) this.emit({ t: "shake", amount: 2 });
+      return;
+    }
     const ally = this.wildsHooks.allies?.(by, q);
     const why: PvpBlock | null =
       ally ?? pvpBlock({ uid: by.id, level: by.level, protectedUntil: 0 }, { uid: q.id, level: q.level, protectedUntil: q.shieldUntil }, this.time);

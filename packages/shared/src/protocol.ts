@@ -2,6 +2,7 @@
 // The server is authoritative: it checks every request against the Legend's
 // class, position and saved progress before anything is charged or granted.
 
+import type { NameChoice } from "./names";
 import type { NpcId } from "./economy";
 import type { GearSlot } from "./growth/gear";
 import type { ProgressDoc } from "./legend";
@@ -98,7 +99,8 @@ export const CHAT_MAX_LENGTH = 150;
 export interface ChatSendRequest {
   text: string;
 }
-export type ChatResponse = { ok: true } | { ok: false; error: string };
+/** `choices`: the typed name matched several Legends; the player picks one and the command is sent again with it. */
+export type ChatResponse = { ok: true } | { ok: false; error: string; choices?: NameChoice[] };
 
 /**
  * Where a chat line belongs (its tab):

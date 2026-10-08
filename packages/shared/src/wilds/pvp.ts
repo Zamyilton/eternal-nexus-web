@@ -130,7 +130,7 @@ export function redemptionFee(amount: number): number {
 }
 
 /** Why an attack on another Legend was nullified (or null if it lands). */
-export type PvpBlock = "safe-zone" | "newcomer" | "target-newcomer" | "protected" | "party" | "friend" | "self";
+export type PvpBlock = "safe-zone" | "newcomer" | "target-newcomer" | "protected" | "party" | "friend" | "self" | "duel";
 
 export const PVP_BLOCK_TEXT: Record<PvpBlock, string> = {
   "safe-zone": "The Nexus nullifies attacks in a Safe Zone.",
@@ -140,6 +140,7 @@ export const PVP_BLOCK_TEXT: Record<PvpBlock, string> = {
   party: "You can't hurt your own party.",
   friend: "You can't hurt a friend.",
   self: "",
+  duel: "A duel is under way: the Nexus keeps everyone else out of it.",
 };
 
 export interface PvpParticipant {

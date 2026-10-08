@@ -293,6 +293,17 @@ To try it on a preview:
 
 The prices and raid numbers are in `packages/shared/src/housing/prices.ts` (one file; change a number and the game follows). See `docs/decisions.md` → "Player housing".
 
+### 6h. Name shortcuts, duels and leaderboards
+
+Nothing new to configure: no new accounts, keys or environment variables. The website's **/leaderboards** page reads the game server at the `NEXT_PUBLIC_GAME_SERVER_URL` you already set in Vercel (step 3c). The boards are ranked by the game server every 5 minutes; a fresh server shows them about a second after it starts.
+
+To try it on a preview:
+1. In chat type `/w ` and the first few letters of a Legend's name who is in the capital with you, or `/invite ` and a start that fits several: a list appears; tap one. The **Friends** panel and the party's **+ Party** box work the same way (Friends also finds Legends elsewhere and offline once you type 3 letters).
+2. **Menu → Leaderboards**, or walk to the board beside the Portal Gate (or beside Kaelan, Thalorin or Commander Rorik) and press **E** (on a phone, **Read the board**). Also open `/leaderboards` on the site.
+3. In the Old Forest or the Open Plains, `/duel ` and a name (or **Challenge to a duel** on a Legend's card).
+
+**Ban a player from the boards and the game:** Firebase console → **Firestore Database → Data** → `accounts` → the document whose ID is their UID (see 7b for finding it; create the document with that ID if there isn't one) → **Add field** → name `banned`, type **boolean**, value **true** → **Add**. They can't sign in to the game server from their next connection (within an hour if they're online), and they're off the boards at the next ranking (within 5 minutes). Set it to **false** (or delete the field) to lift the ban. Your own owner account never appears on the boards.
+
 ## 7. The 18+ age check
 
 The game is for adults only. Every account gives a date of birth once (at

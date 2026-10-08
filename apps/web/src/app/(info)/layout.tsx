@@ -5,7 +5,7 @@ import { SiteFooter } from "@/components/site/SiteFooter";
 import "../site.css";
 import "./info.css";
 
-// Shell for the store, legal and contact pages: the site's top bar, nebula
+// Shell for the store, leaderboards, legal and contact pages: the site's top bar, nebula
 // backdrop and footer, without the home page's gate and warp effects.
 
 export default function InfoLayout({ children }: { children: ReactNode }) {
@@ -23,6 +23,7 @@ export default function InfoLayout({ children }: { children: ReactNode }) {
         </Link>
         <nav aria-label="Pages">
           <Link href="/">Home</Link>
+          <Link href="/leaderboards">Leaderboards</Link>
           <Link href="/store">Nexium store</Link>
           <Link href="/contact">Contact</Link>
         </nav>

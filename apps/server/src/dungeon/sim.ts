@@ -456,6 +456,11 @@ export interface SimHooks {
   onBlock?(p: SimPlayer): void;
   /** The simulation moved a Legend (a dash): the room tells their client. */
   onMoved?(p: SimPlayer): void;
+  /**
+   * A blow from `attacker` would fell `p`: true spares them on 1 HP instead
+   * (a duel's last blow, wilds/duels.ts).
+   */
+  spare?(p: SimPlayer, attacker: SimPlayer): boolean;
 }
 
 export interface FloorXpAward {
@@ -1397,6 +1402,10 @@ export class DungeonSim {
     p.hp -= amount;
     p.floorTaken += Math.min(amount, p.hp + amount);
     this.emit({ t: "dmg", id: p.id, amount, crit: false, x: p.x, z: p.z, player: true });
+    if (p.hp <= 0 && attacker && this.hooks.spare?.(p, attacker)) {
+      p.hp = 1;
+      return amount;
+    }
     if (p.hp <= 0) {
       p.hp = 0;
       p.alive = false;

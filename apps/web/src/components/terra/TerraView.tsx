@@ -40,6 +40,7 @@ import { SettingsPanel } from "../play/SettingsPanel";
 import { ChatPanel, loadMuted, saveMuted } from "../play/ChatPanel";
 import { FriendsPanel } from "../play/Friends";
 import { MissionsPanel } from "../play/Missions";
+import { LeaderboardPanel } from "../play/LeaderboardPanel";
 import { PartyPanel, PlayerCard, SocialToasts, useSocial, type CardTarget } from "../play/Social";
 import { TouchControls } from "../play/TouchControls";
 import { Scene3D } from "../three/Scene3D";
@@ -112,7 +113,7 @@ export function TerraView() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** Settings opened from Menu → Controls or the H key: scrolled to the controls. */
   const [settingsFocus, setSettingsFocus] = useState<"controls" | undefined>(undefined);
-  const [side, setSide] = useState<"friends" | "missions" | "admin" | null>(null);
+  const [side, setSide] = useState<"friends" | "missions" | "admin" | "boards" | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [summary, setSummary] = useState<{ floor: number; rows: FloorSummaryRow[] } | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
@@ -583,6 +584,15 @@ export function TerraView() {
       },
       active: side === "missions",
     },
+    {
+      key: "boards",
+      label: "Leaderboards",
+      onSelect: () => {
+        setSettingsOpen(false);
+        setSide((x) => (x === "boards" ? null : "boards"));
+      },
+      active: side === "boards",
+    },
     { key: "store", label: "Store", href: "/store", newTab: true, tone: "gold" },
     {
       key: "settings",
@@ -895,6 +905,7 @@ export function TerraView() {
       {settingsOpen && <SettingsPanel combat touch={touch} focus={settingsFocus} onClose={() => setSettingsOpen(false)} />}
       {side === "friends" && <FriendsPanel social={social} ownName={legend.name} onWhisper={whisperTo} onClose={() => setSide(null)} />}
       {side === "missions" && <MissionsPanel social={social} onClose={() => setSide(null)} />}
+      {side === "boards" && <LeaderboardPanel social={social} ownName={legend.name} onClose={() => setSide(null)} />}
       {side === "admin" && social?.isAdmin && <AdminPanel social={social} where="terra" onClose={() => setSide(null)} />}
 
       {fell && !spectating && (

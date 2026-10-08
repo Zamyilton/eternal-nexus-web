@@ -12,6 +12,7 @@ import type {
   PurchaseStatus,
   Whereabouts,
 } from "@eternal-nexus/shared";
+import { stampRecords } from "@eternal-nexus/shared";
 import type { LedgerDraft, Outcome } from "./economy/rules";
 
 export interface LegendIdentity {
@@ -39,6 +40,22 @@ export interface ChatReport {
   roomId: string;
   /** "room" (said aloud), "whisper" or "party". */
   channel: "room" | "whisper" | "party";
+}
+
+/** A Legend found by name: who, their class and level. */
+export interface LegendSummary {
+  uid: string;
+  name: string;
+  classId: ClassId;
+  level: number;
+}
+
+/** One Legend as the leaderboards read it from the store. */
+export interface StandingSeed {
+  uid: string;
+  name: string;
+  classId: ClassId;
+  progress: ProgressDoc;
 }
 
 /** Someone this player blocked. */
@@ -197,6 +214,10 @@ export interface LegendStore {
   ): Promise<{ ok: true; a: FriendsDoc; b: FriendsDoc } | { ok: false; error: string }>;
   /** The account behind a Legend name (names/{lowercase}), online or not. */
   findLegend(name: string): Promise<{ uid: string; name: string } | null>;
+  /** Legends whose name starts with `prefix` (case-insensitive), at most `limit`, with class and level (friend-request search). */
+  searchLegends(prefix: string, limit: number): Promise<LegendSummary[]>;
+  /** Every Legend with what the leaderboards rank by (one scan, at startup and every few hours). */
+  loadStandings(): Promise<StandingSeed[]>;
   /** Records one use of the owner tools. */
   saveAdminLog(entry: AdminLogEntry): Promise<void>;
   /** Records a question typed to a Denizen and its answer. */
@@ -286,6 +307,11 @@ export interface AccountStore {
   closeAccount(uid: string): Promise<CloseSummary>;
   /** When the sign-in account was created, epoch ms (null if unknown). */
   createdAt(uid: string): Promise<number | null>;
+  /**
+   * Accounts kept off the leaderboards: owner accounts (the `admin` claim),
+   * closed accounts and banned ones (accounts/{uid}.banned, set by the owner).
+   */
+  excludedFromBoards(): Promise<string[]>;
 }
 
 export interface Services {
@@ -305,13 +331,56 @@ export function setServicesFactory(make: () => Services) {
 
 /** Tests replace the services directly. */
 export function setServices(s: Services) {
-  services = s;
+  services = watched(s);
 }
 
 export function getServices(): Services {
   if (!services) {
     if (!factory) throw new Error("Game server services are not configured.");
-    services = factory();
+    services = watched(factory());
   }
   return services;
+}
+
+/** Every progress change the server saves, after it's saved, with the Legend's class if it changed (the leaderboards keep up). */
+export const progressWrites = new Set<(uid: string, progress: ProgressDoc, classId?: ClassId) => void>();
+
+/**
+ * The store as the rooms use it: every progress change dates the milestones
+ * it reached (stampRecords, for leaderboard ties) inside the same write, and
+ * is reported to progressWrites once saved.
+ */
+function watched(s: Services): Services {
+  const store = s.store;
+  const stamp =
+    <A extends unknown[]>(rule: (current: ProgressDoc, ...rest: A) => Outcome) =>
+    (current: ProgressDoc, ...rest: A): Outcome => {
+      const out = rule(current, ...rest);
+      return out.ok && out.changed ? { ...out, progress: stampRecords(current, out.progress, Date.now()) } : out;
+    };
+  const tell = (uid: string, progress: ProgressDoc, classId?: ClassId) => {
+    for (const fn of progressWrites) {
+      try {
+        fn(uid, progress, classId);
+      } catch (e) {
+        console.error("progress listener failed", e);
+      }
+    }
+  };
+  return {
+    ...s,
+    store: {
+      ...store,
+      async mutate(uid, opId, rule) {
+        const out = await store.mutate(uid, opId, stamp(rule));
+        if (out.ok && !out.duplicate) tell(uid, out.progress);
+        return out;
+      },
+      async changeClass(uid, opId, to, rule) {
+        const out = await store.changeClass(uid, opId, to, stamp(rule));
+        if (out.ok) tell(uid, out.progress, to);
+        return out;
+      },
+    },
+  };
 }

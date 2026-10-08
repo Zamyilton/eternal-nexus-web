@@ -171,7 +171,9 @@ export type MissionEvent =
   /** A creature of the wilds defeated (also counts as a `kill` of its type). */
   | { kind: "wildKill"; type: CanonMonsterType; level: number }
   /** Arrived in a zone of the wilds. */
-  | { kind: "zoneEntered"; zone: "forest" | "plains" };
+  | { kind: "zoneEntered"; zone: "forest" | "plains" }
+  /** Stood in the fight when the dragon fell (the dragon slayers' board; no mission counts it yet). */
+  | { kind: "dragonSlain" };
 
 function counts(m: Mission, e: MissionEvent): number {
   switch (m.kind) {

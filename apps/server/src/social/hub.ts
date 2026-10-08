@@ -31,6 +31,15 @@ import {
   bountyNow,
   type BountyNotice,
   type BountyState,
+  NAME_CHOICES_MAX,
+  NAME_SEARCH_WIDE_MIN,
+  cleanNameQuery,
+  nameMatches,
+  sortChoices,
+  type NameChoice,
+  type NamePurpose,
+  type NameSearchResponse,
+  type NameWhere,
 } from "@eternal-nexus/shared";
 import { filterChat } from "../chat/filter";
 import { CHAT_LIMITS, RateLimiter } from "../chat/limits";
@@ -95,6 +104,19 @@ interface Talker {
 
 const LOG_KEEP = 1000;
 const ERR_OFFLINE = (name: string) => `${name} isn't online right now.`;
+
+/** Name searches as a player types (a picker): this many in this window, ms. */
+const SEARCH_LIMIT = { burst: 15, windowMs: 10_000 };
+/** Searches that read the store (offline Legends, friend requests): this many in this window, ms. */
+const WIDE_SEARCH_LIMIT = { burst: 20, windowMs: 60_000 };
+
+/** Whom a typed name means (names.ts). */
+export type Resolved = { kind: "one"; uid: string } | { kind: "many"; query: string; choices: NameChoice[] } | { kind: "none"; query: string };
+
+/** The answer when a typed name fits several Legends: the player picks one. */
+export function pickOne(r: Extract<Resolved, { kind: "many" }>): { ok: false; error: string; choices: NameChoice[] } {
+  return { ok: false, error: `Several Legends start with “${r.query}”. Pick one.`, choices: r.choices };
+}
 
 export class SocialHub {
   private online = new Map<string, Attachment>();
@@ -213,6 +235,97 @@ export class SocialHub {
 
   notice(uid: string, text: string) {
     this.send(uid, SOCIAL_MESSAGES.notice, { text } satisfies SocialNotice);
+  }
+
+  /* ---------- Name shortcuts (names.ts) ---------- */
+
+  private searchLimits = new Map<string, RateLimiter>();
+  private wideLimits = new Map<string, RateLimiter>();
+
+  private limited(map: Map<string, RateLimiter>, uid: string, limit: { burst: number; windowMs: number }): boolean {
+    let r = map.get(uid);
+    if (!r) map.set(uid, (r = new RateLimiter(limit.burst, limit.windowMs)));
+    return !r.allow(Date.now());
+  }
+
+  private choiceOf(uid: string, where: NameWhere): NameChoice {
+    const k = this.known.get(uid);
+    return { name: k?.name ?? "A Legend", classId: k?.classId ?? "swordsman", level: k?.level ?? 1, where };
+  }
+
+  /**
+   * Online Legends whose name starts with `q`: in the asker's copy of the zone
+   * (the same room) or elsewhere. Never the asker, never anyone blocked either way.
+   */
+  private onlineMatches(uid: string, q: string, where: "here" | "elsewhere"): string[] {
+    const room = this.online.get(uid)?.roomId;
+    const out: string[] = [];
+    for (const a of this.online.values()) {
+      if (a.uid === uid || !nameMatches(a.name, q) || this.blockedEither(uid, a.uid)) continue;
+      if ((a.roomId === room) === (where === "here")) out.push(a.uid);
+    }
+    return out;
+  }
+
+  /**
+   * Whom a typed name means for an invite, a whisper or a duel: the Legend with
+   * exactly that name if they're online (anywhere, or in this room with
+   * `sameRoom`), else whoever is online in the asker's copy of the zone with a
+   * name starting with it.
+   */
+  resolveOnline(uid: string, typed: unknown, sameRoom = false): Resolved {
+    const exact = this.uidOf(typed);
+    const room = this.online.get(uid)?.roomId;
+    if (exact && this.online.has(exact) && (!sameRoom || this.online.get(exact)!.roomId === room)) return { kind: "one", uid: exact };
+    const q = cleanNameQuery(typed);
+    const found = q ? this.onlineMatches(uid, q, "here") : [];
+    if (found.length === 1) return { kind: "one", uid: found[0]! };
+    if (!found.length) return { kind: "none", query: q || String(typed ?? "").trim() };
+    return { kind: "many", query: q, choices: sortChoices(found.map((u) => this.choiceOf(u, "here")), q).slice(0, NAME_CHOICES_MAX) };
+  }
+
+  /**
+   * Candidates for a friend request: online in the asker's copy first, then
+   * online elsewhere, then offline (those two need NAME_SEARCH_WIDE_MIN
+   * letters; offline reads the store, so it's rate-limited). Not the asker,
+   * not their friends already, never anyone blocked either way.
+   */
+  private async friendCandidates(uid: string, q: string): Promise<{ choices: Array<NameChoice & { uid: string }>; hint?: string }> {
+    const mine = this.friendsOf(uid).friends;
+    const notFriend = (u: string) => !mine.some((f) => f.uid === u);
+    const here = this.onlineMatches(uid, q, "here").filter(notFriend);
+    const list: Array<NameChoice & { uid: string }> = here.map((u) => ({ uid: u, ...this.choiceOf(u, "here") }));
+    if (q.length < NAME_SEARCH_WIDE_MIN) {
+      return { choices: sortChoices(list, q).slice(0, NAME_CHOICES_MAX), hint: `Type ${NAME_SEARCH_WIDE_MIN} letters to look beyond this place.` };
+    }
+    for (const u of this.onlineMatches(uid, q, "elsewhere").filter(notFriend)) list.push({ uid: u, ...this.choiceOf(u, "online") });
+    let hint: string | undefined;
+    if (this.limited(this.wideLimits, uid, WIDE_SEARCH_LIMIT)) {
+      hint = "Searching a lot: offline Legends will show again in a moment.";
+    } else {
+      const found = await getServices().store.searchLegends(q, NAME_CHOICES_MAX * 2);
+      for (const l of found) {
+        if (l.uid === uid || this.online.has(l.uid) || !notFriend(l.uid)) continue;
+        // Their own block list too: someone who blocked the asker never shows.
+        await this.loadSocial(l.uid);
+        if (this.blockedEither(uid, l.uid)) continue;
+        list.push({ uid: l.uid, name: l.name, classId: l.classId, level: l.level, where: "offline" });
+      }
+    }
+    return { choices: sortChoices(list, q).slice(0, NAME_CHOICES_MAX), ...(hint ? { hint } : {}) };
+  }
+
+  /** Names starting with what the player typed, for a picker (rate-limited). */
+  async searchNames(uid: string, typed: unknown, purpose: NamePurpose): Promise<NameSearchResponse> {
+    const q = cleanNameQuery(typed);
+    if (!q) return { ok: true, choices: [] };
+    if (this.limited(this.searchLimits, uid, SEARCH_LIMIT)) return { ok: false, error: "Searching too fast. Wait a moment." };
+    if (purpose === "friend") {
+      const { choices, hint } = await this.friendCandidates(uid, q);
+      return { ok: true, choices: choices.map(({ uid: _u, ...c }) => c), ...(hint ? { hint } : {}) };
+    }
+    const here = this.onlineMatches(uid, q, "here").map((u) => this.choiceOf(u, "here"));
+    return { ok: true, choices: sortChoices(here, q).slice(0, NAME_CHOICES_MAX) };
   }
 
   /* ---------- Blocking ---------- */
@@ -336,8 +449,16 @@ export class SocialHub {
 
   /** Sends a friend request (or, if they already asked, accepts theirs). */
   async friendRequest(uid: string, name: unknown): Promise<SocialResponse> {
-    const other = await this.findByName(name);
-    if (!other) return { ok: false, error: "There's no Legend by that name." };
+    let other = await this.findByName(name);
+    if (!other) {
+      // The start of a name: one match goes ahead, several are offered to pick from.
+      const q = cleanNameQuery(name);
+      const { choices, hint } = q ? await this.friendCandidates(uid, q) : { choices: [] };
+      if (choices.length > 1)
+        return pickOne({ kind: "many", query: q, choices: choices.map(({ uid: _u, ...c }) => c) });
+      if (!choices.length) return { ok: false, error: hint && q ? `No Legend here starts with “${q}”. ${hint}` : "There's no Legend by that name." };
+      other = { uid: choices[0]!.uid, name: choices[0]!.name };
+    }
     if (other.uid === uid) return { ok: false, error: "You can't befriend yourself." };
     await this.loadSocial(other.uid);
     // Blocked either way: no request (and no hint which way).
@@ -458,7 +579,9 @@ export class SocialHub {
   }
 
   whisper(uid: string, toName: unknown, raw: unknown): SocialResponse {
-    const to = this.uidOf(toName);
+    const r = this.resolveOnline(uid, toName);
+    if (r.kind === "many") return pickOne(r);
+    const to = r.kind === "one" ? r.uid : undefined;
     if (!to || !this.online.has(to))
       return { ok: false, error: ERR_OFFLINE(typeof toName === "string" ? toName.trim() || "That Legend" : "That Legend") };
     if (to === uid) return { ok: false, error: "You can't whisper to yourself." };
@@ -519,7 +642,9 @@ export class SocialHub {
   }
 
   invite(uid: string, name: unknown): SocialResponse {
-    const to = this.uidOf(name);
+    const r = this.resolveOnline(uid, name);
+    if (r.kind === "many") return pickOne(r);
+    const to = r.kind === "one" ? r.uid : undefined;
     if (!to || !this.online.has(to))
       return { ok: false, error: ERR_OFFLINE(typeof name === "string" ? name.trim() || "That Legend" : "That Legend") };
     if (to === uid) return { ok: false, error: "You can't invite yourself." };

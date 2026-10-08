@@ -2261,6 +2261,116 @@
   font-size: 16px;
 }
 
+/* ---------- Name shortcuts (NamePicker.tsx) ----------
+   The Legends a typed name could mean, by the chat box, the Friends panel and
+   the party invite: tap one to use it. */
+.name-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0;
+  padding: 4px;
+  max-height: min(42vh, 260px);
+  overflow-y: auto;
+  border-radius: 8px;
+  border: 1px solid var(--panel-line);
+  background: rgba(14, 11, 26, 0.95);
+}
+.name-choice {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+.name-choice:hover,
+.name-choice:focus-visible {
+  background: rgba(169, 139, 255, 0.16);
+}
+.name-choice:focus-visible {
+  outline: 2px solid var(--void);
+}
+.name-choice-name {
+  color: var(--ink);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.name-choice-meta {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--ink-dim);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+.name-choice-where {
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  border: 1px solid currentColor;
+}
+.name-choice-where.is-here {
+  color: var(--heal);
+}
+.name-choice-where.is-online {
+  color: var(--void);
+}
+.name-choice-where.is-offline {
+  color: var(--ink-dim);
+}
+.name-picker-hint {
+  margin: 0;
+  padding: 4px 8px;
+  color: var(--ink-dim);
+  font-size: 0.82rem;
+}
+.chat .name-picker {
+  margin: 0 0 6px;
+  max-height: min(30vh, 200px);
+}
+/* Phones: the party's invite sits in the short top-left column, so the list
+   shows two at a time and scrolls. */
+.aetheria.is-touch .hud-left .name-picker {
+  max-height: 82px;
+  margin-bottom: 0;
+}
+
+/* ---------- Duels (the wilds) ---------- */
+.duel-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px 4px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 138, 61, 0.55);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 0.9rem;
+}
+.duel-chip-title {
+  font-family: var(--display);
+  color: var(--ember);
+}
+.duel-chip-who {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.duel-chip-time {
+  font-variant-numeric: tabular-nums;
+  color: var(--gold);
+}
+
 /* ---------- Daily missions ---------- */
 .missions {
   list-style: none;

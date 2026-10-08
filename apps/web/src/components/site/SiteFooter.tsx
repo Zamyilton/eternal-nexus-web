@@ -3,9 +3,10 @@ import Link from "next/link";
 import { AdultsOnly, NexiumNotice } from "./InfoBits";
 
 // Site-wide footer: the Console Villa note, the Nexium promise and the links
-// to the store, legal pages and contact page.
+// to the leaderboards, store, legal pages and contact page.
 
 export const FOOTER_LINKS = [
+  { href: "/leaderboards", label: "Leaderboards" },
   { href: "/store", label: "Nexium store" },
   { href: "/terms", label: "Terms of service" },
   { href: "/privacy", label: "Privacy policy" },

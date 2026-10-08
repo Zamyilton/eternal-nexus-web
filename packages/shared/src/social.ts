@@ -4,6 +4,7 @@
 // authoritative for all of it; clients only send requests.
 
 import type { ClassId } from "./classes";
+import type { NameChoice } from "./names";
 import { allowedStartFloors } from "./dungeon/floors";
 
 /** Canon/CLAUDE.md: parties of up to 5. */
@@ -148,7 +149,8 @@ export interface PartyRunRequest {
   start: number;
 }
 
-export type SocialResponse = { ok: true; note?: string } | { ok: false; error: string };
+/** `choices`: a typed name matched several Legends (names.ts); the player picks one and asks again with it. */
+export type SocialResponse = { ok: true; note?: string } | { ok: false; error: string; choices?: NameChoice[] };
 
 export const SOCIAL_MESSAGES = {
   /** Server → client. */
@@ -173,6 +175,8 @@ export const SOCIAL_MESSAGES = {
   friendReply: "social:friendReply",
   /** Remove a friend, or take back a request you sent. */
   friendRemove: "social:friendRemove",
+  /** Names starting with what was typed, for a picker (NameSearchRequest → NameSearchResponse). */
+  search: "social:search",
 } as const;
 
 /** Floors a party may start a run on: floor 1, or a checkpoint every member has reached. */

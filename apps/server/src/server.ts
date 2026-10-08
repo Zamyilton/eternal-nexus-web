@@ -7,6 +7,7 @@ import { isFirebaseConfigured } from "./firebaseAdmin";
 import { AetheriaRoom } from "./rooms/AetheriaRoom";
 import { storeOpen } from "./store/paystack";
 import { registerStoreRoutes } from "./store/routes";
+import { leaderboards, registerLeaderboardRoutes } from "./leaderboards";
 import { TerraRoom } from "./rooms/TerraRoom";
 import { TrialRoom } from "./rooms/TrialRoom";
 import { WildsRoom } from "./rooms/WildsRoom";
@@ -63,6 +64,9 @@ export function makeServer() {
       registerAccountRoutes(app, (origin) => originAllowed(origin));
       // Nexium store: checkout, purchase status and the Paystack webhook (store/routes.ts).
       registerStoreRoutes(app, (origin) => originAllowed(origin));
+      // The leaderboards, public (leaderboards.ts); ranking starts with the server.
+      registerLeaderboardRoutes(app, (origin) => originAllowed(origin));
+      void leaderboards().start();
       // Parser failures must not return Express development stack traces or
       // echo the submitted body (which can contain identity/payment data).
       const errors: ErrorRequestHandler = (error, _req, res, next) => {

@@ -1,0 +1,193 @@
+/* The leaderboards (Leaderboards.tsx): the same tabs and table in the game's
+   panels and on the website's /leaderboards page, so nothing here leans on
+   the game's or the site's own stylesheets beyond the palette tokens. */
+
+.boards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  font-family: var(--text);
+}
+
+/* Tabs scroll sideways on narrow screens instead of wrapping into a wall. */
+.board-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding-bottom: 4px;
+  -webkit-overflow-scrolling: touch;
+}
+.board-tab {
+  flex: none;
+  min-height: 34px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: rgba(18, 14, 32, 0.6);
+  color: var(--ink-dim);
+  font: inherit;
+  font-size: 0.88rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.board-tab.is-on {
+  color: var(--gold);
+  border-color: var(--panel-line);
+  background: var(--panel);
+}
+.board-tab:focus-visible,
+.board-retry:focus-visible {
+  outline: 2px solid var(--void);
+  outline-offset: 2px;
+}
+
+.board-about {
+  margin: 0;
+  color: var(--ink-dim);
+  font-size: 0.9rem;
+}
+.board-note {
+  margin: 0;
+  color: var(--ink-dim);
+  font-size: 0.9rem;
+}
+.board-error {
+  margin: 0;
+  color: #ff9a9d;
+  font-size: 0.92rem;
+}
+.board-retry {
+  padding: 0;
+  font: inherit;
+  color: var(--gold);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.board-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.board-row {
+  display: grid;
+  grid-template-columns: 2.6em minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(237, 230, 214, 0.03);
+}
+.board-row:nth-child(even) {
+  background: rgba(237, 230, 214, 0.06);
+}
+.board-row.is-me {
+  background: rgba(169, 139, 255, 0.16);
+  box-shadow: inset 3px 0 0 var(--void);
+}
+.board-place {
+  text-align: right;
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+.board-row.is-top .board-place {
+  font-family: var(--display);
+  font-size: 1.15rem;
+}
+.board-row.is-top-1 .board-place {
+  color: var(--gold);
+}
+.board-row.is-top-2 .board-place {
+  color: #d7d2e4;
+}
+.board-row.is-top-3 .board-place {
+  color: #d39b62;
+}
+.board-who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.board-name {
+  color: var(--ink);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-row.is-top-1 .board-name {
+  color: var(--gold);
+}
+.board-sub {
+  color: var(--ink-dim);
+  font-size: 0.8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-value {
+  color: var(--void);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.board-gap {
+  text-align: center;
+  color: var(--ink-dim);
+  line-height: 1;
+}
+.board-foot {
+  margin: 4px 0 0;
+  color: var(--ink-dim);
+  font-size: 0.8rem;
+}
+
+/* The website's page (its document styles indent lists; these rows aren't prose). */
+.boards-page .boards {
+  margin-top: 18px;
+}
+.site .doc .board-rows {
+  margin: 0;
+  padding: 0;
+}
+.site .doc .board-row {
+  margin: 0;
+  line-height: 1.35;
+}
+@media (min-width: 760px) {
+  .boards-page .board-tabs {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+}
+.boards-page .board-row {
+  padding: 8px 12px;
+}
+.boards-page .board-tab {
+  min-height: 38px;
+  font-size: 0.95rem;
+}
+.boards-signin {
+  margin: 14px 0 0;
+  color: var(--ink-dim);
+}
+.boards-signin a {
+  color: var(--gold);
+}
+@media (max-width: 520px) {
+  .board-row {
+    grid-template-columns: 2.2em minmax(0, 1fr) auto;
+    gap: 6px;
+    padding: 5px 6px;
+  }
+  .board-value {
+    font-size: 0.85rem;
+  }
+}

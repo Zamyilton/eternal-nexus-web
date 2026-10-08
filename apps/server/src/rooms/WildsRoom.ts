@@ -107,6 +107,9 @@ import {
   isIndoors,
   type MoveCopyRequest,
   type MoveCopyResponse,
+  type DuelChallengeRequest,
+  type DuelReplyRequest,
+  type SocialResponse,
 } from "@eternal-nexus/shared";
 
 import { HouseHost } from "../housing/host";
@@ -123,13 +126,15 @@ import { allowBurst, checkMove, newMoveTracker, resetMoveTracker, type MoveTrack
 import { loadControls, registerControlsHandlers } from "../prefs";
 import { getServices, type LegendIdentity } from "../services";
 import { sky, type SkyListener } from "../world/sky";
-import { socialHub } from "../social/hub";
+import { pickOne, socialHub } from "../social/hub";
 import { RoomChat, registerSocialHandlers } from "../social/rooms";
 import { monitorSessions } from "../security/sessions";
+import { ABUSE_ERROR, allowSocial } from "../security/limits";
 import { serial } from "../security/serial";
 import { WildsSim } from "../wilds/sim";
 import { FireField } from "../wilds/fire";
 import { dragonTool, worldEvents, type WorldListener } from "../world/events";
+import { Duels } from "../wilds/duels";
 import { issueTicket, peekTicket, takeTicket, type TravelTicket } from "../world/travel";
 import { DungeonField, DungeonMark, DungeonMonster, DungeonShot, DungeonTrap, DungeonTurret, DungeonWall, DungeonChest, sync } from "./TerraRoom";
 import type { SimPlayer } from "../dungeon/sim";
@@ -336,6 +341,8 @@ export class WildsRoom extends Room<{ state: WildsState }> {
   houses!: HouseHost;
   raids!: HouseRaids;
   private raidAcc = 0;
+  /** Duels in this copy (wilds/duels.ts). */
+  duels!: Duels;
 
   override onCreate(options: { zone?: unknown }) {
     if (!isWildsZone(options?.zone)) throw new Error("Unknown zone.");
@@ -380,12 +387,38 @@ export class WildsRoom extends Room<{ state: WildsState }> {
         onPvpHit: (a, v) => this.pvpHit(a, v),
         onPvpKill: (a, v) => void this.pvpKill(a, v),
         onPvpBlocked: (a, _v, why) => this.pvpBlocked(a, why),
-        onDragonSlain: (killer) => this.dragonSlain(killer),
+        onDragonSlain: (killer, present) => this.dragonSlain(killer, present),
+        duel: (a, b) => {
+          const ua = this.uidOfBody(a.id);
+          const ub = this.uidOfBody(b.id);
+          return ua && ub ? this.duels.between(ua, ub) : null;
+        },
+        spare: (p, attacker) => {
+          const uv = this.uidOfBody(p.id);
+          const ua = this.uidOfBody(attacker.id);
+          return Boolean(uv && ua && this.duels.spare(uv, ua));
+        },
         onHouseHit: (plotId) => this.houses.damage(plotId, HOUSE_RAIDS.damagePerHit),
       },
       Math.floor(Math.random() * 2 ** 31),
     );
     this.fire = new FireField(this.sim.layout);
+    this.duels = new Duels({
+      body: (uid) => {
+        for (const x of this.sessions.values()) {
+          if (x.uid !== uid || x.gone) continue;
+          const p = this.sim.players.get(x.playerId);
+          return p && p.alive && !p.away ? { id: p.id, x: p.x, z: p.z, alive: p.alive } : null;
+        }
+        return null;
+      },
+      name: (uid) => socialHub().displayName(uid),
+      send: (uid, type, message) => {
+        for (const [sid, x] of this.sessions) if (x.uid === uid) this.clients.getById(sid)?.send(type, message);
+      },
+      announce: (text) => this.chat.system(text),
+      now: () => Date.now(),
+    });
     this.houses = new HouseHost(
       {
         zone: this.zone,
@@ -488,6 +521,28 @@ export class WildsRoom extends Room<{ state: WildsState }> {
       if (!s) return { ok: false, error: "Not here." };
       const amount = bountyNow(s.welcome.progress.bounty, Date.now());
       return { ok: true, bounties: socialHub().board(Date.now()), mine: amount > 0 ? { amount, fee: redemptionFee(amount) } : null };
+    });
+
+    // Duels (wilds/duels.ts): challenge by name or the start of one, answer, yield.
+    this.onMessage(WILDS_MESSAGES.duelChallenge, (client, m: DuelChallengeRequest): SocialResponse => {
+      const s = this.sessions.get(client.sessionId);
+      if (!s) return { ok: false, error: "Not here." };
+      if (!allowSocial(s.uid)) return { ok: false, error: ABUSE_ERROR };
+      const r = socialHub().resolveOnline(s.uid, m?.name, true);
+      if (r.kind === "many") return pickOne(r);
+      const other = r.kind === "one" ? r.uid : undefined;
+      if (!other || ![...this.sessions.values()].some((x) => x.uid === other))
+        return { ok: false, error: r.kind === "none" && r.query ? `No Legend here has a name starting with “${r.query}”.` : "Challenge someone with /duel Name." };
+      if (socialHub().blockedEither(s.uid, other)) return { ok: false, error: `You can't challenge ${socialHub().displayName(other)}.` };
+      return this.duels.challenge(s.uid, other);
+    });
+    this.onMessage(WILDS_MESSAGES.duelReply, (client, m: DuelReplyRequest): SocialResponse => {
+      const s = this.sessions.get(client.sessionId);
+      return s ? this.duels.reply(s.uid, m?.id, m?.accept === true) : { ok: false, error: "Not here." };
+    });
+    this.onMessage(WILDS_MESSAGES.duelYield, (client): SocialResponse => {
+      const s = this.sessions.get(client.sessionId);
+      return s ? this.duels.yieldDuel(s.uid) : { ok: false, error: "Not here." };
     });
 
     // Daily-mission XP can level a Legend while they're here.
@@ -711,6 +766,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     // Out of any house; their own comes down and its plot is free again (leaving the zone frees the plot).
     void this.houses.leave(client.sessionId);
     this.sessions.delete(client.sessionId);
+    if (![...this.sessions.values()].some((x) => x.uid === s.uid)) this.duels.leave(s.uid);
     this.chat.leave(client.sessionId);
     socialHub().detach(s.uid, client);
     if (activeWilds.get(s.uid) === this && ![...this.sessions.values()].some((x) => x.uid === s.uid)) activeWilds.delete(s.uid);
@@ -794,7 +850,12 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     }
   }
 
-  private dragonSlain(killer: SimPlayer | null) {
+  private dragonSlain(killer: SimPlayer | null, present: SimPlayer[]) {
+    // The dragon slayers' board: everyone who stood in the fight when it fell.
+    for (const p of present) {
+      this.missionEvent(p.id, { kind: "dragonSlain" });
+      this.flushMissions(p.id);
+    }
     const flight = worldEvents().landed?.id;
     const text = killer ? `Emberwing, the Sky Tyrant, has been slain in the Open Plains! ${killer.name} landed the killing blow.` : "Emberwing, the Sky Tyrant, has been slain in the Open Plains!";
     // Everywhere for the first kill; another copy of the plains finishing its own fight later only hears it here.
@@ -828,6 +889,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     }
     this.stepFire(dt);
     this.stepPouches();
+    this.duels.step();
     this.raidAcc += dt;
     if (this.raidAcc >= 1) {
       this.raidAcc = 0;
@@ -1020,6 +1082,11 @@ export class WildsRoom extends Room<{ state: WildsState }> {
   }
 
   /* ---------- Requests ---------- */
+
+  /** The account behind a body in the zone (a connected Legend, or one combat-logged and still standing). */
+  private uidOfBody(playerId: string): string | undefined {
+    return this.sessionOf(playerId)?.uid ?? this.lingering.get(playerId)?.uid;
+  }
 
   private sessionOf(playerId: string): Session | undefined {
     for (const s of this.sessions.values()) if (s.playerId === playerId) return s;

@@ -18,6 +18,8 @@ export * from "./dungeon/protocol";
 export * from "./dungeon/bot";
 export * from "./age";
 export * from "./social";
+export * from "./names";
+export * from "./leaderboards";
 export * from "./admin";
 export * from "./missions";
 export * from "./transfers";

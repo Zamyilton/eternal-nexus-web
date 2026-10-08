@@ -8,7 +8,7 @@
 // server (Admin SDK) and the owner's close-account script use this file.
 
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
-import { ADULT_CLAIM, COLLECTIONS, type AgeDeclarationMethod } from "@eternal-nexus/shared";
+import { ADMIN_CLAIM, ADULT_CLAIM, COLLECTIONS, type AgeDeclarationMethod } from "@eternal-nexus/shared";
 import { adminAuth, adminDb } from "./firebaseAdmin";
 import { parseFriends, type AccountStore, type CloseSummary, type FriendEntry } from "./services";
 
@@ -52,6 +52,22 @@ export function firestoreAccounts(): AccountStore {
     },
 
     closeAccount: (uid) => closeAccount(uid),
+    async excludedFromBoards() {
+      const out = new Set<string>();
+      const [closed, banned] = await Promise.all([
+        db.collection(COLLECTIONS.accounts).where("closed", "==", true).select().get(),
+        db.collection(COLLECTIONS.accounts).where("banned", "==", true).select().get(),
+      ]);
+      for (const d of [...closed.docs, ...banned.docs]) out.add(d.id);
+      // Owner accounts carry the `admin` claim in Firebase Auth (set-admin.ts), a page of a thousand at a time.
+      let page: string | undefined;
+      do {
+        const res = await auth.listUsers(1000, page);
+        for (const u of res.users) if (u.customClaims?.[ADMIN_CLAIM] === true || u.disabled) out.add(u.uid);
+        page = res.pageToken;
+      } while (page);
+      return [...out];
+    },
     async createdAt(uid) {
       try {
         const t = Date.parse((await auth.getUser(uid)).metadata.creationTime);

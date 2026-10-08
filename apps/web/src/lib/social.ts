@@ -27,6 +27,8 @@ import {
   type SocialNotice,
   type SocialResponse,
   type SocialState,
+  type NamePurpose,
+  type NameSearchResponse,
 } from "@eternal-nexus/shared";
 
 /** A one-off id for a request the server must only act on once (hub.ts has the same; imported from here would be circular). */
@@ -68,6 +70,8 @@ export class SocialClient {
   missions: MissionsState | null = null;
   /** Missions just finished, for the "mission complete" note (newest last). */
   missionsDone: Array<MissionView & { at: number }> = [];
+  /** Challenges a Legend to a duel (set by the wilds' connection: duels are fought there). */
+  duel: ((name: string) => Promise<SocialResponse>) | null = null;
 
   private room: Room | null = null;
   private listeners = new Set<Listener>();
@@ -260,6 +264,11 @@ export class SocialClient {
     return this.hooks.report(messageId, reason);
   }
 
+  /** Legends whose name starts with what's typed, for a picker (names.ts). */
+  search(query: string, purpose: NamePurpose) {
+    return this.request<NameSearchResponse>(SOCIAL_MESSAGES.search, { query, purpose });
+  }
+
   isBlocked(name: string) {
     return this.state.blocked.some((n) => n.toLowerCase() === name.toLowerCase());
   }
@@ -269,7 +278,9 @@ export class SocialClient {
    *  /w Name message (or /whisper, /tell)   whisper
    *  /r message                             reply to the last whisper
    *  /p message (or /party)                 party chat
-   *  /invite Name, /leave, /block Name, /unblock Name, /friend Name, /unfriend Name, /help
+   *  /invite Name, /duel Name, /leave, /block Name, /unblock Name, /friend Name, /unfriend Name, /help
+   * A name can be just its start ("/w deb hi"): the server finds who it means,
+   * or answers with `choices` to pick from (the chat box shows them).
    * Without a command: the Party tab talks to the party, the Whispers tab
    * replies to the last whisper, the All tab speaks aloud in the room.
    */
@@ -299,6 +310,11 @@ export class SocialClient {
         case "invite":
           if (!first) return { ok: false, error: "Invite with /invite Name." };
           return this.invite(first);
+        case "duel":
+        case "challenge":
+          if (!first) return { ok: false, error: "Challenge someone to a duel with /duel Name." };
+          if (!this.duel) return { ok: false, error: "Duels are fought in the wilds: the Old Forest or the Open Plains." };
+          return this.duel(first);
         case "leave":
           return this.leaveParty();
         case "block":
@@ -315,7 +331,7 @@ export class SocialClient {
           return this.friendRemove(first);
         case "help":
           this.local(
-            "Chat commands: /w Name message · /r message · /p message · /invite Name · /leave · /friend Name · /unfriend Name · /block Name · /unblock Name",
+            "Chat commands: /w Name message · /r message · /p message · /invite Name · /duel Name (the wilds) · /leave · /friend Name · /unfriend Name · /block Name · /unblock Name. The start of a name is enough: /w deb hi",
           );
           return { ok: true };
         default:

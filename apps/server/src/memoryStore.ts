@@ -42,6 +42,8 @@ export interface MemoryServices extends Services {
   unconfirmed: Set<string>;
   /** Sign-in accounts that were deleted (their tokens stop working). */
   closed: Set<string>;
+  /** Banned accounts (accounts/{uid}.banned): can't sign in, kept off the leaderboards. */
+  banned: Set<string>;
   /** blocks/{uid}. */
   blocks: Map<string, BlockEntry[]>;
   /** friends/{uid}. */
@@ -70,6 +72,7 @@ export function memoryServices(): MemoryServices {
   const ageBlocks = new Map<string, number>();
   const unconfirmed = new Set<string>();
   const closed = new Set<string>();
+  const banned = new Set<string>();
   const blocks = new Map<string, BlockEntry[]>();
   const friends = new Map<string, FriendsDoc>();
   const adminLog: AdminLogEntry[] = [];
@@ -180,6 +183,18 @@ export function memoryServices(): MemoryServices {
       for (const [uid, l] of legends) if (l.name.toLowerCase() === key) return { uid, name: l.name };
       return null;
     },
+    async searchLegends(prefix, limit) {
+      const key = prefix.trim().toLowerCase();
+      if (!key) return [];
+      return [...legends]
+        .filter(([, l]) => l.name.toLowerCase().startsWith(key))
+        .sort(([, a], [, b]) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()))
+        .slice(0, limit)
+        .map(([uid, l]) => ({ uid, name: l.name, classId: l.classId, level: normalizeProgress(progress.get(uid)).level }));
+    },
+    async loadStandings() {
+      return [...legends].map(([uid, l]) => ({ uid, name: l.name, classId: l.classId, progress: normalizeProgress(progress.get(uid)) }));
+    },
     async saveAdminLog(entry) {
       adminLog.push(structuredClone(entry));
     },
@@ -257,6 +272,9 @@ export function memoryServices(): MemoryServices {
     async createdAt(uid) {
       return createdAt.get(uid) ?? Date.UTC(2020, 0, 1);
     },
+    async excludedFromBoards() {
+      return [...new Set([...admins, ...closed, ...banned])];
+    },
     async confirmAdultClaim(uid) {
       unconfirmed.delete(uid);
     },
@@ -300,6 +318,7 @@ export function memoryServices(): MemoryServices {
     ageBlocks,
     unconfirmed,
     closed,
+    banned,
     blocks,
     friends,
     adminLog,
@@ -316,6 +335,7 @@ export function memoryServices(): MemoryServices {
       if (!token.startsWith("test:")) throw new Error("Invalid token");
       const uid = token.slice(5);
       if (closed.has(uid)) throw new Error("This account has been closed");
+      if (banned.has(uid)) throw new Error("This account has been banned");
       return { uid, email: `${uid}@test.example`, adult: !unconfirmed.has(uid), admin: admins.has(uid) };
     },
   };

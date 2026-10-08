@@ -1,16 +1,26 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { CHAT_MAX_LENGTH, type ChatLine } from "@eternal-nexus/shared";
+import { CHAT_MAX_LENGTH, type ChatLine, type NameChoice, type NamePurpose } from "@eternal-nexus/shared";
 import type { ChatTab, SocialClient } from "@/lib/social";
 import type { Controls } from "./controls";
 import { useSocial } from "./Social";
+import { NamePicker, useNameSuggestions } from "./NamePicker";
 
 // Roblox-style chat: recent lines in a corner box, an input that opens with
 // Enter or / (or the Chat button on phones), and tabs: All (everything),
 // Party and Whispers. Clicking a name opens that Legend's card (whisper,
 // invite, mute, block, report). Everything said goes through the game server,
 // which filters it; this box only shows what the server sent back.
+// Commands that take a name (/w, /invite, /friend, /duel) suggest Legends as
+// the name is typed, and offer a picker when the start of a name fits several.
+
+/** A command whose next word is a Legend's name, and what the name is for. */
+const NAME_COMMAND = /^\/(w|whisper|tell|msg|invite|friend|duel|challenge)\s+([A-Za-z0-9_-]*)$/i;
+function purposeOf(cmd: string): NamePurpose {
+  const c = cmd.toLowerCase();
+  return c === "invite" ? "invite" : c === "friend" ? "friend" : c === "duel" || c === "challenge" ? "duel" : "whisper";
+}
 
 const SHOW = 50;
 const TABS: Array<{ id: ChatTab; label: string }> = [
@@ -53,6 +63,10 @@ export function ChatPanel({
   const lines = all.filter((l) => inTab(l, tab)).slice(-SHOW);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
+  /** The server's answer "several Legends start with that": the message to send again with the one picked. */
+  const [picks, setPicks] = useState<{ choices: NameChoice[]; message: string } | null>(null);
+  const typingName = NAME_COMMAND.exec(text);
+  const live = useNameSuggestions(social, typingName?.[2] ?? "", purposeOf(typingName?.[1] ?? "w"), open && Boolean(typingName) && !picks);
   const [active, setActive] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -104,9 +118,8 @@ export function ChatPanel({
     }, 0);
   }, [draft, onOpenChange]);
 
-  const send = async (e: FormEvent) => {
-    e.preventDefault();
-    const message = text.trim();
+  const submit = async (raw: string) => {
+    const message = raw.trim();
     if (!message) {
       onOpenChange(false);
       return;
@@ -114,6 +127,7 @@ export function ChatPanel({
     if (!social) return;
     const res = await social.send(message, tab);
     if (res.ok) {
+      setPicks(null);
       // Keep "/w Name " ready for the next whisper; otherwise back to moving, like Roblox.
       const w = /^\/(w|whisper|tell|msg)\s+(\S+)\s/i.exec(message);
       setText(w ? `/w ${w[2]} ` : "");
@@ -121,7 +135,31 @@ export function ChatPanel({
       if (!w) onOpenChange(false);
     } else {
       setError(res.error);
+      setPicks(res.choices?.length ? { choices: res.choices, message } : null);
     }
+  };
+  const send = (e: FormEvent) => {
+    e.preventDefault();
+    void submit(text);
+  };
+  /** A Legend picked from the list: their full name goes in, and a waiting command is sent again. */
+  const pickName = (name: string) => {
+    if (picks) {
+      const m = /^(\/\w+\s+)\S+(.*)$/s.exec(picks.message);
+      const again = m ? `${m[1]}${name}${m[2]}` : picks.message;
+      setText(again);
+      setPicks(null);
+      void submit(again);
+      return;
+    }
+    if (typingName) setText(`/${typingName[1]} ${name} `);
+    setTimeout(() => {
+      const el = input.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      }
+    }, 0);
   };
 
   const placeholder = !online
@@ -167,6 +205,11 @@ export function ChatPanel({
           <Line key={l.id} line={l} ownName={ownName} onSelectName={onSelectName} />
         ))}
       </div>
+      {open && (picks ? (
+        <NamePicker choices={picks.choices} onPick={pickName} label="Pick a Legend" />
+      ) : live ? (
+        <NamePicker choices={live.choices} hint={live.hint} onPick={pickName} />
+      ) : null)}
       {open ? (
         <form className="chat-form" onSubmit={send}>
           <input
@@ -174,7 +217,10 @@ export function ChatPanel({
             className="chat-input"
             value={text}
             maxLength={CHAT_MAX_LENGTH + 24}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              setPicks(null);
+            }}
             onFocus={() => (controls.typing = true)}
             onBlur={() => (controls.typing = false)}
             onKeyDown={(e) => {

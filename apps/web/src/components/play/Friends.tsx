@@ -1,10 +1,11 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { PARTY_MAX, locationLabel, type FriendView } from "@eternal-nexus/shared";
+import { PARTY_MAX, locationLabel, type FriendView, type NameChoice } from "@eternal-nexus/shared";
 import type { SocialClient } from "@/lib/social";
 import { Panel } from "./HubUi";
 import { useSocial } from "./Social";
+import { NamePicker, useNameSuggestions } from "./NamePicker";
 
 // The friends list (Aetheria and Terra): who is online and where, quick
 // whisper and party-invite buttons, requests to answer, and adding by name.
@@ -30,6 +31,10 @@ export function FriendsPanel({
   const [name, setName] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
+  /** Several Legends fit what was typed: pick one. */
+  const [picks, setPicks] = useState<NameChoice[] | null>(null);
+  // Suggestions as a name is typed: this copy first, then elsewhere and offline (3 letters).
+  const live = useNameSuggestions(social, name, "friend", !picks);
   const st = social?.state;
   const party = st?.party ?? null;
   const canInvite = !party || (party.leader === ownName && party.members.length < PARTY_MAX);
@@ -41,11 +46,21 @@ export function FriendsPanel({
       res.ok ? (res.note || done ? { ok: true, text: res.note ?? done! } : null) : { ok: false, text: res.error ?? "That didn't work." },
     );
   };
+  const request = async (n: string) => {
+    if (!n || !social) return;
+    const res = await social.friendRequest(n);
+    if (!res.ok && res.choices?.length) {
+      setPicks(res.choices);
+      setMsg({ ok: false, text: res.error });
+      return;
+    }
+    setPicks(null);
+    setMsg(res.ok ? (res.note ? { ok: true, text: res.note } : null) : { ok: false, text: res.error });
+    if (res.ok) setName("");
+  };
   const add = (e: FormEvent) => {
     e.preventDefault();
-    const n = name.trim();
-    if (!n || !social) return;
-    void act(() => social.friendRequest(n)).then(() => setName(""));
+    void request(name.trim());
   };
 
   return (
@@ -159,11 +174,30 @@ export function FriendsPanel({
       )}
 
       <form className="friends-add" onSubmit={add}>
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Legend's name" aria-label="Add a friend by name" />
+        <input
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value);
+            setPicks(null);
+          }}
+          placeholder="Legend's name, or its start"
+          aria-label="Add a friend by name"
+          autoComplete="off"
+          maxLength={16}
+        />
         <button type="submit" className="btn btn-small btn-gold" disabled={!social?.online}>
           Add friend
         </button>
       </form>
+      {picks ? (
+        <NamePicker choices={picks} onPick={(n) => void request(n)} label="Pick a Legend" />
+      ) : live ? (
+        <NamePicker
+          choices={live.choices}
+          hint={live.hint ?? (live.choices.length ? null : "No Legend by that name yet.")}
+          onPick={(n) => void request(n)}
+        />
+      ) : null}
       {msg && <p className={`hub-msg ${msg.ok ? "hub-msg-ok" : "hub-msg-err"}`}>{msg.text}</p>}
     </Panel>
   );

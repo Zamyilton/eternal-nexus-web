@@ -712,3 +712,29 @@ Players said the HUD popped up like ads, overlapped and pulled their eyes off th
 
 ### The camera looks up
 - The camera's tilt now goes below the horizon (to about −40°): it meets the ground behind the Legend, slides in, and looks up past them at the sky, the dragon and the towers (as in Roblox), with the mouse, trackpad swipes, the camera keys and a finger drag alike. The wilds and the trial ring lost their old "no looking up" limits. **Terra:** a short look up only (about −15°): underground there is no sky, only the hall's gloom.
+
+## Name shortcuts, duels and leaderboards (2026-10-08)
+
+### Name shortcuts
+- Party invites, whispers, friend requests and duel challenges take **the start of a Legend's name**, any case (`/w debb hi`, `/invite deb`, `/friend deb`, `/duel du`, and the Friends and party panels). A full name still works exactly as before.
+- **Invites, whispers and duels** look only at Legends online **in the player's own copy of the zone** (the same capital copy, the same forest, the same Terra floor room). One match acts at once and says who ("Invited debbielichythebest to your party."); several show a small picker (name, class, level), nearest first, then exact matches, shorter names, A–Z; up to 8. A full name typed exactly still reaches that Legend online anywhere, as before.
+- **Friend requests** list Legends here first, then online in other copies and zones, then offline (from the `names` collection). Looking beyond the player's copy needs **3 letters**; shorter starts only show who's here, with a hint. Existing friends are left out.
+- **Blocks hide both ways:** a Legend the player blocked, or who blocked the player, never shows in any list or match (offline Legends included).
+- **Rate limits:** 15 searches per 10 s per Legend, and 20 of the wider (other copies, offline) searches per minute. The pickers ask the server as the player types, a quarter-second after typing pauses.
+
+### Duels (canon: "Duels")
+- **Adaptation: duels are fought in the wilds only** (the Old Forest and the Open Plains). Canon allows a duel anywhere, Safe Zones included, but the web edition only has combat in the wilds and Terra; the capital has none, and a Terra floor is a party run. `/duel` elsewhere says so.
+- Challenge with `/duel Name` (or `/challenge`), or **Challenge to a duel** on a Legend's card. The other Legend gets an Accept/Decline notice (30 s). They must be within 25 m to start.
+- A 3-second countdown, then a **bubble**: only the two can hurt each other; anyone else's blows are nullified (the Nexus says why), and the two ignore their party ties for it.
+- **No karma, no loot, no XP lost** (canon). **Adaptation:** canon has the loser fall and respawn; here the blow that would kill leaves the loser on **1 HP where they stand** instead, because falling in the wilds drops what a Legend carries and sends them back to the capital, which a duel must never do.
+- It ends at the sparing blow, when one yields (the **Yield** button on the duel chip at the top), leaves the zone or walks more than 45 m away, or after **3 minutes** (a draw). The result is announced to the zone.
+- **Not yet:** canon's Nexium wagers on duels.
+
+### Leaderboards
+- Boards: **deepest floor**, **highest level** (then XP), **highest rank** (Martial Arts), **Swordsmen**, **Mages**, **Merchants** (each by level, then rank), **monsters slain**, **bounties claimed** and **dragon slayers**. Top 100 each, plus the viewer's own place even far below. Ties go to whoever got there first (the server stamps when a Legend reaches a new level, rank or deepest floor).
+- **Where:** the Main Menu (capital, wilds, Terra) → **Leaderboards**; the public page **/leaderboards** on the website (signed in, it adds your own place); and in the capital, **the Hall of Depths** (deepest floor) beside the Portal Gate and a class board beside **Kaelan** (Swordsmen), **Thalorin** (Mages) and **Commander Rorik** (Merchants). The boards in the world show the top 5; walking up and pressing the interact key opens the full list. Each trainer's panel also has a **Board** tab. Without 3D: **Places → The Hall of Depths**.
+- **Ranked on the server every 5 minutes and cached** (each page shows "Updated N minutes ago"). The server keeps every Legend's standing in memory: one read of all Legends when it starts (and every 6 hours to catch anything changed by hand), then each save updates it. Views never read Firestore.
+- **Left out:** owner/admin accounts, accounts disabled in Firebase Authentication, closed accounts, and **banned** players (`accounts/{uid}` with `banned: true`; a banned account also can't sign in to the game server any more).
+- **Counts start now:** monsters slain, bounties claimed and dragons slain are counted from this release; they weren't recorded before. A Legend who reached a level, rank or floor before this release has no date for it and counts as having got there first on a tie.
+- Dragon slayers count every Legend present when the dragon falls (canon shares boss loot with all present), not only the killing blow.
+- **Adaptation:** the trial room has no Leaderboards entry (a trial is a short solo fight with its own menu).

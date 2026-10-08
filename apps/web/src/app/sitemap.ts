@@ -8,6 +8,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   return [
     { url: siteUrl("/"), changeFrequency: "weekly", priority: 1 },
     { url: siteUrl("/store"), changeFrequency: "monthly", priority: 0.8 },
+    { url: siteUrl("/leaderboards"), changeFrequency: "hourly", priority: 0.7 },
     { url: siteUrl("/contact"), changeFrequency: "yearly", priority: 0.4 },
     { url: siteUrl("/terms"), lastModified: legal, changeFrequency: "yearly", priority: 0.3 },
     { url: siteUrl("/privacy"), lastModified: legal, changeFrequency: "yearly", priority: 0.3 },

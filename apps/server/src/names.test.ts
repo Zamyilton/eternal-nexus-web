@@ -107,7 +107,7 @@ async function capital(uid: string, roomId?: string): Promise<Player> {
 }
 
 const ask = <T = SocialResponse>(p: { room: Room }, type: string, body: unknown = {}) => p.room.request(type, body) as Promise<T>;
-const names = (r: { choices?: Array<{ name: string }> }) => (r.choices ?? []).map((c) => c.name);
+const names = (r: object) => ((r as { choices?: Array<{ name: string }> }).choices ?? []).map((c) => c.name);
 
 let copyA: Player[] = [];
 let copyB: Player[] = [];

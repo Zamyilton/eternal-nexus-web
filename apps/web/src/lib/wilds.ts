@@ -22,7 +22,9 @@ import {
   type WildsZoneId,
   type WorldEvent,
   type WorldNow,
+  wildsLayout,
 } from "@eternal-nexus/shared";
+import { HouseClient } from "./housing";
 import { TerraConnection, type LegendState, type TerraStateView, type TerraStatus } from "./terra";
 import { applyWorldEvent, applyWorldNow } from "./world";
 
@@ -33,6 +35,8 @@ export interface WildLegendState extends LegendState {
   shielded?: boolean;
   newcomer?: boolean;
   defenceless?: boolean;
+  /** The house they're in (plot id), or "" out in the zone. */
+  inside?: string;
 }
 export interface PouchState {
   x: number;
@@ -62,14 +66,24 @@ export class WildsConnection extends TerraConnection {
   onFell: ((m: FellInWilds) => void) | null = null;
   onBlocked: ((m: PvpBlockedMessage) => void) | null = null;
   onStanding: ((m: StandingMessage) => void) | null = null;
+  /** Player houses on this copy's plots. */
+  readonly houses: HouseClient;
 
   constructor(
     user: User,
     readonly zone: WildsZoneId,
     private ticket: string,
     ownName: () => string = () => "",
+    /** A copy to join (housing: moving to another copy to claim a plot). */
+    private copy: string | null = null,
   ) {
     super(user, 0, null, ownName);
+    this.houses = new HouseClient(zone, wildsLayout(zone).plots, () => this.welcome?.playerId ?? null);
+    this.houses.onMoved = (spot) => this.onTeleport?.(spot);
+    this.houses.onProgress = (progress) => {
+      if (this.welcome) this.welcome = { ...this.welcome, progress, inventory: progress.inventory };
+      this.onGrowth?.({ progress });
+    };
   }
 
   get wild(): WildsStateView | null {
@@ -80,7 +94,8 @@ export class WildsConnection extends TerraConnection {
   }
 
   protected override openRoom(client: Client): Promise<Room> {
-    return client.joinOrCreate(WILDS_ROOM, { zone: this.zone, ticket: this.ticket } satisfies WildsJoinOptions);
+    const options = { zone: this.zone, ticket: this.ticket } satisfies WildsJoinOptions;
+    return this.copy ? client.joinById(this.copy, options) : client.joinOrCreate(WILDS_ROOM, options);
   }
 
   protected override attachRoom(room: Room) {
@@ -89,6 +104,12 @@ export class WildsConnection extends TerraConnection {
     room.onMessage(WILDS_MESSAGES.standing, (m: StandingMessage) => this.onStanding?.(m));
     room.onMessage(WORLD_MESSAGES.event, (e: WorldEvent) => applyWorldEvent(e));
     room.onMessage(WORLD_MESSAGES.now, (m: WorldNow) => applyWorldNow(m));
+    this.houses.attach(room);
+  }
+
+  override close() {
+    this.houses.detach();
+    super.close();
   }
 
   protected override endedStatus(reason: string | undefined): TerraStatus {

@@ -23,6 +23,8 @@ import {
   type TravelPlace,
 } from "@eternal-nexus/shared";
 import { BureauPanel, ForestGatePanel } from "../wilds/CapitalPanels";
+import { FloorPlan, HousePanel, PlotsPanel, housePrompt, houseTalkLabel } from "../housing/HouseUi";
+import { useHouses, type HouseSpotNear } from "../housing/Houses3D";
 import { ZoneBadge, ZoneTransition, markTravel, takeTravel } from "../wilds/ZoneUi";
 import { addTypingCheck, installInput, onPress } from "@/lib/input";
 import { cinematicMoment } from "../fx/look";
@@ -64,6 +66,8 @@ type OpenPanel =
   | { kind: "admin" }
   | { kind: "stats" }
   | { kind: "peek"; peek: PeekResponse }
+  | { kind: "house"; plotId: string }
+  | { kind: "plots" }
   | null;
 
 // Owner tools: only downloaded by accounts the server says are admins.
@@ -89,6 +93,10 @@ export function AetheriaView() {
   /** Out through the Forest Gate: the forest's screen covers the capital. */
   const [leaving, setLeaving] = useState(false);
   const [nearSeat, setNearSeat] = useState<Seat | null>(null);
+  /** A plot's sign, a house's front door, or inside a house (player housing). */
+  const [nearHouse, setNearHouse] = useState<HouseSpotNear>(null);
+  /** The 2D view is up (no walking: panels stay open until closed). */
+  const twoD = useRef(false);
   const [seated, setSeated] = useState(false);
   const [wheelOpen, setWheelOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -309,6 +317,15 @@ export function AetheriaView() {
   }, [controls, nearSeat, hub, online, flash]);
 
   const talk = useCallback(() => {
+    const houses = hub?.houses;
+    if (nearHouse && houses) {
+      setBannerOpen(false);
+      if (nearHouse.kind === "sign") setPanel({ kind: "house", plotId: nearHouse.plotId });
+      else if (nearHouse.kind === "door") void houses.enter(nearHouse.plotId).then((r) => !r.ok && flash(r.error));
+      else if (nearHouse.atDoor) void houses.exit().then((r) => !r.ok && flash(r.error));
+      else setPanel({ kind: "house", plotId: nearHouse.plotId });
+      return;
+    }
     if (nearNpc) {
       setPanel({ kind: "npc", id: nearNpc });
       setBannerOpen(false);
@@ -319,7 +336,24 @@ export function AetheriaView() {
       setPanel({ kind: nearPlace === "forest-gate" ? "forest" : "bureau" });
       setBannerOpen(false);
     } else if (controls.seat || nearSeat) void sitOrStand();
-  }, [nearNpc, nearPortal, nearPlace, nearSeat, controls, sitOrStand]);
+  }, [nearHouse, hub, flash, nearNpc, nearPortal, nearPlace, nearSeat, controls, sitOrStand]);
+
+  // Walking away from a plot's sign closes its panel (not the house panel opened from inside).
+  useEffect(() => {
+    setPanel((p) =>
+      p?.kind === "house" && !(nearHouse && nearHouse.plotId === p.plotId) && hub?.houses.inside !== p.plotId && !twoD.current ? null : p,
+    );
+  }, [nearHouse, hub]);
+
+  // News about their house: raids, being shown out, invites.
+  useEffect(() => {
+    if (!hub) return;
+    hub.houses.onNotice = (n) => flash(n.text, 7000);
+    return () => {
+      hub.houses.onNotice = null;
+    };
+  }, [hub, flash]);
+  useHouses(hub?.houses ?? null);
 
   // Walking away from the gate or the Bureau closes its panel.
   useEffect(() => {
@@ -474,6 +508,15 @@ export function AetheriaView() {
         checking={<div className="stage-loading">Arriving on Aetheria…</div>}
         fallback={(reason, retry) => (
           <>
+            <TwoDMark mark={twoD} />
+            {hub?.houses.inside && (
+              <FloorPlan
+                client={hub.houses}
+                me={hub.houses.spot}
+                others={[...hub.others.values()].map((o) => ({ name: o.name, x: o.x, z: o.z, inside: o.inside }))}
+                onManage={() => setPanel({ kind: "house", plotId: hub.houses.inside })}
+              />
+            )}
             <Aetheria2D
               recipe={legend.appearance}
               classId={legend.classId}
@@ -513,6 +556,7 @@ export function AetheriaView() {
           onNearPlace={setNearPlace}
           onSelectLegend={(name) => setCard({ name })}
           onNearSeat={setNearSeat}
+          onNearHouse={setNearHouse}
           gear={gear}
           statsPanel={panelState}
           levelUpAt={levelUp?.at ?? 0}
@@ -523,7 +567,8 @@ export function AetheriaView() {
           <TouchControls
             controls={controls}
             talkLabel={
-              nearNpc
+              houseTalkLabel(nearHouse, hub?.houses ?? null, progress) ??
+              (nearNpc
                 ? `Talk to ${NPCS[nearNpc].name.split(" ").pop()!}`
                 : nearPortal
                   ? "Use the Portal Gate"
@@ -535,7 +580,7 @@ export function AetheriaView() {
                     ? "Stand up"
                     : nearSeat
                       ? "Sit"
-                      : null
+                      : null)
             }
             onTalk={talk}
             onEmote={() => setWheelOpen((o) => !o)}
@@ -550,7 +595,12 @@ export function AetheriaView() {
         <ZoneBadge zone="aetheria" inline />
       </Hud>
 
-      {!touch && nearNpc && !panel && (
+      {!touch && !panel && housePrompt(nearHouse, hub?.houses ?? null, progress, legend.name) && (
+        <button type="button" className="btn btn-gold talk-prompt" onClick={talk}>
+          {housePrompt(nearHouse, hub?.houses ?? null, progress, legend.name)} <KeyLabel action="talk" />
+        </button>
+      )}
+      {!touch && !nearHouse && nearNpc && !panel && (
         <button type="button" className="btn btn-gold talk-prompt" onClick={talk}>
           Talk to {NPCS[nearNpc].name} <KeyLabel action="talk" />
         </button>
@@ -584,6 +634,15 @@ export function AetheriaView() {
         <button type="button" className="btn btn-small" onClick={() => setPanel(panel?.kind === "bag" ? null : { kind: "bag" })}>
           Bag
         </button>
+        {hub?.houses.inside && (
+          <button
+            type="button"
+            className="btn btn-small"
+            onClick={() => setPanel(panel?.kind === "house" ? null : { kind: "house", plotId: hub.houses.inside })}
+          >
+            House
+          </button>
+        )}
         {progress.skills.includes("light-orb") && (
           <button
             type="button"
@@ -706,8 +765,46 @@ export function AetheriaView() {
       )}
       {panel?.kind === "bureau" && <BureauPanel hub={hub} online={online} progress={progress} onClose={() => setPanel(null)} />}
       {(leaving || arriving) && <ZoneTransition to={leaving ? "forest" : "aetheria"} instant={arriving && !leaving} />}
+      {panel?.kind === "house" && hub && (
+        <HousePanel
+          client={hub.houses}
+          plotId={panel.plotId}
+          progress={progress}
+          me={legend.name}
+          peopleInside={(plotId) => [
+            ...(hub.houses.inside === plotId ? [legend.name] : []),
+            ...[...hub.others.values()].filter((o) => o.inside === plotId).map((o) => o.name),
+          ]}
+          onClose={() => setPanel(null)}
+          onProgress={setProgress}
+          onMoveCopy={(res) => {
+            setPanel(null);
+            flash("Off to another copy of the capital…", 4000);
+            hub.switchCopy(res.copyId, res.plotId);
+          }}
+          onGoPlot={
+            twoD.current
+              ? (plotId) =>
+                  void hub.travel({ plot: plotId }).then((r) => (r.ok ? setPanel({ kind: "house", plotId }) : flash(r.error)))
+              : undefined
+          }
+        />
+      )}
+      {panel?.kind === "plots" && hub && (
+        <PlotsPanel
+          client={hub.houses}
+          me={legend.name}
+          onClose={() => setPanel(null)}
+          onGo={async (plotId) => {
+            const r = await hub.travel({ plot: plotId });
+            if (r.ok) setPanel({ kind: "house", plotId });
+            else flash(r.error);
+          }}
+        />
+      )}
       {panel?.kind === "places" && (
         <PlacesPanel
+          onHearthward={() => setPanel({ kind: "plots" })}
           onPortal={() => setPanel({ kind: "portal" })}
           onPlace={(place) => {
             setBannerOpen(false);
@@ -866,4 +963,15 @@ export function AetheriaView() {
       )}
     </div>
   );
+}
+
+/** Marks that the 2D view is showing (rendered only by the fallback). */
+function TwoDMark({ mark }: { mark: { current: boolean } }) {
+  useEffect(() => {
+    mark.current = true;
+    return () => {
+      mark.current = false;
+    };
+  }, [mark]);
+  return null;
 }

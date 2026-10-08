@@ -143,6 +143,10 @@ import {
   type RankedUpMessage,
   type SubclassId,
   type MartialRankTier,
+  HOUSE_MESSAGES,
+  isIndoors,
+  type MoveCopyRequest,
+  type MoveCopyResponse,
 } from "@eternal-nexus/shared";
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin, testKit } from "../admin/tools";
 import { trackMissions } from "../missions";
@@ -164,6 +168,9 @@ import { dragonTool, worldEvents, type WorldListener } from "../world/events";
 import { issueTicket } from "../world/travel";
 import { beginTrialRule, ceremonySeenRule, choosePathRule } from "../economy/ranks";
 import { issueTrialTicket } from "../trials/tickets";
+import { HouseHost } from "../housing/host";
+import { HousePlot, registerHouseHandlers, showPlot } from "../housing/rooms";
+import { copies } from "../housing/registry";
 
 export const LegendPresence = schema(
   {
@@ -204,6 +211,8 @@ export const LegendPresence = schema(
     /** Martial Arts rank (1–10) and path ("Knight · Guardian", or ""), for name tags and the player card. */
     rank: t.uint8(),
     path: t.string(),
+    /** The house they're in (its plot id), or "" out in the capital: clients draw only who shares their place. */
+    inside: t.string(),
   },
   "LegendPresence",
 );
@@ -212,6 +221,8 @@ export type LegendPresence = SchemaType<typeof LegendPresence>;
 export const AetheriaState = schema(
   {
     legends: t.map(LegendPresence),
+    /** Houses loaded on the Hearthward's plots (free plots aren't here). */
+    plots: t.map(HousePlot),
   },
   "AetheriaState",
 );
@@ -279,9 +290,41 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   private chat = new RoomChat(this, HUB_MESSAGES.chatLine);
   /** Who sits where: seat id → session id. */
   private seated = new Map<string, string>();
+  /** Player houses on the Hearthward's plots, in this copy of the capital. */
+  houses!: HouseHost;
 
   override onCreate() {
     monitorSessions(this, (client) => this.sessions.get(client.sessionId));
+    this.houses = new HouseHost(
+      {
+        zone: "aetheria",
+        roomId: this.roomId,
+        body: (sid) => {
+          const p = this.state.legends.get(sid);
+          return p && this.sessions.has(sid) ? { x: p.x, z: p.z, rotY: p.rotY } : null;
+        },
+        place: (sid, spot) => this.place(sid, spot),
+        setInside: (sid, plotId) => {
+          const p = this.state.legends.get(sid);
+          if (p) p.inside = plotId;
+        },
+        showPlot: (plot, view) => showPlot(this.state.plots, plot, view),
+        send: (sid, type, message) => this.clients.getById(sid)?.send(type, message),
+        progressChanged: (sid, progress) => {
+          const s = this.sessions.get(sid);
+          if (s) this.applyProgress(s.uid, progress);
+        },
+        legends: () => this.sessions.size,
+        capacity: () => this.maxClients,
+      },
+      town.plots,
+    );
+    registerHouseHandlers(
+      this,
+      () => this.houses,
+      (client) => this.sessions.has(client.sessionId),
+    );
+    this.onMessage(HOUSE_MESSAGES.moveCopy, (client, m: MoveCopyRequest) => this.handleMoveCopy(client, m));
     sky().listeners.add(this.onSky);
     this.onMessage(HUB_MESSAGES.hello, (client) => {
       const welcome = this.sessions.get(client.sessionId)?.welcome ?? null;
@@ -540,6 +583,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   private onAnnounce = (text: string) => this.chat.system(text);
 
   override onDispose() {
+    this.houses.dispose();
     sky().listeners.delete(this.onSky);
     worldEvents().listeners.delete(this.onWorld);
     worldEvents().announcers.delete(this.onAnnounce);
@@ -563,6 +607,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       }
       if (!wanted(s)) s.wantedSince = null;
     }
+    this.houses.progressSeen(uid, progress);
     socialHub().update(uid, hubStatus(progress));
   }
 
@@ -596,7 +641,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     return { uid, token: context.token, legend, progress: granted.progress, controls, whereabouts };
   }
 
-  override onJoin(client: Client, _options: HubJoinOptions | undefined, auth: AuthData) {
+  override onJoin(client: Client, options: HubJoinOptions | undefined, auth: AuthData) {
     // One body per Legend: a second tab replaces the first, and takes over where the first one stood.
     let takeOver: { x: number; z: number; rotY: number } | null = null;
     for (const [sessionId, other] of this.sessions) {
@@ -612,7 +657,9 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       takeOver ? { zone: "aetheria", leftBy: null, spots: { aetheria: { ...takeOver, at: Date.now() } }, updatedAt: Date.now() } : auth.whereabouts,
       { spawn: spawnSpot, portal: portalSpot, forestGate: forestGateSpot },
     );
-    const spot = { x: arrived.x, z: arrived.z, rotY: arrived.rotY };
+    // Moved to this copy to claim a plot: at that plot's sign (or the first free one's).
+    const atPlot = !takeOver && typeof options?.plot === "string" ? this.houses.arrivalAt(options.plot) : null;
+    const spot = atPlot ?? { x: arrived.x, z: arrived.z, rotY: arrived.rotY };
     const presence = new LegendPresence();
     presence.name = auth.legend.name;
     presence.classId = auth.legend.classId;
@@ -636,6 +683,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     presence.standing = standingOf(auth.progress.karma ?? 0);
     presence.rank = auth.progress.martialRank;
     presence.path = pathTitle(auth.legend.classId, auth.progress);
+    presence.inside = "";
     this.state.legends.set(client.sessionId, presence);
     this.sessions.set(client.sessionId, {
       uid: auth.uid,
@@ -649,14 +697,14 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       airSince: null,
       lastEmoteAt: 0,
       dodgeReadyAt: 0,
-      savedSpot: arrived.kind === "saved" ? spot : null,
+      savedSpot: arrived.kind === "saved" && !atPlot ? spot : null,
       savedAt: Date.now(),
       busy: false,
       welcome: {
         ...spot,
         progress: auth.progress,
         recentChat: this.chat.recent(auth.uid, CHAT_ON_ARRIVAL),
-        arrival: arrived.kind,
+        arrival: atPlot ? "spawn" : arrived.kind,
         controls: auth.controls,
       },
       progress: auth.progress,
@@ -668,6 +716,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       .store.saveWhereabouts(auth.uid, { zone: "aetheria", leftBy: null, updatedAt: Date.now() })
       .catch((e: unknown) => console.error("saving whereabouts failed", e));
     this.chat.join(client.sessionId, auth.uid, auth.legend.name);
+    this.houses.join(client.sessionId, auth.uid, auth.legend.name);
     socialHub().attach({
       uid: auth.uid,
       name: auth.legend.name,
@@ -688,6 +737,8 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     // Saved positions: where they stood as they left (or dropped), seated or not.
     if (s && p) this.saveSpot(s, p, true);
     this.leaveSeat(client.sessionId);
+    // Out of any house; their own comes down and its plot is free again.
+    void this.houses.leave(client.sessionId);
     this.state.legends.delete(client.sessionId);
     this.sessions.delete(client.sessionId);
     this.chat.leave(client.sessionId);
@@ -705,7 +756,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const p = this.state.legends.get(client.sessionId);
     if (!s || !p) return;
     const now = Date.now();
-    const verdict = checkMove(s, p, m, (x, z) => isWalkable(town, x, z, SERVER_WALK_RADIUS), now);
+    const verdict = checkMove(s, p, m, (x, z) => this.houses.walkable(x, z, SERVER_WALK_RADIUS, (bx, bz) => isWalkable(town, bx, bz, SERVER_WALK_RADIUS)), now);
     if (!verdict.ok) {
       // Too fast, flying, or through a wall: back to the last good spot, on the ground.
       p.y = 0;
@@ -836,9 +887,13 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     }
   }
 
-  private saveSpot(s: Session, p: LegendPresence, force: boolean) {
+  private saveSpot(s: Session, live: LegendPresence, force: boolean) {
     const policy = ZONE_POLICIES.aetheria;
     if (!policy.remembersPosition) return;
+    // Inside a house: the spot outside its front door (the house comes down when they leave).
+    const sid = [...this.sessions].find(([, x]) => x === s)?.[0];
+    const p = (sid && this.houses.outsideSpot(sid)) || live;
+    if (isIndoors(p.x, p.z)) return;
     const now = Date.now();
     const last = s.savedSpot;
     // On leaving, any change at all (they come back exactly there); in between, only a real move.
@@ -862,7 +917,8 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const p = this.state.legends.get(client.sessionId);
     const stand = typeof m?.npcId === "string" && m.npcId in NPCS ? npcStand(m.npcId) : undefined;
     if (!s || !p) return { ok: false, error: "Not in Aetheria." };
-    const place = m?.place === "forest-gate" ? town.forestGate.stand : m?.place === "enforcers-bureau" ? town.bureau.stand : null;
+    const plot = typeof m?.plot === "string" ? town.plots.find((p) => p.id === m.plot) : undefined;
+    const place = m?.place === "forest-gate" ? town.forestGate.stand : m?.place === "enforcers-bureau" ? town.bureau.stand : plot ? { ...plot.sign, rotY: plot.rotY + Math.PI } : null;
     if (!stand && !place) return { ok: false, error: "Unknown place." };
     const now = Date.now();
     if (now - s.lastTravelAt < TRAVEL_COOLDOWN_MS) return { ok: false, error: "Catch your breath first." };
@@ -872,6 +928,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     if (!spot) return { ok: false, error: "Unknown place." };
     const { x, z } = spot;
     this.standUp(client.sessionId);
+    this.houses.forget(client.sessionId);
     p.x = x;
     p.z = z;
     p.rotY = spot.rotY;
@@ -958,6 +1015,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       const { stand } = town.bureau;
       if (Math.hypot(p.x - stand.x, p.z - stand.z) < INTERACT_RADIUS + 1) continue;
       this.standUp(sessionId);
+      this.houses.forget(sessionId);
       p.x = stand.x;
       p.z = stand.z;
       p.rotY = stand.rotY;
@@ -1081,6 +1139,52 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     } satisfies CeremonyMessage);
     worldEvents().announceOnce(`rank:${s.uid}:${c.tier}:${c.at}`, `${s.name} has been named ${rank} by ${shortName(trainer)}.`);
     this.broadcast(RANK_MESSAGES.rankedUp, { id: client.sessionId, name: s.name, tier: c.tier } satisfies RankedUpMessage);
+  }
+
+  /* ---------- Houses ---------- */
+
+  /** Moves a Legend without walking (into or out of a house, off a plot as walls go up). */
+  private place(sessionId: string, spot: { x: number; z: number; rotY: number }) {
+    const s = this.sessions.get(sessionId);
+    const p = this.state.legends.get(sessionId);
+    if (!s || !p) return;
+    this.standUp(sessionId);
+    p.x = spot.x;
+    p.z = spot.z;
+    p.rotY = spot.rotY;
+    p.y = 0;
+    p.gait = 0;
+    p.air = false;
+    p.crouch = false;
+    resetMoveTracker(s);
+    this.clients.getById(sessionId)?.send(HUB_MESSAGES.snap, { x: p.x, z: p.z, rotY: p.rotY } satisfies SnapMessage);
+  }
+
+  /**
+   * Every plot here taken: move to another copy of the capital to claim one
+   * there (or a new copy, `copyId` "new"). The client rejoins that copy by id.
+   */
+  private async handleMoveCopy(client: Client, m: MoveCopyRequest): Promise<MoveCopyResponse> {
+    const s = this.sessions.get(client.sessionId);
+    if (!s) return { ok: false, error: "Not in Aetheria." };
+    const now = Date.now();
+    if (now - s.lastTravelAt < TRAVEL_COOLDOWN_MS) return { ok: false, error: "Catch your breath first." };
+    s.lastTravelAt = now;
+    if (m?.copyId === "new") {
+      try {
+        const room = await matchMaker.createRoom("aetheria", {});
+        const host = copies().byRoom("aetheria", room.roomId);
+        return { ok: true, copyId: room.roomId, ...(host?.firstFreePlot() ? { plotId: host.firstFreePlot()! } : {}) };
+      } catch (e) {
+        console.error("opening a copy of the capital failed", e);
+        return { ok: false, error: "Couldn't open another copy. Try again." };
+      }
+    }
+    const host = typeof m?.copyId === "string" && m.copyId !== this.roomId ? copies().byRoom("aetheria", m.copyId) : undefined;
+    if (!host) return { ok: false, error: "That copy has closed." };
+    const plotId = host.firstFreePlot();
+    if (!plotId || host.room.legends() >= host.room.capacity()) return { ok: false, error: "That copy has filled up. Pick another." };
+    return { ok: true, copyId: host.room.roomId, plotId };
   }
 
   /* ---------- Economy ---------- */

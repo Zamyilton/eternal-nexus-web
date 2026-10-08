@@ -72,12 +72,12 @@ export class FxRegistry {
 }
 
 /** Re-renders when the keys of a live map change (checked every frame). */
-function useLiveKeys(read: () => { forEach(cb: (v: unknown, k: string) => void): void } | undefined): string[] {
+function useLiveKeys<T = unknown>(read: () => { forEach(cb: (v: T, k: string) => void): void } | undefined, keep?: (v: T, k: string) => boolean): string[] {
   const [keys, setKeys] = useState<string[]>([]);
   const last = useRef("");
   useFrame(() => {
     const ids: string[] = [];
-    read()?.forEach((_, k) => ids.push(k));
+    read()?.forEach((v, k) => (!keep || keep(v, k)) && ids.push(k));
     const key = ids.join(",");
     if (key !== last.current) {
       last.current = key;
@@ -307,8 +307,12 @@ function Crystal({ look, dead, flashAt }: { look: MonsterLook; dead: boolean; fl
 /* ---------- Other Legends in the run (Phase 4 parties) ---------- */
 
 export function PartyLegends({ conn, fx, onSelect }: { conn: TerraConnection; fx: FxRegistry; onSelect?: (name: string) => void }) {
-  const ids = useLiveKeys(() => conn.state?.legends);
   const mine = conn.welcome?.playerId;
+  // Only Legends in the same place: the same house (the wilds' houses), or both out in the zone.
+  const ids = useLiveKeys(
+    () => conn.state?.legends,
+    (l) => ((l as { inside?: string }).inside ?? "") === (((mine && conn.state?.legends.get(mine)) as { inside?: string } | undefined)?.inside ?? ""),
+  );
   const party = usePartyNames(conn.social);
   return (
     <>

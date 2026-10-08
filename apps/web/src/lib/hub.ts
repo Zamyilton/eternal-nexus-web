@@ -78,7 +78,9 @@ import {
   type CeremonyMessage,
   type ChoosePathRequest,
   type RankedUpMessage,
+  aetheriaTown,
 } from "@eternal-nexus/shared";
+import { HouseClient } from "./housing";
 import { applySkyState } from "./sky";
 import { applyWorldEvent, applyWorldNow } from "./world";
 import { connectControlPrefs, disconnectControlPrefs } from "./controlPrefs";
@@ -133,6 +135,8 @@ export interface RemoteLegend {
   path: string;
   /** performance.now() when their trainer presented a new rank (the light, for everyone near). */
   rankUpAt: number;
+  /** The house they're in (plot id), or "" out in the capital: only Legends in the same place are drawn. */
+  inside: string;
 }
 
 interface PresenceState {
@@ -159,6 +163,7 @@ interface PresenceState {
   standing?: string;
   rank?: number;
   path?: string;
+  inside?: string;
 }
 
 /** The slice of Colyseus's state-callbacks API used here (the server owns the schema types). */
@@ -200,6 +205,10 @@ export class HubConnection {
   readonly bubbles = new Map<string, ChatLine>();
   /** This player's own session (for their own speech bubble). */
   sessionId: string | null = null;
+  /** Player houses on the Hearthward's plots in this copy of the capital. */
+  readonly houses: HouseClient = new HouseClient("aetheria", aetheriaTown().plots, () => this.sessionId);
+  /** Moving to another copy of the capital (to claim a plot there): the next join goes to it. */
+  private nextJoin: { roomId: string; plot?: string } | null = null;
 
   private room: Room | null = null;
   private listeners = new Set<Listener>();
@@ -221,6 +230,14 @@ export class HubConnection {
     });
     this.social.onLine = (line) => {
       if (line.kind === "say" && line.sessionId && (line.channel ?? "room") === "room") this.bubbles.set(line.sessionId, line);
+    };
+    this.houses.onProgress = (p) => this.onProgress?.(p);
+    // Plots and who's inside where: React hears about it like any other change here.
+    this.houses.subscribe(() => this.emit());
+    // In or out of a house: there at once, and the camera swings round behind them.
+    this.houses.onMoved = (spot) => {
+      this.lastSent = { x: spot.x, z: spot.z, y: 0, rotY: spot.rotY, gait: 0, air: false };
+      this.onTeleport?.(spot, "travel");
     };
   }
 
@@ -253,7 +270,14 @@ export class HubConnection {
       const { Client, Callbacks } = await import("@colyseus/sdk");
       const client = new Client(GAME_SERVER_URL);
       client.auth.token = await this.user.getIdToken();
-      const room = await client.joinOrCreate(AETHERIA_ROOM, (this.arrive ? { arrive: this.arrive } : {}) satisfies HubJoinOptions);
+      const next = this.nextJoin;
+      this.nextJoin = null;
+      const room = next
+        ? await client.joinById(next.roomId, (next.plot ? { plot: next.plot } : {}) satisfies HubJoinOptions).catch(() =>
+            // That copy closed meanwhile: any copy will do.
+            client.joinOrCreate(AETHERIA_ROOM, {} satisfies HubJoinOptions),
+          )
+        : await client.joinOrCreate(AETHERIA_ROOM, (this.arrive ? { arrive: this.arrive } : {}) satisfies HubJoinOptions);
       this.arrive = undefined;
       if (this.closed) {
         void room.leave();
@@ -294,6 +318,7 @@ export class HubConnection {
           rank: p.rank || 1,
           path: p.path ?? "",
           rankUpAt: 0,
+          inside: p.inside ?? "",
         };
         this.others.set(sessionId, remote);
         let gearJson = p.gear;
@@ -312,6 +337,10 @@ export class HubConnection {
           remote.rollKind = isDodgeKind(p.rollKind) ? p.rollKind : "forward";
           remote.roll = p.roll ?? 0;
           remote.light = Boolean(p.light);
+          if ((p.inside ?? "") !== remote.inside) {
+            remote.inside = p.inside ?? "";
+            this.emit();
+          }
           // Things React shows (the gesture, a new weapon, a level-up) re-render; movement doesn't.
           let changed = false;
           if ((p.level ?? 1) > remote.level) {
@@ -378,14 +407,21 @@ export class HubConnection {
       });
       this.social.attach(room);
       this.sessionId = room.sessionId;
+      this.houses.attach(room);
       room.onDrop(() => this.setStatus({ kind: "reconnecting" }));
       room.onReconnect(() => this.setStatus({ kind: "online" }));
       room.onLeave((code, reason) => {
         this.room = null;
         disconnectControlPrefs(this.saveControlsFn);
         this.social.detach();
+        this.houses.detach();
         this.others.clear();
         if (this.closed) return;
+        if (this.nextJoin) {
+          // On to another copy (housing): straight there.
+          void this.connect();
+          return;
+        }
         if (reason?.includes("another tab")) {
           this.closed = true;
           this.setStatus({ kind: "error", message: "You opened Aetheria in another tab." });
@@ -420,6 +456,14 @@ export class HubConnection {
     if (this.closed) return;
     setTimeout(() => void this.connect(), this.retryMs);
     this.retryMs = Math.min(this.retryMs * 2, 30000);
+  }
+
+  /** Moves to another copy of the capital (housing: every plot here is taken), arriving at a free plot's sign. */
+  switchCopy(roomId: string, plot?: string) {
+    if (!this.room) return;
+    this.nextJoin = { roomId, ...(plot ? { plot } : {}) };
+    this.setStatus({ kind: "connecting", slow: false });
+    void this.room.leave();
   }
 
   close() {
@@ -648,7 +692,7 @@ export class HubConnection {
     }
   }
 
-  async travel(to: NpcId | { place: TravelPlace }): Promise<{ ok: true } | { ok: false; error: string }> {
+  async travel(to: NpcId | { place: TravelPlace } | { plot: string }): Promise<{ ok: true } | { ok: false; error: string }> {
     if (!this.room || !this.online) return { ok: false, error: "Not connected to the Aetheria server." };
     try {
       const res = (await this.room.request(HUB_MESSAGES.travel, typeof to === "string" ? { npcId: to } : to)) as

@@ -518,11 +518,14 @@ export function PlacesPanel({
   onArrive,
   onPortal,
   onPlace,
+  onHearthward,
 }: {
   hub: HubConnection | null;
   online: boolean;
   onClose: () => void;
   onArrive: (npcId: NpcId) => void;
+  /** The Hearthward's plots (player housing). */
+  onHearthward?: () => void;
   /** Opens the Portal Gate (also how the 2D view reaches Terra). */
   onPortal?: () => void;
   /** Arrived at the Forest Gate or the Enforcers' Bureau (also how the 2D view reaches the wilds). */
@@ -544,6 +547,17 @@ export function PlacesPanel({
             </div>
             <button type="button" className="btn btn-small" onClick={onPortal}>
               Open
+            </button>
+          </li>
+        )}
+        {onHearthward && (
+          <li className="hub-row">
+            <div className="hub-row-main">
+              <div className="hub-row-name">The Hearthward</div>
+              <div className="hub-row-meta">Thirty plots for Legends&apos; houses · east of the plaza</div>
+            </div>
+            <button type="button" className="btn btn-small" onClick={onHearthward}>
+              Plots
             </button>
           </li>
         )}

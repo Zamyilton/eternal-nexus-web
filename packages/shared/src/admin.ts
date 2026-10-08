@@ -35,6 +35,8 @@ export const ADMIN_MESSAGES = {
   dragon: "admin:dragon",
   /** Set a Legend's Martial Arts rank (by name): testing, or putting right a mistake. */
   rank: "admin:rank",
+  /** The wilds: monsters raid your loaded house now (testing house damage). */
+  raid: "admin:raid",
 } as const;
 
 export interface AdminRankRequest {

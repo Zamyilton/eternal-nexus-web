@@ -18,6 +18,7 @@
 
 import type { Blocker, Placement } from "../town/townLayout";
 import { TOWN_SCALE } from "../town/townLayout";
+import { PLOT_RADIUS, makePlot, type Plot } from "../housing/plots";
 
 export type WildsZoneId = "forest" | "plains";
 export const WILDS_ZONES: readonly WildsZoneId[] = ["forest", "plains"];
@@ -91,6 +92,8 @@ export interface WildsLayout {
   levels: readonly [min: number, max: number];
   /** Fast lookup of blockers by 8 m cell. */
   grid: Map<string, Blocker[]>;
+  /** House plots beside the trail (housing/plots.ts). */
+  plots: Plot[];
 }
 
 /** What a fire cell holds (wilds/fire.ts). */
@@ -197,6 +200,45 @@ function gateDressing(g: WildsGate, objects: Placement[], blockers: Blocker[], h
   }
 }
 
+/** How many house plots each wilds zone has. */
+export const WILDS_PLOTS_PER_ZONE = 15;
+
+/**
+ * House plots along the trail, on alternating sides, facing it: clear of
+ * monster camps, gates and anything else in `avoid` (and of each other).
+ */
+function trailPlots(
+  zone: "forest" | "plains",
+  trailZ: (x: number) => number,
+  x0: number,
+  x1: number,
+  avoid: ReadonlyArray<{ x: number; z: number; r: number }>,
+  maxZ: number,
+): Plot[] {
+  const out: Plot[] = [];
+  const off = 3.6 + PLOT_RADIUS + 2.4;
+  let side = -1;
+  for (let x = x0; x <= x1 && out.length < WILDS_PLOTS_PER_ZONE; x += 2) {
+    // This side of the trail first (they alternate), else the other.
+    for (const [s, d] of [[side, off], [-side, off], [side, off + 11], [-side, off + 11]] as const) {
+      const z = trailZ(x) + s * d;
+      if (Math.abs(z) > maxZ - PLOT_RADIUS - 2) continue;
+      const clear =
+        avoid.every((a) => Math.hypot(x - a.x, z - a.z) > a.r + PLOT_RADIUS + 1.5) &&
+        out.every((p) => Math.hypot(x - p.x, z - p.z) > PLOT_RADIUS * 2 + 3);
+      if (!clear) continue;
+      // Facing the trail: north of it faces south (+z), south of it faces north.
+      out.push(makePlot(zone, out.length, x, z, s < 0 ? 0 : Math.PI));
+      side = -s;
+      break;
+    }
+  }
+  if (out.length < WILDS_PLOTS_PER_ZONE) throw new Error(`Only ${out.length} plots fit in the ${zone}`);
+  return out;
+}
+
+const inPlot = (plots: readonly Plot[], x: number, z: number, pad: number) => plots.some((p) => Math.hypot(x - p.x, z - p.z) < p.r + pad);
+
 /* ---------- The Old Forest ---------- */
 
 const TREES_LIGHT = ["Tree_1_A", "Tree_1_B", "Tree_1_C", "Tree_2_A", "Tree_2_B", "Tree_2_C", "Tree_2_D", "Tree_2_E", "Tree_3_A", "Tree_3_B", "Tree_3_C"];
@@ -274,6 +316,14 @@ function buildForest(): WildsLayout {
   camp("f-hollow-1", HOLLOW.x - 14, HOLLOW.z + 4, 8, 10, [["barrow-thrall", 2], ["duskwing", 1]], 4, 50);
   camp("f-hollow-2", HOLLOW.x + 6, HOLLOW.z - 6, 9, 11, [["barrow-thrall", 1], ["barrow-archer", 1], ["hollow-wraith", 1]], 5, 55);
   camp("f-hollow-3", HOLLOW.x + 22, HOLLOW.z + 12, 8, 12, [["barrow-knight", 1], ["hollow-wraith", 1], ["barrow-archer", 1]], 4, 60);
+  // House plots: along the trail, out of the camps and away from the gates and the hunters' camp.
+  const plots = trailPlots("forest", trailZ, -halfW + 14, halfW - 14, [
+    ...clearings,
+    ...gates.map((g) => ({ x: g.stand.x, z: g.stand.z, r: 8 })),
+    { x: -6, z: trailZ(-6) + 7, r: 5 },
+    { x: HOLLOW.x, z: HOLLOW.z, r: HOLLOW.r * 0.6 },
+  ], halfD);
+  for (const p of plots) clearings.push({ x: p.x, z: p.z, r: p.r + 2 });
 
   const open = (x: number, z: number, pad: number) =>
     distanceToTrail(trail, x, z) > 3.6 + pad &&
@@ -303,6 +353,7 @@ function buildForest(): WildsLayout {
     const z = -halfD + rand() * halfD * 2;
     if (distanceToTrail(trail, x, z) < 2.6) continue;
     const roll = rand();
+    if (inPlot(plots, x, z, 1)) continue;
     if (roll < 0.45) objects.push({ model: pick(BUSHES), x, z, rotY: rand() * 6.28, scale: FOREST_SCALE * (2.2 + rand() * 1.4) });
     else if (roll < 0.62) {
       if (!open(x, z, 0)) continue;
@@ -350,6 +401,7 @@ function buildForest(): WildsLayout {
       trail,
       landing: null,
       levels: [1, 12],
+      plots,
     },
     (x, z) => (distanceToTrail(trail, x, z) < 2.4 ? FUEL.none : forestDarkness(layout0, x, z) > 0.25 ? FUEL.trees : FUEL.brush),
   );
@@ -396,6 +448,18 @@ function buildPlains(): WildsLayout {
   camp("p-battle-1", BATTLEFIELD.x - 16, BATTLEFIELD.z - 10, 9, 23, [["barrow-thrall", 2], ["barrow-archer", 1]], 5, 50);
   camp("p-battle-2", BATTLEFIELD.x + 4, BATTLEFIELD.z + 12, 9, 24, [["barrow-knight", 1], ["battlefield-shade", 1], ["barrow-archer", 1]], 5, 55);
   camp("p-battle-3", BATTLEFIELD.x + 22, BATTLEFIELD.z - 8, 8, 26, [["barrow-knight", 1], ["battlefield-shade", 2]], 4, 60);
+  const trailZ = (x: number) => Math.sin(x / 47) * 14;
+  const oldCamps = [
+    { x: -110, z: trail[5]!.z - 9, r: 6 },
+    { x: -20, z: -10, r: 6 },
+    { x: 42, z: 20, r: 6 },
+  ];
+  const plots = trailPlots("plains", trailZ, -halfW + 16, BATTLEFIELD.x - BATTLEFIELD.r - 8, [
+    ...keepClear,
+    ...oldCamps,
+    ...gates.map((g) => ({ x: g.stand.x, z: g.stand.z, r: 9 })),
+  ], halfD);
+  for (const p of plots) keepClear.push({ x: p.x, z: p.z, r: p.r + 2 });
 
   const free = (x: number, z: number, pad: number) =>
     distanceToTrail(trail, x, z) > 3 + pad &&
@@ -438,7 +502,7 @@ function buildPlains(): WildsLayout {
     const z = -halfD + rand() * halfD * 2;
     if (distanceToTrail(trail, x, z) < 2) continue;
     objects.push({ model: pick(GRASS), x, z, rotY: rand() * 6.28, scale: FOREST_SCALE * (1.1 + rand() * 0.8) });
-    if (rand() < 0.08) objects.push({ model: pick(BUSHES), x: x + 1, z, rotY: rand() * 6.28, scale: FOREST_SCALE * 2.6 });
+    if (rand() < 0.08 && !inPlot(plots, x + 1, z, 1)) objects.push({ model: pick(BUSHES), x: x + 1, z, rotY: rand() * 6.28, scale: FOREST_SCALE * 2.6 });
   }
   // Abandoned camps along the trail: tents, carts and stores (they burn).
   for (const [cx, cz] of [
@@ -495,6 +559,7 @@ function buildPlains(): WildsLayout {
       trail,
       landing: { ...DRAGON_LANDING },
       levels: [12, 26],
+      plots,
     },
     (x, z) => (distanceToTrail(trail, x, z) < 2 ? FUEL.none : Math.hypot(x - BATTLEFIELD.x, z - BATTLEFIELD.z) < BATTLEFIELD.r * 0.5 ? FUEL.none : FUEL.grass),
   );

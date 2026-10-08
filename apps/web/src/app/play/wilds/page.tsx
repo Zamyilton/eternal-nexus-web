@@ -6,6 +6,8 @@ export default async function WildsPage({ searchParams }: { searchParams: Promis
   const q = await searchParams;
   const zone = q.zone === "forest" || q.zone === "plains" ? q.zone : null;
   const ticket = typeof q.ticket === "string" && /^[\w-]{8,64}$/.test(q.ticket) ? q.ticket : "";
+  // Moving to another copy of the zone (housing: every plot taken where they were).
+  const copy = typeof q.copy === "string" && /^[\w-]{4,64}$/.test(q.copy) ? q.copy : null;
   // A new zone or ticket is a new visit: a fresh view.
-  return <WildsView key={`${zone}:${ticket}`} zone={zone} ticket={ticket} />;
+  return <WildsView key={`${zone}:${ticket}`} zone={zone} ticket={ticket} copy={copy} />;
 }

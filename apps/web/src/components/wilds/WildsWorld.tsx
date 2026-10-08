@@ -49,6 +49,7 @@ import { DragonSky } from "./DragonSky";
 import { WildsFire, type FireApi } from "./Fire";
 import { makeScorchMap } from "./scorch";
 import { WildsTerrain, useWildsModels } from "./WildsTerrain";
+import { HouseInterior, HousePlots, HouseProximity, type HouseSpotNear } from "../housing/Houses3D";
 
 // The Old Forest or the Open Plains in 3D: the zone, the Legend (moved here,
 // checked by the server), monsters, other Legends, fire and the dragon, with
@@ -67,6 +68,8 @@ export interface WildsWorldProps {
   onSelectLegend?: (name: string) => void;
   /** The gate the Legend stands at (or null). */
   onNearGate: (gate: WildsGate | null) => void;
+  /** A plot's sign, a house's front door, or inside a house. */
+  onNearHouse?: (near: HouseSpotNear) => void;
   /** How dark it is where they stand, 0–1 (the HUD reads it for the forest's depth). */
   gloomRef?: RefObject<number>;
   gear?: GearLookRecipe;
@@ -104,6 +107,7 @@ function Wilds({
   onHurt,
   onSelectLegend,
   onNearGate,
+  onNearHouse,
   gloomRef,
   gear,
   statsPanel = 0,
@@ -144,7 +148,8 @@ function Wilds({
   const localGloom = useRef(0);
   const gloom = gloomRef ?? localGloom;
 
-  const walkable = useMemo(() => (x: number, z: number) => wildsWalkable(layout, x, z, 0.4), [layout]);
+  // The zone's trees and rocks, houses (solid), and the inside of the house the Legend is in.
+  const walkable = useMemo(() => (x: number, z: number) => conn.houses.walkable(x, z, 0.4, (bx, bz) => wildsWalkable(layout, bx, bz, 0.4)), [layout, conn]);
   const spawn = conn.welcome?.spot ?? layout.gates[0]!.stand;
 
   const orbs = useMemo(
@@ -293,6 +298,9 @@ function Wilds({
         speedMult={speedMult}
         onDodge={(dir, kind) => conn.dodge(dir, kind)}
       />
+      <HousePlots client={conn.houses} />
+      <HouseInterior client={conn.houses} body={body} />
+      {onNearHouse && <HouseProximity client={conn.houses} body={body} onNear={onNearHouse} />}
       <Shields conn={conn} body={body} />
       <Monsters conn={conn} fx={fx} fxApi={fxApi} />
       <PartyLegends conn={conn} fx={fx} onSelect={onSelectLegend} />

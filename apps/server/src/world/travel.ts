@@ -13,16 +13,20 @@ export interface TravelTicket {
   /** The zone they came from (where they arrive in the next one). */
   from: GateTarget;
   expires: number;
+  /** Housing: moving to another copy of the same zone to claim a plot. Only that copy (room id) takes it. */
+  copy?: string;
+  /** …and the plot they arrive at (its sign). */
+  plot?: string;
 }
 
 const TICKET_MS = 60_000;
 const tickets = new Map<string, TravelTicket>();
 
-export function issueTicket(uid: string, from: GateTarget, to: GateTarget, now = Date.now()): string {
+export function issueTicket(uid: string, from: GateTarget, to: GateTarget, now = Date.now(), copy?: { copy: string; plot?: string }): string {
   // Tidy away old ones.
   for (const [id, t] of tickets) if (t.expires < now) tickets.delete(id);
   const id = randomUUID();
-  tickets.set(id, { uid, from, to, expires: now + TICKET_MS });
+  tickets.set(id, { uid, from, to, expires: now + TICKET_MS, ...(copy ?? {}) });
   return id;
 }
 

@@ -13,6 +13,8 @@ export const AETHERIA_ROOM = "aetheria";
 /** Join options for the hub: Legends coming back from Terra arrive at the Portal Gate. */
 export interface HubJoinOptions {
   arrive?: "portal";
+  /** Moving to this copy to claim a plot (housing): arrive at this plot's sign. */
+  plot?: string;
 }
 
 /** Walking speed, metres per second. */
@@ -67,6 +69,8 @@ export type TravelPlace = "forest-gate" | "enforcers-bureau";
 export interface TravelRequest {
   npcId?: NpcId;
   place?: TravelPlace;
+  /** A plot's sign in the Hearthward (housing; the 2D view's way there). */
+  plot?: string;
 }
 
 export type HubResponse = { ok: true; progress: ProgressDoc } | { ok: false; error: string; progress?: ProgressDoc };
@@ -136,6 +140,8 @@ export const BUBBLE_MS = 6000;
 export interface SnapMessage {
   x: number;
   z: number;
+  /** Facing too (moved into or out of a house). */
+  rotY?: number;
 }
 
 export const HUB_MESSAGES = {

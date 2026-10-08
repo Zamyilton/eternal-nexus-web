@@ -18,7 +18,7 @@
 //   PVP_RULES.logoutLinger seconds before vanishing (canon is silent).
 // - Fire (wilds/fire.ts): the dragon lights it; it spreads, hurts, and dies in the rain.
 
-import { CloseCode, Room, type AuthContext, type Client } from "@colyseus/core";
+import { CloseCode, Room, matchMaker, type AuthContext, type Client } from "@colyseus/core";
 import { schema, t, type SchemaType } from "@colyseus/schema";
 import {
   ADMIN_MESSAGES,
@@ -102,7 +102,17 @@ import {
   type WildsZoneId,
   type WorldEvent,
   type WorldNow,
+  HOUSE_MESSAGES,
+  HOUSE_RAIDS,
+  isIndoors,
+  type MoveCopyRequest,
+  type MoveCopyResponse,
 } from "@eternal-nexus/shared";
+
+import { HouseHost } from "../housing/host";
+import { HousePlot, registerHouseHandlers, showPlot } from "../housing/rooms";
+import { copies } from "../housing/registry";
+import { HouseRaids } from "../wilds/raids";
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin } from "../admin/tools";
 import { trackMissions } from "../missions";
 import { consumePotion, masteryRule, setSkillBar } from "../economy/rules";
@@ -172,6 +182,8 @@ export const WildsLegend = schema(
     newcomer: t.boolean(),
     /** Disconnected mid-fight: still here, defenceless, for a few seconds. */
     defenceless: t.boolean(),
+    /** The house they're in (its plot id), or "" out in the zone: clients draw only who shares their place. */
+    inside: t.string(),
   },
   "WildsLegend",
 );
@@ -231,6 +243,8 @@ export const WildsState = schema(
     pouches: t.map(WildsPouch),
     /** Fire cells by grid index. */
     fire: t.map(WildsFire),
+    /** Houses loaded on this copy's plots (free plots aren't here). */
+    plots: t.map(HousePlot),
   },
   "WildsState",
 );
@@ -318,6 +332,10 @@ export class WildsRoom extends Room<{ state: WildsState }> {
   private lastFlushAt = Date.now();
   private flights = new Set<string>();
   private onProgress!: ProgressListener;
+  /** Player houses on this copy's plots, and the monsters that raid them. */
+  houses!: HouseHost;
+  raids!: HouseRaids;
+  private raidAcc = 0;
 
   override onCreate(options: { zone?: unknown }) {
     if (!isWildsZone(options?.zone)) throw new Error("Unknown zone.");
@@ -363,10 +381,45 @@ export class WildsRoom extends Room<{ state: WildsState }> {
         onPvpKill: (a, v) => void this.pvpKill(a, v),
         onPvpBlocked: (a, _v, why) => this.pvpBlocked(a, why),
         onDragonSlain: (killer) => this.dragonSlain(killer),
+        onHouseHit: (plotId) => this.houses.damage(plotId, HOUSE_RAIDS.damagePerHit),
       },
       Math.floor(Math.random() * 2 ** 31),
     );
     this.fire = new FireField(this.sim.layout);
+    this.houses = new HouseHost(
+      {
+        zone: this.zone,
+        roomId: this.roomId,
+        body: (sid) => {
+          const s = this.sessions.get(sid);
+          const p = s && !s.gone ? this.sim.players.get(s.playerId) : undefined;
+          return p && p.alive ? { x: p.x, z: p.z, rotY: p.rotY } : null;
+        },
+        place: (sid, spot) => this.place(sid, spot),
+        setInside: (sid, plotId) => {
+          const s = this.sessions.get(sid);
+          const l = s && this.state.legends.get(s.playerId);
+          if (l) l.inside = plotId;
+        },
+        showPlot: (plot, view) => showPlot(this.state.plots, plot, view),
+        send: (sid, type, message) => this.clients.getById(sid)?.send(type, message),
+        progressChanged: (sid, progress) => {
+          const s = this.sessions.get(sid);
+          if (s) this.syncProgress(s, progress);
+        },
+        legends: () => this.sessions.size,
+        capacity: () => this.maxClients,
+      },
+      this.sim.layout.plots,
+    );
+    this.sim.houses = this.houses;
+    this.raids = new HouseRaids(this.sim, this.houses);
+    registerHouseHandlers(
+      this,
+      () => this.houses,
+      (client) => !!this.player(client),
+    );
+    this.onMessage(HOUSE_MESSAGES.moveCopy, (client, m: MoveCopyRequest) => this.moveCopy(client, m));
 
     this.onMessage(DUNGEON_MESSAGES.hello, (client) => {
       const s = this.sessions.get(client.sessionId);
@@ -379,20 +432,22 @@ export class WildsRoom extends Room<{ state: WildsState }> {
       return s.welcome;
     });
     this.onMessage(DUNGEON_MESSAGES.move, (client, m: MoveMessage) => this.handleMove(client, m));
+    // No fighting inside a house.
     this.onMessage(DUNGEON_MESSAGES.attack, (client, m: AttackMessage) => {
       const me = this.player(client);
-      if (me && typeof m?.aim === "number") this.sim.attack(me.p.id, m.aim);
+      if (me && typeof m?.aim === "number" && !isIndoors(me.p.x, me.p.z)) this.sim.attack(me.p.id, m.aim);
     });
     this.onMessage(DUNGEON_MESSAGES.skill, (client, m: SkillMessage): SkillResponse => {
       const me = this.player(client);
       if (!me || typeof m?.skillId !== "string" || typeof m.aim !== "number") return { ok: false, error: "Bad request." };
+      if (isIndoors(me.p.x, me.p.z)) return { ok: false, error: "Not inside a house." };
       const error = this.sim.skill(me.p.id, m.skillId, m.aim, typeof m.dist === "number" && Number.isFinite(m.dist) ? m.dist : undefined);
       return error ? { ok: false, error } : { ok: true };
     });
     this.onMessage(DUNGEON_MESSAGES.potion, (client, m: PotionRequest) => this.handlePotion(client, m));
     this.onMessage(DUNGEON_MESSAGES.dodge, (client, m: DodgeMessage) => {
       const me = this.player(client);
-      if (!me || !isDodgeKind(m?.kind) || !Number.isFinite(m?.dir)) return;
+      if (!me || !isDodgeKind(m?.kind) || !Number.isFinite(m?.dir) || isIndoors(me.p.x, me.p.z)) return;
       if (!this.sim.dodge(me.p.id, m.kind)) return;
       allowBurst(me.s.move, DODGE.distance, DODGE.seconds * 1000 + 600);
       const l = this.state.legends.get(me.p.id);
@@ -438,6 +493,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     // Daily-mission XP can level a Legend while they're here.
     this.onProgress = (uid, progress) => {
       for (const s of this.sessions.values()) if (s.uid === uid) this.syncProgress(s, progress);
+      this.houses.progressSeen(uid, progress);
     };
     progressListeners.add(this.onProgress);
 
@@ -456,6 +512,14 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     );
     this.onMessage(ADMIN_MESSAGES.dragon, (client, m: AdminDragonRequest) =>
       runAdmin(this.actor(client), "dragon", { kind: String(m?.kind) }, this.where(), (): AdminResponse => dragonTool(m)),
+    );
+    this.onMessage(ADMIN_MESSAGES.raid, (client) =>
+      runAdmin(this.actor(client), "raid", { zone: this.zone }, this.where(), (): AdminResponse => {
+        const s = this.sessions.get(client.sessionId);
+        const mine = s && this.houses.houses().find((h) => h.ownerUid === s.uid);
+        if (!mine) return { ok: false, error: "Load your house in this zone first." };
+        return this.raids.start(mine.plot.id) ? { ok: true, note: `Monsters are on their way to your house on plot ${mine.plot.id}.` } : { ok: false, error: "A raid is already on." };
+      }),
     );
     registerAdminAccountHandlers(
       this,
@@ -484,7 +548,8 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     const { uid, adult, admin } = await verifyToken(context.token);
     if (!adult) throw new Error("Confirm your age first");
     // Only through a gate: a ticket for this zone, made out to this Legend.
-    if (!peekTicket(options?.ticket, uid, this.zone)) throw new Error("Enter the wilds through a gate.");
+    const ticket = peekTicket(options?.ticket, uid, this.zone);
+    if (!ticket || (ticket.copy && ticket.copy !== this.roomId)) throw new Error("Enter the wilds through a gate.");
     const legend = await store.loadLegend(uid);
     if (!legend) throw new Error("No Legend for this account yet");
     const granted = await store.mutate(uid, "level-grant", grantLevels);
@@ -500,7 +565,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
 
   private async joinLegend(client: Client, auth: AuthData) {
     const ticket: TravelTicket | null = takeTicket(auth.ticket, auth.uid, this.zone);
-    if (!ticket) throw new Error("Enter the wilds through a gate.");
+    if (!ticket || (ticket.copy && ticket.copy !== this.roomId)) throw new Error("Enter the wilds through a gate.");
     // One body per Legend in the wilds: another tab's goes.
     const other = activeWilds.get(auth.uid);
     if (other && other !== this) other.removeLegend(auth.uid, "You entered the wilds from another tab.");
@@ -531,7 +596,8 @@ export class WildsRoom extends Room<{ state: WildsState }> {
       mana: vitals.mana,
       maxMana: vitals.mana,
     });
-    const spot = arrivalFrom(this.sim.layout, ticket.from);
+    // Moved to this copy to claim a plot: at that plot's sign (or the first free one's).
+    const spot = (ticket.copy ? this.houses.arrivalAt(ticket.plot) : null) ?? arrivalFrom(this.sim.layout, ticket.from);
     p.x = spot.x;
     p.z = spot.z;
     p.rotY = spot.rotY;
@@ -547,6 +613,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     l.emote = "";
     l.standing = standingOf(progress.karma ?? 0);
     l.bounty = bountyNow(progress.bounty, Date.now());
+    l.inside = "";
     this.state.legends.set(playerId, l);
     socialHub().setBounty(auth.uid, auth.legend.name, progress.bounty);
 
@@ -588,6 +655,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     });
     this.sessions.get(client.sessionId)!.move.speedMult = p.fx.moveSpeed;
     this.chat.join(client.sessionId, auth.uid, auth.legend.name);
+    this.houses.join(client.sessionId, auth.uid, auth.legend.name);
     socialHub().attach({
       uid: auth.uid,
       name: auth.legend.name,
@@ -640,6 +708,8 @@ export class WildsRoom extends Room<{ state: WildsState }> {
   override onLeave(client: Client) {
     const s = this.sessions.get(client.sessionId);
     if (!s) return;
+    // Out of any house; their own comes down and its plot is free again (leaving the zone frees the plot).
+    void this.houses.leave(client.sessionId);
     this.sessions.delete(client.sessionId);
     this.chat.leave(client.sessionId);
     socialHub().detach(s.uid, client);
@@ -735,6 +805,8 @@ export class WildsRoom extends Room<{ state: WildsState }> {
   }
 
   override onDispose() {
+    this.raids.clear();
+    this.houses.dispose();
     sky().listeners.delete(this.onSky);
     worldEvents().listeners.delete(this.onWorld);
     worldEvents().announcers.delete(this.onAnnounce);
@@ -756,6 +828,11 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     }
     this.stepFire(dt);
     this.stepPouches();
+    this.raidAcc += dt;
+    if (this.raidAcc >= 1) {
+      this.raidAcc = 0;
+      this.raids.step();
+    }
     const events = this.sim.drainEvents();
     for (const e of events) {
       // Healing another Legend is a kindness (karma).
@@ -769,6 +846,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     if (Date.now() - this.lastFlushAt > FLUSH_MS) {
       this.lastFlushAt = Date.now();
       for (const s of this.sessions.values()) void this.flushPlayer(s);
+      void this.houses.flushDamage();
       this.reportStatus();
     }
   }
@@ -1057,6 +1135,58 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     // Out of the fight at once (the client is on its way).
     p.away = true;
     return { ok: true, to: gate.to, ticket, banked };
+  }
+
+  /** Moves a Legend without walking (into or out of a house, off a plot as walls go up). */
+  private place(sessionId: string, spot: { x: number; z: number; rotY: number }) {
+    const s = this.sessions.get(sessionId);
+    const p = s && this.sim.players.get(s.playerId);
+    if (!s || !p) return;
+    p.x = spot.x;
+    p.z = spot.z;
+    p.rotY = spot.rotY;
+    p.y = 0;
+    p.air = false;
+    p.gait = 0;
+    resetMoveTracker(s.move);
+    const l = this.state.legends.get(p.id);
+    if (l) {
+      l.emote = "";
+      l.crouch = false;
+    }
+    this.clients.getById(sessionId)?.send(DUNGEON_MESSAGES.snap, { x: p.x, z: p.z, rotY: p.rotY } satisfies SnapMessage);
+  }
+
+  /**
+   * Every plot here taken: move to another copy of this zone to claim one
+   * there (or a new copy, `copyId` "new"). Like a gate, what they carry is
+   * banked first; the ticket only works for that copy.
+   */
+  private async moveCopy(client: Client, m: MoveCopyRequest): Promise<MoveCopyResponse> {
+    const me = this.player(client);
+    if (!me) return { ok: false, error: "You can't travel right now." };
+    if (isIndoors(me.p.x, me.p.z)) return { ok: false, error: "Step outside first." };
+    let host = typeof m?.copyId === "string" && m.copyId !== "new" && m.copyId !== this.roomId ? copies().byRoom(this.zone, m.copyId) : undefined;
+    if (m?.copyId === "new") {
+      try {
+        const room = await matchMaker.createRoom("wilds", { zone: this.zone });
+        host = copies().byRoom(this.zone, room.roomId);
+      } catch (e) {
+        console.error("opening a copy of the wilds failed", e);
+        return { ok: false, error: "Couldn't open another copy. Try again." };
+      }
+    }
+    if (!host) return { ok: false, error: "That copy has closed." };
+    const plotId = host.firstFreePlot();
+    if (!plotId || host.room.legends() >= host.room.capacity()) return { ok: false, error: "That copy has filled up. Pick another." };
+    const { s, p } = me;
+    s.gone = true;
+    await this.flushPlayer(s);
+    await this.bank(s, p, "gate");
+    await this.markWhereabouts(s.uid, { zone: this.zone, leftBy: null });
+    p.away = true;
+    const ticket = issueTicket(s.uid, this.zone, this.zone, Date.now(), { copy: host.room.roomId, plot: plotId });
+    return { ok: true, copyId: host.room.roomId, ticket, plotId };
   }
 
   /** Banks what a Legend carried (Nexium and loot). Returns the Nexium banked (loot sold for want of space included). */

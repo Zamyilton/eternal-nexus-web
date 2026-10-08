@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { CLASSES, PARTY_MAX, locationLabel, type ChatLine, type PartyMemberView } from "@eternal-nexus/shared";
 import type { SocialClient } from "@/lib/social";
+import { notify } from "@/lib/notices";
 
 // Party and player UI shared by Aetheria and the Terra dungeon: the party
 // panel in the HUD, a Legend's card (whisper, invite, mute, block, report,
@@ -403,73 +404,59 @@ export function PartyPanel({
 
 /* ---------- Invites and notices ---------- */
 
+/**
+ * Party invites, friend requests, missions done and the server's notices, as
+ * notices in the one queue (lib/notices.ts): one spot, one at a time. Invites
+ * and friend requests carry their buttons. Renders nothing itself.
+ */
 export function SocialToasts({ social }: { social: SocialClient | null }) {
   useSocial(social);
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
+  const seen = useRef(new Set<string>());
+  const now = Date.now();
   const invites = (social?.state.invites ?? []).filter((i) => i.expiresAt > now);
-  const notice = social?.notice && now - social.notice.at < 6000 ? social.notice.text : null;
-  // Friend requests from the last minute pop up; older ones wait in the friends list.
-  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
-  const friendAsks = (social?.state.friendRequests.incoming ?? []).filter(
-    (r) => now - r.at < 60_000 && !dismissed.has(`${r.name}@${r.at}`),
-  );
+  const friendAsks = (social?.state.friendRequests.incoming ?? []).filter((r) => now - r.at < 60_000);
   const done = (social?.missionsDone ?? []).filter((m) => now - m.at < 7000);
-  if (!invites.length && !notice && !friendAsks.length && !done.length) return null;
-  return (
-    <div className="social-toasts" aria-live="polite">
-      {invites.map((i) => (
-        <div key={i.id} className="social-toast" role="alertdialog" aria-label={`Party invite from ${i.from}`}>
-          <div>
-            <strong>{i.from}</strong> invites you to {i.partySize > 1 ? `their party (${i.partySize})` : "a party"}.{" "}
-            <span className="muted small">{Math.max(0, Math.ceil((i.expiresAt - now) / 1000))}s</span>
-          </div>
-          <div className="social-toast-buttons">
-            <button type="button" className="btn btn-small btn-gold" onClick={() => void social?.reply(i.id, true)}>
-              Accept
-            </button>
-            <button type="button" className="btn btn-small" onClick={() => void social?.reply(i.id, false)}>
-              Decline
-            </button>
-          </div>
-        </div>
-      ))}
-      {friendAsks.map((r) => (
-        <div key={`${r.name}@${r.at}`} className="social-toast" role="alertdialog" aria-label={`Friend request from ${r.name}`}>
-          <div>
-            <strong>{r.name}</strong> wants to be friends.
-          </div>
-          <div className="social-toast-buttons">
-            <button type="button" className="btn btn-small btn-gold" onClick={() => void social?.friendReply(r.name, true)}>
-              Accept
-            </button>
-            <button type="button" className="btn btn-small" onClick={() => void social?.friendReply(r.name, false)}>
-              Decline
-            </button>
-            <button
-              type="button"
-              className="btn btn-small btn-ghost"
-              onClick={() => setDismissed((d) => new Set(d).add(`${r.name}@${r.at}`))}
-              aria-label="Later (it stays in your friends list)"
-            >
-              Later
-            </button>
-          </div>
-        </div>
-      ))}
-      {done.map((m) => (
-        <div key={`${m.id}@${m.at}`} className="social-toast is-mission" role="status">
-          <span className="kicker">MISSION COMPLETE</span> {m.label} · <strong>+{m.reward} Nexium</strong>
-        </div>
-      ))}
-      {notice && (
-        <div className="social-toast is-notice" role="status">
-          {notice}
-        </div>
-      )}
-    </div>
-  );
+  const notice = social?.notice && now - social.notice.at < 6000 ? social.notice : null;
+  useEffect(() => {
+    if (!social) return;
+    const once = (key: string) => {
+      if (seen.current.has(key)) return false;
+      seen.current.add(key);
+      return true;
+    };
+    for (const i of invites)
+      if (once(`invite:${i.id}`))
+        notify({
+          title: "PARTY INVITE",
+          text: `${i.from} invites you to ${i.partySize > 1 ? `their party (${i.partySize})` : "a party"}.`,
+          weight: "critical",
+          tone: "void",
+          group: `invite:${i.id}`,
+          ms: Math.max(1000, i.expiresAt - Date.now()),
+          actions: [
+            { label: "Accept", primary: true, onClick: () => void social.reply(i.id, true) },
+            { label: "Decline", onClick: () => void social.reply(i.id, false) },
+          ],
+        });
+    for (const r of friendAsks)
+      if (once(`friend:${r.name}@${r.at}`))
+        notify({
+          title: "FRIEND REQUEST",
+          text: `${r.name} wants to be friends.`,
+          weight: "critical",
+          tone: "void",
+          ms: 30_000,
+          actions: [
+            { label: "Accept", primary: true, onClick: () => void social.friendReply(r.name, true) },
+            { label: "Decline", onClick: () => void social.friendReply(r.name, false) },
+            // Later: it stays in the friends list.
+            { label: "Later", onClick: () => undefined },
+          ],
+        });
+    for (const m of done)
+      if (once(`mission:${m.id}@${m.at}`))
+        notify({ title: "MISSION COMPLETE", text: `${m.label} · +${m.reward} Nexium`, weight: "important", tone: "gold" });
+    if (notice && once(`notice:${notice.at}:${notice.text}`)) notify({ text: notice.text, weight: "important" });
+  });
+  return null;
 }

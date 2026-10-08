@@ -233,7 +233,7 @@ function Trial({ conn, ring, trainer, recipe, classId, controls, input, floatLay
       <SpellFields conn={conn} fxApi={fxApi} />
       <SwingArcs api={swing} />
       <FloatingText layer={floatLayer} api={floats} />
-      <FollowCamera body={body} clear={clear} controls={controls} shake={shake} minPitch={0.3} />
+      <FollowCamera body={body} clear={clear} controls={controls} shake={shake} />
     </>
   );
 }

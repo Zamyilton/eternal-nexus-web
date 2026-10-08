@@ -303,7 +303,8 @@ function Floor({
       <LightOrbs sources={orbs} />
       <SwingArcs api={swing} />
       <FloatingText layer={floatLayer} api={floats} />
-      <FollowCamera body={spectating ? watch : body} controls={controls} shake={shake} minPitch={0.35} />
+      {/* Underground: a short look up (there is no sky down here, only the hall's gloom). */}
+      <FollowCamera body={spectating ? watch : body} controls={controls} shake={shake} minPitch={-0.25} />
     </>
   );
 }

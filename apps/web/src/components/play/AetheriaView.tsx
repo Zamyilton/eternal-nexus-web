@@ -1,7 +1,6 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
@@ -25,6 +24,8 @@ import {
 import { BureauPanel, ForestGatePanel } from "../wilds/CapitalPanels";
 import { FloorPlan, HousePanel, PlotsPanel, housePrompt, houseTalkLabel } from "../housing/HouseUi";
 import { useHouses, type HouseSpotNear } from "../housing/Houses3D";
+import { MainMenu, NoticeHost, RotatePrompt, type MenuItem } from "../hud/GameHud";
+import { clearNotices, notify, type NoticeWeight } from "@/lib/notices";
 import { ZoneBadge, ZoneTransition, markTravel, takeTravel } from "../wilds/ZoneUi";
 import { addTypingCheck, installInput, onPress } from "@/lib/input";
 import { cinematicMoment } from "../fx/look";
@@ -43,7 +44,7 @@ import { BagPanel, Hud, NpcPanel, PlacesPanel, PortalPanel } from "./HubUi";
 import { CeremonyOverlay, PathChooser } from "./Ranks";
 import { detectWebGL } from "@/lib/webgl";
 import { cardLineOf } from "@/lib/rankText";
-import { LevelUpBanner, PeekPanel, StatsPanel } from "./Growth";
+import { PeekPanel, StatsPanel } from "./Growth";
 import { No3DNotice } from "./No3DNotice";
 import { FirebaseMissing, PlayLoading } from "./PlayStatus";
 import { ControlsCard, SettingsPanel } from "./SettingsPanel";
@@ -82,7 +83,6 @@ export function AetheriaView() {
   const { state, signOut, setLegend } = useAuth();
   const router = useRouter();
   const [progress, setProgress] = useState<ProgressDoc>(defaultProgress);
-  const [bannerOpen, setBannerOpen] = useState(true);
   const [controlsClosed, setControlsClosed] = useState(false);
   const [nearNpc, setNearNpc] = useState<NpcId | null>(null);
   const [nearPortal, setNearPortal] = useState(false);
@@ -99,7 +99,6 @@ export function AetheriaView() {
   const twoD = useRef(false);
   const [seated, setSeated] = useState(false);
   const [wheelOpen, setWheelOpen] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   const [panel, setPanel] = useState<OpenPanel>(null);
   const user = state.status === "signedIn" && state.legend && state.legend !== "loading" ? state.user : null;
   const uid = user?.uid ?? null;
@@ -162,7 +161,6 @@ export function AetheriaView() {
 
   const openChat = useCallback((open: boolean) => {
     setChatOpen(open);
-    if (open) setBannerOpen(false);
   }, []);
   // Lines arrived while the chat was closed (phones show a dot on the Chat button).
   useEffect(() => {
@@ -199,15 +197,13 @@ export function AetheriaView() {
     if (hub.welcome) setProgress(hub.welcome.progress);
     hub.onGrowth = (m) => {
       if (m.xp && !m.levelsGained) {
-        setNotice(`+${m.xp.toLocaleString()} XP from your daily mission.`);
-        setTimeout(() => setNotice(null), 4000);
+        notify({ text: `+${m.xp.toLocaleString()} XP from your daily mission.`, weight: "info", tone: "gold" });
       }
     };
     // The owner moved this Legend to another class: the new class (weapon, skills, affinities) at once, no reload.
     hub.onClassChanged = (m) => {
       if (legendRef.current) setLegend({ ...legendRef.current, classId: m.classId });
-      setNotice(m.note);
-      setTimeout(() => setNotice(null), 9000);
+      notify({ text: m.note, weight: "critical", ms: 9000 });
     };
     // A rank passed in a trial: the trainer presents it, and everyone near sees the light.
     hub.onCeremony = (m) => {
@@ -227,6 +223,14 @@ export function AetheriaView() {
   useEffect(() => {
     if (lastLevel.current && progress.level > lastLevel.current) {
       setLevelUp({ level: progress.level, at: performance.now() });
+      notify({
+        title: "LEVEL UP",
+        text: `Level ${progress.level} · HP and mana restored${progress.statPoints > 0 ? ` · ${progress.statPoints} stat point${progress.statPoints === 1 ? "" : "s"} to place` : ""}`,
+        weight: "important",
+        tone: "gold",
+        ms: 6000,
+        ...(progress.statPoints > 0 ? { actions: [{ label: "Place points", primary: true, onClick: () => setPanel({ kind: "stats" }) }] } : {}),
+      });
       playLevelUp();
       cinematicMoment("levelup");
     }
@@ -261,22 +265,18 @@ export function AetheriaView() {
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     if (!q.has("arrive") && !q.has("from")) return;
-    setBannerOpen(false);
     const banked = Number(q.get("banked"));
     const lost = Number(q.get("lost"));
     const from = q.get("from");
+    const back = (text: string, weight: NoticeWeight = "info") => notify({ text, weight, ms: 6000 });
     if (from === "terra")
-      setNotice(
-        lost > 0 ? `You wake in the capital. ${lost.toLocaleString()} unbanked Nexium was lost to Terra.` : "You wake in the capital.",
-      );
-    else if (from === "trial") setNotice("Back from the ring.");
-    else if (from === "wilds-fell") setNotice("You wake in the capital's plaza, safe behind its walls.");
-    else if (from === "wilds") setNotice(banked > 0 ? `Back through the Forest Gate · ${banked.toLocaleString()} Nexium banked.` : "Back through the Forest Gate.");
-    else if (banked > 0) setNotice(`Back from Terra · ${banked.toLocaleString()} Nexium banked.`);
-    else setNotice("Back from Terra.");
+      back(lost > 0 ? `You wake in the capital. ${lost.toLocaleString()} unbanked Nexium was lost to Terra.` : "You wake in the capital.", lost > 0 ? "important" : "info");
+    else if (from === "trial") back("Back from the ring.");
+    else if (from === "wilds-fell") back("You wake in the capital's plaza, safe behind its walls.", "important");
+    else if (from === "wilds") back(banked > 0 ? `Back through the Forest Gate · ${banked.toLocaleString()} Nexium banked.` : "Back through the Forest Gate.");
+    else if (banked > 0) back(`Back from Terra · ${banked.toLocaleString()} Nexium banked.`, "important");
+    else back("Back from Terra.");
     window.history.replaceState(null, "", "/play/aetheria");
-    const id = setTimeout(() => setNotice(null), 6000);
-    return () => clearTimeout(id);
   }, []);
 
   // Arriving from the wilds: the same travel screen until the capital is on screen.
@@ -289,9 +289,9 @@ export function AetheriaView() {
     return () => clearTimeout(id);
   }, [arriving, online]);
 
-  const flash = useCallback((text: string, ms = 3500) => {
-    setNotice(text);
-    window.setTimeout(() => setNotice((n) => (n === text ? null : n)), ms);
+  /** A notice in the one queue: answers to what the player did go through whatever the notification level. */
+  const flash = useCallback((text: string, ms = 3500, weight: NoticeWeight = "critical") => {
+    notify({ text, ms, weight });
   }, []);
 
   /** Sit on the nearest free seat, or get up from the one you're on. */
@@ -319,7 +319,6 @@ export function AetheriaView() {
   const talk = useCallback(() => {
     const houses = hub?.houses;
     if (nearHouse && houses) {
-      setBannerOpen(false);
       if (nearHouse.kind === "sign") setPanel({ kind: "house", plotId: nearHouse.plotId });
       else if (nearHouse.kind === "door") void houses.enter(nearHouse.plotId).then((r) => !r.ok && flash(r.error));
       else if (nearHouse.atDoor) void houses.exit().then((r) => !r.ok && flash(r.error));
@@ -328,13 +327,10 @@ export function AetheriaView() {
     }
     if (nearNpc) {
       setPanel({ kind: "npc", id: nearNpc });
-      setBannerOpen(false);
     } else if (nearPortal) {
       setPanel({ kind: "portal" });
-      setBannerOpen(false);
     } else if (nearPlace) {
       setPanel({ kind: nearPlace === "forest-gate" ? "forest" : "bureau" });
-      setBannerOpen(false);
     } else if (controls.seat || nearSeat) void sitOrStand();
   }, [nearHouse, hub, flash, nearNpc, nearPortal, nearPlace, nearSeat, controls, sitOrStand]);
 
@@ -348,7 +344,8 @@ export function AetheriaView() {
   // News about their house: raids, being shown out, invites.
   useEffect(() => {
     if (!hub) return;
-    hub.houses.onNotice = (n) => flash(n.text, 7000);
+    hub.houses.onNotice = (n) =>
+      notify({ text: n.text, ms: 7000, weight: n.kind === "info" ? "important" : "critical", tone: n.kind === "raid" ? "danger" : "default" });
     return () => {
       hub.houses.onNotice = null;
     };
@@ -488,6 +485,21 @@ export function AetheriaView() {
     if (pending) void chooseAffinity(pending);
   }, [needsAffinity, affinityAsked, chooseAffinity]);
 
+  // Arriving: a short welcome in the notice spot (no card in the way of the scene).
+  const welcomed = useRef(false);
+  useEffect(() => {
+    if (!online || welcomed.current || !legendRef.current) return;
+    welcomed.current = true;
+    if (!new URLSearchParams(window.location.search).has("from"))
+      notify({
+        title: "PLANET AETHERIA",
+        text: `Welcome, ${legendRef.current.name}. Train with your class's master, stock up at the Market, or head for the Portal Gate.`,
+        weight: "info",
+        ms: 6000,
+      });
+  }, [online]);
+  useEffect(() => () => clearNotices(), []);
+
   // Back where they left off: say so once.
   const arrivalTold = useRef(false);
   useEffect(() => {
@@ -497,13 +509,49 @@ export function AetheriaView() {
   }, [online, hub, flash]);
   const talkKey = useKeyText("talk");
 
+  const togglePanel = (next: NonNullable<OpenPanel>) =>
+    setPanel((p) =>
+      p?.kind === next.kind && (next.kind !== "settings" || (p as { focus?: string }).focus === (next as { focus?: string }).focus) ? null : next,
+    );
+  const menuItems: MenuItem[] = [
+    ...(hub?.houses.inside ? [{ key: "house", label: "House", onSelect: () => togglePanel({ kind: "house", plotId: hub.houses.inside }), active: panel?.kind === "house" }] : []),
+    { key: "places", label: "Places", onSelect: () => togglePanel({ kind: "places" }), active: panel?.kind === "places" },
+    { key: "bag", label: "Bag", onSelect: () => togglePanel({ kind: "bag" }), active: panel?.kind === "bag" },
+    { key: "stats", label: "Stats", onSelect: () => togglePanel({ kind: "stats" }), dot: progress.statPoints > 0, active: panel?.kind === "stats" },
+    { key: "friends", label: "Friends", onSelect: () => togglePanel({ kind: "friends" }), dot: friendAsks > 0, active: panel?.kind === "friends" },
+    { key: "missions", label: "Missions", onSelect: () => togglePanel({ kind: "missions" }), active: panel?.kind === "missions" },
+    { key: "store", label: "Store", href: "/store", newTab: true, tone: "gold" },
+    { key: "settings", label: "Settings", onSelect: () => togglePanel({ kind: "settings" }), active: panel?.kind === "settings" && !panel.focus },
+    {
+      key: "controls",
+      label: "Controls",
+      onSelect: () => togglePanel({ kind: "settings", focus: "controls" }),
+      hint: !touch ? <KeyLabel action="controls" className="btn-key" /> : undefined,
+    },
+    ...(social?.isAdmin ? [{ key: "admin", label: "Admin", onSelect: () => togglePanel({ kind: "admin" }), tone: "admin" as const }] : []),
+    { key: "look", label: "Change look", href: "/play/create?edit=1" },
+    { key: "site", label: "Site", href: "/" },
+    {
+      key: "signout",
+      label: "Sign out",
+      onSelect: async () => {
+        await signOut();
+        router.replace("/play");
+      },
+    },
+  ];
+
   if (state.status === "unconfigured") return <FirebaseMissing />;
   if (state.status !== "signedIn" || !state.legend || state.legend === "loading") return <PlayLoading label="Arriving on Aetheria…" />;
 
   const legend = state.legend;
 
   return (
-    <div className={`aetheria${touch ? " is-touch" : ""}${chatOpen ? " chat-is-open" : ""}${menuOpen ? " menu-is-open" : ""}`}>
+    <div
+      className={`aetheria${touch ? " is-touch" : ""}${chatOpen ? " chat-is-open" : ""}${menuOpen ? " menu-is-open" : ""}${
+        panel || card || chooser ? " has-panel" : ""
+      }`}
+    >
       <Scene3D
         checking={<div className="stage-loading">Arriving on Aetheria…</div>}
         fallback={(reason, retry) => (
@@ -532,7 +580,7 @@ export function AetheriaView() {
               <No3DNotice reason={reason} onRetry={retry} compact />
             </div>
             {/* No 3D means no touch controls: chat still needs a way in. */}
-            {touch && !bannerOpen && (
+            {touch && (
               <div className="terra-chat-btn no3d-buttons">
                 <button type="button" className="btn btn-small" onClick={() => setWheelOpen((o) => !o)}>
                   Emote
@@ -563,7 +611,7 @@ export function AetheriaView() {
           rankUpAt={rankUpAt}
           lightOn={lightOn}
         />
-        {touch && !bannerOpen && !panel && (
+        {touch && !panel && (
           <TouchControls
             controls={controls}
             talkLabel={
@@ -586,14 +634,28 @@ export function AetheriaView() {
             onEmote={() => setWheelOpen((o) => !o)}
             onChat={() => openChat(!chatOpen)}
             chatUnread={Boolean(chatUnread)}
+            light={progress.skills.includes("light-orb") ? { on: lightOn, toggle: () => void toggleLight() } : undefined}
           />
         )}
       </Scene3D>
       <MomentBars />
 
-      <Hud name={legend.name} classId={legend.classId} progress={progress} status={status} othersOnline={othersOnline}>
-        <ZoneBadge zone="aetheria" inline />
-      </Hud>
+      {/* The HUD's zones (play.css): the plate and the party on the left, notices at the top, the menu at the right. */}
+      <div className="hud-left">
+        <Hud name={legend.name} classId={legend.classId} progress={progress} status={status} othersOnline={othersOnline} hold={touch && panel !== null}>
+          <ZoneBadge zone="aetheria" inline />
+        </Hud>
+        <PartyPanel
+          social={social}
+          ownName={legend.name}
+          onSelect={(name) => setCard({ name })}
+          onRejoin={(roomId, start) => router.push(`/play/terra?run=${encodeURIComponent(roomId)}&start=${start}`)}
+          compact={touch}
+        />
+      </div>
+      <div className="hud-top-center">
+        <NoticeHost />
+      </div>
 
       {!touch && !panel && housePrompt(nearHouse, hub?.houses ?? null, progress, legend.name) && (
         <button type="button" className="btn btn-gold talk-prompt" onClick={talk}>
@@ -621,29 +683,10 @@ export function AetheriaView() {
         </button>
       )}
       {wheelOpen && <EmoteWheel seated={seated} onPick={pickEmote} onClose={() => setWheelOpen(false)} />}
-      {notice && (
-        <div className="terra-toast" role="status">
-          {notice}
-        </div>
-      )}
 
-      <div className="hub-dock" hidden={bannerOpen || (touch && menuOpen)}>
-        <button type="button" className="btn btn-small" onClick={() => setPanel(panel?.kind === "places" ? null : { kind: "places" })}>
-          Places
-        </button>
-        <button type="button" className="btn btn-small" onClick={() => setPanel(panel?.kind === "bag" ? null : { kind: "bag" })}>
-          Bag
-        </button>
-        {hub?.houses.inside && (
-          <button
-            type="button"
-            className="btn btn-small"
-            onClick={() => setPanel(panel?.kind === "house" ? null : { kind: "house", plotId: hub.houses.inside })}
-          >
-            House
-          </button>
-        )}
-        {progress.skills.includes("light-orb") && (
+      {/* Gameplay only stays on screen: the Light Orb (phones have it among the touch buttons). */}
+      {!touch && progress.skills.includes("light-orb") && (
+        <div className="hud-play-dock">
           <button
             type="button"
             className={`btn btn-small btn-light${lightOn ? " is-on" : ""}`}
@@ -652,26 +695,10 @@ export function AetheriaView() {
             onClick={() => void toggleLight()}
           >
             Light
-            {!touch && <KeyLabel action="light" className="btn-key" />}
+            <KeyLabel action="light" className="btn-key" />
           </button>
-        )}
-        {/* Phones: these live in the Menu, so the dock stays short and clear of the party button. */}
-        {!touch && (
-          <>
-            <button type="button" className="btn btn-small" onClick={() => setPanel(panel?.kind === "stats" ? null : { kind: "stats" })}>
-              Stats
-              {progress.statPoints > 0 && <span className="btn-dot" aria-label="stat points to place" />}
-            </button>
-            <button type="button" className="btn btn-small" onClick={() => setPanel(panel?.kind === "friends" ? null : { kind: "friends" })}>
-              Friends
-              {friendAsks > 0 && <span className="btn-dot" aria-label="friend requests" />}
-            </button>
-            <button type="button" className="btn btn-small" onClick={() => setPanel(panel?.kind === "missions" ? null : { kind: "missions" })}>
-              Missions
-            </button>
-          </>
-        )}
-      </div>
+        </div>
+      )}
 
       {panel?.kind === "npc" && (
         <NpcPanel
@@ -741,15 +768,6 @@ export function AetheriaView() {
           }}
         />
       )}
-      {levelUp && (
-        <LevelUpBanner level={levelUp.level} points={progress.statPoints} onDone={() => setLevelUp(null)}>
-          {progress.statPoints > 0 && (
-            <button type="button" className="btn btn-small btn-gold" onClick={() => setPanel({ kind: "stats" })}>
-              Place points
-            </button>
-          )}
-        </LevelUpBanner>
-      )}
       {panel?.kind === "portal" && (
         <PortalPanel
           progress={progress}
@@ -807,20 +825,18 @@ export function AetheriaView() {
           onHearthward={() => setPanel({ kind: "plots" })}
           onPortal={() => setPanel({ kind: "portal" })}
           onPlace={(place) => {
-            setBannerOpen(false);
             setPanel({ kind: place === "forest-gate" ? "forest" : "bureau" });
           }}
           hub={hub}
           online={online}
           onClose={() => setPanel(null)}
           onArrive={(id) => {
-            setBannerOpen(false);
             setPanel({ kind: "npc", id });
           }}
         />
       )}
 
-      {(!touch || chatOpen || !bannerOpen) && (
+      {(
         <ChatPanel
           social={social}
           controls={controls}
@@ -833,14 +849,6 @@ export function AetheriaView() {
         />
       )}
 
-      {/* Not hidden by the welcome banner: after a reload, "Rejoin the run" must be in reach. */}
-      <PartyPanel
-        social={social}
-        ownName={legend.name}
-        onSelect={(name) => setCard({ name })}
-        onRejoin={(roomId, start) => router.push(`/play/terra?run=${encodeURIComponent(roomId)}&start=${start}`)}
-        compact={touch}
-      />
       <SocialToasts social={social} />
       {card && (
         <PlayerCard
@@ -857,86 +865,17 @@ export function AetheriaView() {
         />
       )}
 
-      <nav className={`hud-actions${menuOpen ? " is-open" : ""}`}>
-        {/* Small screens fold the account buttons into a menu. */}
-        <button type="button" className="btn btn-small hud-menu-toggle" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>
-          {menuOpen ? "Close" : "Menu"}
-          {!menuOpen && touch && (friendAsks > 0 || progress.statPoints > 0) && <span className="btn-dot" aria-label="something new in the menu" />}
-        </button>
-        {touch &&
-          (["stats", "friends", "missions"] as const).map((k) => (
-            <button
-              key={k}
-              type="button"
-              className="btn btn-small hud-menu-item"
-              onClick={() => {
-                setMenuOpen(false);
-                setPanel(panel?.kind === k ? null : { kind: k });
-              }}
-            >
-              {k === "stats" ? "Stats" : k === "friends" ? "Friends" : "Missions"}
-              {k === "stats" && progress.statPoints > 0 && <span className="btn-dot" aria-label="stat points to place" />}
-              {k === "friends" && friendAsks > 0 && <span className="btn-dot" aria-label="friend requests" />}
-            </button>
-          ))}
-        <button
-          type="button"
-          className="btn btn-small hud-menu-item"
-          onClick={() => {
-            setMenuOpen(false);
-            setPanel(panel?.kind === "settings" && !panel.focus ? null : { kind: "settings" });
-          }}
-        >
-          Settings
-        </button>
-        <button
-          type="button"
-          className="btn btn-small hud-menu-item"
-          title="Controls"
-          onClick={() => {
-            setMenuOpen(false);
-            setPanel(panel?.kind === "settings" && panel.focus === "controls" ? null : { kind: "settings", focus: "controls" });
-          }}
-        >
-          Controls
-          {!touch && <KeyLabel action="controls" className="btn-key" />}
-        </button>
-        {social?.isAdmin && (
-          <button
-            type="button"
-            className="btn btn-small hud-menu-item btn-admin"
-            onClick={() => {
-              setMenuOpen(false);
-              setPanel(panel?.kind === "admin" ? null : { kind: "admin" });
-            }}
-          >
-            Admin
-          </button>
-        )}
-        <Link href="/play/create?edit=1" className="btn btn-small hud-menu-item">
-          Change look
-        </Link>
-        <Link href="/" className="btn btn-small hud-menu-item">
-          Site
-        </Link>
-        <button
-          type="button"
-          className="btn btn-small hud-menu-item"
-          onClick={async () => {
-            await signOut();
-            router.replace("/play");
-          }}
-        >
-          Sign out
-        </button>
-      </nav>
+      <div className="hud-top-right">
+        <MainMenu items={menuItems} open={menuOpen} onOpenChange={setMenuOpen} />
+      </div>
 
-      {needsAffinity && !bannerOpen && affinityAsked && !affinityBusy && (
+      {needsAffinity && affinityAsked && !affinityBusy && (
         <AffinityModal magic={magicOf(progress)} busy={affinityBusy} error={affinityError} onPick={(e) => void chooseAffinity(e)} />
       )}
 
       {/* A brand-new Legend's first visit: the controls, once (the server remembers it was closed). */}
-      {!bannerOpen && !needsAffinity && progress.grants.controlsCard === false && !controlsClosed && (
+      <RotatePrompt />
+      {!needsAffinity && progress.grants.controlsCard === false && !controlsClosed && (
         <ControlsCard
           touch={touch}
           onClose={(more) => {
@@ -945,21 +884,6 @@ export function AetheriaView() {
             if (more) setPanel({ kind: "settings", focus: "controls" });
           }}
         />
-      )}
-      {bannerOpen && (
-        <div className="arrival">
-          <div className="kicker">PLANET AETHERIA</div>
-          <h1>Welcome, {legend.name}</h1>
-          <p>You stand in the central plaza of Aetheria&apos;s capital — neutral ground, rich in mana, where every Legend begins.</p>
-          <p className="muted small">
-            Train a skill with your class&apos;s master (Kaelan at the Swordmaster&apos;s Guild, Thalorin at the Mage Tower, Commander Rorik
-            at the Combat Training Ground), learn healing and light from High Priestess Lyanna at the Church, and stock up at the Market.
-            Other Legends online walk here with you.
-          </p>
-          <button type="button" className="btn btn-gold btn-small" onClick={() => setBannerOpen(false)}>
-            Look around
-          </button>
-        </div>
       )}
     </div>
   );

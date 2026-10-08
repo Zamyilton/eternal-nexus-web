@@ -313,7 +313,7 @@ function Wilds({
       <SwingArcs api={swing} />
       <FloatingText layer={floatLayer} api={floats} />
       <DragonSky zone={layout.zone} shake={shake} fire={fireApi} />
-      <FollowCamera body={body} controls={controls} shake={shake} minPitch={0.3} />
+      <FollowCamera body={body} controls={controls} shake={shake} />
     </>
   );
 }

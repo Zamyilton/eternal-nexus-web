@@ -30,8 +30,13 @@ import { TouchControls } from "../play/TouchControls";
 import { Scene3D } from "../three/Scene3D";
 import { createCombatInput } from "../terra/combatInput";
 import { Dungeon2D } from "../terra/Dungeon2D";
-import { ActionBar, Banner, Bar, BossBar, actionSlots, readSnapshot, type ActionSlot, type TerraSnapshot } from "../terra/TerraHud";
+import { ActionBar, Bar, BossBar, actionSlots, readSnapshot, type ActionSlot, type TerraSnapshot } from "../terra/TerraHud";
 import { trialGround } from "./trial2d";
+import { MainMenu, MiniBar, NoticeHost, RotatePrompt, StatsPlate, useVitalsAlert, type MenuItem } from "../hud/GameHud";
+import { noticeBanner } from "../hud/fightNotices";
+import { SettingsPanel } from "../play/SettingsPanel";
+import { KeyLabel } from "../play/KeyLabel";
+import { clearNotices, notify } from "@/lib/notices";
 
 // A rank trial: a solo fight in a ring at the Legend's trainer's training
 // ground (canon: a class- and path-specific rank trial). The fight runs on
@@ -49,8 +54,13 @@ export function TrialView({ ticket }: { ticket: string }) {
   const [conn, setConn] = useState<TrialConnection | null>(null);
   const [status, setStatus] = useState<TerraStatus>({ kind: "connecting", slow: false });
   const [snap, setSnap] = useState<TerraSnapshot | null>(null);
-  const [banner, setBanner] = useState<{ title: string; sub: string; key: number } | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  /** Answers to what the player did: notices in the one queue. */
+  const setToast = useCallback((text: string | null) => {
+    if (text) notify({ text, weight: "critical" });
+  }, []);
+  useEffect(() => () => clearNotices(), []);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [settings, setSettingsOpen] = useState<"all" | "controls" | null>(null);
   const [inventory, setInventory] = useState<Record<string, number>>({});
   const [skills, setSkills] = useState<string[]>([]);
   const [progress, setProgress] = useState<ProgressDoc | null>(null);
@@ -112,9 +122,8 @@ export function TrialView({ ticket }: { ticket: string }) {
   // Banners from the fight; the result.
   useEffect(() => {
     if (!conn) return;
-    let n = 0;
     const onFx = (events: CombatEvent[]) => {
-      for (const e of events) if (e.t === "banner") setBanner({ title: e.title, sub: e.sub, key: ++n });
+      for (const e of events) if (e.t === "banner") noticeBanner(e.title, e.sub);
     };
     conn.fxListeners.add(onFx);
     conn.onResult = (r) => {
@@ -131,16 +140,6 @@ export function TrialView({ ticket }: { ticket: string }) {
       conn.onGrowth = null;
     };
   }, [conn]);
-  useEffect(() => {
-    if (!banner) return;
-    const id = setTimeout(() => setBanner(null), 2600);
-    return () => clearTimeout(id);
-  }, [banner]);
-  useEffect(() => {
-    if (!toast) return;
-    const id = setTimeout(() => setToast(null), 5000);
-    return () => clearTimeout(id);
-  }, [toast]);
 
   const build = useMemo(() => (progress ? buildOf(progress) : null), [progress]);
   const gear = useMemo(() => (progress ? gearLookOf(progress) : undefined), [progress]);
@@ -316,10 +315,28 @@ export function TrialView({ ticket }: { ticket: string }) {
   const wave = conn?.progress?.wave ?? 0;
   const stage = !trial ? "" : snap?.boss ? `${NPCS[trainer].name.split(" ").pop()}'s echo` : `Wave ${Math.max(1, wave)} of ${trial.waves.length}`;
   const said = conn?.said ?? null;
+  // The trainer's words go to the notice spot, one at a time like everything else.
+  const lastSaid = useRef(0);
+  useEffect(() => {
+    if (!said || result || said.n === lastSaid.current) return;
+    lastSaid.current = said.n;
+    notify({ title: shortName(trainer).toUpperCase(), text: `“${said.text}”`, weight: "important", tone: "void", group: "trainer", ms: 4500 });
+  }, [said, result, trainer]);
+  const plateAlert = useVitalsAlert(snap?.hp ?? 0, snap?.maxHp ?? 0, snap?.mana ?? 0, snap?.maxMana ?? 0, snap?.alive !== false);
+  const menuItems: MenuItem[] = [
+    { key: "settings", label: "Settings", onSelect: () => setSettingsOpen((x) => (x === "all" ? null : "all")), active: settings === "all" },
+    {
+      key: "controls",
+      label: "Controls",
+      onSelect: () => setSettingsOpen((x) => (x === "controls" ? null : "controls")),
+      hint: !touch ? <KeyLabel action="controls" className="btn-key" /> : undefined,
+    },
+    ...(!result ? [{ key: "yield", label: "Yield the trial", tone: "danger" as const, onSelect: () => setYielding(true) }] : []),
+  ];
 
   return (
     <div
-      className={`aetheria terra trial${touch ? " is-touch" : ""}${is2d ? " is-2d" : ""}`}
+      className={`aetheria terra trial${touch ? " is-touch" : ""}${is2d ? " is-2d" : ""}${menuOpen ? " menu-is-open" : ""}${settings || yielding ? " has-panel" : ""}`}
       onPointerDown={(e) => onStagePointer(e, true)}
       onPointerUp={(e) => onStagePointer(e, false)}
     >
@@ -368,16 +385,36 @@ export function TrialView({ ticket }: { ticket: string }) {
       <div ref={floatLayer} className="float-layer" aria-hidden="true" />
       {hurtKey > 0 && <div key={`hurt-${hurtKey}`} className="hurt-edge" aria-hidden="true" />}
 
-      <div className="hud-plate terra-plate trial-plate">
-        <div className="hud-name">{legend.name}</div>
-        <div className="hud-line">
-          {CLASSES[legend.classId].name} · {getMartialRank(progress?.martialRank ?? 1)?.name}
-        </div>
-        {trial && <div className="hud-line trial-title">{trial.title}</div>}
-        <Bar label="HP" value={snap?.hp ?? 0} max={snap?.maxHp ?? 0} kind="hp" />
-        <Bar label="Mana" value={snap?.mana ?? 0} max={snap?.maxMana ?? 0} kind="mana" />
+      {/* The HUD's zones (play.css): the plate and the trainer's asks on the left, notices and the echo at the top, the menu at the right. */}
+      <div className="hud-left">
+        <StatsPlate
+          className="terra-plate trial-plate"
+          alert={plateAlert}
+          hold={touch && settings !== null}
+          compact={
+            <>
+              <div className="plate-head">
+                <span className="plate-name">{legend.name}</span>
+                <span className="plate-level">{getMartialRank(progress?.martialRank ?? 1)?.name}</span>
+              </div>
+              <div className="plate-bars">
+                <MiniBar value={snap?.hp ?? 0} max={snap?.maxHp ?? 0} kind="hp" />
+                <MiniBar value={snap?.mana ?? 0} max={snap?.maxMana ?? 0} kind="mana" />
+              </div>
+              {status.kind === "reconnecting" && <div className="plate-flag">Reconnecting…</div>}
+            </>
+          }
+        >
+          <div className="hud-line">
+            {CLASSES[legend.classId].name} · {getMartialRank(progress?.martialRank ?? 1)?.name}
+          </div>
+          {trial && <div className="hud-line trial-title">{trial.title}</div>}
+          <Bar label="HP" value={snap?.hp ?? 0} max={snap?.maxHp ?? 0} kind="hp" />
+          <Bar label="Mana" value={snap?.mana ?? 0} max={snap?.maxMana ?? 0} kind="mana" />
+        </StatsPlate>
+        {/* What the trainer asks stays in view: it's how the trial is won. */}
         {trial && (
-          <>
+          <div className="hud-card trial-asks">
             <div className={`trial-clock${left <= 30 ? " is-short" : ""}`} role="timer" aria-label="Time left">
               ⌛ {clock} <span className="muted small">· {stage}</span>
             </div>
@@ -391,46 +428,31 @@ export function TrialView({ ticket }: { ticket: string }) {
                 );
               })}
             </ul>
-          </>
-        )}
-        {status.kind === "reconnecting" && (
-          <div className="hud-conn hud-conn-wait" role="status">
-            <span className="hud-conn-dot" aria-hidden="true" /> Connection lost · reconnecting…
           </div>
         )}
       </div>
+      <div className="hud-top-center">
+        <NoticeHost />
+        {snap?.boss && !result && <BossBar boss={snap.boss} />}
+      </div>
+      <div className="hud-top-right">
+        <MainMenu items={menuItems} open={menuOpen} onOpenChange={setMenuOpen} />
+      </div>
+      <RotatePrompt />
+      {settings && <SettingsPanel combat touch={touch} focus={settings === "controls" ? "controls" : undefined} onClose={() => setSettingsOpen(null)} />}
 
-      {said && !result && (
-        <div key={said.n} className="trial-say" role="status">
-          <span className="trial-say-who">{shortName(trainer)}:</span> &ldquo;{said.text}&rdquo;
-        </div>
-      )}
-
-      {!result && (
-        <div className="trial-yield">
-          {yielding ? (
-            <div className="trial-yield-ask" role="alertdialog" aria-label="Yield the trial">
-              <p className="small">Yield? It counts as a failed attempt, and the fee isn&apos;t refunded.</p>
-              <button type="button" className="btn btn-small btn-danger" onClick={() => conn?.yieldTrial()}>
-                Yield
-              </button>
-              <button type="button" className="btn btn-small" onClick={() => setYielding(false)}>
-                Fight on
-              </button>
-            </div>
-          ) : (
-            <button type="button" className="btn btn-small" onClick={() => setYielding(true)}>
+      {yielding && !result && (
+        <div className="terra-panel terra-confirm" role="alertdialog" aria-label="Yield the trial">
+          <h2>Yield?</h2>
+          <p>It counts as a failed attempt, and the fee isn&apos;t refunded.</p>
+          <div className="terra-confirm-buttons">
+            <button type="button" className="btn btn-small" onClick={() => setYielding(false)}>
+              Fight on
+            </button>
+            <button type="button" className="btn btn-small btn-danger" onClick={() => conn?.yieldTrial()}>
               Yield
             </button>
-          )}
-        </div>
-      )}
-
-      {snap?.boss && !result && <BossBar boss={snap.boss} />}
-      {banner && <Banner key={`banner-${banner.key}`} title={banner.title} sub={banner.sub} />}
-      {toast && (
-        <div className="terra-toast" role="status">
-          {toast}
+          </div>
         </div>
       )}
 

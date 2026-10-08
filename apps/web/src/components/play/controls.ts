@@ -43,7 +43,8 @@ export interface Controls {
 export const CAMERA_LIMITS = {
   minDistance: 3,
   maxDistance: 18,
-  minPitch: 0.08,
+  /** Below zero the camera drops to the ground behind the Legend and looks up: the sky, the dragon, the towers. */
+  minPitch: -0.7,
   maxPitch: 1.3,
 } as const;
 

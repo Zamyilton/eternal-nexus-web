@@ -682,3 +682,33 @@ Canon has no player housing; the whole feature is the owner's request. Nothing h
 
 ### Canon gaps and placeholders (for the owner)
 - Whether housing exists in canon at all, and where; the Hearthward's name and place; the house names, blurbs, room names and furniture; every price and raid number; the access levels and the 10-minute removal; whether wilds houses should be cheaper; what Legends could do in their houses later (storage, crafting, guild meetings) is left for later.
+
+## Interface polish: the Main Menu, the plate, one notice queue, phones sideways (2026-10-08)
+
+Players said the HUD popped up like ads, overlapped and pulled their eyes off the fight. Every play screen (the capital, the wilds, Terra, the trial ring) now shares one HUD kit (`components/hud/GameHud.tsx`) and one layout (play.css → "The HUD's zones").
+
+### One Main Menu
+- Bag, Places, Stats, Friends, Missions, Bounties, Store, Settings, Controls, Admin, Change look, Site, Sign out (and House, Abandon run, Yield the trial where they apply) sit behind **one Menu button** at the top right; it toggles open and closed (Escape or a tap elsewhere closes it). Only gameplay stays on screen: the joystick and thumb pad (or the action bar), chat, Talk and gate prompts, and the Light on desktop.
+- On phones the menu opens as two columns of big rows, and the thumb controls step back while it's open (a tap anywhere closes it).
+
+### The zones (nothing overlaps)
+- **Top left:** the plate, then the party list (or the trial's clock and asks). **Top centre:** notices, the boss bar, floor news. **Top right:** the Menu. **Bottom left:** chat (desktop) or the joystick (touch). **Bottom right:** the action bar (desktop) or the thumb pad (touch).
+- **Panels** (Bag, Stats, Settings…) open in one slot: a right-hand column under the Menu on desktop; across the screen under the top row on touch. In the capital a panel puts the thumb controls away; in a fight the pad stays on the right and the panel sits to its left (the joystick steps back under it on screens narrower than about 1,000 px, and on phones narrower than 762 px the whole pad steps back too, so a panel never covers a control).
+- The thumb pad's buttons have exact places (Jump or Attack in the corner, Roll and Sprint beside, the skills in a 2×4 block to the left, filling from the thumb outwards). Touch targets are at least 44 px; menu rows are 48 px.
+- Checked by a script that measures every HUD element's box at phone landscape (667×375, 740×360, 844×390, 915×412), tablet (1180×820, 820×1180) and desktop (1024×768 to 1920×1080) in each screen, with the menu, the plate and panels open.
+
+### The plate
+- Folded by default to a compact bar: name, level, Nexium (banked in the capital, carried in the wilds and Terra), thin HP and mana bars, and in Terra the floor and wave. **Desktop:** hover opens it. **Touch:** a tap opens it; another folds it.
+- It opens by itself when the Legend is hurt or below **30% HP or mana**, and folds again **4 seconds** after the last blow (or after both are back over 30%). It stays folded while a panel is open on touch.
+
+### One notice queue (`lib/notices.ts`)
+- Every toast and announcement (arrivals, finds, level-ups, floor and wave banners, errors, invites, friend requests, missions done, house raids, the PvP warning, the trainer's lines) goes through **one queue**, shows **one at a time** at the top centre, and fades on its own (3.5–6 s; invites wait up to their expiry). Repeats replace each other instead of piling up (a run of finds becomes one "Found" line).
+- **Settings → Notifications:** *All*, *Important only* (level-ups, floors cleared, raids, invites) or *Minimal* (only what needs the player: invites, answers to what they did, falling). Saved on the device like the other settings.
+- **Floor cleared** shows as a card for **5 seconds**, then shrinks to a small button at the top ("Floor 3 cleared · Go deeper or return · ◈ 1,240"); tapping it opens the card again. It's gone when the Legend goes on to the next floor.
+- Big centre-screen banners (the level-up banner, the floor banner, the PvP warning card, the arrival card) are gone; their text goes through the queue. The 3D level-up light and chime stay.
+
+### Phones sideways
+- A phone held upright (narrow, coarse pointer) shows a friendly "Best played sideways" prompt on the first visit and "Turn your phone sideways" each time it's upright again during play; it can be waved off.
+
+### The camera looks up
+- The camera's tilt now goes below the horizon (to about −40°): it meets the ground behind the Legend, slides in, and looks up past them at the sky, the dragon and the towers (as in Roblox), with the mouse, trackpad swipes, the camera keys and a finger drag alike. The wilds and the trial ring lost their old "no looking up" limits. **Terra:** a short look up only (about −15°): underground there is no sky, only the hall's gloom.

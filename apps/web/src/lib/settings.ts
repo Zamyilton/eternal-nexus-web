@@ -23,6 +23,15 @@ export type ControlMode = "auto" | "mouse" | "trackpad";
 export type GraphicsQuality = "low" | "medium" | "high";
 export const GRAPHICS_QUALITIES: GraphicsQuality[] = ["low", "medium", "high"];
 
+/**
+ * Which announcements and notices show (lib/notices.ts):
+ * all:       everything, from loot and arrivals to level-ups;
+ * important: level-ups, floors cleared, raids, invites and anything that answers what you did;
+ * minimal:   only what needs you (answers to what you did, invites, falling).
+ */
+export type NoticeLevel = "all" | "important" | "minimal";
+export const NOTICE_LEVELS: NoticeLevel[] = ["all", "important", "minimal"];
+
 export interface PlaySettings {
   controlMode: ControlMode;
   quality: GraphicsQuality;
@@ -32,12 +41,14 @@ export interface PlaySettings {
   invertY: boolean;
   /** Game sounds (the level-up chime, rare finds, thunder and rain). */
   sound: boolean;
+  /** How many notices and announcements show. */
+  notices: NoticeLevel;
 }
 
 export const SENSITIVITY_RANGE = { min: 0.25, max: 3, step: 0.05 } as const;
 
 const KEY = "en.settings";
-const DEFAULTS: PlaySettings = { controlMode: "auto", quality: "high", sensitivity: 1, invertY: false, sound: true };
+const DEFAULTS: PlaySettings = { controlMode: "auto", quality: "high", sensitivity: 1, invertY: false, sound: true, notices: "all" };
 
 /** First visit: phones and small touch screens start on medium, everything else on high. */
 function defaultQuality(): GraphicsQuality {
@@ -65,6 +76,7 @@ function load(): PlaySettings {
       sensitivity: Math.min(SENSITIVITY_RANGE.max, Math.max(SENSITIVITY_RANGE.min, s)),
       invertY: v.invertY === true,
       sound: v.sound !== false,
+      notices: NOTICE_LEVELS.includes(v.notices as NoticeLevel) ? (v.notices as NoticeLevel) : "all",
     };
   } catch {
     return { ...DEFAULTS, quality: defaultQuality() };

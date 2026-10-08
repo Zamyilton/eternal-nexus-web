@@ -20,6 +20,7 @@ export function TouchControls({
   onEmote,
   chatUnread = false,
   combat = false,
+  light,
 }: {
   controls: Controls;
   /** Shown when standing next to a Denizen or the Portal Gate, e.g. "Talk to Kaelan". */
@@ -32,6 +33,8 @@ export function TouchControls({
   chatUnread?: boolean;
   /** In a fight: Jump and Sprint move aside for the combat buttons. */
   combat?: boolean;
+  /** The Light Orb, once learned (outside a fight; in one it's on the action bar). */
+  light?: { on: boolean; toggle: () => void };
 }) {
   const zone = useRef<HTMLDivElement>(null);
   const [stick, setStick] = useState<{ x: number; y: number; dx: number; dy: number } | null>(null);
@@ -113,6 +116,11 @@ export function TouchControls({
         {onEmote && (
           <button type="button" className="touch-btn touch-emote" onClick={onEmote} aria-label="Emotes">
             Emote
+          </button>
+        )}
+        {light && (
+          <button type="button" className={`touch-btn touch-light${light.on ? " is-on" : ""}`} aria-pressed={light.on} onClick={light.toggle}>
+            Light
           </button>
         )}
         <button

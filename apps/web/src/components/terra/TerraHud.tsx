@@ -22,6 +22,7 @@ import {
 import { SkyClock } from "../sky/SkyClock";
 import type { TerraConnection, TerraStatus } from "@/lib/terra";
 import { KeyLabel } from "../play/KeyLabel";
+import { MiniBar, StatsPlate, useVitalsAlert } from "../hud/GameHud";
 import { GetNexium } from "../play/GetNexium";
 
 // The Terra HUD: the Legend's plate (HP, mana, floor, uncollected Nexium),
@@ -117,18 +118,47 @@ export function TerraPlate({
   snap,
   status,
   progress,
+  hold = false,
 }: {
   name: string;
   classId: ClassId;
   snap: TerraSnapshot | null;
   status: TerraStatus;
   progress: ProgressDoc | null;
+  /** Keep it folded (a panel is open on a small screen). */
+  hold?: boolean;
 }) {
   const floor = snap?.floor ?? 0;
   const xp = progress ? levelProgress(progress.xp) : null;
+  // Hurt, or low on HP or mana: open by itself, folding again once it's over.
+  const alert = useVitalsAlert(snap?.hp ?? 0, snap?.maxHp ?? 0, snap?.mana ?? 0, snap?.maxMana ?? 0, snap?.alive !== false);
   return (
-    <div className="hud-plate terra-plate">
-      <div className="hud-name">{name}</div>
+    <StatsPlate
+      className="terra-plate"
+      alert={alert}
+      hold={hold}
+      compact={
+        <>
+          <div className="plate-head">
+            <span className="plate-name">{name}</span>
+            <span className="plate-level">Lv {progress?.level ?? 1}</span>
+            <span className="plate-money" title="Uncollected: lost if you fall, banked when you leave or reach a checkpoint">
+              ◈ {(snap?.uncollected ?? 0).toLocaleString()}
+            </span>
+          </div>
+          <div className="plate-bars">
+            <MiniBar value={snap?.hp ?? 0} max={snap?.maxHp ?? 0} kind="hp" />
+            <MiniBar value={snap?.mana ?? 0} max={snap?.maxMana ?? 0} kind="mana" />
+          </div>
+          <div className="plate-sub">
+            Floor {floor || "…"}
+            {floor > 0 && ` · ${tierOf(floor)}`}
+            {snap && snap.phase === "fight" && snap.waves > 1 && ` · Wave ${snap.wave + 1}/${snap.waves}`}
+          </div>
+          {status.kind === "reconnecting" && <div className="plate-flag">Reconnecting…</div>}
+        </>
+      }
+    >
       <div className="hud-line">
         {CLASSES[classId].name} · Level {progress?.level ?? 1} · Terra, floor {floor || "…"}
         {floor > 0 && ` · ${tierOf(floor)}`}
@@ -164,18 +194,8 @@ export function TerraPlate({
           <span className="hud-xp-fill" style={{ width: `${Math.round(xp.fraction * 100)}%` }} />
         </div>
       )}
-      {snap && snap.phase === "fight" && snap.waves > 1 && (
-        <div className="hud-line">
-          Wave {snap.wave + 1} of {snap.waves}
-        </div>
-      )}
       <SkyClock zone="terra" underground nightFloor={!!snap?.night && snap.phase !== "sealed"} />
-      {status.kind === "reconnecting" && (
-        <div className="hud-conn hud-conn-wait" role="status">
-          <span className="hud-conn-dot" aria-hidden="true" /> Connection lost · reconnecting…
-        </div>
-      )}
-    </div>
+    </StatsPlate>
   );
 }
 
@@ -392,17 +412,6 @@ export function ActionBar({
           </button>
         )}
       </div>
-    </div>
-  );
-}
-
-/* ---------- Banners and toasts ---------- */
-
-export function Banner({ title, sub }: { title: string; sub: string }) {
-  return (
-    <div className="terra-banner" role="status">
-      <div className="terra-banner-title">{title}</div>
-      {sub && <div className="terra-banner-sub">{sub}</div>}
     </div>
   );
 }

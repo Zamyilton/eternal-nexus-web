@@ -18,6 +18,7 @@ import {
   type PanelState,
   type PeekResponse,
   type ProgressDoc,
+  type CeremonyMessage,
   type Seat,
   type TravelPlace,
 } from "@eternal-nexus/shared";
@@ -37,6 +38,9 @@ import { MissionsPanel } from "./Missions";
 import { PartyPanel, PlayerCard, SocialToasts, useSocial, type CardTarget } from "./Social";
 import { createControls, isTouchPrimary } from "./controls";
 import { BagPanel, Hud, NpcPanel, PlacesPanel, PortalPanel } from "./HubUi";
+import { CeremonyOverlay, PathChooser } from "./Ranks";
+import { detectWebGL } from "@/lib/webgl";
+import { cardLineOf } from "@/lib/rankText";
 import { LevelUpBanner, PeekPanel, StatsPanel } from "./Growth";
 import { No3DNotice } from "./No3DNotice";
 import { FirebaseMissing, PlayLoading } from "./PlayStatus";
@@ -108,6 +112,11 @@ export function AetheriaView() {
   legendRef.current = state.status === "signedIn" && state.legend && state.legend !== "loading" ? state.legend : null;
   // The level-up moment: a banner, a chime, and light around the Legend (everyone nearby sees that part).
   const [levelUp, setLevelUp] = useState<{ level: number; at: number } | null>(null);
+  /** Martial Arts ranks: the trainer presenting a rank, the light on the Legend, the path chooser. */
+  const [ceremony, setCeremony] = useState<CeremonyMessage | null>(null);
+  const [rankUpAt, setRankUpAt] = useState(0);
+  const [chooser, setChooser] = useState<"subclass" | "branch" | null>(null);
+  const preview3d = useMemo(() => typeof window !== "undefined" && detectWebGL().ok, []);
   const lastLevel = useRef(0);
   const friendAsks = social?.state.friendRequests.incoming.length ?? 0;
   // Light Orb (seen by everyone) and a Mage's elemental affinity, both decided by the server.
@@ -192,10 +201,18 @@ export function AetheriaView() {
       setNotice(m.note);
       setTimeout(() => setNotice(null), 9000);
     };
+    // A rank passed in a trial: the trainer presents it, and everyone near sees the light.
+    hub.onCeremony = (m) => {
+      setPanel(null);
+      setCeremony(m);
+      setRankUpAt(performance.now());
+      playLevelUp();
+    };
     return () => {
       hub.onProgress = null;
       hub.onGrowth = null;
       hub.onClassChanged = null;
+      hub.onCeremony = null;
     };
   }, [hub, setLegend]);
   // A higher level than before (not the first reading): the moment.
@@ -244,6 +261,7 @@ export function AetheriaView() {
       setNotice(
         lost > 0 ? `You wake in the capital. ${lost.toLocaleString()} unbanked Nexium was lost to Terra.` : "You wake in the capital.",
       );
+    else if (from === "trial") setNotice("Back from the ring.");
     else if (from === "wilds-fell") setNotice("You wake in the capital's plaza, safe behind its walls.");
     else if (from === "wilds") setNotice(banked > 0 ? `Back through the Forest Gate · ${banked.toLocaleString()} Nexium banked.` : "Back through the Forest Gate.");
     else if (banked > 0) setNotice(`Back from Terra · ${banked.toLocaleString()} Nexium banked.`);
@@ -316,6 +334,16 @@ export function AetheriaView() {
       hub.onStanding = null;
     };
   }, [hub, flash]);
+
+  /** Into the trial ring at the trainer's training ground, with the ticket the server gave (the fee is paid). */
+  const enterTrial = useCallback(
+    (ticket: string) => {
+      setPanel(null);
+      setLeaving(true);
+      router.push(`/play/trial?ticket=${encodeURIComponent(ticket)}`);
+    },
+    [router],
+  );
 
   /** Out through the Forest Gate, with the ticket the server gave. */
   const enterForest = useCallback(
@@ -452,6 +480,7 @@ export function AetheriaView() {
               gear={gear}
               statsPanel={panelState}
               levelUpAt={levelUp?.at ?? 0}
+              rankUpAt={rankUpAt}
               controls={controls}
               hub={hub}
               lightOn={lightOn}
@@ -487,6 +516,7 @@ export function AetheriaView() {
           gear={gear}
           statsPanel={panelState}
           levelUpAt={levelUp?.at ?? 0}
+          rankUpAt={rankUpAt}
           lightOn={lightOn}
         />
         {touch && !bannerOpen && !panel && (
@@ -585,7 +615,19 @@ export function AetheriaView() {
       </div>
 
       {panel?.kind === "npc" && (
-        <NpcPanel npcId={panel.id} classId={legend.classId} progress={progress} hub={hub} online={online} onClose={() => setPanel(null)} />
+        <NpcPanel
+          npcId={panel.id}
+          classId={legend.classId}
+          progress={progress}
+          hub={hub}
+          online={online}
+          onClose={() => setPanel(null)}
+          onTicket={enterTrial}
+          onChoosePath={(k) => {
+            setPanel(null);
+            setChooser(k);
+          }}
+        />
       )}
       {panel?.kind === "settings" && <SettingsPanel touch={touch} focus={panel.focus} onClose={() => setPanel(null)} />}
       {panel?.kind === "friends" && <FriendsPanel social={social} ownName={legend.name} onWhisper={whisperTo} onClose={() => setPanel(null)} />}
@@ -615,6 +657,31 @@ export function AetheriaView() {
         </StatsPanel>
       )}
       {panel?.kind === "peek" && <PeekPanel peek={panel.peek} onClose={() => setPanel(null)} />}
+      {chooser && (
+        <PathChooser
+          kind={chooser}
+          classId={legend.classId}
+          progress={progress}
+          recipe={legend.appearance}
+          hub={hub}
+          preview={preview3d}
+          onClose={(chose) => {
+            setChooser(null);
+            if (chose) flash(`You walk the path of the ${chose}.`, 6000);
+          }}
+        />
+      )}
+      {ceremony && (
+        <CeremonyOverlay
+          ceremony={ceremony}
+          onDone={(choosePath) => {
+            const unlocks = ceremony.unlocks;
+            setCeremony(null);
+            void hub?.ceremonySeen();
+            if (choosePath && unlocks) setChooser(unlocks);
+          }}
+        />
+      )}
       {levelUp && (
         <LevelUpBanner level={levelUp.level} points={progress.statPoints} onDone={() => setLevelUp(null)}>
           {progress.statPoints > 0 && (
@@ -689,6 +756,7 @@ export function AetheriaView() {
           onClose={() => setCard(null)}
           onSendNexium={(name) => setPanel({ kind: "bag", sendTo: name })}
           onReadStats={readStatsOf(card.name)}
+          standing={hub ? cardLineOf(card.name, hub.others) : null}
         />
       )}
 

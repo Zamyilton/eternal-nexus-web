@@ -69,6 +69,9 @@ import {
   type MonsterKind,
   type PoolSpec,
   type StatBlock,
+  pathMods,
+  type PathChoice,
+  type PathMods,
 } from "@eternal-nexus/shared";
 import { BossDirector, hasBossScript } from "./bosses";
 
@@ -109,6 +112,23 @@ export function statEffects(stats: StatBlock): StatEffects {
     hiddenLoot: hiddenLootOf(stats),
     rarityTilt: rarityLuckOf(stats),
   };
+}
+
+/** Stat effects with the path's passives folded in (Nexium found, dodge). */
+export function effectsWith(stats: StatBlock, mods: PathMods): StatEffects {
+  const fx = statEffects(stats);
+  fx.nexiumGain *= mods.nexium;
+  fx.dodge = Math.min(0.5, fx.dodge + mods.dodge);
+  return fx;
+}
+
+/** A buff's numbers (combat.ts SkillEffect "buff"), already scaled by the caster's path. */
+export interface SimBuff {
+  damage: number;
+  taken: number;
+  crit: number;
+  speed: number;
+  spell: number;
 }
 
 export interface SimPlayer {
@@ -172,6 +192,13 @@ export interface SimPlayer {
   /** Elemental mastery earned this run and not yet saved (the room saves it: magic.ts). */
   masteryPending: Partial<Record<ElementId, number>>;
   readyAt: Map<string, number>;
+  /** The subclass and branch passives (paths.ts). */
+  mods: PathMods;
+  /** A buff (Berserker Rage, Blessing of Strength…) until then. */
+  buffUntil: number;
+  buff: SimBuff;
+  /** How the buff shows (an aura). */
+  buffLook: string;
 }
 
 export type MonsterAnim = "spawn" | "idle" | "walk" | "run" | "attack" | "dead";
@@ -232,6 +259,15 @@ export interface SimMonster {
   lastHitBy: string | null;
   /** Can't be hurt (a boss behind its anchors' shield). */
   shielded: boolean;
+  /** Cursed: deals `weakenFactor` of its damage until then. */
+  weakenUntil: number;
+  weakenFactor: number;
+  /** Exposed: takes `exposeFactor` damage until then. */
+  exposeUntil: number;
+  exposeFactor: number;
+  /** Taunted: goes after this Legend until then. */
+  tauntBy: string | null;
+  tauntUntil: number;
   /** Script of a Phase 3b boss (bosses.ts). */
   director: BossDirector | null;
   /** The boss this monster belongs to (anchors, a boss's split copies). */
@@ -292,6 +328,8 @@ export interface SimWall {
   len: number;
   thick: number;
   left: number;
+  /** How it's drawn: stone (Terraform) or wood (a barricade). */
+  look: string;
 }
 
 /** A Clockwork Turret. */
@@ -307,6 +345,9 @@ export interface SimTurret {
   damage: number;
   range: number;
   critBonus: number;
+  onHit?: HitEffects;
+  /** How it's drawn: turret, drone, arc, battery. */
+  look: string;
 }
 
 /**
@@ -368,6 +409,8 @@ export interface SimTrap {
   damage: number;
   root: number;
   left: number;
+  /** Sets off a blast that hurts and holds everything within this radius (Powder Keg). */
+  blast?: number;
 }
 
 export interface SimChest {
@@ -401,6 +444,18 @@ export interface SimHooks {
   isNight?(): boolean;
   /** Something fiery (the dragon's breath) hit the ground here: the wilds set it alight. */
   onScorch?(x: number, z: number, r: number): void;
+  /** A skill was used (rank trials count them). */
+  onSkillUsed?(p: SimPlayer, skillId: string): void;
+  /** A Legend stunned, froze, rooted or taunted a monster. */
+  onControl?(p: SimPlayer, m: SimMonster): void;
+  /** A Legend left any condition on a monster (burning, slowed, frozen, stunned, rooted, cursed, taunted). */
+  onAfflict?(p: SimPlayer, m: SimMonster): void;
+  /** A Legend landed a critical hit. */
+  onCrit?(p: SimPlayer): void;
+  /** A Legend's guard, shield, ward or parry turned a blow aside. */
+  onBlock?(p: SimPlayer): void;
+  /** The simulation moved a Legend (a dash): the room tells their client. */
+  onMoved?(p: SimPlayer): void;
 }
 
 export interface FloorXpAward {
@@ -568,15 +623,25 @@ export class DungeonSim {
       | "level"
       | "deepestFloor"
       | "power"
+      | "mods"
+      | "buffUntil"
+      | "buff"
+      | "buffLook"
     > &
-      Partial<Pick<SimPlayer, "level" | "deepestFloor" | "power">>,
+      Partial<Pick<SimPlayer, "level" | "deepestFloor" | "power">> & { path?: PathChoice },
   ) {
+    const { path, ...rest } = input;
+    const mods = pathMods(path ?? {});
     const p: SimPlayer = {
       level: 1,
       deepestFloor: 0,
       power: 0,
-      ...input,
-      fx: statEffects(input.stats),
+      ...rest,
+      fx: effectsWith(input.stats, mods),
+      mods,
+      buffUntil: 0,
+      buff: { damage: 0, taken: 0, crit: 0, speed: 0, spell: 0 },
+      buffLook: "",
       xpPending: 0,
       floorTaken: 0,
       loot: [],
@@ -625,7 +690,7 @@ export class DungeonSim {
     const manaShare = p.maxMana > 0 ? p.mana / p.maxMana : 1;
     p.stats = build.stats;
     p.power = build.power;
-    p.fx = statEffects(build.stats);
+    p.fx = effectsWith(build.stats, p.mods);
     p.maxHp = vitals.hp;
     p.maxMana = vitals.mana;
     if (p.alive) {
@@ -633,6 +698,14 @@ export class DungeonSim {
       p.mana = vitals.mana * manaShare;
     }
     if (level !== undefined) p.level = level;
+  }
+
+  /** A path chosen (or changed by the owner): its passives apply from now on. */
+  setPath(playerId: string, path: PathChoice) {
+    const p = this.players.get(playerId);
+    if (!p) return;
+    p.mods = pathMods(path);
+    p.fx = effectsWith(p.stats, p.mods);
   }
 
   /** The level-up moment: HP and mana refilled, and everyone sees it. */
@@ -679,6 +752,33 @@ export class DungeonSim {
     return (p.readyAt.get(key) ?? 0) <= this.time;
   }
 
+  /** A speed buff (Gold Rush) makes attacks and skills ready sooner. */
+  private haste(p: SimPlayer) {
+    return p.fx.attackSpeed * (this.time < p.buffUntil ? 1 + p.buff.speed : 1);
+  }
+
+  /** Critical chance: stats, the attack's bonus, the path and any buff. */
+  protected critOf(p: SimPlayer, bonus: number): number {
+    return critChance(p.stats, bonus + p.mods.crit + (this.time < p.buffUntil ? p.buff.crit : 0));
+  }
+
+  /** How hard a Legend's blows land now: the path, a buff, the element, and the target (the Undead, exposed weak points). */
+  protected outgoing(p: SimPlayer, element?: ElementId, m?: SimMonster): number {
+    let k = p.mods.damage;
+    if (this.time < p.buffUntil) k *= 1 + p.buff.damage + (element ? p.buff.spell : 0);
+    if (element) k *= p.mods.element[element] ?? 1;
+    if (m) {
+      if (monsterDef(m.kind).canonType === "Undead") k *= p.mods.undead;
+      if (this.time < m.exposeUntil) k *= m.exposeFactor;
+    }
+    return k;
+  }
+
+  /** A monster's damage now (a curse weakens it). */
+  dmgOf(m: SimMonster) {
+    return m.damage * (this.time < m.weakenUntil ? m.weakenFactor : 1);
+  }
+
   private startCooldown(p: SimPlayer, key: string, seconds: number) {
     p.readyAt.set(key, this.time + seconds);
     this.hooks.onCooldown?.(p.id, key, seconds);
@@ -693,7 +793,7 @@ export class DungeonSim {
     // Attacking ends spawn protection.
     p.shieldUntil = 0;
     // Agility: faster attacks.
-    this.startCooldown(p, atk.id, atk.cooldown / p.fx.attackSpeed);
+    this.startCooldown(p, atk.id, atk.cooldown / this.haste(p));
     p.rotY = aim;
     this.performAttack(p, atk, aim);
     return null;
@@ -722,8 +822,8 @@ export class DungeonSim {
     // Healing an ally needs someone (or yourself) to heal; check before spending anything.
     if (e.kind === "heal" && !this.healTargets(p, e.target, e.radius).length) return "No one here needs healing.";
     p.mana -= cost;
-    if (e.kind !== "light" && e.kind !== "heal" && e.kind !== "guard" && e.kind !== "ward") p.shieldUntil = 0;
-    this.startCooldown(p, skillId, (def.cooldown * (heal?.cooldown ?? 1)) / p.fx.attackSpeed);
+    if (e.kind !== "light" && e.kind !== "heal" && e.kind !== "guard" && e.kind !== "ward" && e.kind !== "buff") p.shieldUntil = 0;
+    this.startCooldown(p, skillId, (def.cooldown * (heal?.cooldown ?? 1)) / this.haste(p));
     const reach = (max: number) => Math.max(0, Math.min(max, Number.isFinite(dist) ? (dist as number) : max * 0.6));
     switch (e.kind) {
       case "attack":
@@ -732,17 +832,30 @@ export class DungeonSim {
         break;
       case "guard":
         p.guardUntil = this.time + e.duration;
-        p.guardReduction = e.reduction;
+        p.guardReduction = Math.min(0.85, e.reduction * p.mods.ward);
         this.emit({ t: "swing", id: p.id, attack: skillId });
         break;
       case "ward":
-        p.wardUntil = this.time + e.duration;
-        p.wardLeft = e.absorb;
+        // A Runic Ward reaches every ally close by.
+        for (const q of e.radius ? this.alivePlayers().filter((q) => Math.hypot(q.x - p.x, q.z - p.z) <= e.radius!) : [p]) {
+          q.wardUntil = this.time + e.duration;
+          q.wardLeft = Math.max(this.time < q.wardUntil ? q.wardLeft : 0, e.absorb * p.mods.ward);
+        }
         this.emit({ t: "swing", id: p.id, attack: skillId });
         break;
       case "trap": {
         const id = this.id("t");
-        this.traps.set(id, { id, ownerId: p.id, x: p.x, z: p.z, r: e.radius, damage: e.damage, root: e.rootSeconds, left: e.lifetime });
+        this.traps.set(id, {
+          id,
+          ownerId: p.id,
+          x: p.x,
+          z: p.z,
+          r: e.radius,
+          damage: e.damage * p.mods.gadget,
+          root: e.rootSeconds,
+          left: e.lifetime,
+          ...(e.blast ? { blast: e.blast } : {}),
+        });
         this.emit({ t: "swing", id: p.id, attack: skillId });
         break;
       }
@@ -767,7 +880,7 @@ export class DungeonSim {
           mode: e.mode,
           ...(e.onHit ? { onHit: e.onHit } : {}),
         });
-        if (e.cloak) p.cloakUntil = this.time + e.cloak;
+        if (e.cloak) p.cloakUntil = this.time + e.cloak * p.mods.cloak;
         this.emit({ t: "swing", id: p.id, attack: skillId });
         break;
       }
@@ -781,7 +894,7 @@ export class DungeonSim {
         const x = p.x;
         const z = p.z;
         this.emit({ t: "swing", id: p.id, attack: skillId });
-        this.emit({ t: "spikes", id: p.id, x, z, angle: aim, len: e.len, width: e.width });
+        this.emit({ t: "spikes", id: p.id, x, z, angle: aim, len: e.len, width: e.width, ...(e.look ? { look: e.look } : {}) });
         this.pending.push({
           at: this.time + e.delay,
           markIds: [],
@@ -792,14 +905,14 @@ export class DungeonSim {
               const along = (m.x - x) * dirX(aim) + (m.z - z) * dirZ(aim);
               const across = Math.abs((m.x - x) * dirZ(aim) - (m.z - z) * dirX(aim));
               if (along < -m.radius || along > e.len + m.radius || across > e.width / 2 + m.radius) continue;
-              const crit = this.rand() < critChance(p.stats, 0.05);
+              const crit = this.rand() < this.critOf(p, 0.05);
               this.hurtMonster(m, e.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit, p, 0.3, e.element, e.onHit);
             }
             for (const q of this.foesOf(p)) {
               const along = (q.x - x) * dirX(aim) + (q.z - z) * dirZ(aim);
               const across = Math.abs((q.x - x) * dirZ(aim) - (q.z - z) * dirX(aim));
               if (along < -PLAYER_COMBAT.radius || along > e.len + PLAYER_COMBAT.radius || across > e.width / 2 + PLAYER_COMBAT.radius) continue;
-              const crit = this.rand() < critChance(p.stats, 0.05);
+              const crit = this.rand() < this.critOf(p, 0.05);
               this.hurtFoe(q, e.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit, p, e.element);
             }
           },
@@ -811,7 +924,7 @@ export class DungeonSim {
         const d = Math.max(1.5, reach(e.castRange));
         const at = this.clampToFloor(p.x + dirX(aim) * d, p.z + dirZ(aim) * d);
         const id = this.id("w");
-        const wall: SimWall = { id, x: at.x, z: at.z, angle: aim + Math.PI / 2, len: e.len, thick: e.thick, left: e.seconds };
+        const wall: SimWall = { id, x: at.x, z: at.z, angle: aim + Math.PI / 2, len: e.len, thick: e.thick, left: e.seconds * p.mods.ward, look: e.look ?? "stone" };
         this.walls.set(id, wall);
         // Whatever stood where it rose is shoved out and held for a moment.
         for (const m of this.monsters.values()) {
@@ -828,7 +941,7 @@ export class DungeonSim {
       case "heal": {
         const mult = damageMultiplier("mage", p.stats, 0) * (heal?.power ?? 1);
         this.emit({ t: "swing", id: p.id, attack: skillId });
-        for (const target of this.healTargets(p, e.target, e.radius)) this.healPlayer(target, Math.round(e.amount * mult), p);
+        for (const target of this.healTargets(p, e.target, e.radius)) this.healPlayer(target, Math.round(e.amount * mult * p.mods.heal), p);
         break;
       }
       case "light":
@@ -836,8 +949,8 @@ export class DungeonSim {
         this.emit({ t: "swing", id: p.id, attack: skillId });
         break;
       case "parry":
-        p.parryUntil = this.time + e.window;
-        p.parryCounter = e.counter;
+        p.parryUntil = this.time + e.window * p.mods.parry;
+        p.parryCounter = e.counter * p.mods.parry;
         p.parryStun = e.stun;
         this.emit({ t: "swing", id: p.id, attack: skillId });
         break;
@@ -854,15 +967,87 @@ export class DungeonSim {
           left: e.seconds,
           interval: e.interval,
           next: 0.3,
-          damage: e.damage,
+          damage: e.damage * p.mods.gadget,
           range: e.range,
           critBonus: e.critBonus,
+          look: e.look ?? "turret",
+          ...(e.onHit ? { onHit: e.onHit } : {}),
         });
         this.emit({ t: "swing", id: p.id, attack: skillId });
         break;
       }
+      case "buff": {
+        const k = p.mods.buff;
+        const buff: SimBuff = {
+          damage: (e.damage ?? 0) * k,
+          // A buff that adds damage taken (Berserker Rage) isn't made worse by a stronger caster.
+          taken: (e.taken ?? 0) < 0 ? Math.max(-0.6, (e.taken ?? 0) * k) : (e.taken ?? 0),
+          crit: (e.crit ?? 0) * k,
+          speed: (e.speed ?? 0) * k,
+          spell: (e.spell ?? 0) * k,
+        };
+        const targets = e.target === "party" ? this.alivePlayers().filter((q) => Math.hypot(q.x - p.x, q.z - p.z) <= e.radius) : [p];
+        this.emit({ t: "swing", id: p.id, attack: skillId });
+        for (const q of targets) {
+          q.buffUntil = this.time + e.seconds;
+          q.buff = { ...buff };
+          q.buffLook = e.look;
+          this.emit({ t: "buff", id: q.id, look: e.look, seconds: e.seconds });
+        }
+        break;
+      }
+      case "dash":
+        p.rotY = aim;
+        this.dash(p, aim, e, skillId);
+        break;
     }
+    this.hooks.onSkillUsed?.(p, skillId);
     return null;
+  }
+
+  /**
+   * Lunge, Shadowstep, Teleport: the Legend darts ahead (stopping short of
+   * anything solid), striking every foe near the path; the room moves their
+   * client there.
+   */
+  private dash(p: SimPlayer, aim: number, e: Extract<SkillCombat["effect"], { kind: "dash" }>, skillId: string) {
+    const x0 = p.x;
+    const z0 = p.z;
+    let x = x0;
+    let z = z0;
+    for (let d = 0.25; d <= e.distance; d += 0.25) {
+      const nx = x0 + dirX(aim) * d;
+      const nz = z0 + dirZ(aim) * d;
+      if (!this.walkable(nx, nz) || this.blockedByWall(nx, nz, PLAYER_COMBAT.radius)) break;
+      x = nx;
+      z = nz;
+    }
+    this.emit({ t: "swing", id: p.id, attack: skillId });
+    this.emit({ t: "dash", id: p.id, x0, z0, x1: x, z1: z, look: e.look });
+    if (e.damage > 0) {
+      const len = Math.hypot(x - x0, z - z0);
+      const mult = damageMultiplier(p.classId, p.stats, p.power);
+      for (const m of this.monsters.values()) {
+        if (m.anim === "dead" || m.spawnLeft > 0) continue;
+        const along = (m.x - x0) * dirX(aim) + (m.z - z0) * dirZ(aim);
+        const across = Math.abs((m.x - x0) * dirZ(aim) - (m.z - z0) * dirX(aim));
+        if (along < -m.radius || along > len + 1 + m.radius || across > e.width / 2 + m.radius) continue;
+        const crit = this.rand() < this.critOf(p, e.critBonus ?? 0.05);
+        this.hurtMonster(m, e.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit, p, 0.6, undefined, e.onHit);
+      }
+      for (const q of this.foesOf(p)) {
+        const along = (q.x - x0) * dirX(aim) + (q.z - z0) * dirZ(aim);
+        const across = Math.abs((q.x - x0) * dirZ(aim) - (q.z - z0) * dirX(aim));
+        if (along < -PLAYER_COMBAT.radius || along > len + 1 || across > e.width / 2 + PLAYER_COMBAT.radius) continue;
+        const crit = this.rand() < this.critOf(p, e.critBonus ?? 0.05);
+        this.hurtFoe(q, e.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit, p);
+      }
+    }
+    p.x = x;
+    p.z = z;
+    p.invulnerableUntil = Math.max(p.invulnerableUntil, this.time + 0.25);
+    if (e.cloak) p.cloakUntil = this.time + e.cloak * p.mods.cloak;
+    this.hooks.onMoved?.(p);
   }
 
   /** Who a heal reaches: the Legend; the most wounded ally in reach (or the Legend, if no ally is hurt); or everyone in reach. Only the wounded. */
@@ -912,7 +1097,7 @@ export class DungeonSim {
     for (let i = 0; cur && i <= e.jumps; i++) {
       hit.add(cur.id);
       points.push([cur.x, cur.z]);
-      const crit = this.rand() < critChance(p.stats, 0.05);
+      const crit = this.rand() < this.critOf(p, 0.05);
       cur.hit(e.damage * Math.pow(e.falloff, i) * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit);
       const from: Link = cur;
       cur = null;
@@ -951,7 +1136,8 @@ export class DungeonSim {
   /** Conditions a hit leaves (bosses shrug them off faster). */
   applyHit(m: SimMonster, fx: HitEffects | undefined, by?: SimPlayer) {
     if (!fx || m.anim === "dead") return;
-    const share = this.immovable(m) ? STATUS_BOSS_SHARE : 1;
+    // Bosses shrug conditions off faster; an Enchanter's or Debuffer's last longer (paths.ts).
+    const share = (this.immovable(m) ? STATUS_BOSS_SHARE : 1) * (by?.mods.status ?? 1);
     if (fx.burn) {
       m.burnUntil = this.time + fx.burn.seconds;
       m.burnDps = Math.max(fx.burn.dps * (by ? damageMultiplier(by.classId, by.stats, by.power) : 1), this.time < m.burnUntil ? m.burnDps : 0);
@@ -965,6 +1151,20 @@ export class DungeonSim {
     if (fx.freeze) m.frozenUntil = Math.max(m.frozenUntil, this.time + fx.freeze * share);
     if (fx.stun) m.stunUntil = Math.max(m.stunUntil, this.time + fx.stun * share);
     if (fx.root) m.rootedUntil = Math.max(m.rootedUntil, this.time + fx.root * share);
+    if (fx.weaken) {
+      m.weakenFactor = Math.min(this.time < m.weakenUntil ? m.weakenFactor : 1, fx.weaken.factor);
+      m.weakenUntil = Math.max(m.weakenUntil, this.time + fx.weaken.seconds * (by?.mods.status ?? 1));
+    }
+    if (fx.expose) {
+      m.exposeFactor = Math.max(this.time < m.exposeUntil ? m.exposeFactor : 1, fx.expose.factor);
+      m.exposeUntil = Math.max(m.exposeUntil, this.time + fx.expose.seconds * (by?.mods.status ?? 1));
+    }
+    if (fx.taunt && by) {
+      m.tauntBy = by.id;
+      m.tauntUntil = this.time + fx.taunt * share;
+    }
+    if (by && (fx.stun || fx.freeze || fx.root || fx.taunt)) this.hooks.onControl?.(by, m);
+    if (by && (fx.burn || fx.slow || fx.freeze || fx.stun || fx.root || fx.weaken || fx.expose || fx.taunt)) this.hooks.onAfflict?.(by, m);
   }
 
   /** Frozen or stunned: can't act. */
@@ -982,20 +1182,21 @@ export class DungeonSim {
         const d = Math.hypot(m.x - p.x, m.z - p.z);
         if (d > range + m.radius) continue;
         if (d > m.radius && angleDiff(angleTo(p.x, p.z, m.x, m.z), aim) > arc / 2) continue;
-        const crit = this.rand() < critChance(p.stats, atk.critBonus);
-        this.hurtMonster(m, atk.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit, p, atk.knockback, atk.element, atk.onHit);
+        const crit = this.rand() < this.critOf(p, atk.critBonus);
+        const dealt = this.hurtMonster(m, atk.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit, p, atk.knockback, atk.element, atk.onHit);
+        if (atk.lifesteal && dealt > 0) this.healPlayer(p, Math.round(dealt * atk.lifesteal * p.mods.heal), p);
       }
       for (const q of this.foesOf(p)) {
         const d = Math.hypot(q.x - p.x, q.z - p.z);
         if (d > range + PLAYER_COMBAT.radius) continue;
         if (d > PLAYER_COMBAT.radius && angleDiff(angleTo(p.x, p.z, q.x, q.z), aim) > arc / 2) continue;
-        const crit = this.rand() < critChance(p.stats, atk.critBonus);
+        const crit = this.rand() < this.critOf(p, atk.critBonus);
         this.hurtFoe(q, atk.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit, p, atk.element);
       }
     } else {
       const s = atk.shape;
       const id = this.id("s");
-      const crit = this.rand() < critChance(p.stats, atk.critBonus);
+      const crit = this.rand() < this.critOf(p, atk.critBonus);
       this.shots.set(id, {
         id,
         from: "player",
@@ -1057,11 +1258,18 @@ export class DungeonSim {
 
   /* ---------- Damage ---------- */
 
-  protected hurtMonster(m: SimMonster, raw: number, crit: boolean, by: SimPlayer, knockback: number, element?: ElementId, onHit?: HitEffects) {
-    if (m.anim === "dead" || m.spawnLeft > 0) return;
+  /** Hurts a monster; returns the damage it actually lost. */
+  protected hurtMonster(m: SimMonster, raw: number, crit: boolean, by: SimPlayer, knockback: number, element?: ElementId, onHit?: HitEffects): number {
+    if (m.anim === "dead" || m.spawnLeft > 0) return 0;
     if (m.shielded) {
       this.emit({ t: "block", id: m.id, x: m.x, z: m.z });
-      return;
+      return 0;
+    }
+    // The path's passives and buffs, the element, the Undead, exposed weak points (paths.ts).
+    raw *= this.outgoing(by, element, m) * this.takenBy(m);
+    if (crit) {
+      raw *= by.mods.critDamage;
+      this.hooks.onCrit?.(by);
     }
     const amount = Math.max(1, Math.round(raw));
     // Only what the monster actually lost counts as damage dealt (no credit for overkill).
@@ -1069,6 +1277,9 @@ export class DungeonSim {
     by.damage += dealt;
     by.floorDamage += dealt;
     m.hp -= amount;
+    // Something that can't fall yet (a trial's warded echo) stops at its floor.
+    const keep = this.hpFloor(m);
+    if (keep > 0 && m.hp < keep) m.hp = keep;
     m.lastHitBy = by.id;
     this.emit({ t: "dmg", id: m.id, amount, crit, x: m.x, z: m.z, player: false, ...(element ? { el: element } : {}) });
     // Elemental mastery: only a spell that really hurt a real monster counts (no summons, nothing shielded).
@@ -1082,6 +1293,7 @@ export class DungeonSim {
       m.kz += dirZ(a) * knockback * 9 * k;
     }
     if (m.hp <= 0) this.killMonster(m);
+    return dealt;
   }
 
   killMonster(m: SimMonster, silent = false) {
@@ -1141,6 +1353,7 @@ export class DungeonSim {
       p.parryUntil = 0;
       p.invulnerableUntil = this.time + PLAYER_COMBAT.invulnerableAfterHit;
       this.emit({ t: "parry", id: p.id, x: p.x, z: p.z });
+      this.hooks.onBlock?.(p);
       if (attacker) {
         this.hurtFoe(attacker, p.parryCounter * damageMultiplier(p.classId, p.stats, p.power), false, p);
         return 0;
@@ -1159,14 +1372,24 @@ export class DungeonSim {
       return 0;
     }
     let amount = raw * damageTakenMultiplier(p.stats);
+    // The path (a Knight's armour, a Berserker's abandon) and buffs.
+    amount *= p.mods.taken * (this.time < p.buffUntil ? 1 + p.buff.taken : 1);
     // Perception: traps spotted in time hurt less.
     if (trap) amount *= 1 - p.fx.trapReduction;
-    if (this.time < p.guardUntil) amount *= 1 - p.guardReduction;
+    let blocked = false;
+    if (this.time < p.guardUntil) {
+      amount *= 1 - p.guardReduction;
+      blocked = true;
+    }
     if (this.time < p.wardUntil && p.wardLeft > 0) {
       const soak = Math.min(p.wardLeft, amount);
       p.wardLeft -= soak;
       amount -= soak;
+      blocked = true;
+    }
+    if (blocked) {
       this.emit({ t: "block", id: p.id, x: p.x, z: p.z });
+      this.hooks.onBlock?.(p);
     }
     p.invulnerableUntil = this.time + PLAYER_COMBAT.invulnerableAfterHit;
     amount = Math.round(amount);
@@ -1297,6 +1520,12 @@ export class DungeonSim {
       boss: null,
       lastHitBy: null,
       shielded: false,
+      weakenUntil: 0,
+      weakenFactor: 1,
+      exposeUntil: 0,
+      exposeFactor: 1,
+      tauntBy: null,
+      tauntUntil: 0,
       director: null,
       ownerId: null,
       summoned: false,
@@ -1481,12 +1710,12 @@ export class DungeonSim {
     m.kx *= fade;
     m.kz *= fade;
 
-    const target = this.targetFor(m);
+    const target = this.tauntTarget(m) ?? this.targetFor(m);
     const def = monsterDef(m.kind);
     // Frozen or stunned: it stands there, does nothing, and can't hurt anyone by touch.
     if (this.disabled(m)) {
       m.anim = "idle";
-      if (def.ai !== "anchor") clampToArena(this.arena, m, m.radius);
+      if (def.ai !== "anchor") this.clampMonster(m);
       return;
     }
     if (m.boss) this.updateBoss(m, target, dt);
@@ -1524,7 +1753,7 @@ export class DungeonSim {
     } else {
       this.idleMonster(m, dt);
     }
-    if (def.ai !== "anchor") clampToArena(this.arena, m, m.radius);
+    if (def.ai !== "anchor") this.clampMonster(m);
 
     // Touching a Legend hurts (not while a boss is in the air).
     if (m.y < 0.6) {
@@ -1533,17 +1762,40 @@ export class DungeonSim {
         if (d < m.radius + PLAYER_COMBAT.radius - 0.05) {
           if (m.state === "charge" && !m.chargeHit.has(p.id)) {
             m.chargeHit.add(p.id);
-            this.hurtPlayer(p, m.damage * 1.2, `${m.kind}:charge`);
+            this.hurtPlayer(p, this.dmgOf(m) * 1.2, `${m.kind}:charge`);
             this.emit({ t: "shake", amount: 8 });
           } else if (this.time >= m.contactReadyAt && (def.ai === "chaser" || def.ai === "boss")) {
             m.contactReadyAt = this.time + 0.9;
             this.emit({ t: "mattack", id: m.id });
             // Scripted bosses hurt through their moves; bumping into one is a lesser hit.
-            this.hurtPlayer(p, m.damage * (m.director ? 0.6 : 1), `${m.kind}:touch`);
+            this.hurtPlayer(p, this.dmgOf(m) * (m.director ? 0.6 : 1), `${m.kind}:touch`);
           }
         }
       }
     }
+  }
+
+  /** How much of a blow a monster takes (a trial's warded echo takes less). */
+  protected takenBy(_m: SimMonster): number {
+    return 1;
+  }
+
+  /** HP a monster can't be brought below (0: it can fall). */
+  protected hpFloor(_m: SimMonster): number {
+    return 0;
+  }
+
+  /** Keeps a monster on the floor (a trial's ring is round). */
+  protected clampMonster(m: SimMonster) {
+    clampToArena(this.arena, m, m.radius);
+  }
+
+  /** A taunted monster goes after the Legend who taunted it, while they stand. */
+  private tauntTarget(m: SimMonster): { p: SimPlayer; d: number } | null {
+    if (!m.tauntBy || this.time >= m.tauntUntil) return null;
+    const p = this.players.get(m.tauntBy);
+    if (!p || !p.alive || p.away) return null;
+    return { p, d: Math.hypot(p.x - m.x, p.z - m.z) };
   }
 
   /** Who a monster goes after (Terra: the nearest Legend; the wilds: only those who come close, within its leash). */
@@ -1571,7 +1823,7 @@ export class DungeonSim {
       m.anim = "attack";
       if (m.stateT <= 0) {
         // Fires along the line it telegraphed: step out of it to dodge.
-        this.fireOrb(m, m.dir, 7.5, m.damage);
+        this.fireOrb(m, m.dir, 7.5, this.dmgOf(m));
         this.emit({ t: "mattack", id: m.id });
         if (m.markId) this.marks.delete(m.markId);
         m.markId = null;
@@ -1656,7 +1908,7 @@ export class DungeonSim {
         const before = { x: m.x, z: m.z };
         m.x += dirX(m.dir) * 11 * dt;
         m.z += dirZ(m.dir) * 11 * dt;
-        clampToArena(this.arena, m, m.radius);
+        this.clampMonster(m);
         m.stateT -= dt;
         const stuck = Math.hypot(m.x - before.x, m.z - before.z) < 11 * dt * 0.3;
         if (m.stateT <= 0 || stuck) {
@@ -1674,7 +1926,7 @@ export class DungeonSim {
           this.emit({ t: "mattack", id: m.id });
           this.emit({ t: "shake", amount: 9 });
           for (const pl of this.alivePlayers())
-            if (Math.hypot(pl.x - m.x, pl.z - m.z) < 2.6 + PLAYER_COMBAT.radius) this.hurtPlayer(pl, m.damage, `${m.kind}:slam`);
+            if (Math.hypot(pl.x - m.x, pl.z - m.z) < 2.6 + PLAYER_COMBAT.radius) this.hurtPlayer(pl, this.dmgOf(m), `${m.kind}:slam`);
           const pool = monsterDef(m.kind).pool;
           if (pool) this.addHazard(m.x, m.z, pool, `${m.kind}:pool`);
           m.state = "rest";
@@ -1720,7 +1972,7 @@ export class DungeonSim {
         const n = def.shots ?? 3;
         const spread = def.spread ?? 0.3;
         for (let i = 0; i < n; i++)
-          this.fireOrb(m, m.dir + (n === 1 ? 0 : -spread / 2 + (spread * i) / (n - 1)), 8, m.damage, 0.26, "bolt");
+          this.fireOrb(m, m.dir + (n === 1 ? 0 : -spread / 2 + (spread * i) / (n - 1)), 8, this.dmgOf(m), 0.26, "bolt");
         this.emit({ t: "mattack", id: m.id });
         m.state = "move";
         m.cd = (def.cooldown ?? 2.5) + this.rand() * 0.8;
@@ -1771,7 +2023,7 @@ export class DungeonSim {
       this.emit({ t: "mattack", id: m.id });
       this.telegraph([{ shape: "circle", x: at.x, z: at.z, r, len: 0, width: 0, angle: 0, duration: 1, heavy: r > 2 }], 1.05, () => {
         for (const pl of this.playersIn({ shape: "circle", x: at.x, z: at.z, r, len: 0, width: 0, angle: 0, arc: 0, inner: 0 }))
-          this.hurtPlayer(pl, m.damage, `${m.kind}:blast`);
+          this.hurtPlayer(pl, this.dmgOf(m), `${m.kind}:blast`);
         if (def.pool) this.addHazard(at.x, at.z, def.pool, `${m.kind}:pool`);
         this.emit({ t: "shake", amount: r > 2 ? 6 : 3 });
       });
@@ -1787,7 +2039,7 @@ export class DungeonSim {
       m.anim = "attack";
       if (m.stateT <= 0) {
         for (const pl of this.playersIn({ shape: "circle", x: m.x, z: m.z, r, len: 0, width: 0, angle: 0, arc: 0, inner: 0 }))
-          this.hurtPlayer(pl, m.damage, `${m.kind}:burst`);
+          this.hurtPlayer(pl, this.dmgOf(m), `${m.kind}:burst`);
         if (def.pool) this.addHazard(m.x, m.z, def.pool, `${m.kind}:pool`);
         this.emit({ t: "shake", amount: 7 });
         this.killMonster(m, true);
@@ -1857,7 +2109,7 @@ export class DungeonSim {
     m.cd -= dt;
     if (m.cd > 0) return;
     m.cd = def.cooldown ?? 4;
-    for (let i = 0; i < 6; i++) this.fireOrb(m, m.rotY + (i * TAU) / 6, 3.6, m.damage, 0.3, "pulse");
+    for (let i = 0; i < 6; i++) this.fireOrb(m, m.rotY + (i * TAU) / 6, 3.6, this.dmgOf(m), 0.3, "pulse");
     this.emit({ t: "mattack", id: m.id });
   }
 
@@ -2365,7 +2617,7 @@ export class DungeonSim {
       const targets = f.mode === "strike" ? [inside[Math.floor(this.rand() * inside.length)]!] : inside;
       for (const m of targets) {
         if (f.damage > 0) {
-          const crit = f.mode === "strike" && this.rand() < critChance(owner.stats, 0.05);
+          const crit = f.mode === "strike" && this.rand() < this.critOf(owner, 0.05);
           this.hurtMonster(m, f.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit, owner, 0, f.element, f.onHit);
           if (f.mode === "strike") this.emit({ t: "burst", x: m.x, z: m.z, r: 0.9, ...(f.element ? { el: f.element } : {}) });
         } else this.applyHit(m, f.onHit, owner);
@@ -2408,7 +2660,7 @@ export class DungeonSim {
       u.next = u.interval;
       const aim = angleTo(u.x, u.z, target.x, target.z);
       u.rotY = aim;
-      const crit = this.rand() < critChance(owner.stats, u.critBonus);
+      const crit = this.rand() < this.critOf(owner, u.critBonus);
       const id = this.id("s");
       this.shots.set(id, {
         id,
@@ -2427,6 +2679,7 @@ export class DungeonSim {
         pierce: false,
         knockback: 0.15,
         hit: new Set(),
+        ...(u.onHit ? { onHit: u.onHit } : {}),
       });
     }
   }
@@ -2442,8 +2695,19 @@ export class DungeonSim {
         if (m.anim === "dead" || m.spawnLeft > 0 || m.y > 0.5) continue;
         if (Math.hypot(m.x - t.x, m.z - t.z) < t.r + m.radius) {
           const owner = this.players.get(t.ownerId);
-          m.rootedUntil = this.time + (monsterDef(m.kind).ai === "boss" ? t.root * 0.4 : t.root);
-          if (owner) this.hurtMonster(m, t.damage * damageMultiplier(owner.classId, owner.stats, owner.power), false, owner, 0);
+          // A keg blasts everything around; a snare catches the one that stepped in.
+          const caught = t.blast
+            ? [...this.monsters.values()].filter((q) => q.anim !== "dead" && q.spawnLeft <= 0 && Math.hypot(q.x - t.x, q.z - t.z) < t.blast! + q.radius)
+            : [m];
+          if (t.blast) {
+            this.emit({ t: "burst", x: t.x, z: t.z, r: t.blast });
+            this.emit({ t: "shake", amount: 4 });
+          }
+          for (const q of caught) {
+            if (owner) {
+              this.hurtMonster(q, t.damage * damageMultiplier(owner.classId, owner.stats, owner.power), false, owner, t.blast ? 1.2 : 0, undefined, { root: t.root });
+            } else q.rootedUntil = this.time + (monsterDef(q.kind).ai === "boss" ? t.root * 0.4 : t.root);
+          }
           this.traps.delete(t.id);
           break;
         }

@@ -16,6 +16,7 @@ import {
   type MonsterLook,
   type SkeletonBody,
   type SkeletonGear,
+  pathLook,
 } from "@eternal-nexus/shared";
 
 /** The Adventurers pack's five costumes, and the Skeletons pack (Terra's monsters). */
@@ -279,6 +280,8 @@ export interface LegendLayout {
   weaponGlow?: string;
   /** The weapon carries a glowing orb (the finest staffs). */
   weaponOrb?: boolean;
+  /** The Legend's path (subclass and branch): the colour of its aura. */
+  aura?: string;
 }
 
 const HEAD_SCALES: ReadonlyArray<[number, number, number]> = [
@@ -307,6 +310,22 @@ const WEAPONS: Record<string, GearPart[]> = {
   ],
 };
 
+/**
+ * How each path's off-hand piece (shared paths.ts PathLook) sits in the left
+ * hand, as an XYZ Euler in character space (blades mirror the sword's tilt).
+ */
+const OFFHAND_POSE: Record<string, [number, number, number]> = {
+  shield_badge_color: [0, 0, 0],
+  shield_spikes_color: [0, 0, 0],
+  dagger: [0.3, 0, -0.25],
+  axe_1handed: [0.3, 0, -0.25],
+  wand: [0.2, 0, -0.15],
+  spellbook_closed: [-0.6, 0, 0],
+  spellbook_open: [-0.6, 0, 0],
+  arrow_crossbow_bundle: [0.2, 0, 0],
+  mug_full: [0, 0, 0],
+};
+
 /** Headgear styles (gear.ts GearLook head): which pack head and headwear show. Index into HEADS. */
 const HEADGEAR: Record<NonNullable<GearLookRecipe["h"]>, number> = { hood: 5, hat: 6, helm: 7 };
 
@@ -317,7 +336,9 @@ const HEADGEAR: Record<NonNullable<GearLookRecipe["h"]>, number> = { hood: 5, ha
  * skin and dye stay the Legend's own).
  */
 export function layoutFor(recipe: AppearanceRecipe, classId: ClassId, unarmed = false, gear: GearLookRecipe = {}): LegendLayout {
-  const head = HEADS[gear.h ? HEADGEAR[gear.h] : recipe.hs] ?? HEADS[0]!;
+  // The path (subclass, branch): an off-hand piece, perhaps a hood, an aura.
+  const path = gear.s ? pathLook({ subclass: gear.s as never, ...(gear.br ? { branch: gear.br as never } : {}) }) : null;
+  const head = HEADS[gear.h ? HEADGEAR[gear.h] : path?.head === "hood" ? HEADGEAR.hood : recipe.hs] ?? HEADS[0]!;
   const outfit = OUTFITS[gear.b ?? recipe.of] ?? OUTFITS[0]!;
   const outfitParts: MeshPart[] = ["Body", "ArmLeft", "ArmRight", "LegLeft", "LegRight", ...(outfit.cape ? ["Cape"] : [])].map((p) => ({
     bundle: outfit.bundle,
@@ -328,12 +349,19 @@ export function layoutFor(recipe: AppearanceRecipe, classId: ClassId, unarmed = 
   const weapon = unarmed ? [] : (gear.w && WEAPONS[gear.w]) || GEAR[classId];
   // A weapon of another class's kind (a stale look) falls back to the class's own.
   const fits = weapon.length === 0 || unarmed || weaponFitsClass(gear.w, classId);
-  const arms = fits ? weapon : GEAR[classId];
+  let arms = fits ? weapon : GEAR[classId];
+  if (path?.offhand && !unarmed) {
+    arms = [
+      ...arms.filter((g) => g.slot !== "handslot.l"),
+      { bundle: "arms", node: path.offhand, slot: "handslot.l", pose: OFFHAND_POSE[path.offhand] ?? [0, 0, 0] },
+    ];
+  }
   const bundles = [...new Set([...parts.map((p) => p.bundle), ...arms.map((g) => g.bundle)])];
   const rarity = gear.r && gear.r !== "common" && fits && !unarmed ? RARITY[gear.r].color : undefined;
   return {
     weaponGlow: rarity,
     weaponOrb: gear.w === "staff+orb" && fits && !unarmed,
+    ...(path ? { aura: path.color } : {}),
     parts,
     gear: arms,
     dyeHead: Boolean(head.dyeHead),
@@ -379,7 +407,8 @@ const SKELETON_GEAR: Record<SkeletonGear, { node: string; pose: [number, number,
 /** A monster's parts on the shared rig: a skeleton body, its eyes glowing, gear in hand (first right, then left). */
 export function monsterLayout(look: MonsterLook): LegendLayout {
   // Crystals and creatures (drawn from creatures.glb) never use the skeleton rig; fall back to a minion if asked.
-  const body = look.body === "crystal" || look.body === "creature" ? "minion" : look.body;
+  // Echoes are drawn as their trainer (CombatActors); never on the skeleton rig either.
+  const body = look.body === "crystal" || look.body === "creature" || look.body === "echo" ? "minion" : look.body;
   const prefix = `Skeleton_${body[0]!.toUpperCase()}${body.slice(1)}`;
   const parts: MeshPart[] = [
     ...SKELETON_PARTS[body].map((p) => ({ bundle: "skeleton" as const, mesh: `${prefix}_${p}`, role: "gear" as const })),

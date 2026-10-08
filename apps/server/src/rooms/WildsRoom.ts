@@ -48,6 +48,7 @@ import {
   buildOf,
   dragonBreaths,
   gearLookOf,
+  pathTitle,
   isDodgeKind,
   isEmoteId,
   isWildsZone,
@@ -158,6 +159,11 @@ export const WildsLegend = schema(
     crouch: t.boolean(),
     light: t.boolean(),
     cloaked: t.boolean(),
+    /** Martial Arts rank (1–10) and path ("Knight · Guardian", or ""), for name tags. */
+    rank: t.uint8(),
+    path: t.string(),
+    /** A buff's look while it lasts (combat.ts "buff"), or "". */
+    buff: t.string(),
     /** The wilds: a bounty on them (Nexium now; 0 none), and how NPCs see them. */
     bounty: t.uint32(),
     standing: t.string(),
@@ -326,6 +332,14 @@ export class WildsRoom extends Room<{ state: WildsState }> {
       {
         isNight: () => sky().isNight(),
         onCooldown: (playerId, id, seconds) => this.sendTo(playerId, DUNGEON_MESSAGES.cooldown, { id, seconds } satisfies CooldownMessage),
+        // A dash moved them: their client goes there too, and the movement check starts afresh.
+        onMoved: (p) => {
+          for (const [sessionId, x] of this.sessions) {
+            if (x.playerId !== p.id) continue;
+            resetMoveTracker(x.move);
+            this.clients.getById(sessionId)?.send(DUNGEON_MESSAGES.snap, { x: p.x, z: p.z } satisfies SnapMessage);
+          }
+        },
         onFell: (p) => this.fell(p),
         onScorch: (x, z, r) => this.fire.ignite(x, z, r),
         allies: (a, b) => this.allies(a, b),
@@ -511,6 +525,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
       level: progress.level,
       deepestFloor: progress.deepestFloor,
       skills: new Set(progress.skills),
+      path: progress,
       hp: vitals.hp,
       maxHp: vitals.hp,
       mana: vitals.mana,
@@ -527,6 +542,8 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     l.appearance = JSON.stringify(auth.legend.appearance);
     l.level = progress.level;
     l.gear = JSON.stringify(gearLookOf(progress));
+    l.rank = progress.martialRank;
+    l.path = pathTitle(auth.legend.classId, progress);
     l.emote = "";
     l.standing = standingOf(progress.karma ?? 0);
     l.bounty = bountyNow(progress.bounty, Date.now());
@@ -838,6 +855,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
       l.loot = p.loot.length;
       l.light = p.light;
       l.cloaked = sim.time < p.cloakUntil;
+      l.buff = sim.time < p.buffUntil ? p.buffLook : "";
       l.shielded = sim.time < p.shieldUntil;
       l.newcomer = p.level < PVP_RULES.minLevel;
       l.defenceless = this.lingering.has(p.id);
@@ -905,12 +923,14 @@ export class WildsRoom extends Room<{ state: WildsState }> {
       o.len = w.len;
       o.thick = w.thick;
       o.left = w.left;
+      o.look = w.look;
     });
     sync(st.turrets, sim.turrets, DungeonTurret, (o, u) => {
       o.x = u.x;
       o.z = u.z;
       o.rotY = u.rotY;
       o.left = u.left;
+      o.look = u.look;
     });
     sync(st.pouches, this.pouches, WildsPouch, (o, p) => {
       o.x = p.x;
@@ -1255,7 +1275,10 @@ export class WildsRoom extends Room<{ state: WildsState }> {
       if (l) {
         l.gear = JSON.stringify(gearLookOf(progress));
         l.standing = standingOf(progress.karma ?? 0);
+        l.rank = progress.martialRank;
+        l.path = pathTitle(s.classId, progress);
       }
+      this.sim.setPath(p.id, progress);
     }
     if (news.levelsGained) socialHub().update(s.uid, { level: progress.level });
     this.sendTo(s.playerId, GROWTH_MESSAGES.progress, {

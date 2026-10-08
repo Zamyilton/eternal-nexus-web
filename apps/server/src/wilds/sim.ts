@@ -320,14 +320,14 @@ export class WildsSim extends DungeonSim {
     knockback: number,
     element?: ElementId,
     onHit?: Parameters<DungeonSim["applyHit"]>[1],
-  ) {
+  ): number {
     const meta = this.meta.get(m.id);
     if (meta && m.anim !== "dead" && m.spawnLeft <= 0) {
       meta.taggers.add(by.id);
       meta.angryWith = by.id;
       meta.angryUntil = this.time + 8;
     }
-    super.hurtMonster(m, raw, crit, by, knockback, element, onHit);
+    return super.hurtMonster(m, raw, crit, by, knockback, element, onHit);
   }
 
   /* ---------- Rewards ---------- */
@@ -386,7 +386,8 @@ export class WildsSim extends DungeonSim {
       }
       return;
     }
-    const dealt = this.hurtPlayer(q, raw * PVP_RULES.damageShare, `legend:${by.id}`, by);
+    // The attacker's path passives and buffs count against Legends too (crits already rolled by the caller).
+    const dealt = this.hurtPlayer(q, raw * this.outgoing(by, element) * (crit ? by.mods.critDamage : 1) * PVP_RULES.damageShare, `legend:${by.id}`, by);
     if (dealt <= 0) return;
     if (crit) this.emit({ t: "shake", amount: 2 });
     void element;

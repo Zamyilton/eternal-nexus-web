@@ -45,6 +45,7 @@ import { SettingsPanel } from "../play/SettingsPanel";
 import { ChatPanel, loadMuted, saveMuted } from "../play/ChatPanel";
 import { FriendsPanel } from "../play/Friends";
 import { MissionsPanel } from "../play/Missions";
+import { cardLineOf } from "@/lib/rankText";
 import { PartyPanel, PlayerCard, SocialToasts, useSocial, type CardTarget } from "../play/Social";
 import { TouchControls } from "../play/TouchControls";
 import { SkillBarEditor } from "../play/Magic";
@@ -693,7 +694,10 @@ export function WildsView({ zone, ticket }: { zone: WildsZoneId | null; ticket: 
       <PartyPanel social={social} ownName={legend.name} onSelect={(name) => setCard({ name })} compact={touch} damage={snap?.damage} />
       <SocialToasts social={social} />
       {card && (
-        <PlayerCard social={social} target={card} ownName={legend.name} muted={muted} onToggleMute={toggleMute} onWhisper={whisperTo} onClose={() => setCard(null)} />
+        <PlayerCard social={social} target={card} ownName={legend.name} muted={muted} onToggleMute={toggleMute} onWhisper={whisperTo}
+          onClose={() => setCard(null)}
+          standing={cardLineOf(card.name, conn?.state?.legends)}
+        />
       )}
 
       <nav className={`hud-actions${menuOpen ? " is-open" : ""}`}>

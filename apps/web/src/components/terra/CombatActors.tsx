@@ -17,12 +17,15 @@ import {
   isEmoteId,
   EMOTES,
   monsterDef,
+  NPCS,
   parseAppearance,
   parseGearLook,
   type PanelState,
   type MonsterLook,
+  type NpcId,
 } from "@eternal-nexus/shared";
 import type { LegendState, TerraConnection } from "@/lib/terra";
+import { plateLine } from "@/lib/rankText";
 import { LegendAvatar, type AvatarTint } from "../avatar/LegendAvatar";
 import { monsterLayout, type AnimationName, type LegendLayout, type OneShotName } from "../avatar/legendParts";
 import type { MoveName, StanceName } from "../avatar/moves";
@@ -143,6 +146,7 @@ function Monster({ id, conn, fx, fxApi }: { id: string; conn: TerraConnection; f
   const tint = useMemo<AvatarTint>(() => ({ color: def.look.tint, glow: def.look.glow, opacity: def.look.opacity }), [def]);
   // The wilds' creatures play their own clips: a strike and a flinch are counters.
   const creature = def.look.body === "creature" ? (def.look.creature ?? "slime") : null;
+  const echo = def.look.body === "echo" && def.look.echo && def.look.echo in NPCS ? NPCS[def.look.echo as NpcId] : null;
   const [strikeKey, setStrikeKey] = useState(0);
   const [hurtKey, setHurtKey] = useState(0);
 
@@ -229,9 +233,10 @@ function Monster({ id, conn, fx, fxApi }: { id: string; conn: TerraConnection; f
           <Crystal look={def.look} dead={anim === "dead"} flashAt={handle.flashAt} />
         ) : (
           <LegendAvatar
-            recipe={DEFAULT_APPEARANCE}
-            classId="swordsman"
-            layout={layoutOfKind(kind)}
+            // A trainer's echo (rank trials) is a see-through copy of the trainer; everything else wears the monster parts.
+            recipe={echo ? echo.appearance : DEFAULT_APPEARANCE}
+            classId={echo ? echo.weaponClass : "swordsman"}
+            layout={echo ? undefined : layoutOfKind(kind)}
             animation={anim}
             liftRef={lift}
             oneShot={oneShot}
@@ -348,12 +353,16 @@ function PartyLegend({
   // Emotes already under way when we first see them aren't replayed.
   const emoteSeq = useRef(first?.emoteSeq ?? 0);
   // Gear, level and the stats gesture change rarely: kept in state, read from the live entry each frame.
-  const [look, setLook] = useState<{ gear: string; panel: PanelState; level: number; mark: string }>(() => ({
-    gear: first?.gear ?? "",
-    panel: panelOf(first?.panel),
-    level: first?.level ?? 1,
-    mark: markOf(first),
-  }));
+  const [look, setLook] = useState<{ gear: string; panel: PanelState; level: number; mark: string; rank: number; path: string }>(
+    () => ({
+      gear: first?.gear ?? "",
+      panel: panelOf(first?.panel),
+      level: first?.level ?? 1,
+      mark: markOf(first),
+      rank: first?.rank ?? 1,
+      path: first?.path ?? "",
+    }),
+  );
   const gear = useMemo(() => parseGearLook(look.gear), [look.gear]);
   const hand = useRef<THREE.Object3D | null>(null);
   const handle = useMemo(() => fx.get(id), [fx, id]);
@@ -418,8 +427,15 @@ function PartyLegend({
     }
     if (l.guarding !== guarding) setGuarding(l.guarding);
     const mark = markOf(l);
-    if ((l.gear ?? "") !== look.gear || panelOf(l.panel) !== look.panel || (l.level ?? 1) !== look.level || mark !== look.mark)
-      setLook({ gear: l.gear ?? "", panel: panelOf(l.panel), level: l.level ?? 1, mark });
+    if (
+      (l.gear ?? "") !== look.gear ||
+      panelOf(l.panel) !== look.panel ||
+      (l.level ?? 1) !== look.level ||
+      mark !== look.mark ||
+      (l.rank ?? 1) !== look.rank ||
+      (l.path ?? "") !== look.path
+    )
+      setLook({ gear: l.gear ?? "", panel: panelOf(l.panel), level: l.level ?? 1, mark, rank: l.rank ?? 1, path: l.path ?? "" });
   });
 
   if (!first || !recipe || !isClassId(first.classId)) return null;
@@ -442,7 +458,7 @@ function PartyLegend({
       <group {...selectable(first.name, onSelect)}>
         <NamePlate
           title={first.name}
-          subtitle={`Level ${look.level} · ${CLASSES[first.classId].name}${look.mark && !look.mark.startsWith("bounty:") ? ` · ${look.mark}` : ""}`}
+          subtitle={`${plateLine(look.level, first.classId, look.rank, look.path)}${look.mark && !look.mark.startsWith("bounty:") ? ` · ${look.mark}` : ""}`}
           position={[0, TAG_Y, 0]}
           height={0.45}
           near={[1.2, 2.5]}

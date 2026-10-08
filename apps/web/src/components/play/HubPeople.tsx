@@ -7,6 +7,7 @@ import { CLASSES, EMOTES, GRAVITY, JUMP_VELOCITY } from "@eternal-nexus/shared";
 import type { HubConnection, RemoteLegend } from "@/lib/hub";
 import { PartyCrest, usePartyNames } from "../three/PartyCrest";
 import { LegendAvatar } from "../avatar/LegendAvatar";
+import { plateLine } from "@/lib/rankText";
 import type { AnimationName, OneShotName } from "../avatar/legendParts";
 import { DODGE_MOVE, EMOTE_MOVE } from "../avatar/emoteMoves";
 import { NamePlate } from "../three/NamePlate";
@@ -90,7 +91,7 @@ function OtherLegend({
   // Their gear, level, class and the stats gesture change rarely: re-render then.
   useSyncExternalStore(
     (fn) => hub.subscribe(fn),
-    () => `${legend.classId}|${legend.level}|${legend.panel}|${legend.levelUpAt}|${JSON.stringify(legend.gear)}`,
+    () => `${legend.classId}|${legend.level}|${legend.panel}|${legend.levelUpAt}|${legend.rankUpAt}|${legend.rank}|${legend.path}|${JSON.stringify(legend.gear)}`,
     () => "",
   );
 
@@ -167,12 +168,13 @@ function OtherLegend({
         gear={legend.gear}
         statsPanel={legend.panel}
         levelUpAt={legend.levelUpAt}
+        rankUpAt={legend.rankUpAt}
       />
       {onSelect && <Hitbox />}
       <Follow lift={lift}>
         <NamePlate
           title={legend.name}
-          subtitle={`Level ${legend.level} · ${CLASSES[legend.classId].name}`}
+          subtitle={plateLine(legend.level, legend.classId, legend.rank, legend.path)}
           position={[0, TAG_Y, 0]}
           height={0.45}
           near={[1.2, 2.5]}

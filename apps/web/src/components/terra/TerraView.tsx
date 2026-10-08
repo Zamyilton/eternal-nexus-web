@@ -33,6 +33,7 @@ import { MomentBars } from "../fx/MomentBars";
 import { playLevelUp, playRareFind } from "@/lib/sound";
 import { LevelUpBanner, StatsPanel } from "../play/Growth";
 import { TerraConnection, type TerraStatus } from "@/lib/terra";
+import { cardLineOf } from "@/lib/rankText";
 import { useAuth } from "../play/AuthProvider";
 import { createControls, isTouchPrimary } from "../play/controls";
 import { No3DNotice } from "../play/No3DNotice";
@@ -749,6 +750,7 @@ export function TerraView() {
           onToggleMute={toggleMute}
           onWhisper={whisperTo}
           onClose={() => setCard(null)}
+          standing={cardLineOf(card.name, conn?.state?.legends)}
         />
       )}
 

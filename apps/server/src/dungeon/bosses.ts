@@ -61,7 +61,7 @@ export class BossDirector {
     return this.phase === 2 ? 0.85 : 1;
   }
   dmg(k: number) {
-    return this.m.damage * k;
+    return this.sim.dmgOf(this.m) * k;
   }
   rand() {
     return this.sim.rand();

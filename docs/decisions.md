@@ -569,3 +569,65 @@ Starter-tier skills so no class feels limited, from canon's abilities where they
 - PvP numbers: the new-player level (10), spawn protection (10 s), PvP damage share, combat-tag and linger times, the aggressor window, karma amounts, bounty sizes, growth and decay, the Redemption Fee, the drop shares and the pouch.
 - What "carried items" are (here: found this trip), and the guards' "detain" (here: marched to the Bureau).
 - Duels, guild wars (no karma between warring guilds), Lawless Zones and Planet Celestia's refusal of bounty Legends aren't built yet; canon's rules for them are untouched.
+
+## Martial Arts ranks: trials, subclasses, branches, rank skills, the ceremony (2026-10-08)
+
+Canon's rank advancement (XP threshold, a class- and path-specific rank trial, a non-refundable Nexium fee, a growing retry cooldown) is followed as written. Canon gives no numbers for any of it, so every number below is a placeholder, kept in one place each (`packages/shared/src/ranks.ts`, `trials.ts`, `paths.ts`).
+
+### Ranks and what they cost
+- **The ten Martial Arts ranks are canon's**, Novice Channeler (every Legend starts there) to Celestial Nexus King, separate from level (canon: two Legends of the same level may hold different ranks).
+- **XP threshold** (placeholder): total XP for a level gate per rank: rank 2 at level 5, then 10, 16, 23, 30, 38, 46, 54, 62 (rank 10). The gates follow the dungeon's expected levels so a Legend reaches each about when the matching Terra floors suit them.
+- **Nexium fee** (placeholder, scales with the tier as canon asks): 200, 500, 1,200, 2,800, 6,000, 12,000, 25,000, 50,000, 100,000. **Paid when registering, never refunded**, pass, fail, yield or a lost connection (canon).
+- **Retry cooldown** (canon: grows with each failure; numbers placeholder): 3, 10, 30, 60, then 120 minutes for every failure after. Passing resets it.
+- **An attempt that never comes back** (a lost connection, a closed tab) counts as a failure once 15 minutes have passed, so leaving can't be used to dodge a loss.
+
+### Rank trials
+- **Who runs them**: the class trainer, as the owner asked: **Kaelan** (Swordsmen, the Swordmaster's Guild), **Thalorin** (Mages, the Mage Tower), **Commander Rorik** (Merchants, the Combat Training Ground). Register on the trainer's new **Rank** tab; the server checks the XP, the cooldown, the path and the fee, takes the fee and gives a one-use, two-minute ticket into the ring.
+- **Where**: a round sparring ring on open ground beside each training ground (6 m radius at the Swordmaster's Guild and 5.5 m beside the Combat Training Ground; 5 m at the Mage Tower, the only clear ground beside it), a fight room of its own (`TrialRoom`) that only that Legend enters. The capital stands around it; small props inside the ring are set aside while it runs.
+- **What** (canon: "a combat trial against a powerful NPC or a gauntlet of increasingly difficult enemies", growing harder each tier): **two waves of the trainer's constructs, then the trainer's echo** (a glowing, see-through copy of the trainer). Foes are as strong as on the Terra floor a Legend at that rank's gate fights on (×1.3 HP, since a trial is fought alone). Time limit 150 seconds at rank 2, 15 more per rank (placeholders).
+- **Testing the skills expected at that rank** (canon: specific to class and path): the trainer asks the Legend to show things, and **the echo stays warded (takes a quarter of the damage and can't fall) until every ask is met**:
+  - Everyone: **use several different skills of their own class** (2 at rank 2, rising to 6).
+  - **Swordsmen**: **control foes** (stun, root, knock back; from rank 3) and **turn blows aside** (guard or ward blocks; from rank 4).
+  - **Mages**: **afflict foes with their element** (burn, slow, freeze, stun; from rank 3). Adaptation: a pure Fire Mage has no hard control, so Mages are asked to afflict rather than to control.
+  - **Merchants**: **land critical hits** (canon: luck-driven crits; from rank 3) and **control foes** (traps, stuns; from rank 4).
+  - Registering also needs that many class skills known, and the path the rank expects: **a subclass from rank 3's trial, a branch from rank 4's** (canon: trials are specific to path).
+- **Failing**: falling, the clock running out, yielding or leaving. Nothing is lost but the fee and time: **no XP, Nexium or loot is lost or earned in a trial** (a trial earns its rank). No Revival Charm in a trial.
+- **A trial called off mid-fight** (the owner changed that Legend's rank or class) ends without a result and doesn't count as a failure.
+- Balance was checked with the test bot: a Legend at each rank's gate, with that rank's expected gear and skills, passes ranks 2–10 in most seeds for all three classes; an under-levelled one fails.
+
+### Subclasses and branches
+- **Unlock ranks** (placeholders, as before): **subclass at rank 2 (Primordial Adept), branch at rank 3 (Dual Force Sentinel)**. Canon's subclasses and branches are used exactly: Knight (Paladin, Berserker, Guardian) and Duelist (Swashbuckler, Assassin, True Duelist); Elementalist (Pyromancer, Cryomancer, Electromancer, Geomancer) and Enchanter (Buffer, Debuffer, Utility Enchanter); Trader (Merchant, Smuggler, Artisan) and Entrepreneur (Inventor, Tycoon, Patron).
+- **Choosing** is a moment of its own: after the ceremony (or from the Rank tab later) a full-screen chooser shows each option with the Legend themselves wearing its look, its passive, how it grows their stats and the skills it opens. Confirming is final; **only the owner can undo a path** (Owner tools). Announced in the capital's chat ("X has chosen the path of the Knight").
+- **Elementalist branches** need that element as an affinity (decided in the magic sprint: the branch deepens an element the Mage already plays).
+- **Stat growth from canon**, applied to placed points from then on (and to points already placed, which regrow): Knights grow HP and Strength faster, Guardians Defense at double rate and HP faster, Berserkers Strength, Duelists and Assassins Agility, Assassins and Smugglers Perception, Patrons Charisma (canon names them; the rates ×1.5, ×1.75, ×2 are placeholders). This replaces the Phase 3c note that subclass growth would wait for rank trials.
+- **Passives** (placeholders, each following canon's description of the path): e.g. Knight takes 10% less damage; Berserker deals 15% more and takes 8% more (canon: sacrifices defense); Paladin heals 30% more and hits the Undead 30% harder (canon: turns undead); Assassin's crits strike 25% harder; Elementalist spells +15%, its branch's element another +25%; Enchanter buffs and wards +25%, crowd control 20% longer; Trader 15% more Nexium found and 5% off at the market; Entrepreneur traps and turrets 25% harder; Tycoon 20% more Nexium. All in `packages/shared/src/paths.ts`.
+- **Looks** (all from the existing KayKit kit, no new models): the path adds a piece in the off hand and an aura colour: Knight a badge shield, Guardian a spiked shield, Duelist and Swashbuckler a dagger, Assassin and Smuggler a dagger and a hood, Berserker and Artisan an axe, Enchanter a wand, Trader a ledger, Patron an open book, Entrepreneur a crossbow-bolt bundle, Inventor bolts, Tycoon a full tankard. Everyone sees them (they travel with the gear look).
+
+### Skills by rank and path
+- **New skills, learned from the trainer for Nexium** (all names and numbers placeholders where canon is silent; canon names many branch abilities, and those names are used): two per subclass at rank 2 (600 and 800 Nexium), one per branch at rank 3 (1,500), and three rank techniques per class at ranks 4, 6 and 8 (2,500, 7,000, 18,000).
+  - Swordsman: Shield Wall, Crushing Blow (Knight); Lunge, Flurry (Duelist); Smite (Paladin), Berserker Rage, Taunting Shout (Guardian), Blade Dance (Swashbuckler), Shadowstep (Assassin), Riposte (True Duelist); Cleave, Blade Storm, Sky-Splitter.
+  - Mage: Elemental Surge, Arcane Nova (Elementalist); Runic Ward, Hex Bolt (Enchanter); Blessing of Strength (Buffer), Curse of Weakness (Debuffer), Teleport (Utility Enchanter); Arcane Missiles, Mana Tempest, Astral Beam. Elementalist branches add no new skill: their canon key abilities are the element's own spells, stronger on that branch.
+  - Merchant: Coin Toss, Bribe (Trader); Spring Mine, Gadget Drone (Entrepreneur); Appraise (Merchant), Contraband Cloud (Smuggler), Forged Barricade (Artisan), Arc Turret (Inventor), Gold Rush (Tycoon), Patronage (Patron); Scatter Shot, Powder Keg, Grand Turret.
+- The trainer's list shows basics, the Legend's path, and rank techniques, each with why it's locked.
+
+### The ceremony
+- Passing ends the trial with the trainer's words; **the rank is presented back in the capital**: the trainer's lines one by one (placeholder text; canon gives no ceremony), the rank's name, a violet light around the Legend that everyone nearby sees, and **an announcement in the capital's chat** ("X has been named Primordial Adept by Kaelan."). If the rank opens a path, the chooser follows.
+- **The rank shows on the HUD, on name tags** (capital, Terra and the wilds: "Lv 12 · Primordial Adept · Knight") **and on player cards**. The 2D view shows the same light as a pulse.
+
+### Owner tools: ranks and class changes, fairly
+- **Set rank** (new): any rank 1–10 by name, no fee, trial or ceremony. Going down takes back what the rank no longer allows: a subclass or branch below its unlock rank is cleared and skills the rank or path can't hold are removed and **refunded in full**. Any cooldown is cleared. Logged like the other owner tools.
+- **Class change** (updated): **the rank stays** (it was earned in trials; canon ranks belong to all combatants). The old subclass and branch are cleared (their skills refunded with the class's other skills), stat points are released as before, and a trial cooldown is reset. The owner can set the new class's subclass and branch in the same change if the rank allows it; otherwise the Legend chooses with their new trainer.
+
+### Server authority
+- Registering, the fee, the trial's fight, its result, the rank, the path choice, skill purchases and the ceremony are all decided and saved by the game server. The client only asks; Firestore rules still block client writes to progress. Every save is idempotent by request or attempt id.
+
+### Alchemy ranks: left out
+- Canon makes Alchemy a separate ranking path (Essence Crafter to Nexus Alchemist) with crafting, spell-creation and synthesis trials. Nothing in canon ties it to Martial Arts trials, subclasses or trainers, so it isn't built here. Places canon names an Alchemy rank as an alternative (the Pilot's License, founding a guild, Regional Chief, godhood) still only check the Martial rank where they exist at all.
+
+### Canon gaps and placeholders (for the owner)
+- Every XP gate, fee, cooldown, time limit and trial foe; the unlock ranks for subclasses (2) and branches (3); the trial asks per class and rank.
+- Path passives, growth rates and looks; the new skills' names (where canon doesn't name them), numbers and prices; the trainers' ceremony and trial lines.
+- **Kaelan is a Zodiac Paragon (rank 7) in canon**, yet he presents ranks 8–10 here. Canon doesn't say who tests Legends above a trainer's own rank.
+- **Thalorin is an Alchemist** (Astral Transmuter) in canon but trains and tests Mages' Martial ranks here; **Commander Rorik** has no canon rank and tests Merchants (the owner's choice: Merchants train at the Combat Training Ground).
+- Canon doesn't say whether the trial differs for each subclass and branch beyond "specific to path"; here the asks follow the class, and the path is required from rank 3.
+- What a path's choice costs to undo (here: only the owner can); whether Legends may change subclass themselves later.

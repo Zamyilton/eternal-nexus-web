@@ -73,6 +73,11 @@ import {
   type StandingMessage,
   type WorldEvent,
   type WorldNow,
+  RANK_MESSAGES,
+  type BeginTrialResponse,
+  type CeremonyMessage,
+  type ChoosePathRequest,
+  type RankedUpMessage,
 } from "@eternal-nexus/shared";
 import { applySkyState } from "./sky";
 import { applyWorldEvent, applyWorldNow } from "./world";
@@ -123,6 +128,11 @@ export interface RemoteLegend {
   bounty: number;
   /** How NPCs see them ("marked", "neutral", "noble"). */
   standing: string;
+  /** Martial Arts rank (1–10) and path ("Knight · Guardian", or ""). */
+  rank: number;
+  path: string;
+  /** performance.now() when their trainer presented a new rank (the light, for everyone near). */
+  rankUpAt: number;
 }
 
 interface PresenceState {
@@ -147,6 +157,8 @@ interface PresenceState {
   light?: boolean;
   bounty?: number;
   standing?: string;
+  rank?: number;
+  path?: string;
 }
 
 /** The slice of Colyseus's state-callbacks API used here (the server owns the schema types). */
@@ -178,6 +190,10 @@ export class HubConnection {
   onStanding: ((m: StandingMessage) => void) | null = null;
   /** The owner moved this Legend to another class. */
   onClassChanged: ((m: ClassChangedMessage) => void) | null = null;
+  /** Their trainer presents a rank passed in a trial (the ceremony). */
+  onCeremony: ((m: CeremonyMessage) => void) | null = null;
+  /** Someone was presented a new rank (the light shows on them; for this Legend too, by their own session id). */
+  onRankedUp: ((m: RankedUpMessage) => void) | null = null;
   /** Chat of every channel, whispers, party and blocks (lib/social.ts). */
   readonly social: SocialClient;
   /** The latest line said aloud per speaker, for speech bubbles. */
@@ -275,6 +291,9 @@ export class HubConnection {
           light: Boolean(p.light),
           bounty: p.bounty ?? 0,
           standing: p.standing ?? "neutral",
+          rank: p.rank || 1,
+          path: p.path ?? "",
+          rankUpAt: 0,
         };
         this.others.set(sessionId, remote);
         let gearJson = p.gear;
@@ -310,6 +329,11 @@ export class HubConnection {
             remote.gear = parseGearLook(p.gear);
             changed = true;
           }
+          if ((p.rank || 1) !== remote.rank || (p.path ?? "") !== remote.path) {
+            remote.rank = p.rank || 1;
+            remote.path = p.path ?? "";
+            changed = true;
+          }
           if ((p.bounty ?? 0) !== remote.bounty || (p.standing ?? "neutral") !== remote.standing) {
             remote.bounty = p.bounty ?? 0;
             remote.standing = p.standing ?? "neutral";
@@ -338,6 +362,15 @@ export class HubConnection {
       room.onMessage(GROWTH_MESSAGES.progress, (m: ProgressMessage) => {
         this.onProgress?.(m.progress);
         this.onGrowth?.(m);
+      });
+      room.onMessage(RANK_MESSAGES.ceremony, (m: CeremonyMessage) => this.onCeremony?.(m));
+      room.onMessage(RANK_MESSAGES.rankedUp, (m: RankedUpMessage) => {
+        const other = this.others.get(m.id);
+        if (other) {
+          other.rankUpAt = performance.now();
+          this.emit();
+        }
+        this.onRankedUp?.(m);
       });
       room.onMessage(GROWTH_MESSAGES.classChanged, (m: ClassChangedMessage) => {
         this.onProgress?.(m.progress);
@@ -552,6 +585,22 @@ export class HubConnection {
 
   reallocate() {
     return this.ask(GROWTH_MESSAGES.reallocate, { requestId: newRequestId() });
+  }
+
+  /** Registers for the next rank's trial with the class's trainer (pays the fee): a ticket into the ring. */
+  async beginTrial() {
+    const res = await this.request<BeginTrialResponse>(RANK_MESSAGES.begin, { requestId: newRequestId() });
+    return res;
+  }
+
+  /** Chooses a subclass, or a branch of it (permanent). */
+  choosePath(choice: { subclass: string } | { branch: string }) {
+    return this.ask(RANK_MESSAGES.choose, { requestId: newRequestId(), ...choice } satisfies ChoosePathRequest);
+  }
+
+  /** The rank ceremony was seen. */
+  ceremonySeen() {
+    return this.ask(RANK_MESSAGES.ceremonySeen, {});
   }
 
   /** A Mage's elemental affinity (the first is free; more open with mastery). */

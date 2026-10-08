@@ -106,6 +106,7 @@ export function WalkingLegend({
   gear,
   statsPanel = 0,
   levelUpAt = 0,
+  rankUpAt = 0,
   speedMult = 1,
 }: {
   recipe: AppearanceRecipe;
@@ -116,6 +117,8 @@ export function WalkingLegend({
   statsPanel?: PanelState;
   /** performance.now() of a level-up (the light and the cheer). */
   levelUpAt?: number;
+  /** performance.now() when their trainer presented a new rank. */
+  rankUpAt?: number;
   /** Agility's speed bonus in Terra (the server allows for it). */
   speedMult?: number;
   /** Receives the moving group (its userData.lift is the jump height), e.g. for the camera. */
@@ -438,6 +441,7 @@ export function WalkingLegend({
           gear={gear}
           statsPanel={statsPanel}
           levelUpAt={levelUpAt}
+          rankUpAt={rankUpAt}
         />
         {bubble && (
           <Follow lift={lift}>

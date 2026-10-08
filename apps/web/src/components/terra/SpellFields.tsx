@@ -5,7 +5,8 @@
 // Thunderstorm's strikes, Caltrops, Smoke Bomb), Terraform's walls, Clockwork
 // Turrets, and the conditions on monsters (burning, slowed, frozen, stunned,
 // rooted). Plus the one-off shapes events bring: Chain Lightning's arcs and
-// Stone Spikes erupting along a line. Fixed pools of meshes; particles go
+// Stone Spikes erupting along a line; the path and rank skills' areas, walls,
+// turrets, buffs, dashes and strikes (pathLooks.ts). Fixed pools of meshes; particles go
 // through the shared FxLayer and scale with the graphics setting.
 
 import { useFrame } from "@react-three/fiber";
@@ -16,6 +17,7 @@ import type { TerraConnection } from "@/lib/terra";
 import type { FxApi } from "../fx/FxLayer";
 import { quality } from "../fx/quality";
 import { playSpell, playThunder } from "@/lib/sound";
+import { BUFF_COLOR, DASH_COLOR, PATH_FIELDS, STRIKE_COLOR, TURRET_LOOK, WALL_COLOR } from "./pathLooks";
 
 const FIELD_LOOK: Record<string, { color: string; accent: string; additive: boolean; opacity: number }> = {
   inferno: { color: ELEMENTS.fire.color, accent: ELEMENTS.fire.accent, additive: true, opacity: 0.45 },
@@ -23,6 +25,7 @@ const FIELD_LOOK: Record<string, { color: string; accent: string; additive: bool
   thunderstorm: { color: "#3A3550", accent: ELEMENTS.lightning.color, additive: false, opacity: 0.4 },
   caltrops: { color: "#9C8E7A", accent: "#E8C46A", additive: false, opacity: 0.35 },
   smoke: { color: "#7B7486", accent: "#B9B2C4", additive: false, opacity: 0.55 },
+  ...PATH_FIELDS,
 };
 const MAX_FIELDS = 12;
 const MAX_WALLS = 6;
@@ -98,6 +101,11 @@ export function SpellFields({ conn, fxApi }: { conn: TerraConnection; fxApi: Ref
   );
   const brass = useMemo(() => new THREE.MeshStandardMaterial({ color: "#B08A3E", roughness: 0.5, metalness: 0.6 }), []);
   const iron = useMemo(() => new THREE.MeshStandardMaterial({ color: "#3A3940", roughness: 0.7, metalness: 0.4 }), []);
+  const woodMat = useMemo(() => new THREE.MeshStandardMaterial({ color: WALL_COLOR.wood, roughness: 1, flatShading: true }), []);
+  const headMats = useMemo(
+    () => new Map(Object.entries(TURRET_LOOK).map(([k, v]) => [k, new THREE.MeshStandardMaterial({ color: v.head, emissive: v.head, emissiveIntensity: 0.35, roughness: 0.5, metalness: 0.5 })])),
+    [],
+  );
 
   // One-off shapes from events: chain arcs and stone spikes; parries and bursts get sparks.
   useEffect(() => {
@@ -124,6 +132,39 @@ export function SpellFields({ conn, fxApi }: { conn: TerraConnection; fxApi: Ref
             fx?.burst({ at: { x, y: 1, z }, color: ELEMENTS.lightning.color, color2: "#FFFFFF", count: 10, speed: 4, life: 0.25, size: 0.09, gravity: 0 });
           });
           playSpell("lightning");
+        } else if (e.t === "spikes" && e.look && e.look !== "spikes") {
+          // Sky-Splitter's cut, Astral Beam's light: a streak of flashes racing down the line.
+          const color = STRIKE_COLOR[e.look] ?? "#FFF3D6";
+          const n = Math.max(4, Math.round(e.len / 1.2));
+          for (let i = 0; i <= n; i++) {
+            const d = (i / n) * e.len;
+            const x = e.x + Math.sin(e.angle) * d;
+            const z = e.z + Math.cos(e.angle) * d;
+            window.setTimeout(() => {
+              fxApi.current?.flash({ at: { x, y: e.look === "beam" ? 1.1 : 0.6, z }, color, size: e.width * 1.4, life: 0.22 });
+              fxApi.current?.burst({ at: { x, y: 0.5, z }, color, color2: "#FFFFFF", count: 4, speed: 2.5, life: 0.3, size: 0.08, gravity: 1, up: 1 });
+            }, 200 + i * 18);
+          }
+          window.setTimeout(() => playSpell(e.look === "beam" ? "light" : "steel"), 200);
+        } else if (e.t === "buff") {
+          const l = conn.state?.legends.get(e.id);
+          const color = BUFF_COLOR[e.look] ?? "#E8C46A";
+          if (l) {
+            fx?.ring({ at: { x: l.x, y: 0.08, z: l.z }, color, radius: 1.6, life: 0.6 });
+            fx?.burst({ at: { x: l.x, y: 1, z: l.z }, color, color2: "#FFFFFF", count: 22, speed: 2.5, life: 0.6, size: 0.1, gravity: -1, up: 1 });
+          }
+        } else if (e.t === "dash") {
+          // A streak from where they were to where they are.
+          const color = DASH_COLOR[e.look] ?? "#E8C46A";
+          const d = Math.hypot(e.x1 - e.x0, e.z1 - e.z0);
+          const n = Math.max(3, Math.round(d / 0.6));
+          for (let i = 0; i <= n; i++) {
+            const k = i / n;
+            fx?.mote(e.x0 + (e.x1 - e.x0) * k, 0.9, e.z0 + (e.z1 - e.z0) * k, color, 0.22, 0.45, 0, 0.2, 0);
+          }
+          fx?.flash({ at: { x: e.x0, y: 1, z: e.z0 }, color, size: 1.2, life: 0.18 });
+          fx?.flash({ at: { x: e.x1, y: 1, z: e.z1 }, color, size: 1.4, life: 0.2 });
+          playSpell(e.look === "lunge" ? "steel" : "light", 0.6);
         } else if (e.t === "spikes") {
           const n = Math.max(3, Math.round(e.len / 0.7));
           const now = performance.now();
@@ -225,6 +266,7 @@ export function SpellFields({ conn, fxApi }: { conn: TerraConnection; fxApi: Ref
       const mesh = wallMeshes.current[i++];
       if (!mesh) return;
       mesh.visible = true;
+      mesh.material = w.look === "wood" ? woodMat : stoneMat;
       const rise = Math.min(1, w.left / 0.4);
       mesh.position.set(w.x, 0.8 * rise, w.z);
       mesh.rotation.y = w.angle;
@@ -238,11 +280,35 @@ export function SpellFields({ conn, fxApi }: { conn: TerraConnection; fxApi: Ref
       const g = turretGroups.current[i++];
       if (!g) return;
       g.visible = true;
-      g.position.set(tu.x, 0, tu.z);
+      const look = TURRET_LOOK[tu.look ?? ""];
+      // The Gadget Drone hovers and bobs; its stand stays hidden.
+      g.position.set(tu.x, look ? look.hover + (look.hover ? Math.sin(t * 3 + i) * 0.12 : 0) : 0, tu.z);
+      g.scale.setScalar(look?.scale ?? 1);
+      const stand = g.children[0];
+      if (stand) stand.visible = !look?.hover;
       const head = g.children[1];
-      if (head) head.rotation.y = tu.rotY;
+      if (head) {
+        head.rotation.y = tu.rotY;
+        const ball = head.children[0] as THREE.Mesh | undefined;
+        if (ball) ball.material = look ? (headMats.get(tu.look!) ?? brass) : brass;
+      }
+      if (tu.look === "arc" && fx && Math.random() < 0.15) fx.mote(tu.x, 0.75, tu.z, ELEMENTS.lightning.color, 0.1, 0.2, 0, 0.5, 0);
     });
     for (let j = i; j < MAX_TURRETS; j++) if (turretGroups.current[j]) turretGroups.current[j]!.visible = false;
+
+    // Buffs on Legends: motes of the buff's colour rising around them while it lasts.
+    if (fx)
+      st?.legends.forEach((l, id) => {
+        if (!l.buff || !l.alive) return;
+        let o = (owed.current.get(`b${id}`) ?? 0) + dt * rate * 14;
+        const color = BUFF_COLOR[l.buff] ?? "#E8C46A";
+        while (o >= 1) {
+          o -= 1;
+          const a = Math.random() * Math.PI * 2;
+          fx.mote(l.x + Math.cos(a) * 0.5, 0.2 + Math.random() * 1.2 + l.y, l.z + Math.sin(a) * 0.5, color, 0.09, 0.7, 0, 1.2, 0);
+        }
+        owed.current.set(`b${id}`, o);
+      });
 
     // Conditions on monsters.
     let ice = 0;

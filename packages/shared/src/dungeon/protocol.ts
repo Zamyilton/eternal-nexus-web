@@ -145,7 +145,11 @@ export type CombatEvent =
   /** Chain Lightning's path, from the caster through each foe it leapt to. */
   | { t: "chain"; id: string; points: Array<[number, number]> }
   /** Stone Spikes erupting along a line. */
-  | { t: "spikes"; id: string; x: number; z: number; angle: number; len: number; width: number }
+  | { t: "spikes"; id: string; x: number; z: number; angle: number; len: number; width: number; /** A cut of force or a beam rather than stone (rank techniques). */ look?: "spikes" | "slash" | "beam" }
+  /** A buff settled on a Legend (Berserker Rage, Blessing of Strength…): an aura for `seconds`. */
+  | { t: "buff"; id: string; look: string; seconds: number }
+  /** A Legend darted from one place to another (Lunge, Shadowstep, Teleport). */
+  | { t: "dash"; id: string; x0: number; z0: number; x1: number; z1: number; look: "lunge" | "shadow" | "blink" }
   /** A Legend's parry turned a blow aside. */
   | { t: "parry"; id: string; x: number; z: number }
   /** A spell burst where it hit (Fireball). */

@@ -631,3 +631,54 @@ Canon's rank advancement (XP threshold, a class- and path-specific rank trial, a
 - **Thalorin is an Alchemist** (Astral Transmuter) in canon but trains and tests Mages' Martial ranks here; **Commander Rorik** has no canon rank and tests Merchants (the owner's choice: Merchants train at the Combat Training Ground).
 - Canon doesn't say whether the trial differs for each subclass and branch beyond "specific to path"; here the asks follow the class, and the path is required from rank 3.
 - What a path's choice costs to undo (here: only the owner can); whether Legends may change subclass themselves later.
+
+## Player housing: plots, houses, visiting, raids (2026-10-08)
+
+Canon has no player housing; the whole feature is the owner's request. Nothing here contradicts canon (the capital stays a Safe Zone, the wilds Contested Zones), and every name, number and line of text below is a placeholder the owner can change.
+
+### Where the plots are
+- **The Hearthward**, a residential district added beyond the capital's eastern rim (a road from the east side of the town leads there): two streets, **30 plots**, ringed by hills. It's walkable ground outside the old town wall; nothing else in the capital moved.
+- **15 plots in the Old Forest and 15 in the Open Plains** (30 in the wilds), along the trail in clearings, kept clear of camps, gates, the Hollow, the battlefield and the old camps.
+- Each plot has a wooden sign by the road (built from primitives): its number and "For sale", or the owner's name. Standing at it: **Buy House** (no house owned), or **Load House** and **Upgrade House** (a house owned).
+
+### Copies, Roblox-style
+- Plots belong to a **copy** of a zone (one game-server room: the capital holds 60 Legends a copy, the wilds their existing caps). A Legend owns their house for good (saved in their progress) and **loads** it at a free plot in the copy they're in. **Leaving the zone takes it down and frees the plot**; so does loading it somewhere else (a house stands in one place at a time, across all copies).
+- Copies are numbered ("Copy 1", "Copy 2"…). At a taken plot when **every plot in the copy is taken**, the sign offers the other copies with free plots (or a new copy if none has one). Moving there arrives at a free plot's sign. In the wilds, moving copies banks what the Legend carries, exactly as a gate does (it's leaving the room).
+
+### The catalogue: 20 houses, stand-ins from the packs
+- Small to castle, with more rooms as they grow: Woodcutter's Hut (1), Thatched Cottage, Hillside Croft (2), Townhouse, Farmstead (3), Artisan's Workshop, Millhouse (4), Timber Lodge, Riverside Mill (5), Longhouse, Merchant's Hall (6), Watch House, Guildhall (7), Chapter House, Manor (8), Arcane Spire (9), Fortified Manor, Stone Keep (10), Citadel (11), Castle (12).
+- **Stand-ins (logged here as asked):** the KayKit Medieval Hexagon pack has no player houses, so each type is one or two of its buildings in its colours, with a few props: homes A/B (hut to farmstead), the blacksmith (workshop), windmill (millhouse), lumber mill (lodge), watermill, tavern (longhouse; the manor is the blue tavern with a tower base), market (merchant's hall), towers (watch house, spire), barracks (guildhall, fortified manor with a catapult tower), church (chapter house), and the red, green and blue castles scaled down (keep, citadel, castle). The tavern's giant barrel comes with it. Empty lots show the pack's `building_dirt`.
+- **Insides** are built from KayKit **Furniture Bits** (beds, couches, tables, chairs, rugs, lamps, frames, cabinets, shelves) and **Dungeon** pieces (barrels, kegs, chests, candles, banners, pillars, torches, weapon racks). Walls and plank floors are primitives (plaster and wood colours). Furniture Bits is stylised home furniture; Dungeon pieces fill the armoury, chapel, cellar and great hall.
+- Bundles: `apps/web/public/models/houses.glb` (494 KB) and `interiors.glb` (297 KB), built by `tools/models/build-houses.mjs` (part of `npm run build` there). They load only when a scene with plots or an inside is shown.
+
+### Inside: bigger than the outside
+- Entering a house loads its inside as a **pocket space** in the same room, far out in the zone's coordinates (6 km away, one slot per plot), so it can be any size: rooms are 7 m across for the smallest houses up to 11.5 m in castles, laid out in a grid with doors between neighbouring rooms. Room names (Entrance Hall, Bedroom, Kitchen, Sitting Room, Study, Dining Room, Guest Room, Library, Armoury, Chapel, Gallery, Great Hall; a one-room hut is "The Cabin") are placeholders.
+- The camera cuts the walls between it and the Legend down to their skirting, so phones see the room. One warm light follows the Legend from room to room (one light, not one per room: phones).
+- Only Legends in the same place are drawn: inside the same house, or both outside.
+- Leaving the game from inside saves the spot outside the front door (the house won't be there next time).
+- **The 2D views:** the capital's 2D view reaches the Hearthward through **Places → The Hearthward** (walk-free to a plot's sign); inside, a floor plan shows the rooms and who's where, and tapping a room walks there. The wilds' 2D view draws plots, houses and insides from above and walks through them as in 3D. In 2D, a house can be entered from its sign as well as its door (the server allows both).
+
+### Who may come in
+- **Locked** (the owner and invited Legends), **Friends** (and invited), or **Everyone**. New houses start on **Friends**.
+- **Invites** by Legend name (up to 20), online or not; invited Legends can always come in, and get a notice saying where the house stands if it's loaded.
+- **Showing a visitor out**: they're put outside the front door and can't come back in for **10 minutes** (unless invited again). Tightening access shows out anyone no longer allowed.
+- **No fighting indoors**: no attacks, skills or rolls inside a house in the wilds, and monsters can't see or chase Legends who are inside (canon is silent; a house is a refuge).
+
+### Prices and the economy (`packages/shared/src/housing/prices.ts`, the one file to edit)
+- Capital prices climb about 27% a step: **1,000** (hut) to **100,000** (castle). The wilds sell only the first ten, about **20% cheaper** (800 to 7,100).
+- Balance: a free player banks roughly 4,000 Nexium on a first pass of floors 1–30, about 30,000 by floor 70, plus 150–330 a day from daily missions and whatever the wilds pay. So a first house comes within the first sessions, the mid-tier ones (tiers 6–12, 3,400–18,300) with steady play, and the castle is a long-term goal. Houses are comfort and show, not power: nothing in a house makes a Legend stronger, so buying Nexium to reach a bigger one doesn't break "money buys options, not the top".
+- **Upgrading** to a bigger house costs its price here less **50% of the old house's price** where it's registered. The new house is registered where it was bought: upgrading in the wilds (at the wilds' lower price) makes it a wilds house. Repairs are part of an upgrade (the new house starts at full condition); access and invites carry over.
+- **Registration:** a capital-bought house can be loaded anywhere. A wilds-bought house loads only in the wilds until its owner pays the **difference between its capital and wilds prices** at one of the Hearthward's signs.
+- Everything is charged on the server in one Firestore transaction with a ledger entry (`house:buy|upgrade|register|repair:<type>`), idempotent by request id. The house lives on the Legend's existing `progress` document (server-only in the rules).
+
+### Raids in the wilds (`HOUSE_RAIDS` in prices.ts)
+- The capital's houses are never attacked (a Safe Zone). A house loaded in the wilds is raided every **6–12 minutes** (random) by **2 monsters** from the nearest camp at that camp's level, **+1 for every 7 tiers** (a castle draws 4). They fight any Legend in their way, otherwise batter the walls: **2 condition** per blow, a blow about every **2.4 s**, until beaten or **150 s** pass (then they wander off). Killing them rewards as usual.
+- A house's condition (0–100) **never drops below 10**: houses are battered, never destroyed. The owner is told when a raid starts and ends; the plot's label shows "Under attack!" and the condition. Damage is saved every few seconds.
+- **Repairs** cost 0.08% of the house's capital price per point restored (at least 1 Nexium a point): a castle from 10% to full costs 7,200, a hut 90. Not while a raid is on.
+- **Owner tools → Raid my house now** (in the wilds) starts a raid at once, for testing.
+
+### Server authority
+- Every purchase, load, plot claim, entry, room-to-room walk, access change, invite, removal, raid and repair is decided by the game server; the client only asks. The server checks where the Legend stands (at the sign, the door, inside), what they own and what they can pay. Houses are solid to Legends and monsters on the server (the same walls the client uses, `housing/world.ts`), and the insides' walls are checked like the town's.
+
+### Canon gaps and placeholders (for the owner)
+- Whether housing exists in canon at all, and where; the Hearthward's name and place; the house names, blurbs, room names and furniture; every price and raid number; the access levels and the 10-minute removal; whether wilds houses should be cheaper; what Legends could do in their houses later (storage, crafting, guild meetings) is left for later.

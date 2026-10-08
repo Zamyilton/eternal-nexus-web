@@ -173,6 +173,13 @@ export default function AdminPanel({
           </button>
         </div>
       )}
+      {(where === "forest" || where === "plains") && (
+        <div className="admin-row">
+          <button type="button" className="btn btn-small" disabled={busy} onClick={() => void run(ADMIN_MESSAGES.raid, {})}>
+            Raid my house now
+          </button>
+        </div>
+      )}
       <form className="admin-row" onSubmit={changeClass}>
         <label>
           <span>Change the class of</span>

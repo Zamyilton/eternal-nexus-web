@@ -16,6 +16,7 @@
 // "not openly advertised", so it has no marker.
 
 import type { NpcId } from "../economy";
+import { makePlot, type Plot } from "../housing/plots";
 import roadTiles from "./roadTiles.json";
 
 /** Pack units → metres. The pack is miniature; ×4.5 makes doors fit the Legends. */
@@ -128,6 +129,10 @@ export interface NpcStand {
 }
 
 export interface TownLayout {
+  /** The residential district's thirty house plots (housing/plots.ts). */
+  plots: Plot[];
+  /** Walkable hexes beyond the town's rings: the road out to the district, and the district itself. */
+  walkHexes: ReadonlySet<string>;
   tiles: Placement[];
   objects: Placement[];
   landmarks: Landmark[];
@@ -283,8 +288,28 @@ export function buildTown(): TownLayout {
   path([...ringRoad, ringRoad[0]!]);
   // Out of town: from the ring road through the south-east gate, on through the hills.
   path([[0, 2], [0, 3], [0, 4], FOREST_GATE_HEX, [0, 6], [0, 7]]);
+  // The residential district (housing): beyond the eastern hills, through a road cut past the Mage Tower.
+  // Two streets run east, joined at the west end; the corridor meets them there.
+  path([[3, 0], [3, 1], [4, 1], [5, 1], [6, 1], [7, 1]]);
+  const STREET_1: Axial[] = Array.from({ length: 9 }, (_, i) => [8 + i, 0] as const);
+  const STREET_2: Axial[] = Array.from({ length: 9 }, (_, i) => [7 + i, 3] as const);
+  path([[7, 1], ...STREET_1]);
+  path([[7, 1], [7, 2], ...STREET_2]);
 
   const roadHexes = new Set(connections.keys());
+  // The district's plots: each faces the street beside it (row above street 1 faces down, below it faces up; the same for street 2).
+  const PLOT_ROWS: Array<{ r: number; q0: number; q1: number; face: number }> = [
+    { r: -1, q0: 9, q1: 16, face: 5 },
+    { r: 1, q0: 8, q1: 15, face: 2 },
+    { r: 2, q0: 8, q1: 14, face: 5 },
+    { r: 4, q0: 7, q1: 13, face: 2 },
+  ];
+  const plotHexes: Array<{ hex: Axial; face: number }> = [];
+  for (const row of PLOT_ROWS) for (let q = row.q0; q <= row.q1; q++) plotHexes.push({ hex: [q, row.r], face: row.face });
+  const districtHexes = new Set<string>([...plotHexes.map((p) => hexKey(p.hex)), ...[...roadHexes].filter((k) => {
+    const [q, r] = k.split(",").map(Number) as [number, number];
+    return q >= 5 && r >= 0 && r <= 3 && hexDistance([q, r]) > WALK_RADIUS;
+  })]);
   const isFree = (h: Axial) => !roadHexes.has(hexKey(h)) && !used.has(hexKey(h)) && hexDistance(h) <= WALK_RADIUS;
 
   /* Landmarks and buildings. Each faces the road beside it. */
@@ -524,6 +549,31 @@ export function buildTown(): TownLayout {
     return { x: dx, z: dz, rotY, stand: { x: dx + fx * d, z: dz + fz * d, rotY: rotY + Math.PI } };
   })();
 
+  /* The district's plots: empty lots until a Legend loads a house there (housing). */
+  const plots: Plot[] = plotHexes.map(({ hex, face }, i) => {
+    if (!roadHexes.has(hexKey(neighbour(hex, face)))) throw new Error(`Plot at ${hexKey(hex)} doesn't face a road`);
+    used.add(hexKey(hex));
+    const [x, z] = hexToWorld(hex);
+    return makePlot("aetheria", i, x, z, faceEdge(face));
+  });
+  {
+    const [x, z] = hexToWorld([7, 1]);
+    landmarks.push({ id: "hearthward", name: "The Hearthward", subtitle: "Residential district · 30 plots", x, z, labelY: 2.2 });
+  }
+  // The district's rim: wooded hills next to it, mountains beyond (the same as the town's edge).
+  const rim = new Map<string, number>();
+  for (const key of districtHexes) {
+    const [q, r] = key.split(",").map(Number) as [number, number];
+    for (let dq = -2; dq <= 2; dq++)
+      for (let dr = -2; dr <= 2; dr++) {
+        const h: Axial = [q + dq, r + dr];
+        const d = hexDistance([dq, dr]);
+        const k = hexKey(h);
+        if (d === 0 || d > 2 || districtHexes.has(k) || roadHexes.has(k) || hexDistance(h) <= TOWN_RADIUS) continue;
+        rim.set(k, Math.min(rim.get(k) ?? 9, d));
+      }
+  }
+
   /* Ground tiles: roads where connected, grass elsewhere. */
   for (let radius = 0; radius <= TOWN_RADIUS; radius++) {
     for (const h of ring(radius)) {
@@ -537,6 +587,16 @@ export function buildTown(): TownLayout {
         tiles.push({ model: "hex_grass", x, z, rotY: 0 });
       }
     }
+  }
+
+  for (const key of [...districtHexes, ...rim.keys()]) {
+    const [q, r] = key.split(",").map(Number) as [number, number];
+    if (hexDistance([q, r]) <= TOWN_RADIUS) continue;
+    const [x, z] = hexToWorld([q, r]);
+    const mask = connections.get(key);
+    const tile = mask ? roadTileFor(mask) : null;
+    if (mask && !tile) throw new Error(`No road tile for edges ${[...mask]} at ${key}`);
+    tiles.push(tile ? { model: tile.model, x, z, rotY: (tile.steps * Math.PI) / 3 } : { model: "hex_grass", x, z, rotY: 0 });
   }
 
   /* Nature: trees inside the town, woods and hills beyond, mountains at the rim. */
@@ -577,6 +637,18 @@ export function buildTown(): TownLayout {
     }
   }
 
+  for (const [key, d] of rim) {
+    const [q, r] = key.split(",").map(Number) as [number, number];
+    const [x, z] = hexToWorld([q, r]);
+    if (d === 2) {
+      objects.push({ model: pick(["mountain_A_grass_trees", "mountain_B_grass_trees", "mountain_C_grass_trees"]), x, z, rotY: turn() });
+      blockers.push({ x, z, r: 0.9 * S, h: 2.2 * S });
+    } else {
+      objects.push({ model: pick(["hills_A_trees", "hills_B_trees", "hills_C_trees", "trees_A_large", "trees_B_large"]), x, z, rotY: turn() });
+      blockers.push({ x, z, r: 0.85 * S, h: 1.0 * S });
+    }
+  }
+
   /* The Portal Gate: a stand in front of it, on the road side. */
   const portal = (() => {
     const [x, z] = hexToWorld(PORTAL_HEX);
@@ -611,7 +683,7 @@ export function buildTown(): TownLayout {
     const [q, r] = key.split(",").map(Number) as [number, number];
     const h: Axial = [q, r];
     const plaza = q === 0 && r === 0;
-    if (!plaza && ((q - r) % 2 === 0 || hexDistance(h) > WALK_RADIUS)) continue;
+    if (!plaza && ((q - r) % 2 === 0 || (hexDistance(h) > WALK_RADIUS && !districtHexes.has(key)))) continue;
     const [x, z] = hexToWorld(h);
     for (let e = 0; e < 6; e++) {
       if (mask.has(e)) continue;
@@ -700,7 +772,14 @@ export function buildTown(): TownLayout {
   }
 
   const [sx, sz] = hexToWorld(PLAZA);
+  const walkHexes = new Set([...districtHexes, ...[...roadHexes].filter((k) => {
+    const [q, r] = k.split(",").map(Number) as [number, number];
+    // The road out to the district (the forest road beyond its gate stays out of bounds).
+    return r === 1 && q >= 3 && q <= 7;
+  })]);
   return {
+    plots,
+    walkHexes,
     tiles,
     objects,
     landmarks,
@@ -724,7 +803,8 @@ export function aetheriaTown(): TownLayout {
 
 /** True if a Legend can stand at (x, z): inside the walkable rings and clear of buildings and woods. */
 export function isWalkable(layout: TownLayout, x: number, z: number, radius = 0.35): boolean {
-  if (hexDistance(worldToHex(x, z)) > WALK_RADIUS) return false;
+  const h = worldToHex(x, z);
+  if (hexDistance(h) > WALK_RADIUS && !layout.walkHexes.has(hexKey(h))) return false;
   for (const b of layout.blockers) {
     const dx = x - b.x;
     const dz = z - b.z;

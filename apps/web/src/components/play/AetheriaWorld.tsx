@@ -35,6 +35,7 @@ import { OtherLegends } from "./HubPeople";
 import { LightOrbs, type OrbSource } from "../fx/LightOrbs";
 import { WalkingLegend, type Teleport } from "./WalkingLegend";
 import { DragonSky } from "../wilds/DragonSky";
+import { HouseInterior, HousePlots, HouseProximity, type HouseSpotNear } from "../housing/Houses3D";
 
 // Aetheria's capital: the KayKit Medieval Hexagon town (packages/shared
 // townLayout.ts) with the Legend, the Denizens and every other Legend online.
@@ -265,6 +266,7 @@ export default function AetheriaWorld({
   onNearPlace,
   onSelectLegend,
   onNearSeat,
+  onNearHouse,
   gear,
   statsPanel = 0,
   levelUpAt = 0,
@@ -273,6 +275,8 @@ export default function AetheriaWorld({
 }: {
   /** The nearest free seat (or null). */
   onNearSeat: (seat: Seat | null) => void;
+  /** A plot's sign, a house's front door, or inside a house. */
+  onNearHouse?: (near: HouseSpotNear) => void;
   recipe: AppearanceRecipe;
   classId: ClassId;
   /** This Legend's equipped gear look. */
@@ -303,7 +307,13 @@ export default function AetheriaWorld({
   const shake = useRef(0);
   const q = useQuality();
   const layout = aetheriaTown();
-  const walkable = useMemo(() => (x: number, z: number) => isWalkable(layout, x, z), [layout]);
+  // The town's walls, the Hearthward's houses (solid), and the inside of the house the Legend is in.
+  const walkable = useMemo(
+    () => (x: number, z: number) => (hub ? hub.houses.walkable(x, z, 0.35, (bx, bz) => isWalkable(layout, bx, bz)) : isWalkable(layout, x, z)),
+    [layout, hub],
+  );
+  // Tap-to-walk reaches the Hearthward too.
+  const groundRadius = useMemo(() => Math.max((WALK_RADIUS + 1) * HEX_W, ...layout.plots.map((p) => Math.hypot(p.x, p.z) + 12)), [layout]);
   const clear = useMemo<Clearance>(() => (from, dir, max) => clearDistance(layout, from, dir, max), [layout]);
   const { spawn } = layout;
   const lightRef = useRef(lightOn);
@@ -341,7 +351,7 @@ export default function AetheriaWorld({
         bodyRef={body}
         walkable={walkable}
         spawn={spawn}
-        groundRadius={(WALK_RADIUS + 1) * HEX_W}
+        groundRadius={groundRadius}
         controls={controls}
         onMove={hub ? (m) => hub.sendMove(m) : undefined}
         onDodge={hub ? (dir, kind) => hub.dodge(dir, kind) : undefined}
@@ -354,6 +364,9 @@ export default function AetheriaWorld({
       {hub && <ServerPlacement hub={hub} teleport={teleport} controls={controls} />}
       <NpcProximity layout={layout} body={body} onNearNpc={onNearNpc} onNearPortal={onNearPortal} onNearPlace={onNearPlace} />
       <SeatProximity layout={layout} body={body} hub={hub} controls={controls} onNearSeat={onNearSeat} />
+      {hub && <HousePlots client={hub.houses} />}
+      {hub && <HouseInterior client={hub.houses} body={body} />}
+      {hub && onNearHouse && <HouseProximity client={hub.houses} body={body} onNear={onNearHouse} />}
       <PortalVeil layout={layout} fxApi={fxApi} />
       <ForestGateVeil layout={layout} />
       {/* The dragon's flights cross the capital's sky too (no fire: a Safe Zone). */}

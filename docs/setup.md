@@ -278,6 +278,21 @@ To try it on a preview (one Legend of each class, from the first rank to a subcl
 
 The numbers (XP gates, fees, cooldowns, trial foes and asks, path passives and skill prices) are placeholders in `packages/shared/src/ranks.ts`, `trials.ts` and `paths.ts`; see `docs/decisions.md` → "Martial Arts ranks".
 
+### 6g. Player housing
+
+Nothing new to configure: no new accounts, keys or environment variables. The plots are part of the existing capital and wilds rooms on the game server (no Render settings to change), the two model bundles (`houses.glb`, `interiors.glb`) ship with the site, and a Legend's house lives on their existing `progress` document (already server-only in the Firestore rules, nothing to republish).
+
+To try it on a preview:
+1. In the capital, walk east past the town to **the Hearthward** (or **Places → The Hearthward → Plots**, pick a plot, **Go**). Stand at a plot's sign and press **E** (on a phone, the talk button says **Buy House**).
+2. Buy a house (with your admin account, **Admin → Grant Nexium** first if you need it; a hut costs 1,000, the castle 100,000). It goes up at once. Walk to its front door and press **E** to go in; walk through the rooms; the glowing doorway takes you out. The **House** button (bottom right) lists the rooms and the owner's controls.
+3. At the sign or inside, choose **Locked**, **Friends** or **Everyone**, invite a second account by name, and with that account visit; then **Show out** the visitor.
+4. **Upgrade House** at the sign: the price shown is the new house less half of the old one's price.
+5. Leave the capital (through the Forest Gate): the house comes down. In the Old Forest, plots are along the trail; **Load House** there (a capital house stands anywhere). With your admin account, **Admin → Raid my house now** sends monsters at it; go inside to watch the condition fall (never below 10%), then come out, beat them, and **Repair** at the sign.
+6. A house bought in the wilds won't load in the capital until you **Register** it at a Hearthward sign (paying the difference).
+7. On a device without 3D, the capital's houses are reached through **Places**, and inside you get a floor plan (tap a room to walk there).
+
+The prices and raid numbers are in `packages/shared/src/housing/prices.ts` (one file; change a number and the game follows). See `docs/decisions.md` → "Player housing".
+
 ## 7. The 18+ age check
 
 The game is for adults only. Every account gives a date of birth once (at

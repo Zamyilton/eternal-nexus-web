@@ -12,6 +12,7 @@
 //   accounts/{uid}  — self-declared date of birth (18+ only). Server only.
 // firestore.rules enforces all of this.
 
+import { normalizeHouse, type OwnedHouse } from "./housing/protocol";
 import type { AppearanceRecipe } from "./appearance";
 import { CLASSES, type BranchId, type ClassId, type SubclassId } from "./classes";
 import { BAG_UPGRADE, ITEMS, SKILLS } from "./economy";
@@ -151,6 +152,8 @@ export interface ProgressDoc {
   rankTrial?: RankTrialState;
   /** A rank passed and not yet presented by the trainer (the ceremony plays when the Legend is back in the capital). */
   ceremony?: { tier: MartialRankTier; at: number };
+  /** Their house (housing/protocol.ts), absent until they buy one. Server only. */
+  house?: OwnedHouse;
 }
 
 /** Where a Legend stands with the trial for their next rank. */
@@ -193,7 +196,9 @@ export interface LedgerEntry {
     | "bounty"
     | "redemption"
     /** A rank trial's fee (canon: paid to register, non-refundable). */
-    | "rank-trial";
+    | "rank-trial"
+    /** A house bought, upgraded, registered in the capital or repaired. */
+    | "house";
   /** Grant name, skill id, item id, portal route or run id. */
   ref: string;
   quantity: number;
@@ -298,6 +303,7 @@ export function normalizeProgress(data: unknown): ProgressDoc {
   const karmaDay = kd && typeof kd.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(kd.day) ? { day: kd.day, gained: nonNegativeInt(kd.gained, 0) } : null;
   const rankTrial = normalizeRankTrial(d.rankTrial);
   const ceremony = normalizeCeremony(d.ceremony);
+  const house = normalizeHouse(d.house);
   const b = d.bounty && typeof d.bounty === "object" ? (d.bounty as Record<string, unknown>) : null;
   const bounty =
     b && nonNegativeInt(b.amount, 0) > 0
@@ -337,6 +343,7 @@ export function normalizeProgress(data: unknown): ProgressDoc {
     ...normalizePath(d.subclass, d.branch),
     ...(rankTrial ? { rankTrial } : {}),
     ...(ceremony ? { ceremony } : {}),
+    ...(house ? { house } : {}),
   };
 }
 

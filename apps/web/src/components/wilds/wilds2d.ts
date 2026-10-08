@@ -11,6 +11,7 @@ import {
 import type { WildsConnection } from "@/lib/wilds";
 import { activeFlight } from "@/lib/world";
 import type { OpenGround } from "../terra/Dungeon2D";
+import { drawHouses2D } from "../housing/houses2d";
 
 // The wilds in the 2D view (no WebGL): seen from above, scrolling with the
 // Legend. Trees and rocks are the zone's blockers, the trail a worn line,
@@ -27,7 +28,8 @@ export function wildsGround(layout: WildsLayout, conn: WildsConnection): OpenGro
   return {
     halfW: layout.halfW,
     halfD: layout.halfD,
-    walkable: (x, z) => wildsWalkable(layout, x, z, 0.4),
+    // The zone's trees and rocks, houses (solid), and the inside of the house the Legend is in.
+    walkable: (x, z) => conn.houses.walkable(x, z, 0.4, (bx, bz) => wildsWalkable(layout, bx, bz, 0.4)),
     floor2d: c.ground,
     torch: "#FF8A3D",
     drawGround(ctx, X, Y, ppm, view, now) {
@@ -106,6 +108,8 @@ export function wildsGround(layout: WildsLayout, conn: WildsConnection): OpenGro
         ctx.fillStyle = home ? "#E8C46A" : "#FF8A3D";
         ctx.fillText(g.label, X(g.stand.x), Y(g.stand.z) - g.reach * ppm - 8);
       }
+      // Player houses on their plots, and the inside of any house in view.
+      drawHouses2D(ctx, X, Y, ppm, view, conn.houses, now);
       // Pouches from fallen Legends.
       conn.wild?.pouches?.forEach((p) => {
         ctx.fillStyle = "#E8C46A";

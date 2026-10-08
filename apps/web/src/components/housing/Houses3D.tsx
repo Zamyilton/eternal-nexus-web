@@ -1,0 +1,455 @@
+"use client";
+
+import { useFrame } from "@react-three/fiber";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import * as THREE from "three";
+import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import {
+  DOOR_REACH,
+  FURNITURE_SCALE,
+  HOUSES,
+  SIGN_REACH,
+  houseDoor,
+  housePlacements,
+  interiorLayout,
+  interiorOrigin,
+  roomAt,
+  type HouseTypeId,
+  type InteriorLayout,
+  type Placement,
+  type Plot,
+} from "@eternal-nexus/shared";
+import type { HouseClient } from "@/lib/housing";
+import { loadGLTF } from "../three/gltf";
+import { NamePlate } from "../three/NamePlate";
+import { buildInstances } from "../town/AetheriaTown";
+import { activeSky } from "../sky/activeSky";
+
+// Player houses in 3D (the capital's Hearthward and the wilds): each plot's
+// sign, an empty lot or the house standing on it (houses.glb, the Medieval
+// Hexagon pack's buildings), and the inside of the house the Legend is in
+// (interiors.glb: Furniture Bits and Dungeon pieces), with the walls
+// between the camera and the Legend cut away.
+
+export const HOUSES_URL = "/models/houses.glb";
+export const INTERIORS_URL = "/models/interiors.glb";
+
+function useModels(url: string): GLTF | null {
+  const [gltf, setGltf] = useState<GLTF | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    loadGLTF(url)
+      .then((g) => !cancelled && setGltf(g))
+      .catch((e: unknown) => console.warn(`Couldn't load ${url}`, e));
+    return () => {
+      cancelled = true;
+    };
+  }, [url]);
+  return gltf;
+}
+
+/** Flat-shaded Lambert copies of a bundle's materials (normals were dropped at build time), one per source material. */
+function materialsFor(gltf: GLTF) {
+  const made = new Map<string, THREE.MeshLambertMaterial>();
+  const byModel = (model: string): THREE.Material => {
+    let src: THREE.MeshStandardMaterial | undefined;
+    gltf.scene.getObjectByName(model)?.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (!src && m) src = m;
+    });
+    const key = src?.uuid ?? "none";
+    let mat = made.get(key);
+    if (!mat) {
+      mat = new THREE.MeshLambertMaterial({ map: src?.map ?? null, color: src?.map ? "#FFFFFF" : (src?.color ?? new THREE.Color("#B89A72")), flatShading: true });
+      made.set(key, mat);
+    }
+    return mat;
+  };
+  return { byModel, all: () => [...made.values()] };
+}
+
+/** Re-renders when the plots or who's inside change. */
+export function useHouses(client: HouseClient | null): number {
+  return useSyncExternalStore(
+    (fn) => client?.subscribe(fn) ?? (() => {}),
+    () => client?.version ?? 0,
+    () => 0,
+  );
+}
+
+/* ---------- Plots: signs, lots and houses ---------- */
+
+export function HousePlots({ client }: { client: HouseClient }) {
+  useHouses(client);
+  const gltf = useModels(HOUSES_URL);
+  const plots = client.plotList;
+  // What stands where, as a key (rebuilding the instances only when that changes).
+  const standing = plots.map((p) => `${p.id}:${client.plots.get(p.id)?.type ?? ""}`).join(",");
+  const built = useMemo(() => {
+    if (!gltf) return null;
+    const placements: Placement[] = [];
+    for (const p of plots) {
+      const type = client.plots.get(p.id)?.type;
+      if (type) placements.push(...housePlacements(p, type));
+      else placements.push({ model: "building_dirt", x: p.x, z: p.z, rotY: p.rotY, scale: 0.85 });
+    }
+    const mats = materialsFor(gltf);
+    const group = buildInstances(gltf, placements, mats.byModel);
+    group.traverse((o) => {
+      const m = o as THREE.InstancedMesh;
+      if (!m.isInstancedMesh) return;
+      m.castShadow = !m.name.startsWith("building_dirt");
+      m.receiveShadow = true;
+    });
+    return { group, mats };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gltf, standing]);
+  useEffect(
+    () => () => {
+      built?.mats.all().forEach((m) => m.dispose());
+      built?.group.traverse((o) => (o as THREE.InstancedMesh).isInstancedMesh && (o as THREE.InstancedMesh).dispose());
+    },
+    [built],
+  );
+
+  return (
+    <group>
+      {built && <primitive object={built.group} />}
+      {plots.map((p) => (
+        <PlotSign key={p.id} plot={p} owner={client.plots.get(p.id)?.owner ?? ""} />
+      ))}
+      {plots.map((p) => {
+        const h = client.plots.get(p.id);
+        return h ? <HouseLabel key={p.id} plot={p} owner={h.owner} type={h.type} condition={h.condition} raided={h.raided} /> : null;
+      })}
+      {(() => {
+        const raided = plots.find((p) => client.plots.get(p.id)?.raided);
+        return raided ? <RaidGlow plot={raided} /> : null;
+      })()}
+    </group>
+  );
+}
+
+/** A wooden sign by the road: the plot's number, and "For sale" or its owner's name. */
+function PlotSign({ plot, owner }: { plot: Plot; owner: string }) {
+  const texture = useMemo(() => {
+    const c = document.createElement("canvas");
+    c.width = 256;
+    c.height = 128;
+    const g = c.getContext("2d")!;
+    g.fillStyle = "#6B4A2B";
+    g.fillRect(0, 0, 256, 128);
+    g.strokeStyle = owner ? "#A98BFF" : "#E8C46A";
+    g.lineWidth = 8;
+    g.strokeRect(6, 6, 244, 116);
+    g.fillStyle = "#EDE6D6";
+    g.textAlign = "center";
+    g.font = "bold 40px Georgia, serif";
+    g.fillText(`Plot ${plot.id.slice(2)}`, 128, 52);
+    g.font = "28px Georgia, serif";
+    g.fillStyle = owner ? "#D9CCFF" : "#E8C46A";
+    const line = owner ? owner : "For sale";
+    g.fillText(line.length > 16 ? `${line.slice(0, 15)}…` : line, 128, 96);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }, [plot.id, owner]);
+  useEffect(() => () => texture.dispose(), [texture]);
+  return (
+    <group position={[plot.sign.x, 0, plot.sign.z]} rotation={[0, plot.rotY, 0]}>
+      <mesh position={[0, 0.65, 0]} castShadow>
+        <boxGeometry args={[0.12, 1.3, 0.12]} />
+        <meshLambertMaterial color="#5A3C22" />
+      </mesh>
+      <mesh position={[0, 1.25, 0.08]} castShadow>
+        <boxGeometry args={[1.2, 0.6, 0.06]} />
+        <meshLambertMaterial color="#6B4A2B" />
+      </mesh>
+      {/* Both faces carry the words. */}
+      <mesh position={[0, 1.25, 0.115]}>
+        <planeGeometry args={[1.12, 0.54]} />
+        <meshBasicMaterial map={texture} toneMapped={false} />
+      </mesh>
+      <mesh position={[0, 1.25, 0.045]} rotation={[0, Math.PI, 0]}>
+        <planeGeometry args={[1.12, 0.54]} />
+        <meshBasicMaterial map={texture} toneMapped={false} />
+      </mesh>
+    </group>
+  );
+}
+
+/** "Hearthkeeper's Cottage", with its state: battered, or under attack. */
+function HouseLabel({ plot, owner, type, condition, raided }: { plot: Plot; owner: string; type: HouseTypeId; condition: number; raided: boolean }) {
+  const house = HOUSES[type];
+  const sub = raided ? "Under attack!" : condition < 100 ? `Battered · ${condition}%` : undefined;
+  return (
+    <NamePlate
+      title={`${owner}'s ${house.name}`}
+      subtitle={sub}
+      position={[plot.x, Math.min(house.height, 12) + 1.2, plot.z]}
+      height={sub ? 1.0 : 0.75}
+      color={raided ? "#E5484D" : "#E8C46A"}
+      near={[3, 6]}
+      far={[40, 55]}
+    />
+  );
+}
+
+/**
+ * A red glow pulsing over a house under attack. One light, there only while a
+ * raid is on (every light in a scene costs every material, so none idle).
+ */
+function RaidGlow({ plot }: { plot: Plot }) {
+  const glow = useRef<THREE.PointLight>(null);
+  useFrame(({ clock }) => {
+    if (glow.current) glow.current.intensity = 6 + Math.sin(clock.elapsedTime * 9) * 3;
+  });
+  return <pointLight ref={glow} position={[plot.x, 2.5, plot.z]} color="#E5484D" distance={16} intensity={6} />;
+}
+
+/* ---------- Inside ---------- */
+
+/** The inside of the house the Legend is in. */
+export function HouseInterior({ client, body }: { client: HouseClient; body: RefObject<THREE.Group | null> }) {
+  useHouses(client);
+  const plot = client.inside ? client.plot(client.inside) : undefined;
+  const type = plot ? client.plots.get(plot.id)?.type : undefined;
+  if (!plot || !type) return null;
+  return <Interior key={`${plot.id}:${type}`} plot={plot} type={type} body={body} />;
+}
+
+function Interior({ plot, type, body }: { plot: Plot; type: HouseTypeId; body: RefObject<THREE.Group | null> }) {
+  const gltf = useModels(INTERIORS_URL);
+  const layout = interiorLayout(type);
+  const origin = interiorOrigin(plot);
+  const furniture = useMemo(() => {
+    if (!gltf) return null;
+    const mats = materialsFor(gltf);
+    const group = buildInstances(
+      gltf,
+      layout.furniture.map((f) => ({ model: f.model, x: f.x, z: f.z, rotY: f.rotY, ...(f.y !== undefined ? { y: f.y } : {}), ...(f.scale ? { scale: f.scale } : {}) })),
+      mats.byModel,
+      FURNITURE_SCALE,
+    );
+    group.traverse((o) => {
+      const m = o as THREE.InstancedMesh;
+      if (m.isInstancedMesh) m.castShadow = m.receiveShadow = true;
+    });
+    return { group, mats };
+  }, [gltf, layout]);
+  useEffect(
+    () => () => {
+      furniture?.mats.all().forEach((m) => m.dispose());
+      furniture?.group.traverse((o) => (o as THREE.InstancedMesh).isInstancedMesh && (o as THREE.InstancedMesh).dispose());
+    },
+    [furniture],
+  );
+  return (
+    <group position={[origin.x, 0, origin.z]}>
+      {/* Dark beyond the walls: the house is all there is. */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.05, 0]}>
+        <circleGeometry args={[120, 32]} />
+        <meshBasicMaterial color="#0E0B1A" />
+      </mesh>
+      <Floors layout={layout} />
+      <Walls layout={layout} origin={origin} body={body} />
+      <FrontDoor layout={layout} />
+      {furniture && <primitive object={furniture.group} />}
+      <Hearth layout={layout} origin={origin} body={body} />
+    </group>
+  );
+}
+
+/** Plank floors (a canvas texture, tiled per room). */
+function Floors({ layout }: { layout: InteriorLayout }) {
+  const textures = useMemo(() => {
+    const c = document.createElement("canvas");
+    c.width = 128;
+    c.height = 128;
+    const g = c.getContext("2d")!;
+    for (let i = 0; i < 8; i++) {
+      const shade = 0.85 + ((i * 37) % 7) / 40;
+      g.fillStyle = `rgb(${Math.round(150 * shade)},${Math.round(104 * shade)},${Math.round(66 * shade)})`;
+      g.fillRect(0, i * 16, 128, 16);
+      g.fillStyle = "rgba(40,24,12,0.55)";
+      g.fillRect(0, i * 16 + 15, 128, 1);
+      g.fillRect(((i * 53) % 112) + 8, i * 16, 1, 16);
+    }
+    return layout.rooms.map((r) => {
+      const t = new THREE.CanvasTexture(c);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.repeat.set((r.x1 - r.x0) / 2.4, (r.z1 - r.z0) / 2.4);
+      return t;
+    });
+  }, [layout]);
+  useEffect(() => () => textures.forEach((t) => t.dispose()), [textures]);
+  return (
+    <>
+      {layout.rooms.map((r) => (
+        <mesh key={r.index} rotation={[-Math.PI / 2, 0, 0]} position={[(r.x0 + r.x1) / 2, 0.01, (r.z0 + r.z1) / 2]} receiveShadow>
+          <planeGeometry args={[r.x1 - r.x0 + 0.45, r.z1 - r.z0 + 0.45]} />
+          <meshLambertMaterial map={textures[r.index]} />
+        </mesh>
+      ))}
+      {layout.doorways
+        .filter((d) => d.a >= 0)
+        .map((d, i) => (
+          <mesh key={i} rotation={[-Math.PI / 2, 0, 0]} position={[(d.x0 + d.x1) / 2, 0.012, (d.z0 + d.z1) / 2]} receiveShadow>
+            <planeGeometry args={[d.x1 - d.x0 + 0.1, d.z1 - d.z0 + 0.1]} />
+            <meshLambertMaterial color="#7A5232" />
+          </mesh>
+        ))}
+    </>
+  );
+}
+
+const WALL_COLOR = new THREE.Color("#D8C7A4");
+const TRIM_COLOR = new THREE.Color("#5A3C22");
+const CUT_HEIGHT = 0.55;
+
+/** The walls: full height behind the Legend, cut down where they'd hide them from the camera. */
+function Walls({ layout, origin, body }: { layout: InteriorLayout; origin: { x: number; z: number }; body: RefObject<THREE.Group | null> }) {
+  const refs = useRef<Array<THREE.Group | null>>([]);
+  const walls = layout.walls;
+  const H = layout.wallHeight;
+  useFrame(({ camera }) => {
+    const b = body.current;
+    if (!b) return;
+    const px = b.position.x - origin.x;
+    const pz = b.position.z - origin.z;
+    const cx = camera.position.x - origin.x - px;
+    const cz = camera.position.z - origin.z - pz;
+    walls.forEach((w, i) => {
+      const g = refs.current[i];
+      if (!g) return;
+      // A wall whose middle is on the camera's side of the Legend, and not far behind them, is cut down.
+      const mx = (w.x0 + w.x1) / 2 - px;
+      const mz = (w.z0 + w.z1) / 2 - pz;
+      const toward = mx * cx + mz * cz;
+      const target = toward > 0 ? CUT_HEIGHT / H : 1;
+      g.scale.y += (target - g.scale.y) * 0.25;
+    });
+  });
+  return (
+    <>
+      {walls.map((w, i) => {
+        const len = Math.hypot(w.x1 - w.x0, w.z1 - w.z0) + 0.4;
+        const angle = Math.atan2(w.z1 - w.z0, w.x1 - w.x0);
+        return (
+          <group key={i} ref={(g) => void (refs.current[i] = g)} position={[(w.x0 + w.x1) / 2, 0, (w.z0 + w.z1) / 2]} rotation={[0, -angle, 0]}>
+            <mesh position={[0, H / 2, 0]} castShadow receiveShadow>
+              <boxGeometry args={[len, H, 0.4]} />
+              <meshLambertMaterial color={WALL_COLOR} />
+            </mesh>
+            <mesh position={[0, 0.18, 0]}>
+              <boxGeometry args={[len + 0.02, 0.36, 0.44]} />
+              <meshLambertMaterial color={TRIM_COLOR} />
+            </mesh>
+          </group>
+        );
+      })}
+    </>
+  );
+}
+
+/** The way out: a glowing doorway in the entry room's front wall. */
+function FrontDoor({ layout }: { layout: InteriorLayout }) {
+  const mat = useRef<THREE.MeshBasicMaterial>(null);
+  useFrame(({ clock }) => {
+    if (mat.current) mat.current.opacity = 0.35 + Math.sin(clock.elapsedTime * 2.4) * 0.12;
+  });
+  return (
+    <group position={[layout.door.x, 0, layout.door.z]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, -0.4]}>
+        <planeGeometry args={[2, 1.2]} />
+        <meshBasicMaterial ref={mat} color="#E8C46A" transparent opacity={0.4} depthWrite={false} blending={THREE.AdditiveBlending} />
+      </mesh>
+      <mesh position={[0, 1.2, 0.2]}>
+        <planeGeometry args={[2, 2.4]} />
+        <meshBasicMaterial color="#FFE2A8" transparent opacity={0.5} depthWrite={false} />
+      </mesh>
+    </group>
+  );
+}
+
+/** Warm light that follows the Legend through the rooms (one light, not one per room: phones), brighter at night. */
+function Hearth({ layout, origin, body }: { layout: InteriorLayout; origin: { x: number; z: number }; body: RefObject<THREE.Group | null> }) {
+  const light = useRef<THREE.PointLight>(null);
+  const fill = useRef<THREE.AmbientLight>(null);
+  useFrame(({ clock }) => {
+    const b = body.current;
+    const l = light.current;
+    if (!b || !l) return;
+    const room = layout.rooms[roomAt(layout, b.position.x - origin.x, b.position.z - origin.z)];
+    const cx = room ? (room.x0 + room.x1) / 2 : b.position.x - origin.x;
+    const cz = room ? (room.z0 + room.z1) / 2 : b.position.z - origin.z;
+    l.position.x += (cx - l.position.x) * 0.1;
+    l.position.z += (cz - l.position.z) * 0.1;
+    const night = activeSky.frame?.night ?? 0;
+    l.intensity = (14 + night * 18) * (0.95 + Math.sin(clock.elapsedTime * 6.3) * 0.03);
+    if (fill.current) fill.current.intensity = 0.35 + night * 0.5;
+  });
+  return (
+    <>
+      <pointLight ref={light} position={[0, 2.8, layout.entry.z]} color="#FFC98A" distance={18} decay={1.4} intensity={14} />
+      <ambientLight ref={fill} color="#FFD9A8" intensity={0.4} />
+    </>
+  );
+}
+
+/* ---------- What the Legend stands at ---------- */
+
+export type HouseSpotNear =
+  | { kind: "sign"; plotId: string }
+  | { kind: "door"; plotId: string }
+  | { kind: "inside"; plotId: string; atDoor: boolean }
+  | null;
+
+/** What a Legend standing at (x, z) is at: a plot's sign, a house's front door, or inside a house (and at the way out). */
+export function houseSpotAt(client: HouseClient, x: number, z: number): HouseSpotNear {
+  if (client.inside) {
+    const plot = client.plot(client.inside);
+    const type = client.plots.get(client.inside)?.type;
+    if (!plot || !type) return null;
+    const o = interiorOrigin(plot);
+    const L = interiorLayout(type);
+    return { kind: "inside", plotId: plot.id, atDoor: Math.hypot(x - o.x - L.door.x, z - o.z - L.door.z) < DOOR_REACH };
+  }
+  // A little inside the server's reach, so a press that shows the prompt always works.
+  let near: HouseSpotNear = null;
+  let best = SIGN_REACH - 0.4;
+  for (const p of client.plotList) {
+    const d = Math.hypot(p.sign.x - x, p.sign.z - z);
+    if (d < best) {
+      best = d;
+      near = { kind: "sign", plotId: p.id };
+    }
+  }
+  if (near) return near;
+  for (const [id, h] of client.plots) {
+    const p = client.plot(id);
+    if (!p) continue;
+    const d = houseDoor(p, h.type);
+    if (Math.hypot(d.x - x, d.z - z) < DOOR_REACH) return { kind: "door", plotId: id };
+  }
+  return null;
+}
+
+export const houseSpotKey = (near: HouseSpotNear) => (near ? `${near.kind}:${near.plotId}:${near.kind === "inside" ? near.atDoor : ""}` : "");
+
+/** Tells the page which plot sign or front door the Legend stands at, or that they're inside (and at the way out). */
+export function HouseProximity({ client, body, onNear }: { client: HouseClient; body: RefObject<THREE.Group | null>; onNear: (near: HouseSpotNear) => void }) {
+  const last = useRef("");
+  useFrame(() => {
+    const b = body.current;
+    if (!b) return;
+    const near = houseSpotAt(client, b.position.x, b.position.z);
+    const key = houseSpotKey(near);
+    if (key !== last.current) {
+      last.current = key;
+      onNear(near);
+    }
+  });
+  return null;
+}

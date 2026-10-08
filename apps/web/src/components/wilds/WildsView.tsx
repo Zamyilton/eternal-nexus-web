@@ -58,6 +58,8 @@ import { Dungeon2D } from "../terra/Dungeon2D";
 import { ActionBar, Banner, Bar, BossBar, actionSlots, readSnapshot, type ActionSlot, type TerraSnapshot } from "../terra/TerraHud";
 import { DangerWarning, ZoneBadge, ZoneTransition, markTravel, takeTravel } from "./ZoneUi";
 import { wildsGround } from "./wilds2d";
+import { HousePanel, housePrompt, houseTalkLabel } from "../housing/HouseUi";
+import { houseSpotAt, houseSpotKey, useHouses, type HouseSpotNear } from "../housing/Houses3D";
 
 // The wilds beyond the capital: the Old Forest and the Open Plains, PvP
 // Zones (canon: Contested Zones). The fight runs on the game server
@@ -67,7 +69,7 @@ import { wildsGround } from "./wilds2d";
 const AdminPanel = dynamic(() => import("../play/AdminPanel"), { ssr: false });
 const WildsWorld = dynamic(() => import("./WildsWorld"), { ssr: false, loading: () => null });
 
-export function WildsView({ zone, ticket }: { zone: WildsZoneId | null; ticket: string }) {
+export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | null; ticket: string; copy?: string | null }) {
   const { state } = useAuth();
   const router = useRouter();
   const user = state.status === "signedIn" && state.legend && state.legend !== "loading" ? state.user : null;
@@ -85,6 +87,8 @@ export function WildsView({ zone, ticket }: { zone: WildsZoneId | null; ticket: 
   const [touch, setTouch] = useState(false);
   const [welcomeReady, setWelcomeReady] = useState(false);
   const [is2d, setIs2d] = useState(false);
+  const is2dRef = useRef(false);
+  is2dRef.current = is2d;
   const [showNo3d, setShowNo3d] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsFocus, setSettingsFocus] = useState<"controls" | undefined>(undefined);
@@ -101,6 +105,9 @@ export function WildsView({ zone, ticket }: { zone: WildsZoneId | null; ticket: 
   const [levelUp, setLevelUp] = useState<{ level: number; key: number } | null>(null);
   const [finds, setFinds] = useState<Array<DropView & { key: number }>>([]);
   const [nearGate, setNearGate] = useState<WildsGate | null>(null);
+  /** A plot's sign, a house's front door, or inside a house (player housing). */
+  const [nearHouse, setNearHouse] = useState<HouseSpotNear>(null);
+  const [housePlot, setHousePlot] = useState<string | null>(null);
   /** Travelling on (through a gate): the next zone's screen covers this one. */
   const [travelling, setTravelling] = useState<GateTarget | null>(null);
   const [arrivedAt, setArrivedAt] = useState(0);
@@ -135,7 +142,7 @@ export function WildsView({ zone, ticket }: { zone: WildsZoneId | null; ticket: 
   // Into the zone, with the ticket the last gate gave.
   useEffect(() => {
     if (!user || !zone || !ticket) return;
-    const c = new WildsConnection(user, zone, ticket, () => ownName);
+    const c = new WildsConnection(user, zone, ticket, () => ownName, copy);
     setConn(c);
     const off = c.subscribe(() => setStatus(c.status));
     const t = setTimeout(() => void c.connect(), 0);
@@ -147,7 +154,7 @@ export function WildsView({ zone, ticket }: { zone: WildsZoneId | null; ticket: 
       c.close();
       setConn(null);
     };
-  }, [user, ownName, zone, ticket, controls]);
+  }, [user, ownName, zone, ticket, controls, copy]);
 
   const social = conn?.social ?? null;
   const chatVersion = useSocial(social);
@@ -170,11 +177,30 @@ export function WildsView({ zone, ticket }: { zone: WildsZoneId | null; ticket: 
 
   useEffect(() => {
     if (!conn) return;
+    let last = "";
     const id = setInterval(() => {
       setSnap(readSnapshot(conn));
       setTick((t) => t + 1);
+      // The 2D view has no 3D frame loop: what the Legend stands at, from where the server has them.
+      if (is2dRef.current && conn.me) {
+        const near = houseSpotAt(conn.houses, conn.me.x, conn.me.z);
+        const key = houseSpotKey(near);
+        if (key !== last) {
+          last = key;
+          setNearHouse(near);
+        }
+      }
     }, 100);
     return () => clearInterval(id);
+  }, [conn]);
+  useHouses(conn?.houses ?? null);
+  // News about their house: raids, being shown out, invites.
+  useEffect(() => {
+    if (!conn) return;
+    conn.houses.onNotice = (n) => setToast(n.text);
+    return () => {
+      conn.houses.onNotice = null;
+    };
   }, [conn]);
 
   // Banners and finds from the fight; Legends' blows nullified; karma and bounties; falling.
@@ -312,6 +338,24 @@ export function WildsView({ zone, ticket }: { zone: WildsZoneId | null; ticket: 
     void conn.skill("light-orb", conn.me?.rotY ?? 0).then((r) => !r.ok && setToast(r.error));
   }, [conn, skills]);
 
+  /** At a plot's sign: its panel. At a front door: in. Inside, at the way out: out. */
+  const houseAction = useCallback(
+    (near: HouseSpotNear) => {
+      if (!conn || !near) return;
+      if (near.kind === "sign") setHousePlot(near.plotId);
+      else if (near.kind === "door") void conn.houses.enter(near.plotId).then((r) => !r.ok && setToast(r.error));
+      else if (near.atDoor) void conn.houses.exit().then((r) => !r.ok && setToast(r.error));
+      else setHousePlot(near.plotId);
+    },
+    [conn],
+  );
+  const houseRef = useRef(nearHouse);
+  houseRef.current = nearHouse;
+  // Walking away from a plot's sign closes its panel (not one opened from inside the house).
+  useEffect(() => {
+    setHousePlot((p) => (p && !(nearHouse && nearHouse.plotId === p) && conn?.houses.inside !== p ? null : p));
+  }, [nearHouse, conn]);
+
   /** Through a gate: the server banks what's carried and hands over the next zone's ticket. */
   const goThrough = useCallback(
     async (gate: WildsGate) => {
@@ -353,7 +397,8 @@ export function WildsView({ zone, ticket }: { zone: WildsZoneId | null; ticket: 
       if (m) {
         const slot = slots.find((s) => s.key === m[1]);
         if (slot) void use(slot);
-      } else if (action === "talk" && gateRef.current) void goThrough(gateRef.current);
+      } else if (action === "talk" && houseRef.current && !housePlot) houseAction(houseRef.current);
+      else if (action === "talk" && gateRef.current) void goThrough(gateRef.current);
       else if (action === "controls") {
         setSide(null);
         setMenuOpen(false);
@@ -386,7 +431,7 @@ export function WildsView({ zone, ticket }: { zone: WildsZoneId | null; ticket: 
       cancelAnimationFrame(raf);
       window.removeEventListener("keydown", onKey);
     };
-  }, [slots, use, input, controls, toggleLight, goThrough]);
+  }, [slots, use, input, controls, toggleLight, goThrough, houseAction, housePlot]);
 
   const emoteSeq = useRef(0);
   const pickEmote = useCallback(
@@ -514,6 +559,7 @@ export function WildsView({ zone, ticket }: { zone: WildsZoneId | null; ticket: 
             onHurt={onHurt}
             onSelectLegend={(name) => setCard({ name })}
             onNearGate={setNearGate}
+            onNearHouse={setNearHouse}
             gloomRef={gloom}
             gear={gear}
             statsPanel={panelState}
@@ -636,6 +682,37 @@ export function WildsView({ zone, ticket }: { zone: WildsZoneId | null; ticket: 
         </div>
       )}
 
+      {!touch && !fell && !housePlot && conn && (progress ?? conn.welcome?.progress) && housePrompt(nearHouse, conn.houses, (progress ?? conn.welcome?.progress)!, legend.name) && (
+        <button type="button" className="btn btn-gold talk-prompt" onClick={() => houseAction(nearHouse)}>
+          {housePrompt(nearHouse, conn.houses, (progress ?? conn.welcome?.progress)!, legend.name)} <KeyLabel action="talk" />
+        </button>
+      )}
+      {conn?.houses.inside && !housePlot && (
+        <button type="button" className="btn btn-small house-dock-btn" onClick={() => setHousePlot(conn.houses.inside)}>
+          House
+        </button>
+      )}
+      {housePlot && conn && (progress ?? conn.welcome?.progress) && (
+        <HousePanel
+          client={conn.houses}
+          plotId={housePlot}
+          progress={(progress ?? conn.welcome?.progress)!}
+          me={legend.name}
+          peopleInside={(plotId) => {
+            const out: string[] = [];
+            conn.state?.legends.forEach((l) => (l as { inside?: string }).inside === plotId && out.push(l.name));
+            return out;
+          }}
+          onClose={() => setHousePlot(null)}
+          onProgress={setProgress}
+          onMoveCopy={(res) => {
+            if (!res.ticket || !zone) return;
+            markTravel(zone);
+            conn.close();
+            router.push(`/play/wilds?zone=${zone}&ticket=${encodeURIComponent(res.ticket)}&copy=${encodeURIComponent(res.copyId)}`);
+          }}
+        />
+      )}
       {nearGate && !fell && !travelling && (
         <div className={`gate-prompt${toCapital ? "" : " is-danger"}`} role="dialog" aria-label={nearGate.label}>
           <p>
@@ -652,8 +729,11 @@ export function WildsView({ zone, ticket }: { zone: WildsZoneId | null; ticket: 
       {touch && !fell && (
         <TouchControls
           controls={controls}
-          talkLabel={nearGate ? (toCapital ? "Capital" : "Travel") : null}
-          onTalk={() => nearGate && void goThrough(nearGate)}
+          talkLabel={
+            (progress ?? conn?.welcome?.progress ? houseTalkLabel(nearHouse, conn?.houses ?? null, (progress ?? conn!.welcome!.progress)!) : null) ??
+            (nearGate ? (toCapital ? "Capital" : "Travel") : null)
+          }
+          onTalk={() => (nearHouse ? houseAction(nearHouse) : nearGate && void goThrough(nearGate))}
           onChat={() => setChatOpen((o) => !o)}
           onEmote={() => setWheelOpen((o) => !o)}
           chatUnread={Boolean(chatUnread)}

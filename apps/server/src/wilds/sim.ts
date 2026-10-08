@@ -30,6 +30,8 @@ import {
   wildsLayout,
   wildsScale,
   wildsWalkable,
+  isIndoors,
+  HOUSE_RAIDS,
   type Arena,
   type ElementId,
   type LootSource,
@@ -69,6 +71,23 @@ export interface WildsHooks extends SimHooks {
   onPvpBlocked?(attacker: SimPlayer, victim: SimPlayer, why: PvpBlock): void;
   /** The dragon fell (killer: who landed the blow). */
   onDragonSlain?(killer: SimPlayer | null, present: SimPlayer[]): void;
+  /** A raider struck a house (housing: the room takes condition off it). */
+  onHouseHit?(plotId: string, monster: SimMonster): void;
+}
+
+/** Player houses standing in this copy (housing/host.ts): solid outside, walkable inside. */
+export interface HouseWalls {
+  walkable(x: number, z: number, radius: number, base: (x: number, z: number) => boolean): boolean;
+  solidAt(x: number, z: number, radius: number): boolean;
+}
+
+/** A raider's target: a house on its plot. */
+export interface RaidTarget {
+  plotId: string;
+  x: number;
+  z: number;
+  /** How close it stands to strike (the walls' radius plus its own). */
+  reach: number;
 }
 
 interface CampSlot {
@@ -93,6 +112,9 @@ interface WildMeta {
   wander: { x: number; z: number } | null;
   wanderAt: number;
   night: boolean;
+  /** Raiding a house (housing), and when its next blow lands (sim time). */
+  raid?: RaidTarget;
+  hitAt?: number;
 }
 
 /** The arena the base simulation clamps to: the zone's bounds (trees are checked through the layout's grid). */
@@ -122,6 +144,8 @@ export class WildsSim extends DungeonSim {
   readonly meta = new Map<string, WildMeta>();
   /** The landed dragon's id, if it's here. */
   dragonId: string | null = null;
+  /** Houses loaded in this copy (set by the room). */
+  houses: HouseWalls | null = null;
   private wildsHooks: WildsHooks;
 
   constructor(
@@ -141,7 +165,28 @@ export class WildsSim extends DungeonSim {
   }
 
   override walkable(x: number, z: number, radius = PLAYER_COMBAT.radius - 0.15) {
-    return wildsWalkable(this.layout, x, z, radius);
+    const base = (bx: number, bz: number) => wildsWalkable(this.layout, bx, bz, radius);
+    return this.houses ? this.houses.walkable(x, z, radius, base) : base(x, z);
+  }
+
+  /** Open ground for a monster (houses are solid to them too). */
+  private free(x: number, z: number, radius: number) {
+    return wildsWalkable(this.layout, x, z, radius) && !this.houses?.solidAt(x, z, radius);
+  }
+
+  /** Legends inside a house are out of reach: no monster goes after them, no Legend can fight there. */
+  override nearestPlayer(x: number, z: number) {
+    let best: SimPlayer | null = null;
+    let bestD = Infinity;
+    for (const p of this.players.values()) {
+      if (!p.alive || p.away || this.time < p.cloakUntil || isIndoors(p.x, p.z)) continue;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+    return best ? { p: best, d: bestD } : null;
   }
 
   /** Night now (asked as each monster spawns: it keeps that strength). */
@@ -183,7 +228,7 @@ export class WildsSim extends DungeonSim {
       const r = this.rand() * camp.r;
       const tx = camp.x + Math.sin(a) * r;
       const tz = camp.z + Math.cos(a) * r;
-      if (!wildsWalkable(this.layout, tx, tz, 0.6)) continue;
+      if (!this.free(tx, tz, 0.6)) continue;
       if (this.alivePlayers().some((p) => Math.hypot(p.x - tx, p.z - tz) < 4)) continue;
       x = tx;
       z = tz;
@@ -241,7 +286,7 @@ export class WildsSim extends DungeonSim {
     // Someone who hurt it: it goes after them for a while.
     if (meta.angryWith && this.time < meta.angryUntil) {
       const p = this.players.get(meta.angryWith);
-      if (p && p.alive && !p.away && this.time >= p.cloakUntil) return { p, d: Math.hypot(p.x - m.x, p.z - m.z) };
+      if (p && p.alive && !p.away && this.time >= p.cloakUntil && !isIndoors(p.x, p.z)) return { p, d: Math.hypot(p.x - m.x, p.z - m.z) };
     }
     const near = this.nearestPlayer(m.x, m.z);
     const aggro = meta.night ? WILDS_TUNING.aggroNight : WILDS_TUNING.aggro;
@@ -254,6 +299,10 @@ export class WildsSim extends DungeonSim {
     const meta = this.meta.get(m.id);
     if (!meta) {
       m.anim = "idle";
+      return;
+    }
+    if (meta.raid) {
+      this.raidHouse(m, meta, meta.raid, dt);
       return;
     }
     const home = meta.home;
@@ -293,19 +342,19 @@ export class WildsSim extends DungeonSim {
     const bx = m.x;
     const bz = m.z;
     super.moveMonster(m, angle, speed, dt);
-    if (m.id === this.dragonId || wildsWalkable(this.layout, m.x, m.z, m.radius * 0.7)) return;
+    if (m.id === this.dragonId || this.free(m.x, m.z, m.radius * 0.7)) return;
     const nx = m.x;
     const nz = m.z;
     m.x = bx;
     m.z = bz;
-    if (wildsWalkable(this.layout, nx, bz, m.radius * 0.7)) m.x = nx;
-    else if (wildsWalkable(this.layout, bx, nz, m.radius * 0.7)) m.z = nz;
+    if (this.free(nx, bz, m.radius * 0.7)) m.x = nx;
+    else if (this.free(bx, nz, m.radius * 0.7)) m.z = nz;
     else {
       // Stuck: try going round to one side.
       const side = angle + (this.rand() < 0.5 ? 1.2 : -1.2);
       const sx = bx + Math.sin(side) * speed * dt;
       const sz = bz + Math.cos(side) * speed * dt;
-      if (wildsWalkable(this.layout, sx, sz, m.radius * 0.7)) {
+      if (this.free(sx, sz, m.radius * 0.7)) {
         m.x = sx;
         m.z = sz;
       }
@@ -328,6 +377,61 @@ export class WildsSim extends DungeonSim {
       meta.angryUntil = this.time + 8;
     }
     return super.hurtMonster(m, raw, crit, by, knockback, element, onHit);
+  }
+
+  /* ---------- Raids on houses (housing) ---------- */
+
+  /** A raider: `kind` of `level` near a house, walking up to it (Legends nearby are fought first). */
+  spawnRaider(kind: string, level: number, target: RaidTarget): SimMonster | null {
+    for (let i = 0; i < 16; i++) {
+      const a = this.rand() * Math.PI * 2;
+      const r = 11 + this.rand() * 5;
+      const x = target.x + Math.sin(a) * r;
+      const z = target.z + Math.cos(a) * r;
+      if (!this.free(x, z, 0.7)) continue;
+      const m = this.spawnWild(kind, x, z, level, null);
+      const meta = this.meta.get(m.id)!;
+      meta.home = { x: target.x, z: target.z };
+      meta.raid = target;
+      meta.hitAt = 0;
+      return m;
+    }
+    return null;
+  }
+
+  /** Raiders still standing on this house (alive). */
+  raidersOf(plotId: string): SimMonster[] {
+    const out: SimMonster[] = [];
+    for (const [id, meta] of this.meta) {
+      if (meta.raid?.plotId !== plotId) continue;
+      const m = this.monsters.get(id);
+      if (m && m.anim !== "dead") out.push(m);
+    }
+    return out;
+  }
+
+  /** Raiders of this house give up and go (off into the wilds). */
+  dismissRaiders(plotId: string) {
+    for (const m of this.raidersOf(plotId)) {
+      this.monsters.delete(m.id);
+      this.meta.delete(m.id);
+    }
+  }
+
+  private raidHouse(m: SimMonster, meta: WildMeta, t: RaidTarget, dt: number) {
+    const d = Math.hypot(m.x - t.x, m.z - t.z);
+    const a = angleTo(m.x, m.z, t.x, t.z);
+    m.rotY = a;
+    if (d > t.reach + m.radius + 0.3) {
+      this.moveMonster(m, a, m.speed * 0.8, dt);
+      m.anim = "walk";
+      return;
+    }
+    m.anim = "attack";
+    if (this.time < (meta.hitAt ?? 0)) return;
+    meta.hitAt = this.time + HOUSE_RAIDS.hitEvery * (0.85 + this.rand() * 0.3);
+    this.emit({ t: "mattack", id: m.id });
+    this.wildsHooks.onHouseHit?.(t.plotId, m);
   }
 
   /* ---------- Rewards ---------- */
@@ -365,8 +469,10 @@ export class WildsSim extends DungeonSim {
 
   protected override foesOf(p: SimPlayer): SimPlayer[] {
     const out: SimPlayer[] = [];
+    // No fighting inside a house.
+    if (isIndoors(p.x, p.z)) return out;
     for (const q of this.players.values()) {
-      if (q === p || !q.alive || q.away) continue;
+      if (q === p || !q.alive || q.away || isIndoors(q.x, q.z)) continue;
       if (Math.abs(q.x - p.x) > FOE_REACH || Math.abs(q.z - p.z) > FOE_REACH) continue;
       if (this.wildsHooks.allies?.(p, q)) continue;
       out.push(q);
@@ -375,7 +481,7 @@ export class WildsSim extends DungeonSim {
   }
 
   protected override hurtFoe(q: SimPlayer, raw: number, crit: boolean, by: SimPlayer, element?: ElementId) {
-    if (!q.alive || q.away || !by.alive) return;
+    if (!q.alive || q.away || !by.alive || isIndoors(q.x, q.z) || isIndoors(by.x, by.z)) return;
     const ally = this.wildsHooks.allies?.(by, q);
     const why: PvpBlock | null =
       ally ?? pvpBlock({ uid: by.id, level: by.level, protectedUntil: 0 }, { uid: q.id, level: q.level, protectedUntil: q.shieldUntil }, this.time);

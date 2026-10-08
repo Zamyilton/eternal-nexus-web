@@ -61,8 +61,13 @@ export function OtherLegends({
   );
 }
 
+/** Only Legends in the same place: the same house, or both out in the capital. */
 function idsKey(hub: HubConnection) {
-  return [...hub.others.keys()].join(",");
+  const here = hub.houses.inside;
+  return [...hub.others]
+    .filter(([, o]) => o.inside === here)
+    .map(([k]) => k)
+    .join(",");
 }
 
 function OtherLegend({

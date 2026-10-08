@@ -267,8 +267,25 @@ async function buildSkeletons() {
   return "legend-skeleton.glb";
 }
 
-/** Weapons for higher-grade gear (growth/gear.ts weaponModel), unskinned, one file. */
-const ARMS = ["sword_2handed", "sword_2handed_color", "crossbow_2handed", "spellbook_open"];
+/**
+ * Weapons for higher-grade gear (growth/gear.ts weaponModel), and the off-hand
+ * pieces a Legend's path shows (shared paths.ts PathLook: shields, a dagger,
+ * a wand, books, an axe, a bundle of bolts, a tankard), unskinned, one file.
+ */
+const ARMS = [
+  "sword_2handed",
+  "sword_2handed_color",
+  "crossbow_2handed",
+  "spellbook_open",
+  "spellbook_closed",
+  "shield_badge_color",
+  "shield_spikes_color",
+  "dagger",
+  "wand",
+  "axe_1handed",
+  "arrow_crossbow_bundle",
+  "mug_full",
+];
 
 async function buildArms() {
   const [first, ...rest] = ARMS;

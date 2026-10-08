@@ -9,6 +9,7 @@
 // a stat grows (x / (x + k)), so no stat runs away.
 
 import { CLASSES, type ClassId } from "../classes";
+import { pathGrowth, type PathChoice } from "../paths";
 import { STAT_IDS, STAT_TUNING, createBaseStats, type StatBlock, type StatId } from "../stats";
 
 /** Canon: higher levels raise these base stats regardless of rank. +1 each per level (placeholder). */
@@ -33,17 +34,24 @@ export function isAffinity(classId: ClassId, stat: StatId): boolean {
   return CLASSES[classId].affinities.includes(stat);
 }
 
-/** What `points` placed in a stat add to it: more in the class's affinity stats (canon). */
-export function allocGain(classId: ClassId, stat: StatId, points: number): number {
-  return isAffinity(classId, stat) ? Math.floor(points * STAT_TUNING.affinityMultiplier) : points;
+/** What one placed point is worth in a stat: more in the class's affinities, and in what the Legend's path grows fastest (canon). */
+export function growthRate(classId: ClassId, stat: StatId, path?: PathChoice): number {
+  const own = isAffinity(classId, stat) ? STAT_TUNING.affinityMultiplier : 1;
+  return Math.max(own, pathGrowth(path, stat) ?? 0);
+}
+
+/** What `points` placed in a stat add to it: more in the class's affinity stats and the path's growth stats (canon). */
+export function allocGain(classId: ClassId, stat: StatId, points: number, path?: PathChoice): number {
+  const rate = growthRate(classId, stat, path);
+  return rate === 1 ? points : Math.floor(points * rate);
 }
 
 /** A Legend's own stats (no gear): the shared base, level growth, and the points they placed. */
-export function deriveStats(classId: ClassId, level: number, alloc: StatBlock): StatBlock {
+export function deriveStats(classId: ClassId, level: number, alloc: StatBlock, path?: PathChoice): StatBlock {
   const s = createBaseStats();
   const growth = Math.max(0, Math.floor(level) - 1);
   for (const id of LEVEL_GROWTH_STATS) s[id] += growth;
-  for (const id of STAT_IDS) s[id] += allocGain(classId, id, alloc[id]);
+  for (const id of STAT_IDS) s[id] += allocGain(classId, id, alloc[id], path);
   return s;
 }
 

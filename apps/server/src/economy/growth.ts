@@ -24,6 +24,13 @@ import {
   STAT_TUNING,
   allocGain,
   allocTotal,
+  branchBlock,
+  branchName,
+  pathMods,
+  subclassBlock,
+  CLASSES,
+  type BranchId,
+  type SubclassId,
   buildOf,
   canEquip,
   deriveStats,
@@ -115,11 +122,13 @@ export function allocatePoints(current: ProgressDoc, classId: ClassId, points: u
   }
   if (total > current.statPoints) return refuse(`You have ${current.statPoints} point${current.statPoints === 1 ? "" : "s"} to place.`);
   const p = clone(current);
+  // The path grows some stats faster (canon: Guardians Defense at double the rate…).
+  const path = { subclass: current.subclass, branch: current.branch };
   for (const [id, n] of entries as Array<[StatId, number]>) {
     // The gain counts the whole placed total, so 1 + 1 point in an affinity stat equals 2 placed at once.
-    const before = allocGain(classId, id, p.alloc[id]);
+    const before = allocGain(classId, id, p.alloc[id], path);
     p.alloc[id] += n;
-    p.stats[id] += allocGain(classId, id, p.alloc[id]) - before;
+    p.stats[id] += allocGain(classId, id, p.alloc[id], path) - before;
   }
   p.statPoints -= total;
   return { ok: true, progress: p, changed: true };
@@ -168,7 +177,7 @@ export function buyGear(current: ProgressDoc, classId: ClassId, baseId: string, 
   if (base.classId && base.classId !== classId) return refuse("Only its own class can wield that.");
   if (current.level < gradeLevel(base.grade)) return refuse(`Reach level ${gradeLevel(base.grade)} to buy this.`);
   if (current.gear.length >= bagCapacity(current)) return refuse("Your gear bag is full. Sell something first, or make it bigger from the Bag.");
-  const price = marketPrice({ price: gearPrice(base, rarity) }, buildOf(current).stats);
+  const price = marketPrice({ price: gearPrice(base, rarity) }, buildOf(current).stats, pathMods(current).prices);
   if (current.nexium < price) return refuse("Not enough Nexium.");
   const p = clone(current);
   p.nexium -= price;
@@ -193,7 +202,7 @@ export function buyStackable(current: ProgressDoc, itemId: string, quantity: num
   if (current.level < level) return refuse(`Reach level ${level} to buy this.`);
   const owned = current.inventory[itemId] ?? 0;
   if (item && owned + quantity > item.maxStack) return refuse(`You can carry at most ${item.maxStack}.`);
-  const unit = marketPrice({ price }, buildOf(current).stats);
+  const unit = marketPrice({ price }, buildOf(current).stats, pathMods(current).prices);
   const total = unit * quantity;
   if (current.nexium < total) return refuse("Not enough Nexium.");
   const p = clone(current);
@@ -366,7 +375,7 @@ export function testKitRule(current: ProgressDoc, classId: ClassId, level: numbe
   p.level = level;
   p.xp = totalXpForLevel(level);
   p.alloc = typicalAlloc(classId, level);
-  p.stats = deriveStats(classId, level, p.alloc);
+  p.stats = deriveStats(classId, level, p.alloc, { subclass: p.subclass, branch: p.branch });
   p.statPoints = 0;
   p.equipped = {};
   for (const g of typicalGear(expectedFloorForLevel(level), classId)) {
@@ -386,6 +395,10 @@ export interface ClassChangeSummary {
   gearConverted: Array<{ from: string; to: string }>;
   gearRefunded: Array<{ name: string; nexium: number }>;
   pointsReleased: number;
+  /** The old class's subclass and branch, undone. */
+  pathCleared: string[];
+  /** The new class's subclass and branch, if the owner set them. */
+  pathSet: string[];
 }
 
 /**
@@ -399,10 +412,23 @@ export interface ClassChangeSummary {
  *    class's affinities;
  *  - everything else stays: name, look, Nexium, level, checkpoints, friends.
  */
-export function changeClassRule(current: ProgressDoc, from: ClassId, to: ClassId): Outcome & { summary?: ClassChangeSummary } {
+export function changeClassRule(
+  current: ProgressDoc,
+  from: ClassId,
+  to: ClassId,
+  path: { subclass?: string; branch?: string } = {},
+): Outcome & { summary?: ClassChangeSummary } {
   if (from === to) return refuse("They're already that class.");
   const p = clone(current);
-  const summary: ClassChangeSummary = { skillsRemoved: [], skillRefund: 0, gearConverted: [], gearRefunded: [], pointsReleased: 0 };
+  const summary: ClassChangeSummary = {
+    skillsRemoved: [],
+    skillRefund: 0,
+    gearConverted: [],
+    gearRefunded: [],
+    pointsReleased: 0,
+    pathCleared: [],
+    pathSet: [],
+  };
 
   for (const id of current.skills) {
     const skill = SKILLS[id];
@@ -433,6 +459,28 @@ export function changeClassRule(current: ProgressDoc, from: ClassId, to: ClassId
   }
 
   summary.pointsReleased = releasePoints(p);
+  // The rank was earned and stays (Martial Arts ranks are for every combatant, canon); the path belongs to the old
+  // class and goes (its skills were refunded above). A trial under way or a cooldown is cleared.
+  const oldSub = CLASSES[from].subclasses.find((s) => s.id === p.subclass);
+  if (oldSub) summary.pathCleared.push(oldSub.name);
+  const oldBranch = oldSub?.branches.find((b) => b.id === p.branch);
+  if (oldBranch) summary.pathCleared.push(oldBranch.name);
+  delete p.subclass;
+  delete p.branch;
+  delete p.rankTrial;
+  // The owner may set the new class's path at once (if the rank allows it): the same as choosing it.
+  if (path.subclass) {
+    const why = subclassBlock(to, p.martialRank, {}, path.subclass);
+    if (why) return refuse(why);
+    p.subclass = path.subclass as SubclassId;
+    summary.pathSet.push(CLASSES[to].subclasses.find((s) => s.id === path.subclass)!.name);
+    if (path.branch) {
+      const whyB = branchBlock(to, p.martialRank, { subclass: p.subclass }, path.branch, p.magic);
+      if (whyB) return refuse(whyB);
+      p.branch = path.branch as BranchId;
+      summary.pathSet.push(branchName(p.branch));
+    }
+  } else if (path.branch) return refuse("Choose the subclass for that branch too.");
   // Gear the new class can't wear at this level stays owned, just unequipped.
   for (const slot of GEAR_SLOTS) {
     const inst = p.gear.find((g) => g.id === p.equipped[slot]);

@@ -13,7 +13,8 @@
 // owner to replace (see docs/decisions.md).
 
 import type { AppearanceRecipe } from "./appearance";
-import type { ClassId } from "./classes";
+import { CLASSES, type BranchId, type ClassId, type SubclassId } from "./classes";
+import { getMartialRank, type MartialRankTier } from "./ranks";
 import type { StatBlock, StatId } from "./stats";
 import { STAT_IDS } from "./stats";
 import { maxVitalsOf, priceDiscountOf } from "./growth/statMath";
@@ -153,6 +154,12 @@ export interface SkillDefinition {
   tier?: MasteryTier;
   /** Learn this one first (the Church's healing line). */
   requires?: string;
+  /** Martial Arts rank needed to learn it (canon: higher ranks unlock new abilities). */
+  rank?: MartialRankTier;
+  /** Only Legends on this subclass's path (canon: subclasses have their own abilities). */
+  subclass?: SubclassId;
+  /** Only Legends on this branch. */
+  branch?: BranchId;
   /** No longer taught (kept so Legends who have it keep it until it's converted). */
   retired?: true;
   /** Canon names the ability; numbers and descriptions are still placeholders. */
@@ -300,6 +307,97 @@ export const SKILLS: Record<string, SkillDefinition> = Object.fromEntries(
       description: "An Inventor's gadget: a little turret that fires at the nearest foe for a while. Its crits follow your Luck.",
     }),
 
+    /* ---------- Paths and ranks (canon: subclasses bring their own abilities; higher ranks unlock new ones) ---------- */
+
+    /* Swordsman · Knight (Zodiac Paragon Kaelan) */
+    skill({ id: "shield-wall", name: "Shield Wall", classId: "swordsman", trainer: "kaelan", price: 600, manaCost: 8, rank: 2, subclass: "knight",
+      description: "Set the shield and hold: two-thirds less damage for five seconds." }),
+    skill({ id: "crushing-blow", name: "Crushing Blow", classId: "swordsman", trainer: "kaelan", price: 800, manaCost: 9, rank: 2, subclass: "knight",
+      description: "A heavy overhead blow that stuns and throws back what it hits." }),
+    /* Swordsman · Duelist */
+    skill({ id: "lunge", name: "Lunge", classId: "swordsman", trainer: "kaelan", price: 600, manaCost: 6, rank: 2, subclass: "duelist",
+      description: "Dart forward, striking everything in your path." }),
+    skill({ id: "flurry", name: "Flurry", classId: "swordsman", trainer: "kaelan", price: 800, manaCost: 8, rank: 2, subclass: "duelist",
+      description: "A storm of quick cuts in front of you, likely to find a weak spot." }),
+    /* Knight branches */
+    skill({ id: "smite", name: "Smite", classId: "swordsman", trainer: "kaelan", price: 1500, manaCost: 12, rank: 3, branch: "paladin", canon: true,
+      description: "Strike with holy power (canon): a blow that stuns, and heals you for part of the damage." }),
+    skill({ id: "berserker-rage", name: "Berserker Rage", classId: "swordsman", trainer: "kaelan", price: 1500, manaCost: 10, rank: 3, branch: "berserker", canon: true,
+      description: "Give in to the fury (canon): 35% more damage for eight seconds, and 15% more taken." }),
+    skill({ id: "taunting-shout", name: "Taunting Shout", classId: "swordsman", trainer: "kaelan", price: 1500, manaCost: 10, rank: 3, branch: "guardian", canon: true,
+      description: "Taunt everything around you (canon): they turn on you, staggered, while your guard rises." }),
+    /* Duelist branches */
+    skill({ id: "blade-dance", name: "Blade Dance", classId: "swordsman", trainer: "kaelan", price: 1500, manaCost: 11, rank: 3, branch: "swashbuckler",
+      description: "A flashy spinning flourish that cuts everything around you." }),
+    skill({ id: "shadowstep", name: "Shadowstep", classId: "swordsman", trainer: "kaelan", price: 1500, manaCost: 10, rank: 3, branch: "assassin", canon: true,
+      description: "Vanish into the shadows (canon) and reappear ahead, striking from the dark: hidden for a moment, likely to crit." }),
+    skill({ id: "riposte", name: "Riposte", classId: "swordsman", trainer: "kaelan", price: 1500, manaCost: 7, rank: 3, branch: "true-duelist", canon: true,
+      description: "Read the next blow and answer it with outstanding finesse (canon): a long parry and a hard counter." }),
+    /* Swordsman rank techniques */
+    skill({ id: "cleave", name: "Cleave", classId: "swordsman", trainer: "kaelan", price: 2500, manaCost: 10, rank: 4,
+      description: "A wide, sweeping cut through everything in front of you." }),
+    skill({ id: "blade-storm", name: "Blade Storm", classId: "swordsman", trainer: "kaelan", price: 7000, manaCost: 16, rank: 6,
+      description: "Become a whirl of steel: everything close by is cut, again and again." }),
+    skill({ id: "sky-splitter", name: "Sky Splitter", classId: "swordsman", trainer: "kaelan", price: 18000, manaCost: 22, rank: 8,
+      description: "A cut so clean it splits the air: a long line of force ahead of you." }),
+
+    /* Mage · Elementalist (Astral Transmuter Thalorin) */
+    skill({ id: "elemental-surge", name: "Elemental Surge", classId: "mage", trainer: "thalorin", price: 600, manaCost: 10, rank: 2, subclass: "elementalist",
+      description: "Let the elements flood through you: your spells deal 30% more damage for eight seconds." }),
+    skill({ id: "arcane-nova", name: "Arcane Nova", classId: "mage", trainer: "thalorin", price: 800, manaCost: 12, rank: 2, subclass: "elementalist",
+      description: "A ring of raw mana bursts out around you, throwing foes back." }),
+    /* Mage · Enchanter */
+    skill({ id: "runic-ward", name: "Runic Ward", classId: "mage", trainer: "thalorin", price: 600, manaCost: 12, rank: 2, subclass: "enchanter",
+      description: "Runes flare over you and every ally close by, each warded against the next blows." }),
+    skill({ id: "hex-bolt", name: "Hex Bolt", classId: "mage", trainer: "thalorin", price: 800, manaCost: 8, rank: 2, subclass: "enchanter",
+      description: "A bolt of curse-light: the foe it hits deals less damage for a while." }),
+    /* Enchanter branches (the first of each one's canon abilities) */
+    skill({ id: "blessing-of-strength", name: "Blessing of Strength", classId: "mage", trainer: "thalorin", price: 1500, manaCost: 14, rank: 3, branch: "buffer", canon: true,
+      description: "You and every ally close by deal more damage for twelve seconds." }),
+    skill({ id: "curse-of-weakness", name: "Curse of Weakness", classId: "mage", trainer: "thalorin", price: 1500, manaCost: 14, rank: 3, branch: "debuffer", canon: true,
+      description: "A curse settles where you aim: foes inside deal less damage and take more." }),
+    skill({ id: "teleport", name: "Teleport", classId: "mage", trainer: "thalorin", price: 1500, manaCost: 12, rank: 3, branch: "utility-enchanter", canon: true,
+      description: "Blink a short way ahead, unseen for a moment." }),
+    /* Mage rank techniques */
+    skill({ id: "arcane-missiles", name: "Arcane Missiles", classId: "mage", trainer: "thalorin", price: 2500, manaCost: 10, rank: 4,
+      description: "A lance of mana that passes through every foe in its path." }),
+    skill({ id: "mana-tempest", name: "Mana Tempest", classId: "mage", trainer: "thalorin", price: 7000, manaCost: 20, rank: 6,
+      description: "A storm of raw mana where you aim, tearing at everything inside." }),
+    skill({ id: "astral-beam", name: "Astral Beam", classId: "mage", trainer: "thalorin", price: 18000, manaCost: 26, rank: 8,
+      description: "A beam of starlight that scorches a long line ahead of you." }),
+
+    /* Merchant · Trader (Commander Rorik) */
+    skill({ id: "coin-toss", name: "Coin Toss", classId: "merchant", trainer: "rorik", price: 600, manaCost: 6, rank: 2, subclass: "trader",
+      description: "Flick a weighted coin: it rarely misses a weak spot." }),
+    skill({ id: "bribe", name: "Bribe", classId: "merchant", trainer: "rorik", price: 800, manaCost: 9, rank: 2, subclass: "trader",
+      description: "A purse thrown at the right moment: the foe it hits stops to count it." }),
+    /* Merchant · Entrepreneur */
+    skill({ id: "spring-mine", name: "Spring Mine", classId: "merchant", trainer: "rorik", price: 600, manaCost: 8, rank: 2, subclass: "entrepreneur",
+      description: "A sprung mine: the first foe to step on it is blasted and held." }),
+    skill({ id: "gadget-drone", name: "Gadget Drone", classId: "merchant", trainer: "rorik", price: 800, manaCost: 10, rank: 2, subclass: "entrepreneur",
+      description: "A quick little drone that peppers the nearest foe, ready sooner than a turret." }),
+    /* Trader branches */
+    skill({ id: "appraise", name: "Appraise", classId: "merchant", trainer: "rorik", price: 1500, manaCost: 8, rank: 3, branch: "merchant-trade",
+      description: "Find a foe's weak points: everything hits it harder for a while." }),
+    skill({ id: "contraband-cloud", name: "Contraband Cloud", classId: "merchant", trainer: "rorik", price: 1500, manaCost: 12, rank: 3, branch: "smuggler",
+      description: "Break open a smuggled vial: a choking cloud that hides you and poisons foes inside." }),
+    skill({ id: "forged-barricade", name: "Forged Barricade", classId: "merchant", trainer: "rorik", price: 1500, manaCost: 12, rank: 3, branch: "artisan",
+      description: "Hammer up a barricade where you aim. Monsters can't pass it, and their shots break on it." }),
+    /* Entrepreneur branches */
+    skill({ id: "arc-turret", name: "Arc Turret", classId: "merchant", trainer: "rorik", price: 1500, manaCost: 14, rank: 3, branch: "inventor",
+      description: "An Inventor's crackling turret: harder hitting, and its shots stun." }),
+    skill({ id: "gold-rush", name: "Gold Rush", classId: "merchant", trainer: "rorik", price: 1500, manaCost: 10, rank: 3, branch: "tycoon",
+      description: "Spend like a Tycoon: your critical chance soars and you move faster for ten seconds." }),
+    skill({ id: "patronage", name: "Patronage", classId: "merchant", trainer: "rorik", price: 1500, manaCost: 14, rank: 3, branch: "patron",
+      description: "Back your allies: you and everyone close by deal more damage and take less for twelve seconds." }),
+    /* Merchant rank techniques */
+    skill({ id: "scatter-shot", name: "Scatter Shot", classId: "merchant", trainer: "rorik", price: 2500, manaCost: 9, rank: 4,
+      description: "A spray of bolts across everything in front of you." }),
+    skill({ id: "powder-keg", name: "Powder Keg", classId: "merchant", trainer: "rorik", price: 7000, manaCost: 16, rank: 6,
+      description: "Plant a keg at your feet: the first foe near it sets off a blast that holds everything around." }),
+    skill({ id: "grand-turret", name: "Grand Turret", classId: "merchant", trainer: "rorik", price: 18000, manaCost: 24, rank: 8,
+      description: "A great clockwork battery that fires hard and long at whatever comes close." }),
+
     /* The Church (High Priestess Lyanna): healing and light for every Legend (canon) */
     skill({
       id: "mend",
@@ -361,6 +459,10 @@ export function elementSpells(element: ElementId): SkillDefinition[] {
   return SKILL_LIST.filter((s) => s.element === element).sort((a, b) => (a.tier ?? 0) - (b.tier ?? 0));
 }
 
+const subclassLabel = (classId: ClassId, id: SubclassId) => CLASSES[classId].subclasses.find((x) => x.id === id)?.name ?? id;
+const branchLabel = (classId: ClassId, id: BranchId) =>
+  CLASSES[classId].subclasses.flatMap((x) => x.branches).find((b) => b.id === id)?.name ?? id;
+
 /**
  * Why this Legend can't learn this skill yet (null: they can). Shared by the
  * server's check and the trainer's panel, so both say the same thing.
@@ -368,11 +470,14 @@ export function elementSpells(element: ElementId): SkillDefinition[] {
 export function learnBlock(
   skill: SkillDefinition,
   classId: ClassId,
-  p: Pick<ProgressDoc, "skills" | "level" | "magic">,
+  p: Pick<ProgressDoc, "skills" | "level" | "magic"> & Partial<Pick<ProgressDoc, "martialRank" | "subclass" | "branch">>,
 ): string | null {
   if (skill.retired) return "That skill isn't taught any more.";
   if (!skillForClass(skill, classId)) return "Your mana circuit rejects skills from another class.";
   if (p.skills.includes(skill.id)) return "You already know this skill.";
+  if (skill.rank && (p.martialRank ?? 1) < skill.rank) return `Reach the rank of ${getMartialRank(skill.rank)?.name ?? skill.rank} first.`;
+  if (skill.subclass && p.subclass !== skill.subclass) return `Only Legends on the ${subclassLabel(classId, skill.subclass)} path learn this.`;
+  if (skill.branch && p.branch !== skill.branch) return `Only a ${branchLabel(classId, skill.branch)} learns this.`;
   if (skill.level && p.level < skill.level) return `Reach level ${skill.level} first.`;
   if (skill.requires && !p.skills.includes(skill.requires)) return `Learn ${SKILLS[skill.requires]?.name ?? skill.requires} first.`;
   if (skill.element) {
@@ -537,9 +642,13 @@ export function maxVitals(stats: StatBlock): { hp: number; mana: number } {
   return maxVitalsOf(stats);
 }
 
-/** A Denizen's price after the Charisma discount (Merchants grow Charisma fastest, so they pay least). */
-export function marketPrice(item: { price: number }, stats: StatBlock): number {
-  return Math.max(1, Math.round(item.price * (1 - priceDiscountOf(stats))));
+/**
+ * A Denizen's price after the Charisma discount (Merchants grow Charisma
+ * fastest, so they pay least). `extraDiscount`: a Trader's better prices
+ * (paths.ts PathMods.prices).
+ */
+export function marketPrice(item: { price: number }, stats: StatBlock, extraDiscount = 0): number {
+  return Math.max(1, Math.round(item.price * (1 - Math.min(0.6, priceDiscountOf(stats) + extraDiscount))));
 }
 
 export function isStatId(v: unknown): v is StatId {

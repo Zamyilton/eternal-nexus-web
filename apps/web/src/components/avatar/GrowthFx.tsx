@@ -165,14 +165,56 @@ export function StatsHologram({ shared }: { shared: boolean }) {
 
 const AURA_SECONDS = 2.4;
 const LEVEL_CIRCLE = { color: GOLD, accent: "#FFF3D6", points: 8, step: 3, runes: 24, spin: 2.5 };
+/** A new Martial Arts rank: longer, wider, in the Nexus's violet with gold runes. */
+const RANK_SECONDS = 4.5;
+const VOID = "#A98BFF";
+const RANK_CIRCLE = { color: VOID, accent: GOLD, points: 10, step: 3, runes: 36, spin: 1.6 };
 
-/** A column of golden light, a circle drawing itself underfoot and motes rising (seen by everyone nearby). */
-export function LevelUpAura({ at }: { at: number }) {
+/**
+ * A Legend's path (subclass and branch) shows as a faint ring of its colour
+ * turning at their feet. Off at the lowest graphics setting.
+ */
+export function PathAura({ color }: { color: string }) {
+  const ring = useRef<THREE.Mesh>(null);
+  const on = quality().burst > 0.3;
+  const material = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.35,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+      }),
+    [color],
+  );
+  useFrame(({ clock }) => {
+    const r = ring.current;
+    if (!r) return;
+    r.rotation.z = clock.elapsedTime * 0.6;
+    material.opacity = 0.22 + Math.sin(clock.elapsedTime * 2) * 0.08;
+  });
+  if (!on) return null;
+  return (
+    <mesh ref={ring} position={[0, 0.04, 0]} rotation={[-Math.PI / 2, 0, 0]} material={material}>
+      <ringGeometry args={[0.46, 0.52, 40, 1, 0, Math.PI * 1.6]} />
+    </mesh>
+  );
+}
+
+/**
+ * A column of golden light, a circle drawing itself underfoot and motes rising
+ * (seen by everyone nearby). A rank presented by a trainer uses the same
+ * moment, larger, longer and in the rank's colours (`rank`).
+ */
+export function LevelUpAura({ at, rank = false }: { at: number; rank?: boolean }) {
   const column = useRef<THREE.Mesh>(null);
   const motes = useRef<THREE.Points>(null);
   const form = useRef(0);
   const fade = useRef(0);
-  const count = Math.round(40 * quality().burst);
+  const count = Math.round((rank ? 90 : 40) * quality().burst);
+  const seconds = rank ? RANK_SECONDS : AURA_SECONDS;
   const geometry = useMemo(() => {
     const g = new THREE.BufferGeometry();
     const pos = new Float32Array(Math.max(8, count) * 3);
@@ -189,7 +231,7 @@ export function LevelUpAura({ at }: { at: number }) {
   const columnMat = useMemo(
     () =>
       new THREE.MeshBasicMaterial({
-        color: GOLD,
+        color: rank ? VOID : GOLD,
         transparent: true,
         opacity: 0,
         depthWrite: false,
@@ -197,7 +239,7 @@ export function LevelUpAura({ at }: { at: number }) {
         side: THREE.DoubleSide,
         toneMapped: false,
       }),
-    [],
+    [rank],
   );
   const moteMat = useMemo(
     () =>
@@ -214,15 +256,16 @@ export function LevelUpAura({ at }: { at: number }) {
   );
   useFrame(() => {
     const t = (performance.now() - at) / 1000;
-    const live = t >= 0 && t < AURA_SECONDS;
-    const k = live ? Math.min(1, t / 0.25) * Math.min(1, (AURA_SECONDS - t) / 0.8) : 0;
+    const live = t >= 0 && t < seconds;
+    const k = live ? Math.min(1, t / 0.25) * Math.min(1, (seconds - t) / 0.8) : 0;
     form.current = live ? Math.min(1, t / 0.6) : 0;
     fade.current = k;
     columnMat.opacity = 0.45 * k;
     moteMat.opacity = k;
     if (column.current) {
       column.current.visible = live;
-      column.current.scale.set(1 + t * 0.15, 0.4 + Math.min(1, t / 0.4) * 1.2, 1 + t * 0.15);
+      const grow = rank ? 1.5 : 1;
+      column.current.scale.set((1 + t * 0.15) * grow, (0.4 + Math.min(1, t / 0.4) * 1.2) * grow, (1 + t * 0.15) * grow);
     }
     if (motes.current) {
       motes.current.visible = live;
@@ -236,7 +279,7 @@ export function LevelUpAura({ at }: { at: number }) {
         <cylinderGeometry args={[0.55, 0.75, 2.4, 24, 1, true]} />
       </mesh>
       <points ref={motes} geometry={geometry} material={moteMat} visible={false} />
-      <MagicCircle style={LEVEL_CIRCLE} size={2.4} position={[0, 0.03, 0]} form={form} opacity={fade} />
+      <MagicCircle style={rank ? RANK_CIRCLE : LEVEL_CIRCLE} size={rank ? 3.6 : 2.4} position={[0, 0.03, 0]} form={form} opacity={fade} />
     </group>
   );
 }

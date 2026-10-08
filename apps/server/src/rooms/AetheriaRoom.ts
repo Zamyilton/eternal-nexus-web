@@ -127,6 +127,22 @@ import {
   type StandingMessage,
   type WorldEvent,
   type WorldNow,
+  CLASS_TRAINER,
+  RANK_MESSAGES,
+  ceremonyLines,
+  getMartialRank,
+  pathTitle,
+  shortName,
+  subclassName,
+  branchName,
+  type BeginTrialRequest,
+  type BeginTrialResponse,
+  type BranchId,
+  type CeremonyMessage,
+  type ChoosePathRequest,
+  type RankedUpMessage,
+  type SubclassId,
+  type MartialRankTier,
 } from "@eternal-nexus/shared";
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin, testKit } from "../admin/tools";
 import { trackMissions } from "../missions";
@@ -146,6 +162,8 @@ import { RoomChat, registerSocialHandlers } from "../social/rooms";
 import { redeemRule } from "../economy/standing";
 import { dragonTool, worldEvents, type WorldListener } from "../world/events";
 import { issueTicket } from "../world/travel";
+import { beginTrialRule, ceremonySeenRule, choosePathRule } from "../economy/ranks";
+import { issueTrialTicket } from "../trials/tickets";
 
 export const LegendPresence = schema(
   {
@@ -183,6 +201,9 @@ export const LegendPresence = schema(
     bounty: t.uint32(),
     /** How NPCs see them: "marked", "neutral" or "noble" (karma itself stays hidden, canon). */
     standing: t.string(),
+    /** Martial Arts rank (1–10) and path ("Knight · Guardian", or ""), for name tags and the player card. */
+    rank: t.uint8(),
+    path: t.string(),
   },
   "LegendPresence",
 );
@@ -268,6 +289,8 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       if (welcome) {
         client.send(SKY_MESSAGES.state, sky().state("aetheria"));
         client.send(WORLD_MESSAGES.now, { serverTime: Date.now(), events: worldEvents().current() } satisfies WorldNow);
+        // A rank passed in a trial: the trainer presents it now that they're back.
+        this.clock.setTimeout(() => this.presentRank(client), 1500);
       }
       return welcome;
     });
@@ -313,6 +336,27 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         if (out.ok && !out.duplicate) void trackMissions(s.uid, [{ kind: "purchase" }]);
         return out;
       }),
+    );
+
+    // Martial Arts ranks: a trial with the class's trainer, a path to choose, a rank to receive.
+    this.onMessage(RANK_MESSAGES.begin, (client, m: BeginTrialRequest) => this.handleBeginTrial(client, m));
+    this.onMessage(RANK_MESSAGES.choose, (client, m: ChoosePathRequest) =>
+      this.economy(client, async (s) => {
+        if (!validRequestId(m?.requestId)) return { ok: false, error: "Bad request." };
+        const trainer = CLASS_TRAINER[s.classId];
+        if (wanted(s)) return { ok: false, error: refusal(NPCS[trainer].name) };
+        if (!this.isNear(client, trainer)) return { ok: false, error: `Stand next to ${NPCS[trainer].name} to choose your path.` };
+        const req = m.subclass !== undefined ? { subclass: m.subclass } : { branch: m.branch };
+        const out = await getServices().store.mutate(s.uid, `path-${m.requestId}`, (p) => choosePathRule(p, s.classId, req));
+        if (out.ok && !out.duplicate) {
+          const chosen = req.subclass ? subclassName(s.classId, req.subclass as SubclassId) : branchName(req.branch as BranchId);
+          this.chat.system(`${s.name} has chosen the path of the ${chosen}.`);
+        }
+        return out;
+      }),
+    );
+    this.onMessage(RANK_MESSAGES.ceremonySeen, (client) =>
+      this.economy(client, (s) => getServices().store.mutate(s.uid, null, ceremonySeenRule)),
     );
 
     this.onMessage(HUB_MESSAGES.buy, (client, message: BuyItemRequest) =>
@@ -514,6 +558,8 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         p.gear = JSON.stringify(gearLookOf(progress));
         p.bounty = bountyNow(progress.bounty, Date.now());
         p.standing = standingOf(progress.karma ?? 0);
+        p.rank = progress.martialRank;
+        p.path = pathTitle(s.classId, progress);
       }
       if (!wanted(s)) s.wantedSince = null;
     }
@@ -588,6 +634,8 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     presence.rollKind = "";
     presence.bounty = bountyNow(auth.progress.bounty, Date.now());
     presence.standing = standingOf(auth.progress.karma ?? 0);
+    presence.rank = auth.progress.martialRank;
+    presence.path = pathTitle(auth.legend.classId, auth.progress);
     this.state.legends.set(client.sessionId, presence);
     this.sessions.set(client.sessionId, {
       uid: auth.uid,
@@ -974,6 +1022,65 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const p = this.state.legends.get(client.sessionId);
     const { stand } = town.portal;
     return Boolean(p && Math.hypot(p.x - stand.x, p.z - stand.z) <= INTERACT_RADIUS + 1.5);
+  }
+
+  /* ---------- Martial Arts ranks ---------- */
+
+  /**
+   * Registers for the next rank's trial with the class's trainer: canon's
+   * conditions are checked and the fee paid (non-refundable) in one
+   * transaction, then a ticket into the trial ring is handed over.
+   */
+  private async handleBeginTrial(client: Client, m: BeginTrialRequest): Promise<BeginTrialResponse> {
+    const s = this.sessions.get(client.sessionId);
+    if (!s) return { ok: false, error: "Not in Aetheria." };
+    if (!validRequestId(m?.requestId)) return { ok: false, error: "Bad request." };
+    const trainer = CLASS_TRAINER[s.classId];
+    if (wanted(s)) return { ok: false, error: refusal(NPCS[trainer].name) };
+    if (!this.isNear(client, trainer)) return { ok: false, error: `Stand next to ${NPCS[trainer].name} to register for your trial.` };
+    if (s.busy) return { ok: false, error: "Still working on your last request." };
+    if (!allowEconomy(s.uid)) return { ok: false, error: ABUSE_ERROR };
+    s.busy = true;
+    try {
+      let begun: { tier: MartialRankTier; fee: number } | null = null;
+      const out = await getServices().store.mutate(s.uid, `trial-${m.requestId}`, (p) => {
+        const r = beginTrialRule(p, s.classId, m.requestId, Date.now());
+        if (r.ok && r.tier) begun = { tier: r.tier, fee: r.fee ?? 0 };
+        return r;
+      });
+      if (!out.ok) return { ok: false, error: out.error };
+      const b = begun as { tier: MartialRankTier; fee: number } | null;
+      if (out.duplicate || !b) return { ok: false, error: "That request was already made." };
+      this.applyProgress(s.uid, out.progress);
+      const ticket = issueTrialTicket({ uid: s.uid, attemptId: m.requestId, classId: s.classId, tier: b.tier });
+      return { ok: true, ticket, tier: b.tier, fee: b.fee, nexium: out.progress.nexium };
+    } catch (e) {
+      console.error("registering for a trial failed", e);
+      return { ok: false, error: "The server couldn't do that. Try again." };
+    } finally {
+      s.busy = false;
+    }
+  }
+
+  /**
+   * The rank ceremony: the trainer presents the rank passed in a trial (the
+   * client plays it), it's announced in every zone's chat, and everyone near
+   * sees the light. Shown until the Legend has seen it.
+   */
+  private presentRank(client: Client) {
+    const s = this.sessions.get(client.sessionId);
+    const c = s?.progress.ceremony;
+    if (!s || !c) return;
+    const trainer = CLASS_TRAINER[s.classId];
+    const rank = getMartialRank(c.tier)!.name;
+    client.send(RANK_MESSAGES.ceremony, {
+      tier: c.tier,
+      trainer,
+      lines: ceremonyLines(s.classId, c.tier, trainer),
+      unlocks: c.tier === 2 ? "subclass" : c.tier === 3 ? "branch" : null,
+    } satisfies CeremonyMessage);
+    worldEvents().announceOnce(`rank:${s.uid}:${c.tier}:${c.at}`, `${s.name} has been named ${rank} by ${shortName(trainer)}.`);
+    this.broadcast(RANK_MESSAGES.rankedUp, { id: client.sessionId, name: s.name, tier: c.tier } satisfies RankedUpMessage);
   }
 
   /* ---------- Economy ---------- */

@@ -34,6 +34,7 @@ import {
   itemsSoldBy,
   levelProgress,
   marketPrice,
+  pathMods,
   maxVitals,
   reallocationFee,
   sellBonusOf,
@@ -187,7 +188,7 @@ export function StatsPanel({ name, classId, progress, allocate, setPanelState, o
     const s = { ...progress.stats };
     for (const id of STAT_IDS) {
       const add = plan[id] ?? 0;
-      if (add) s[id] += allocGain(classId, id, progress.alloc[id] + add) - allocGain(classId, id, progress.alloc[id]);
+      if (add) s[id] += allocGain(classId, id, progress.alloc[id] + add, progress) - allocGain(classId, id, progress.alloc[id], progress);
     }
     return s;
   }, [plan, progress, classId]);
@@ -450,7 +451,7 @@ function GearShopRow({
   onBuy: () => void;
 }) {
   const full = gearPrice(base, rarity);
-  const price = marketPrice({ price: full }, stats);
+  const price = marketPrice({ price: full }, stats, pathMods(progress).prices);
   const needs = gradeLevel(base.grade);
   const tooLow = progress.level < needs;
   const wrongClass = Boolean(base.classId && base.classId !== classId);
@@ -528,7 +529,7 @@ export function StackShop({
       <ul className="hub-list">
         {rows.map((r) => {
           const owned = progress.inventory[r.id] ?? 0;
-          const price = marketPrice({ price: r.price }, stats);
+          const price = marketPrice({ price: r.price }, stats, pathMods(progress).prices);
           // Cheap materials (Rune Dust) come ten at a time; dearer ones one at a time.
           const qty = r.max === Infinity && r.price < 30 ? 10 : 1;
           const tooLow = progress.level < r.level;

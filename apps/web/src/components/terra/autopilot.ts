@@ -5,7 +5,7 @@
 // skill buttons and potions. It never touches game state; the server still
 // decides everything. Driven by the same scripted bot as the server tests.
 
-import { DungeonBot, arenaFor, monsterDef, type BotView, type ClassId } from "@eternal-nexus/shared";
+import { DungeonBot, arenaFor, monsterDef, type Arena, type BotView, type ClassId } from "@eternal-nexus/shared";
 import type { TerraConnection } from "@/lib/terra";
 import type { Controls } from "../play/controls";
 import type { CombatInput } from "./combatInput";
@@ -18,6 +18,8 @@ export function startAutopilot(opts: {
   skills: string[];
   potions: number;
   drink: (itemId: string) => void;
+  /** A fight that isn't a Terra floor (a rank trial's ring). */
+  arena?: Arena;
 }): () => void {
   const { conn, controls, input, classId } = opts;
   const bot = new DungeonBot(classId, opts.skills, opts.potions);
@@ -28,7 +30,7 @@ export function startAutopilot(opts: {
     const now = performance.now();
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    if (!st || !me || !st.floor) return;
+    if (!st || !me || (!st.floor && !opts.arena)) return;
     const monsters: BotView["monsters"] = [];
     st.monsters.forEach((m) =>
       monsters.push({
@@ -46,7 +48,7 @@ export function startAutopilot(opts: {
     st.shots.forEach((s) => shots.push(s));
     const chests: Array<{ x: number; z: number; opened: boolean }> = [];
     st.chests.forEach((c) => chests.push(c));
-    const a = bot.think({ arena: arenaFor(st.floor), phase: st.phase, exitOpen: st.exitOpen, me, monsters, marks, shots, chests }, dt);
+    const a = bot.think({ arena: opts.arena ?? arenaFor(st.floor), phase: st.phase, exitOpen: st.exitOpen, me, monsters, marks, shots, chests }, dt);
 
     // Joystick toward where the bot wants to be, relative to the camera (as a thumb would).
     if (a.move) {

@@ -43,3 +43,6 @@ export * from "./wilds/fire";
 export * from "./wilds/protocol";
 export * from "./wilds/creatures";
 export * from "./world/events";
+export * from "./paths";
+export * from "./trials";
+export * from "./dungeon/trialMonsters";

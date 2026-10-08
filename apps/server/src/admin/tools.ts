@@ -16,6 +16,9 @@ import {
   isClassId,
   type AdminClassChangeRequest,
   type AdminKitRequest,
+  type AdminRankRequest,
+  type ProgressMessage,
+  getMartialRank,
   type ClassChangedMessage,
   type ClassId,
   type AdminGrantRequest,
@@ -31,7 +34,8 @@ import {
 } from "@eternal-nexus/shared";
 import { adminGrant } from "../economy/rules";
 import { changeClassRule, testKitRule, type ClassChangeSummary } from "../economy/growth";
-import { classChangeListeners } from "../rooms/live";
+import { classChangeListeners, progressListeners } from "../rooms/live";
+import { adminRankRule, type RankChangeSummary } from "../economy/ranks";
 import { reverseRule, transferView } from "../economy/transfers";
 import type { Client, Room } from "@colyseus/core";
 import { getServices, type AdminLogEntry } from "../services";
@@ -152,7 +156,42 @@ function describeChange(name: string, to: ClassId, s: ClassChangeSummary): strin
   if (s.gearRefunded.length)
     parts.push(`Refunded instead: ${s.gearRefunded.map((g) => `${g.name} (${g.nexium.toLocaleString()} Nexium)`).join(", ")}.`);
   parts.push(s.pointsReleased > 0 ? `${s.pointsReleased} stat points released to place again, free.` : "No stat points had been placed.");
+  if (s.pathCleared.length) parts.push(`Path undone: ${s.pathCleared.join(" · ")}.`);
+  parts.push(s.pathSet.length ? `New path: ${s.pathSet.join(" · ")}.` : "Their rank stays; they choose a new path at their trainer.");
   return parts.join(" ");
+}
+
+/**
+ * Owner tool: sets a Legend's Martial Arts rank (by name, online or not).
+ * Going down undoes the path and skills the lower rank can't hold, each
+ * skill refunded in full; the trial cooldown is cleared.
+ */
+export async function setRank(m: AdminRankRequest): Promise<AdminResponse> {
+  if (typeof m?.requestId !== "string" || !REQUEST_ID_PATTERN.test(m.requestId)) return { ok: false, error: "Bad request." };
+  const name = typeof m.name === "string" ? m.name.trim() : "";
+  const target = name ? await socialHub().lookup(name) : null;
+  if (!target) return { ok: false, error: "There's no Legend by that name." };
+  const legend = await getServices().store.loadLegend(target.uid);
+  if (!legend) return { ok: false, error: "There's no Legend by that name." };
+  let summary: RankChangeSummary | undefined;
+  const out = await getServices().store.mutate(target.uid, `rank-${m.requestId}`, (p) => {
+    const r = adminRankRule(p, legend.classId, m.tier, "owner");
+    if (r.ok) summary = r.summary;
+    return r;
+  });
+  if (!out.ok) return { ok: false, error: out.error };
+  if (!summary) return { ok: true, note: "Done before (this request was already made)." };
+  for (const listen of progressListeners) listen(target.uid, out.progress);
+  socialHub().sendTo(target.uid, GROWTH_MESSAGES.progress, { progress: out.progress } satisfies ProgressMessage);
+  const parts = [`${target.name}: ${getMartialRank(summary.from)!.name} → ${getMartialRank(summary.to)!.name}.`];
+  if (summary.pathCleared.length) parts.push(`Path undone: ${summary.pathCleared.join(" · ")}.`);
+  if (summary.skillsRemoved.length)
+    parts.push(`Skills removed: ${summary.skillsRemoved.join(", ")} (${summary.skillRefund.toLocaleString()} Nexium refunded).`);
+  return { ok: true, note: parts.join(" ") };
+}
+
+export function rankDetails(m: AdminRankRequest): AdminLogEntry["details"] {
+  return { name: String(m?.name ?? "").slice(0, 32), tier: Number(m?.tier) || 0 };
 }
 
 /**
@@ -172,7 +211,10 @@ export async function changeClass(m: AdminClassChangeRequest): Promise<AdminResp
   const to = m.classId;
   let summary: ClassChangeSummary | undefined;
   const out = await getServices().store.changeClass(target.uid, `class-${m.requestId}`, to, (p, from) => {
-    const r = changeClassRule(p, from, to);
+    const r = changeClassRule(p, from, to, {
+      ...(typeof m.subclass === "string" && m.subclass ? { subclass: m.subclass } : {}),
+      ...(typeof m.branch === "string" && m.branch ? { branch: m.branch } : {}),
+    });
     if (r.ok) summary = r.summary;
     return r;
   });
@@ -186,7 +228,12 @@ export async function changeClass(m: AdminClassChangeRequest): Promise<AdminResp
 }
 
 export function classChangeDetails(m: AdminClassChangeRequest): AdminLogEntry["details"] {
-  return { name: String(m?.name ?? "").slice(0, 32), classId: String(m?.classId ?? "").slice(0, 16) };
+  return {
+    name: String(m?.name ?? "").slice(0, 32),
+    classId: String(m?.classId ?? "").slice(0, 16),
+    ...(m?.subclass ? { subclass: String(m.subclass).slice(0, 24) } : {}),
+    ...(m?.branch ? { branch: String(m.branch).slice(0, 24) } : {}),
+  };
 }
 
 /** Owner tool: makes yourself the typical Legend of a level, for balance spot checks. */
@@ -213,6 +260,9 @@ export function registerAdminAccountHandlers(room: Room, actorOf: (client: Clien
   );
   room.onMessage(ADMIN_MESSAGES.classChange, (client, m: AdminClassChangeRequest) =>
     runAdmin(actorOf(client), "classChange", classChangeDetails(m), where(), () => changeClass(m)),
+  );
+  room.onMessage(ADMIN_MESSAGES.rank, (client, m: AdminRankRequest) =>
+    runAdmin(actorOf(client), "rank", rankDetails(m), where(), () => setRank(m)),
   );
   room.onMessage(ADMIN_MESSAGES.sky, (client, m: AdminSkyRequest) =>
     runAdmin(actorOf(client), "sky", skyDetails(m), where(), () => changeSky(m)),

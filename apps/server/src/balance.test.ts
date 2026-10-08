@@ -58,7 +58,7 @@ function spotCheck(floor: number, classId: ClassId, seed: number) {
   const v = maxVitals(b.stats);
   // A realistic kit: the class's current skills, and a Mage of one element (it rotates with the floor).
   const element = ELEMENT_IDS[(floor / 10) % ELEMENT_IDS.length];
-  const skills = SKILL_LIST.filter((s) => s.classId === classId && !s.retired && (!s.element || s.element === element)).map((s) => s.id);
+  const skills = SKILL_LIST.filter((s) => s.classId === classId && !s.retired && !s.rank && !s.subclass && !s.branch && (!s.element || s.element === element)).map((s) => s.id);
   const sim = new DungeonSim({}, seed);
   const p = sim.addPlayer({
     id: "p",

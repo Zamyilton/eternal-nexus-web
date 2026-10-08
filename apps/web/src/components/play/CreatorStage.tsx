@@ -1,7 +1,7 @@
 "use client";
 
 import { Canvas } from "@react-three/fiber";
-import type { AppearanceRecipe, ClassId } from "@eternal-nexus/shared";
+import type { AppearanceRecipe, ClassId, GearLookRecipe } from "@eternal-nexus/shared";
 import { LegendAvatar } from "../avatar/LegendAvatar";
 import { Orbit } from "../three/Orbit";
 import { ContextLossWatcher } from "../three/ContextLossWatcher";
@@ -14,8 +14,9 @@ const CLASS_GLOW: Record<ClassId, string> = {
   merchant: "#FF8A3D",
 };
 
-export default function CreatorStage({ recipe, classId }: { recipe: AppearanceRecipe; classId: ClassId }) {
-  const glow = CLASS_GLOW[classId];
+/** The Legend on a rune pedestal. `gear`: a look to show over theirs (a path's off-hand piece and aura, in the path chooser). */
+export default function CreatorStage({ recipe, classId, gear, glow: glowOver }: { recipe: AppearanceRecipe; classId: ClassId; gear?: GearLookRecipe; glow?: string }) {
+  const glow = glowOver ?? CLASS_GLOW[classId];
   return (
     <Canvas dpr={[1, 1.75]} camera={{ position: [0, 1.05, 5.1], fov: 34 }} gl={{ antialias: true, powerPreference: "high-performance" }}>
       <color attach="background" args={["#0E0B1A"]} />
@@ -25,7 +26,7 @@ export default function CreatorStage({ recipe, classId }: { recipe: AppearanceRe
       <directionalLight position={[-3, 2, -2]} intensity={0.6} color={glow} />
 
       <ContextLossWatcher />
-      <LegendAvatar recipe={recipe} classId={classId} animation="idle" />
+      <LegendAvatar recipe={recipe} classId={classId} animation="idle" gear={gear} />
 
       {/* Rune pedestal */}
       <mesh position={[0, -0.06, 0]} material={toon("#2A2240")}>

@@ -31,6 +31,7 @@ import { architectGlyphs, drawGlyphs } from "./glyphs";
 import { Fx2D, drawCircle2D } from "../fx/fx2d";
 import { CIRCLES } from "../fx/spells";
 import { playSpell } from "@/lib/sound";
+import { BUFF_COLOR, DASH_COLOR, STRIKE_COLOR, TURRET_LOOK, WALL_COLOR } from "./pathLooks";
 
 // Terra for devices that can't run the 3D scene: the same fight, seen from
 // above on a 2D canvas. Same server, same rules, same controls (the player's
@@ -79,6 +80,10 @@ const FIELD_2D: Record<string, { fill: string; edge: string }> = {
   thunderstorm: { fill: "rgba(40,36,60,0.45)", edge: "#FFE27A" },
   caltrops: { fill: "rgba(156,142,122,0.25)", edge: "#E8C46A" },
   smoke: { fill: "rgba(123,116,134,0.55)", edge: "#B9B2C4" },
+  blades: { fill: "rgba(232,196,106,0.18)", edge: "#FFF3D6" },
+  tempest: { fill: "rgba(169,139,255,0.25)", edge: "#EDE6FF" },
+  contraband: { fill: "rgba(94,107,74,0.5)", edge: "#B5C27A" },
+  curse: { fill: "rgba(90,42,74,0.45)", edge: "#E5484D" },
 };
 
 const GLYPHS = architectGlyphs(7);
@@ -90,6 +95,15 @@ const rgb = (hex: string) => {
 };
 
 const RANK: Record<Rarity, number> = { common: 0, rare: 1, elite: 2, legendary: 3 };
+
+/** A buff's aura around a Legend: a pulsing ring of its colour. */
+function drawBuff(ctx: CanvasRenderingContext2D, x: number, y: number, ppm: number, look: string, now: number) {
+  ctx.strokeStyle = `rgba(${rgb(BUFF_COLOR[look] ?? "#E8C46A")},${0.55 + Math.sin(now / 160) * 0.25})`;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(x, y, 0.62 * ppm + Math.sin(now / 200) * 2, 0, Math.PI * 2);
+  ctx.stroke();
+}
 
 /** The small glowing stats panel a Legend holds up while checking their stats (bars only: unreadable). */
 function drawStatsCard(ctx: CanvasRenderingContext2D, x: number, y: number, shared: boolean, now: number) {
@@ -319,6 +333,31 @@ export function Dungeon2D({
           arcs.push({ points: e.points, born: performance.now() });
           e.points.slice(1).forEach(([x, z]) => fx.flash(x, z, 0.9, ELEMENTS.lightning.color));
           playSpell("lightning");
+        } else if (e.t === "spikes" && e.look && e.look !== "spikes") {
+          // Sky-Splitter's cut, Astral Beam's light: flashes racing down the line.
+          const color = STRIKE_COLOR[e.look] ?? "#FFF3D6";
+          const n = Math.max(4, Math.round(e.len / 1.2));
+          for (let i = 0; i <= n; i++) {
+            const d = (i / n) * e.len;
+            const x = e.x + Math.sin(e.angle) * d;
+            const z = e.z + Math.cos(e.angle) * d;
+            window.setTimeout(() => fx.flash(x, z, e.width * 0.8, color, 0.22), 200 + i * 18);
+          }
+          window.setTimeout(() => playSpell(e.look === "beam" ? "light" : "steel"), 200);
+        } else if (e.t === "buff") {
+          const color = BUFF_COLOR[e.look] ?? "#E8C46A";
+          const at = e.id === mine ? pos : conn.state?.legends.get(e.id);
+          if (at) {
+            fx.ring(at.x, at.z, 1.6, color, 0.6);
+            fx.burst(at.x, at.z, color, 16, 2, 0.6);
+          }
+        } else if (e.t === "dash") {
+          const color = DASH_COLOR[e.look] ?? "#E8C46A";
+          const d = Math.hypot(e.x1 - e.x0, e.z1 - e.z0);
+          const n = Math.max(3, Math.round(d / 0.6));
+          for (let i = 0; i <= n; i++) fx.mote(e.x0 + ((e.x1 - e.x0) * i) / n, e.z0 + ((e.z1 - e.z0) * i) / n, color, 4);
+          fx.flash(e.x1, e.z1, 0.9, color);
+          playSpell(e.look === "lunge" ? "steel" : "light", 0.6);
         } else if (e.t === "spikes") {
           const n = Math.max(3, Math.round(e.len / 0.7));
           for (let i = 0; i < n; i++) {
@@ -637,7 +676,7 @@ export function Dungeon2D({
         ctx.translate(X(w.x), Y(w.z));
         // Screen y grows with z (Y), so a world angle turns the other way on screen.
         ctx.rotate(-w.angle);
-        ctx.fillStyle = "#8C7458";
+        ctx.fillStyle = w.look === "wood" ? WALL_COLOR.wood : WALL_COLOR.stone;
         ctx.strokeStyle = "#F2DFC0";
         ctx.lineWidth = 2;
         ctx.fillRect((-w.thick / 2) * ppm, (-w.len / 2) * ppm, w.thick * ppm, w.len * ppm);
@@ -645,7 +684,7 @@ export function Dungeon2D({
         ctx.restore();
       });
       st.turrets?.forEach((tu) => {
-        ctx.fillStyle = "#B08A3E";
+        ctx.fillStyle = (tu.look && TURRET_LOOK[tu.look]?.head) || "#B08A3E";
         ctx.strokeStyle = "#3A3940";
         ctx.lineWidth = 3;
         ctx.beginPath();
@@ -753,6 +792,7 @@ export function Dungeon2D({
         ctx.beginPath();
         ctx.arc(X(l.x), Y(l.z), (l.crouch ? 0.34 : 0.45) * ppm, 0, Math.PI * 2);
         ctx.fill();
+        if (l.buff && l.alive) drawBuff(ctx, X(l.x), Y(l.z), ppm, l.buff, now);
         const look = parseGearLook(l.gear);
         if (look.r && look.r !== "common") {
           ctx.strokeStyle = RARITY[look.r].color;
@@ -812,6 +852,7 @@ export function Dungeon2D({
       ctx.beginPath();
       ctx.arc(X(pos.x), Y(pos.z), (crouchedNow ? 0.34 : 0.45) * ppm, 0, Math.PI * 2);
       ctx.fill();
+      if (me.buff && me.alive) drawBuff(ctx, X(pos.x), Y(pos.z), ppm, me.buff, now);
       if (myEmote) {
         ctx.font = "italic 13px Grenze, serif";
         ctx.textAlign = "center";

@@ -8,6 +8,7 @@ import { AetheriaRoom } from "./rooms/AetheriaRoom";
 import { storeOpen } from "./store/paystack";
 import { registerStoreRoutes } from "./store/routes";
 import { TerraRoom } from "./rooms/TerraRoom";
+import { TrialRoom } from "./rooms/TrialRoom";
 import { WildsRoom } from "./rooms/WildsRoom";
 import type { ErrorRequestHandler } from "express";
 
@@ -49,6 +50,7 @@ export function makeServer() {
       terra: defineRoom(TerraRoom),
       // The forest and the plains: one room per copy of a zone, each with its own player cap.
       wilds: defineRoom(WildsRoom).filterBy(["zone"]),
+      trial: defineRoom(TrialRoom),
     },
     express: (app) => {
       app.get("/", (_req, res) => {

@@ -54,6 +54,7 @@ export function Aetheria2D({
   gear,
   statsPanel = 0,
   levelUpAt = 0,
+  rankUpAt = 0,
   controls,
   hub,
   lightOn = false,
@@ -63,6 +64,8 @@ export function Aetheria2D({
   gear?: GearLookRecipe;
   statsPanel?: PanelState;
   levelUpAt?: number;
+  /** performance.now() when their trainer presented a new rank. */
+  rankUpAt?: number;
   /** The Legend's own emote (from the wheel). */
   controls?: Controls;
   /** Other Legends online (their emotes, for the feed). */
@@ -153,6 +156,7 @@ export function Aetheria2D({
         </>
       )}
       {levelUpAt > 0 && <div key={levelUpAt} className="levelup-2d" aria-hidden="true" />}
+      {rankUpAt > 0 && <div key={`r${rankUpAt}`} className="levelup-2d rankup-2d" aria-hidden="true" />}
     </div>
   );
 }

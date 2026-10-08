@@ -66,7 +66,7 @@ function soloSim(
   const v = maxVitals(stats);
   // A Mage of one element (it rotates with the seed), as real Legends are.
   const element = ELEMENT_IDS[seed % ELEMENT_IDS.length];
-  const skills = SKILL_LIST.filter((s) => s.classId === classId && (!s.element || s.element === element)).map((s) => s.id);
+  const skills = SKILL_LIST.filter((s) => s.classId === classId && !s.rank && !s.subclass && !s.branch && (!s.element || s.element === element)).map((s) => s.id);
   const sim = new DungeonSim(hooks, seed);
   const p = sim.addPlayer({
     id: "p",

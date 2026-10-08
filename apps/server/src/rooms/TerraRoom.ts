@@ -44,6 +44,7 @@ import {
   buildOf,
   gearLookOf,
   maxVitals,
+  pathTitle,
   type AllocateRequest,
   type ClassId,
   type PanelMessage,
@@ -146,6 +147,11 @@ export const DungeonLegend = schema(
     light: t.boolean(),
     /** Hidden in smoke (monsters can't see them). */
     cloaked: t.boolean(),
+    /** Martial Arts rank (1–10) and path ("Knight · Guardian", or ""), for name tags. */
+    rank: t.uint8(),
+    path: t.string(),
+    /** A buff's look while it lasts (combat.ts "buff"), or "". */
+    buff: t.string(),
   },
   "DungeonLegend",
 );
@@ -222,13 +228,13 @@ export type DungeonField = SchemaType<typeof DungeonField>;
 
 /** Terraform's stone wall. */
 export const DungeonWall = schema(
-  { x: t.float32(), z: t.float32(), angle: t.float32(), len: t.float32(), thick: t.float32(), left: t.float32() },
+  { x: t.float32(), z: t.float32(), angle: t.float32(), len: t.float32(), thick: t.float32(), left: t.float32(), look: t.string() },
   "DungeonWall",
 );
 export type DungeonWall = SchemaType<typeof DungeonWall>;
 
 /** A Clockwork Turret. */
-export const DungeonTurret = schema({ x: t.float32(), z: t.float32(), rotY: t.float32(), left: t.float32() }, "DungeonTurret");
+export const DungeonTurret = schema({ x: t.float32(), z: t.float32(), rotY: t.float32(), left: t.float32(), look: t.string() }, "DungeonTurret");
 export type DungeonTurret = SchemaType<typeof DungeonTurret>;
 
 export const TerraState = schema(
@@ -365,6 +371,14 @@ export class TerraRoom extends Room<{ state: TerraState }> {
         onCheckpoint: (floor) => void this.checkpoint(floor),
         onFell: (p) => this.offerRevival(p),
         onCooldown: (playerId, id, seconds) => this.sendTo(playerId, DUNGEON_MESSAGES.cooldown, { id, seconds } satisfies CooldownMessage),
+        // A dash moved them: their client goes there too, and the movement check starts afresh.
+        onMoved: (p) => {
+          for (const [sessionId, x] of this.sessions) {
+            if (x.playerId !== p.id) continue;
+            resetMoveTracker(x.move);
+            this.clients.getById(sessionId)?.send(DUNGEON_MESSAGES.snap, { x: p.x, z: p.z } satisfies SnapMessage);
+          }
+        },
         onKill: (kind, credited) => {
           const type = MONSTERS[kind]?.canonType;
           if (type) for (const p of credited) this.missionEvent(p.id, { kind: "kill", type, count: 1 });
@@ -618,6 +632,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       level: progress.level,
       deepestFloor: progress.deepestFloor,
       skills: new Set(progress.skills),
+      path: progress,
       hp: vitals.hp,
       maxHp: vitals.hp,
       mana: vitals.mana,
@@ -630,6 +645,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     legend.level = progress.level;
     legend.panel = 0;
     legend.gear = JSON.stringify(gearLookOf(progress));
+    legend.rank = progress.martialRank;
+    legend.path = pathTitle(auth.legend.classId, progress);
     legend.emote = "";
     legend.emoteSeq = 0;
     legend.crouch = false;
@@ -909,6 +926,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       l.loot = p.loot.length;
       l.light = p.light;
       l.cloaked = sim.time < p.cloakUntil;
+      l.buff = sim.time < p.buffUntil ? p.buffLook : "";
     }
 
     sync(st.monsters, sim.monsters, DungeonMonster, (o, m) => {
@@ -979,12 +997,14 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       o.len = w.len;
       o.thick = w.thick;
       o.left = w.left;
+      o.look = w.look;
     });
     sync(st.turrets, sim.turrets, DungeonTurret, (o, u) => {
       o.x = u.x;
       o.z = u.z;
       o.rotY = u.rotY;
       o.left = u.left;
+      o.look = u.look;
     });
   }
 
@@ -1323,7 +1343,12 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       s.move.speedMult = p.fx.moveSpeed;
       if (news.levelsGained) this.sim.levelUp(p.id, progress.level);
       const l = this.state.legends.get(p.id);
-      if (l) l.gear = JSON.stringify(gearLookOf(progress));
+      if (l) {
+        l.gear = JSON.stringify(gearLookOf(progress));
+        l.rank = progress.martialRank;
+        l.path = pathTitle(s.classId, progress);
+      }
+      this.sim.setPath(p.id, progress);
     }
     if (news.levelsGained) socialHub().update(s.uid, { level: progress.level });
     this.sendTo(s.playerId, GROWTH_MESSAGES.progress, {

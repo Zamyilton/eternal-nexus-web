@@ -86,6 +86,11 @@ export interface LegendState {
   light?: boolean;
   /** Hidden in a smoke cloud (monsters lose them). */
   cloaked?: boolean;
+  /** Martial Arts rank (1–10) and path ("Knight · Guardian", or ""). */
+  rank?: number;
+  path?: string;
+  /** A buff on them (its look: "might", "ward", "rage" …; "" none). */
+  buff?: string;
 }
 export interface MonsterState {
   kind: string;
@@ -119,12 +124,16 @@ export interface WallState {
   len: number;
   thick: number;
   left: number;
+  /** "" stone (Terraform), "wood" (Forged Barricade). */
+  look?: string;
 }
 export interface TurretState {
   x: number;
   z: number;
   rotY: number;
   left: number;
+  /** "" clockwork, "drone", "arc", "battery". */
+  look?: string;
 }
 export interface ShotState {
   kind: string;

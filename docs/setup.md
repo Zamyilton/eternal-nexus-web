@@ -262,6 +262,22 @@ To try it on a preview:
 
 The numbers (levels, PvP rules, karma, bounties, fees, fire, the dragon's schedule and landing chance) are placeholders in `packages/shared/src/wilds/` and `packages/shared/src/world/events.ts`; see `docs/decisions.md` → "The wilds".
 
+### 6f. Martial Arts ranks, trials and subclasses
+
+Nothing new to configure: no new accounts, keys or environment variables. The game server opens the trial ring as a new room type by itself (no Render settings to change), and the new off-hand looks ship with the site. A Legend's rank, path, trial cooldown and ceremony live on their existing `progress` document (already server-only in the rules, nothing to republish).
+
+To try it on a preview (one Legend of each class, from the first rank to a subclass):
+1. With your admin account, **Admin → Test kit** at level 5 or more gives your Legend that level with typical gear, and **Admin → Grant Nexium** covers the skills and the fee (about 600). (Or play to level 5.)
+2. Learn two of your class's skills from your trainer: **Kaelan** at the Swordmaster's Guild (Swordsmen), **Thalorin** at the Mage Tower (Mages), **Commander Rorik** at the Combat Training Ground (Merchants).
+3. Talk to the same trainer → **Rank** tab. It lists what the next rank needs (XP, skills, the fee). **Register for the trial** → confirm the fee (200 Nexium for rank 2; it isn't refunded).
+4. You arrive in the ring beside the training ground. Fight two waves of constructs, then the trainer's echo. The panel on the left shows what the trainer asks for and the clock; the echo can't fall until every ask is ticked. **Yield** (top right) gives up.
+5. Pass: **Return for the ceremony**. Back in the capital the trainer presents the rank, a violet light rises around you, and the capital's chat announces it. **Choose your path** opens the subclass chooser; confirm, and the trainer's list now shows the subclass's skills.
+6. Fail (or yield): the result says when you may try again (3 minutes after the first failure, longer after each one).
+7. **Admin → Set Martial Arts rank** sets any Legend's rank directly (to test a later rank or put a mistake right). **Admin → Change class** now also takes a subclass and branch for the new class, and keeps the rank.
+8. On a device without 3D, the trial and the ceremony work the same in the 2D view; on a phone the touch controls work in the ring.
+
+The numbers (XP gates, fees, cooldowns, trial foes and asks, path passives and skill prices) are placeholders in `packages/shared/src/ranks.ts`, `trials.ts` and `paths.ts`; see `docs/decisions.md` → "Martial Arts ranks".
+
 ## 7. The 18+ age check
 
 The game is for adults only. Every account gives a date of birth once (at

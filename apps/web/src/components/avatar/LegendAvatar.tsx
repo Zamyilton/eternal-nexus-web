@@ -7,7 +7,7 @@ import { worldUniforms } from "../sky/wind";
 import { visualTimeScale } from "../fx/look";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { AppearanceRecipe, ClassId, GearLookRecipe, PanelState } from "@eternal-nexus/shared";
-import { LevelUpAura, StatsHologram, glowSprite } from "./GrowthFx";
+import { LevelUpAura, PathAura, StatsHologram, glowSprite } from "./GrowthFx";
 import { blobShadowTexture } from "../three/toon";
 import { useExtraAnims, useLegendAssets, type LegendAssets } from "./legendAssets";
 import {
@@ -385,6 +385,8 @@ export interface LegendAvatarProps {
   statsPanel?: PanelState;
   /** performance.now() of a level-up: a pillar of light and a cheer. */
   levelUpAt?: number;
+  /** performance.now() of a rank presented by a trainer: a larger, violet pillar and circle. */
+  rankUpAt?: number;
 }
 
 const WHITE = new THREE.Color("#FFFFFF");
@@ -410,6 +412,7 @@ export function LegendAvatar({
   gear,
   statsPanel = 0,
   levelUpAt = 0,
+  rankUpAt = 0,
 }: LegendAvatarProps) {
   // Rebuild only when the look actually changes, not when a new recipe object with the same values arrives.
   const lookKey = `${classId}|${unarmed}|${JSON.stringify(recipe)}|${JSON.stringify(gear ?? {})}`;
@@ -708,6 +711,8 @@ export function LegendAvatar({
         {statsPanel > 0 && <StatsHologram shared={statsPanel === 2} />}
       </group>
       {levelUpAt > 0 && <LevelUpAura at={levelUpAt} />}
+      {rankUpAt > 0 && <LevelUpAura at={rankUpAt} rank />}
+      {layout.aura && <PathAura color={layout.aura} />}
     </group>
   );
 }

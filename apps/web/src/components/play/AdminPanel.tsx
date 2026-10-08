@@ -7,8 +7,11 @@ import {
   ADMIN_MESSAGES,
   BUILT_FLOORS,
   CLASS_LIST,
+  CLASSES,
+  MARTIAL_RANKS,
   expectedFloorForLevel,
   type AdminClassChangeRequest,
+  type AdminRankRequest,
   type AdminKitRequest,
   type ClassId,
   type AdminFloorRequest,
@@ -50,6 +53,10 @@ export default function AdminPanel({
   const [classOf, setClassOf] = useState("");
   const [newClass, setNewClass] = useState<ClassId>("swordsman");
   const [confirmClass, setConfirmClass] = useState(false);
+  const [newSub, setNewSub] = useState("");
+  const [newBranch, setNewBranch] = useState("");
+  const [rankOf, setRankOf] = useState("");
+  const [rankTier, setRankTier] = useState("2");
   const [kitLevel, setKitLevel] = useState("31");
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -99,9 +106,18 @@ export default function AdminPanel({
     void run(ADMIN_MESSAGES.classChange, {
       name: classOf.trim(),
       classId: newClass,
+      ...(newSub ? { subclass: newSub } : {}),
+      ...(newSub && newBranch ? { branch: newBranch } : {}),
       requestId: newRequestId(),
     } satisfies AdminClassChangeRequest);
   };
+  const setRank = (e: FormEvent) => {
+    e.preventDefault();
+    if (!rankOf.trim()) return;
+    void run(ADMIN_MESSAGES.rank, { name: rankOf.trim(), tier: Number(rankTier), requestId: newRequestId() } satisfies AdminRankRequest);
+  };
+  const subOptions = CLASSES[newClass].subclasses;
+  const branchOptions = subOptions.find((s) => s.id === newSub)?.branches ?? [];
   const kit = (e: FormEvent) => {
     e.preventDefault();
     void run(ADMIN_MESSAGES.kit, { level: Number(kitLevel), requestId: newRequestId() } satisfies AdminKitRequest);
@@ -177,6 +193,8 @@ export default function AdminPanel({
             value={newClass}
             onChange={(e) => {
               setNewClass(e.target.value as ClassId);
+              setNewSub("");
+              setNewBranch("");
               setConfirmClass(false);
             }}
           >
@@ -187,6 +205,47 @@ export default function AdminPanel({
             ))}
           </select>
         </label>
+        <label>
+          <span>path</span>
+          <select
+            className="gear-select"
+            value={newSub}
+            onChange={(e) => {
+              setNewSub(e.target.value);
+              setNewBranch("");
+              setConfirmClass(false);
+            }}
+            aria-label="Subclass in the new class"
+          >
+            <option value="">No subclass</option>
+            {subOptions.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {newSub && (
+          <label>
+            <span>branch</span>
+            <select
+              className="gear-select"
+              value={newBranch}
+              onChange={(e) => {
+                setNewBranch(e.target.value);
+                setConfirmClass(false);
+              }}
+              aria-label="Branch in the new class"
+            >
+              <option value="">No branch</option>
+              {branchOptions.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <button type="submit" className={`btn btn-small ${confirmClass ? "btn-danger" : "btn-gold"}`} disabled={busy || !classOf.trim()}>
           {confirmClass ? "Confirm change" : "Change class"}
         </button>
@@ -195,9 +254,36 @@ export default function AdminPanel({
         <p className="hub-note">
           {classOf.trim()} becomes a {CLASS_LIST.find((c) => c.id === newClass)!.name}: skills from their old class are removed and
           refunded, class weapons become the new class&apos;s weapon of the same grade, rarity and upgrades, and every placed stat point is
-          released to place again, free. Name, look, Nexium, level, checkpoints and friends stay. Not while they&apos;re in Terra.
+          released to place again, free. Their Martial Arts rank stays (it was earned in trials); their old subclass and branch are
+          cleared, and the new class&apos;s path you pick here is set if their rank allows it, otherwise they choose it themselves with
+          their new trainer. A trial under way is cancelled without counting as a failure. Name, look, Nexium, level, checkpoints and
+          friends stay. Not while they&apos;re in Terra.
         </p>
       )}
+      <form className="admin-row" onSubmit={setRank}>
+        <label>
+          <span>Set Martial Arts rank of</span>
+          <input type="text" maxLength={32} value={rankOf} onChange={(e) => setRankOf(e.target.value)} placeholder="Legend's name" aria-label="Legend whose rank to set" />
+        </label>
+        <label>
+          <span>to</span>
+          <select className="gear-select" value={rankTier} onChange={(e) => setRankTier(e.target.value)} aria-label="Rank">
+            {MARTIAL_RANKS.map((r) => (
+              <option key={r.tier} value={r.tier}>
+                {r.tier} · {r.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="submit" className="btn btn-small btn-gold" disabled={busy || !rankOf.trim()}>
+          Set rank
+        </button>
+      </form>
+      <p className="muted small">
+        No fee, trial or ceremony. Lowering a rank takes back what that rank opened: a subclass or branch the rank no longer allows is
+        cleared (placed stat points stay, regrown at the class&apos;s own rates) and skills it can&apos;t hold are removed and refunded in
+        full. Any trial cooldown is cleared, and a trial under way is called off without counting as a failure.
+      </p>
       <div className="admin-row admin-sky">
         <span>Sky over {where === "terra" ? "Terra (the dungeon's atmosphere)" : "Aetheria (the capital and the wilds)"}</span>
         <div className="admin-sky-buttons" role="group" aria-label="Weather">

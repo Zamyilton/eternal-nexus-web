@@ -43,6 +43,7 @@ import { AffinityPicker, SkillBarEditor } from "./Magic";
 import { useSocial } from "./Social";
 import type { HubConnection, HubStatus } from "@/lib/hub";
 import { GetNexium } from "./GetNexium";
+import { RankTab, rankTitle } from "./Ranks";
 
 // Aetheria's HTML overlays: the HUD, Denizen panels (training and the market),
 // the bag, and the places list. Every button asks the server; nothing here
@@ -75,7 +76,9 @@ export function Hud({
       <div className="hud-line">
         Human · {CLASSES[classId].name} · Level {progress.level}
       </div>
-      <div className="hud-line">{rank?.name ?? "Novice Channeler"}</div>
+      <div className="hud-line hud-rank" title={rank?.name}>
+        {rankTitle(classId, progress)}
+      </div>
       {children}
       {/* Aetheria's capital is a Safe Zone, so HP and mana stay full here. */}
       <Bar label="HP" value={vitals.hp} max={vitals.hp} kind="hp" />
@@ -189,12 +192,16 @@ function Message({ message }: { message: { ok: boolean; text: string } | null })
 
 /* ---------- Denizen panel (trainer or market) ---------- */
 
-type NpcTab = "talk" | "train" | "weapons" | "wares" | "gear" | "sell" | "upgrade" | "realloc";
+type NpcTab = "talk" | "train" | "rank" | "weapons" | "wares" | "gear" | "sell" | "upgrade" | "realloc";
+
+/** The class trainers run rank trials (trials.ts CLASS_TRAINER). */
+const RANK_TRAINERS: readonly NpcId[] = ["kaelan", "thalorin", "rorik"];
 
 const TABS: Record<NpcDefinition["role"], Array<[NpcTab, string]>> = {
   trainer: [
     ["talk", "Talk"],
     ["train", "Train"],
+    ["rank", "Rank"],
     ["weapons", "Weapons"],
   ],
   shop: [
@@ -220,6 +227,9 @@ export function NpcPanel({
   hub,
   online,
   onClose,
+  onTicket,
+  onChoosePath,
+  startTab,
 }: {
   npcId: NpcId;
   classId: ClassId;
@@ -227,13 +237,19 @@ export function NpcPanel({
   hub: HubConnection | null;
   online: boolean;
   onClose: () => void;
+  /** Registered for a rank trial: into the ring with this ticket. */
+  onTicket?: (ticket: string) => void;
+  /** Open the path chooser. */
+  onChoosePath?: (kind: "subclass" | "branch") => void;
+  /** Open on this tab (the ceremony sends a Legend straight to Rank). */
+  startTab?: NpcTab;
 }) {
   const npc = NPCS[npcId];
   const { busy, message, run } = useAction();
   const offline = !hub || !online;
-  const [tab, setTab] = useState<NpcTab>("talk");
-  useEffect(() => setTab("talk"), [npcId]);
-  const tabs = TABS[npc.role];
+  const [tab, setTab] = useState<NpcTab>(startTab ?? "talk");
+  useEffect(() => setTab(startTab ?? "talk"), [npcId, startTab]);
+  const tabs = TABS[npc.role].filter(([t]) => t !== "rank" || RANK_TRAINERS.includes(npcId));
 
   return (
     <Panel title={npc.name} kicker={npc.title} onClose={onClose}>
@@ -270,6 +286,17 @@ export function NpcPanel({
               />
               <Message message={message} />
             </>
+          )}
+          {tab === "rank" && (
+            <RankTab
+              npcId={npcId}
+              classId={classId}
+              progress={progress}
+              hub={hub}
+              online={!offline}
+              onTicket={(t) => onTicket?.(t)}
+              onChoosePath={(k) => onChoosePath?.(k)}
+            />
           )}
           {(tab === "weapons" || tab === "gear") && (
             <GearShop npcId={npcId} classId={classId} progress={progress} disabled={offline} buy={(id, r) => hub!.buyGear(id, r)} />
@@ -354,7 +381,9 @@ function TrainerList({
 
   // Thalorin: the Mage's affinity, then arcane spells, then each element (held ones first).
   if (npcId === "thalorin" && classId === "mage") {
-    const general = skills.filter((s) => !s.element);
+    const general = skills.filter((s) => !s.element && !s.rank && !s.subclass && !s.branch);
+    const mine = skills.filter((s) => (s.subclass && s.subclass === progress.subclass) || (s.branch && s.branch === progress.branch));
+    const techniques = skills.filter((s) => s.rank && !s.subclass && !s.branch);
     const order = [...magic.affinities, ...ELEMENT_IDS.filter((e) => !magic.affinities.includes(e))];
     return (
       <>
@@ -365,6 +394,14 @@ function TrainerList({
           </div>
         )}
         <ul className="hub-list">{general.map(row)}</ul>
+        {mine.length > 0 && (
+          <>
+            <h3 className="hub-sub">Your path</h3>
+            <ul className="hub-list">{mine.map(row)}</ul>
+          </>
+        )}
+        <h3 className="hub-sub">Rank techniques</h3>
+        <ul className="hub-list">{techniques.map(row)}</ul>
         {order.map((e) => {
           const held = magic.affinities.includes(e);
           const m = masteryProgress(magic.mastery[e] ?? 0);
@@ -382,6 +419,10 @@ function TrainerList({
     );
   }
 
+  // Rank techniques and the Legend's own path; other paths' skills show in the path chooser instead.
+  const basics = skills.filter((s) => !s.rank && !s.subclass && !s.branch);
+  const path = skills.filter((s) => (s.subclass && s.subclass === progress.subclass) || (s.branch && s.branch === progress.branch));
+  const techniques = skills.filter((s) => s.rank && !s.subclass && !s.branch);
   return (
     <>
       {!matches && forClass && (
@@ -395,7 +436,20 @@ function TrainerList({
           The Church teaches every Legend. {classId === "mage" ? "Your deep mana makes you the strongest healer." : "Healing costs you more mana and recovers slower than it does a Mage."}
         </p>
       )}
-      <ul className="hub-list">{skills.map(row)}</ul>
+      <ul className="hub-list">{(matches && forClass !== "any" ? basics : skills).map(row)}</ul>
+      {matches && forClass !== "any" && (
+        <>
+          {path.length > 0 && (
+            <>
+              <h3 className="hub-sub">Your path</h3>
+              <ul className="hub-list">{path.map(row)}</ul>
+            </>
+          )}
+          {!progress.subclass && <p className="hub-note">Each path (subclass and branch) brings skills of its own: choose one from the Rank tab when your rank allows.</p>}
+          <h3 className="hub-sub">Rank techniques</h3>
+          <ul className="hub-list">{techniques.map(row)}</ul>
+        </>
+      )}
     </>
   );
 }

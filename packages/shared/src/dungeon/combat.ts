@@ -33,6 +33,8 @@ export interface AttackDef {
   onHit?: HitEffects;
   /** A shot that bursts where it hits, hurting everything within `radius` for `share` of its damage. */
   burst?: { radius: number; share: number };
+  /** Heals the attacker for this share of the damage dealt (Smite). */
+  lifesteal?: number;
 }
 
 /**
@@ -50,6 +52,12 @@ export interface HitEffects {
   stun?: number;
   /** Can't move, still attacks (earth, traps). */
   root?: number;
+  /** Deals `factor` of its damage for a while (curses). */
+  weaken?: { factor: number; seconds: number };
+  /** Takes `factor` damage for a while (exposed weak points, curses). */
+  expose?: { factor: number; seconds: number };
+  /** Turns on the Legend who hit it, for this long (a Guardian's taunt). */
+  taunt?: number;
 }
 
 /** Bosses keep this share of any freeze, stun, root or slow. */
@@ -113,10 +121,10 @@ export type SkillEffect =
   | { kind: "attack"; attack: AttackDef }
   /** Takes less damage for a while. */
   | { kind: "guard"; reduction: number; duration: number }
-  /** Absorbs damage for a while. */
-  | { kind: "ward"; absorb: number; duration: number }
-  /** A trap at the Legend's feet: the first monster to step in is rooted and hurt. */
-  | { kind: "trap"; damage: number; rootSeconds: number; radius: number; lifetime: number }
+  /** Absorbs damage for a while (with `radius`: every ally that close too). */
+  | { kind: "ward"; absorb: number; duration: number; radius?: number }
+  /** A trap at the Legend's feet: the first monster to step in is rooted and hurt (with `blast`: everything that close). */
+  | { kind: "trap"; damage: number; rootSeconds: number; radius: number; lifetime: number; blast?: number }
   /**
    * A lasting area where aimed (up to `castRange` away), or at the Legend's feet
    * (castRange 0). "all": every monster inside is hit each tick; "strike": one
@@ -138,10 +146,10 @@ export type SkillEffect =
     }
   /** Lightning that leaps: the first foe in front within `range`, then up to `jumps` more, each within `jumpRange` of the last. */
   | { kind: "chain"; element: ElementId; range: number; arc: number; jumps: number; jumpRange: number; damage: number; falloff: number; onHit: HitEffects }
-  /** Spikes along a line from the Legend, erupting after `delay`. */
-  | { kind: "line"; element: ElementId; len: number; width: number; delay: number; damage: number; onHit: HitEffects }
+  /** Spikes (or a cut of force, a beam) along a line from the Legend, landing after `delay`. */
+  | { kind: "line"; element?: ElementId; len: number; width: number; delay: number; damage: number; onHit: HitEffects; look?: "spikes" | "slash" | "beam" }
   /** A wall across the aim, `castRange` ahead at most: monsters can't pass it and their shots break on it. */
-  | { kind: "wall"; element: ElementId; len: number; thick: number; seconds: number; castRange: number }
+  | { kind: "wall"; element?: ElementId; len: number; thick: number; seconds: number; castRange: number; look?: "stone" | "wood" }
   /** Healing (the Church): the Legend, the most wounded ally in reach, or everyone close by. */
   | { kind: "heal"; target: "self" | "ally" | "area"; amount: number; radius: number }
   /** The light orb: on or off. */
@@ -149,7 +157,19 @@ export type SkillEffect =
   /** For `window` seconds the next blow is turned aside and answered (counter damage and a stun). */
   | { kind: "parry"; window: number; counter: number; stun: number }
   /** A gadget that fires at the nearest monster every `interval` seconds for a while. */
-  | { kind: "turret"; seconds: number; interval: number; damage: number; range: number; critBonus: number };
+  | { kind: "turret"; seconds: number; interval: number; damage: number; range: number; critBonus: number; onHit?: HitEffects; look?: "turret" | "drone" | "arc" | "battery" }
+  /**
+   * For `seconds`, the Legend (or, "party", everyone within `radius`) deals
+   * `damage` more (0.25 = +25%), takes `taken` more (negative: less), gains
+   * `crit` chance and `speed` (moves and attacks faster), and their spells hit
+   * `spell` harder.
+   */
+  | { kind: "buff"; target: "self" | "party"; radius: number; seconds: number; damage?: number; taken?: number; crit?: number; speed?: number; spell?: number; look: string }
+  /**
+   * Dart `distance` ahead (stopping short of anything solid), striking every
+   * foe within `width` of the path; `cloak`: unseen for that long after.
+   */
+  | { kind: "dash"; distance: number; width: number; damage: number; critBonus?: number; onHit?: HitEffects; cloak?: number; look: "lunge" | "shadow" | "blink" };
 
 export interface SkillCombat {
   skillId: string;
@@ -284,6 +304,99 @@ export const SKILL_COMBAT: Record<string, SkillCombat> = {
     effect: { kind: "zone", radius: 3, seconds: 4, tick: 0.5, damage: 0, mode: "all", castRange: 0, onHit: { slow: { factor: 0.5, seconds: 0.8 } }, cloak: 2.5, look: "smoke" },
   },
   "clockwork-turret": { skillId: "clockwork-turret", cooldown: 16, effect: { kind: "turret", seconds: 8, interval: 0.8, damage: 10, range: 9, critBonus: 0.2 } },
+
+  /* ---------- Paths and ranks (economy.ts SKILLS; placeholder numbers) ---------- */
+
+  /* Knight */
+  "shield-wall": { skillId: "shield-wall", cooldown: 16, effect: { kind: "guard", reduction: 0.66, duration: 5 } },
+  "crushing-blow": attack("crushing-blow", 7, { name: "Crushing Blow", damage: 46, shape: melee(2.6, 90), knockback: 1.8, onHit: { stun: 1 } }),
+  /* Duelist */
+  lunge: { skillId: "lunge", cooldown: 6, effect: { kind: "dash", distance: 6, width: 1.4, damage: 34, look: "lunge" } },
+  flurry: attack("flurry", 5, { name: "Flurry", damage: 40, shape: melee(2.5, 90), critBonus: 0.3, knockback: 0.3 }),
+  /* Knight branches */
+  smite: attack("smite", 8, { name: "Smite", damage: 52, shape: melee(2.8, 110), knockback: 1, onHit: { stun: 0.6 }, lifesteal: 0.3 }),
+  "berserker-rage": { skillId: "berserker-rage", cooldown: 22, effect: { kind: "buff", target: "self", radius: 0, seconds: 8, damage: 0.35, taken: 0.15, look: "rage" } },
+  "taunting-shout": attack("taunting-shout", 12, { name: "Taunting Shout", damage: 12, shape: melee(4.2, 360), knockback: 0, onHit: { taunt: 4, stun: 0.6 } }),
+  /* Duelist branches */
+  "blade-dance": attack("blade-dance", 7, { name: "Blade Dance", damage: 38, shape: melee(3, 360), critBonus: 0.15, knockback: 1 }),
+  shadowstep: { skillId: "shadowstep", cooldown: 10, effect: { kind: "dash", distance: 7, width: 1.2, damage: 44, critBonus: 0.35, cloak: 2, look: "shadow" } },
+  riposte: { skillId: "riposte", cooldown: 8, effect: { kind: "parry", window: 1.1, counter: 60, stun: 1.4 } },
+  /* Swordsman rank techniques */
+  cleave: attack("cleave", 6, { name: "Cleave", damage: 56, shape: melee(3.2, 160), knockback: 1.2 }),
+  "blade-storm": {
+    skillId: "blade-storm",
+    cooldown: 14,
+    effect: { kind: "zone", radius: 3.2, seconds: 3, tick: 0.3, damage: 14, mode: "all", castRange: 0, look: "blades" },
+  },
+  "sky-splitter": { skillId: "sky-splitter", cooldown: 12, effect: { kind: "line", len: 12, width: 1.8, delay: 0.25, damage: 110, onHit: { stun: 0.5 }, look: "slash" } },
+
+  /* Elementalist */
+  "elemental-surge": { skillId: "elemental-surge", cooldown: 20, effect: { kind: "buff", target: "self", radius: 0, seconds: 8, spell: 0.3, look: "surge" } },
+  "arcane-nova": attack("arcane-nova", 8, { name: "Arcane Nova", damage: 28, shape: melee(4, 360), knockback: 2.2 }),
+  /* Enchanter */
+  "runic-ward": { skillId: "runic-ward", cooldown: 16, effect: { kind: "ward", absorb: 55, duration: 8, radius: 6 } },
+  "hex-bolt": attack("hex-bolt", 4, { name: "Hex Bolt", damage: 16, shape: shot(16, 14, 0.35), knockback: 0.2, onHit: { weaken: { factor: 0.7, seconds: 5 } } }),
+  /* Enchanter branches */
+  "blessing-of-strength": {
+    skillId: "blessing-of-strength",
+    cooldown: 22,
+    effect: { kind: "buff", target: "party", radius: 7, seconds: 12, damage: 0.25, look: "blessing" },
+  },
+  "curse-of-weakness": {
+    skillId: "curse-of-weakness",
+    cooldown: 18,
+    effect: {
+      kind: "zone",
+      radius: 3.2,
+      seconds: 6,
+      tick: 0.5,
+      damage: 2,
+      mode: "all",
+      castRange: 9,
+      onHit: { weaken: { factor: 0.65, seconds: 1.2 }, expose: { factor: 1.25, seconds: 1.2 } },
+      look: "curse",
+    },
+  },
+  teleport: { skillId: "teleport", cooldown: 9, effect: { kind: "dash", distance: 7, width: 0, damage: 0, cloak: 1.5, look: "blink" } },
+  /* Mage rank techniques */
+  "arcane-missiles": attack("arcane-missiles", 3.5, { name: "Arcane Missiles", damage: 44, shape: shot(18, 16, 0.4, true), knockback: 0.6 }),
+  "mana-tempest": {
+    skillId: "mana-tempest",
+    cooldown: 18,
+    effect: { kind: "zone", radius: 4, seconds: 5, tick: 0.4, damage: 16, mode: "all", castRange: 9, look: "tempest" },
+  },
+  "astral-beam": { skillId: "astral-beam", cooldown: 14, effect: { kind: "line", len: 14, width: 1.6, delay: 0.35, damage: 120, onHit: {}, look: "beam" } },
+
+  /* Trader */
+  "coin-toss": attack("coin-toss", 3, { name: "Coin Toss", damage: 22, shape: shot(22, 13, 0.25), critBonus: 0.5, knockback: 0.2 }),
+  bribe: attack("bribe", 12, { name: "Bribe", damage: 4, shape: shot(16, 12, 0.35), knockback: 0, onHit: { stun: 2.5 } }),
+  /* Entrepreneur */
+  "spring-mine": { skillId: "spring-mine", cooldown: 8, effect: { kind: "trap", damage: 48, rootSeconds: 2.5, radius: 1.6, lifetime: 20 } },
+  "gadget-drone": { skillId: "gadget-drone", cooldown: 10, effect: { kind: "turret", seconds: 5, interval: 0.6, damage: 9, range: 9, critBonus: 0.2, look: "drone" } },
+  /* Trader branches */
+  appraise: attack("appraise", 8, { name: "Appraise", damage: 12, shape: shot(20, 14, 0.3), knockback: 0, onHit: { expose: { factor: 1.3, seconds: 6 } } }),
+  "contraband-cloud": {
+    skillId: "contraband-cloud",
+    cooldown: 16,
+    effect: { kind: "zone", radius: 3, seconds: 5, tick: 0.5, damage: 6, mode: "all", castRange: 0, onHit: { slow: { factor: 0.5, seconds: 0.8 } }, cloak: 3, look: "contraband" },
+  },
+  "forged-barricade": { skillId: "forged-barricade", cooldown: 16, effect: { kind: "wall", len: 4.5, thick: 0.9, seconds: 8, castRange: 6, look: "wood" } },
+  /* Entrepreneur branches */
+  "arc-turret": {
+    skillId: "arc-turret",
+    cooldown: 18,
+    effect: { kind: "turret", seconds: 9, interval: 0.9, damage: 18, range: 10, critBonus: 0.2, onHit: { stun: 0.4 }, look: "arc" },
+  },
+  "gold-rush": { skillId: "gold-rush", cooldown: 24, effect: { kind: "buff", target: "self", radius: 0, seconds: 10, crit: 0.3, speed: 0.2, look: "gold" } },
+  patronage: { skillId: "patronage", cooldown: 24, effect: { kind: "buff", target: "party", radius: 7, seconds: 12, damage: 0.15, taken: -0.15, look: "patron" } },
+  /* Merchant rank techniques */
+  "scatter-shot": attack("scatter-shot", 5, { name: "Scatter Shot", damage: 34, shape: melee(6.5, 70), critBonus: 0.2, knockback: 0.6 }),
+  "powder-keg": { skillId: "powder-keg", cooldown: 14, effect: { kind: "trap", damage: 120, rootSeconds: 2, radius: 1.8, lifetime: 25, blast: 3 } },
+  "grand-turret": {
+    skillId: "grand-turret",
+    cooldown: 24,
+    effect: { kind: "turret", seconds: 14, interval: 0.7, damage: 26, range: 11, critBonus: 0.25, look: "battery" },
+  },
 
   /* The Church */
   mend: { skillId: "mend", cooldown: 12, effect: { kind: "heal", target: "self", amount: 45, radius: 0 } },

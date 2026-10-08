@@ -12,6 +12,7 @@
 // one). `look` is the only thing to change when real models arrive.
 
 import { WILD_MONSTERS } from "../wilds/monsters";
+import { TRIAL_MONSTERS } from "./trialMonsters";
 
 export type CanonMonsterType = "Undead" | "Spirits" | "Constructs" | "Elementals" | "Monstrosities" | "Giants" | "Demons" | "Beasts" | "Dragons";
 
@@ -41,8 +42,13 @@ export type SkeletonGear =
   | "shield_small_b";
 
 export interface MonsterLook {
-  /** A KayKit skeleton body, a glowing crystal (anchors), or a creature model (wilds/creatures.json). */
-  body: SkeletonBody | "crystal" | "creature";
+  /**
+   * A KayKit skeleton body, a glowing crystal (anchors), a creature model
+   * (wilds/creatures.json), or a trainer's echo (a see-through copy of a Denizen).
+   */
+  body: SkeletonBody | "crystal" | "creature" | "echo";
+  /** Echoes: the Denizen (economy.ts NpcId) whose look it copies. */
+  echo?: string;
   /** Creatures: which model in creatures.glb (or "dragon": dragon.glb). */
   creature?: string;
   /** Right hand first, then left. */
@@ -697,7 +703,7 @@ const LIST: MonsterDef[] = [
 
 export type MonsterKind = string;
 
-export const MONSTERS: Record<string, MonsterDef> = Object.fromEntries([...LIST, ...WILD_MONSTERS].map((d) => [d.kind, d]));
+export const MONSTERS: Record<string, MonsterDef> = Object.fromEntries([...LIST, ...WILD_MONSTERS, ...TRIAL_MONSTERS].map((d) => [d.kind, d]));
 
 export function monsterDef(kind: string): MonsterDef {
   return MONSTERS[kind] ?? MONSTERS.shade!;

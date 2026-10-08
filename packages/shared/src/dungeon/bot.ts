@@ -204,7 +204,13 @@ export class DungeonBot {
                       ? me.hp < me.maxHp * 0.6
                       : e.kind === "wall" || e.kind === "light"
                         ? false
-                        : me.hp < me.maxHp * 0.8;
+                        : e.kind === "buff"
+                          ? d < 6
+                          : e.kind === "dash"
+                            ? e.damage > 0
+                              ? d > 2 && d < e.distance
+                              : me.hp < me.maxHp * 0.5
+                            : me.hp < me.maxHp * 0.8;
         if (useful && me.mana >= 8) {
           out.skill = e.kind === "zone" && e.castRange > 0 ? { id, aim, dist: d } : { id, aim };
           this.cool(id, sk.cooldown + 0.1);

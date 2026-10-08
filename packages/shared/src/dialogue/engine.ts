@@ -159,7 +159,7 @@ function waresOf(npcId: NpcId, classId: ClassId): string {
 function fill(text: string, ctx: DialogueContext, npcId: NpcId): string {
   const next = Math.min(100, Math.max(10, Math.floor(ctx.checkpointFloor / 10) * 10 + 10));
   // What this Legend could learn now: elemental spells beyond the first of each element come with mastery, others with level.
-  const skills = skillsTaughtBy(npcId).filter((s) => skillForClass(s, ctx.classId) && (s.tier ?? 0) === 0 && (s.level ?? 1) <= ctx.level);
+  const skills = skillsTaughtBy(npcId).filter((s) => skillForClass(s, ctx.classId) && (s.tier ?? 0) === 0 && !s.rank && !s.subclass && !s.branch && (s.level ?? 1) <= ctx.level);
   const values: Record<string, string> = {
     name: ctx.name,
     class: CLASSES[ctx.classId].name,

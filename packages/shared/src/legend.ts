@@ -13,7 +13,7 @@
 // firestore.rules enforces all of this.
 
 import type { AppearanceRecipe } from "./appearance";
-import type { ClassId } from "./classes";
+import { CLASSES, type BranchId, type ClassId, type SubclassId } from "./classes";
 import { BAG_UPGRADE, ITEMS, SKILLS } from "./economy";
 import { GEAR, GEAR_SLOTS, MATERIALS, MAX_UPGRADE, isRarity, type GearInstance, type GearSlot } from "./growth/gear";
 import { emptyAlloc } from "./growth/statMath";
@@ -143,6 +143,26 @@ export interface ProgressDoc {
   karmaDay?: { day: string; gained: number };
   /** An active bounty (wilds/pvp.ts), absent when there's none. */
   bounty?: BountyState;
+  /** The subclass chosen (paths.ts), absent until the Legend reaches its rank and chooses. Server only. */
+  subclass?: SubclassId;
+  /** The branch of that subclass, absent until chosen. Server only. */
+  branch?: BranchId;
+  /** Rank trials (trials.ts): failures in a row at the next rank, the retry cooldown, an attempt under way. Server only. */
+  rankTrial?: RankTrialState;
+  /** A rank passed and not yet presented by the trainer (the ceremony plays when the Legend is back in the capital). */
+  ceremony?: { tier: MartialRankTier; at: number };
+}
+
+/** Where a Legend stands with the trial for their next rank. */
+export interface RankTrialState {
+  /** The rank being tried for. */
+  tier: MartialRankTier;
+  /** Failed attempts in a row at this rank (canon: each one lengthens the cooldown). */
+  failures: number;
+  /** No new attempt before this (epoch ms). */
+  retryAt: number;
+  /** The attempt under way, fee paid (canon: non-refundable): its id and when it began. */
+  active?: { id: string; startedAt: number };
 }
 
 /** One entry of progress/{uid}/ledger: every Nexium credit or charge, written by the server. */
@@ -171,7 +191,9 @@ export interface LedgerEntry {
     | "wilds"
     /** A bounty collected, or a Redemption Fee paid at the Enforcers' Bureau. */
     | "bounty"
-    | "redemption";
+    | "redemption"
+    /** A rank trial's fee (canon: paid to register, non-refundable). */
+    | "rank-trial";
   /** Grant name, skill id, item id, portal route or run id. */
   ref: string;
   quantity: number;
@@ -274,6 +296,8 @@ export function normalizeProgress(data: unknown): ProgressDoc {
   const karma = typeof d.karma === "number" && Number.isFinite(d.karma) ? clampKarma(d.karma) : 0;
   const kd = d.karmaDay && typeof d.karmaDay === "object" ? (d.karmaDay as Record<string, unknown>) : null;
   const karmaDay = kd && typeof kd.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(kd.day) ? { day: kd.day, gained: nonNegativeInt(kd.gained, 0) } : null;
+  const rankTrial = normalizeRankTrial(d.rankTrial);
+  const ceremony = normalizeCeremony(d.ceremony);
   const b = d.bounty && typeof d.bounty === "object" ? (d.bounty as Record<string, unknown>) : null;
   const bounty =
     b && nonNegativeInt(b.amount, 0) > 0
@@ -310,5 +334,39 @@ export function normalizeProgress(data: unknown): ProgressDoc {
     ...(karma !== 0 ? { karma } : {}),
     ...(karmaDay ? { karmaDay } : {}),
     ...(bounty ? { bounty } : {}),
+    ...normalizePath(d.subclass, d.branch),
+    ...(rankTrial ? { rankTrial } : {}),
+    ...(ceremony ? { ceremony } : {}),
   };
+}
+
+const isTier = (v: unknown): v is MartialRankTier => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 10;
+
+/** A subclass and a branch that belongs to it (either can be absent). */
+function normalizePath(subclass: unknown, branch: unknown): { subclass?: SubclassId; branch?: BranchId } {
+  for (const c of Object.values(CLASSES))
+    for (const s of c.subclasses) {
+      if (s.id !== subclass) continue;
+      const b = s.branches.find((x) => x.id === branch);
+      return b ? { subclass: s.id, branch: b.id } : { subclass: s.id };
+    }
+  return {};
+}
+
+function normalizeRankTrial(v: unknown): RankTrialState | null {
+  const r = v && typeof v === "object" ? (v as Record<string, unknown>) : null;
+  if (!r || !isTier(r.tier)) return null;
+  const a = r.active && typeof r.active === "object" ? (r.active as Record<string, unknown>) : null;
+  const active = a && typeof a.id === "string" && a.id.length <= 80 ? { id: a.id, startedAt: nonNegativeInt(a.startedAt, 0) } : null;
+  return {
+    tier: r.tier,
+    failures: nonNegativeInt(r.failures, 0),
+    retryAt: nonNegativeInt(r.retryAt, 0),
+    ...(active ? { active } : {}),
+  };
+}
+
+function normalizeCeremony(v: unknown): { tier: MartialRankTier; at: number } | null {
+  const c = v && typeof v === "object" ? (v as Record<string, unknown>) : null;
+  return c && isTier(c.tier) ? { tier: c.tier, at: nonNegativeInt(c.at, 0) } : null;
 }

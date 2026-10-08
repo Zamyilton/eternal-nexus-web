@@ -35,6 +35,7 @@ export function PlayerCard({
   onClose,
   onSendNexium,
   onReadStats,
+  standing,
 }: {
   social: SocialClient | null;
   target: CardTarget;
@@ -48,6 +49,8 @@ export function PlayerCard({
   onSendNexium?: (name: string) => void;
   /** They have their stats panel open and shared: read them. */
   onReadStats?: () => void;
+  /** Their level, Martial Arts rank and path, when they're in view. */
+  standing?: string | null;
 }) {
   useSocial(social);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -75,6 +78,7 @@ export function PlayerCard({
         <div>
           <div className="kicker">LEGEND</div>
           <h2>{name}</h2>
+          {standing && <div className="player-card-rank">{standing}</div>}
           {member && (
             <div className="muted small">
               {CLASSES[member.classId].name} · Level {member.level} · {member.leader ? "Party leader" : "In your party"}

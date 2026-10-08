@@ -3,6 +3,7 @@
 // The server checks everything (who you are, where you stand, what you own,
 // what you can afford) before saving; the client never writes any of it.
 
+import { BRANCH_PERKS, SUBCLASS_PERKS } from "../paths";
 import type { ClassId } from "../classes";
 import type { ProgressDoc } from "../legend";
 import type { StatBlock, StatId } from "../stats";
@@ -106,11 +107,16 @@ export interface GearLookRecipe {
   h?: "hood" | "hat" | "helm";
   /** Outfit index (appearance.ts OUTFITS) worn instead of the Legend's own. */
   b?: number;
+  /** The Legend's subclass and branch (paths.ts): an off-hand item, a hood, an aura. */
+  s?: string;
+  br?: string;
 }
 
-export function gearLookOf(p: { gear: GearInstance[]; equipped: Partial<Record<GearSlot, string>> }): GearLookRecipe {
+export function gearLookOf(p: { gear: GearInstance[]; equipped: Partial<Record<GearSlot, string>>; subclass?: string; branch?: string }): GearLookRecipe {
   const eq = equippedGear(p);
   const out: GearLookRecipe = {};
+  if (p.subclass) out.s = p.subclass;
+  if (p.branch) out.br = p.branch;
   const look = (slot: GearSlot): GearLook | undefined => {
     const inst = eq[slot];
     return inst ? GEAR[inst.base]?.look : undefined;
@@ -136,6 +142,8 @@ export function parseGearLook(json: string | undefined | null): GearLookRecipe {
     if (v.r === "common" || v.r === "rare" || v.r === "elite" || v.r === "legendary") out.r = v.r;
     if (v.h === "hood" || v.h === "hat" || v.h === "helm") out.h = v.h;
     if (typeof v.b === "number" && Number.isInteger(v.b) && v.b >= 0 && v.b < 5) out.b = v.b;
+    if (typeof v.s === "string" && v.s in SUBCLASS_PERKS) out.s = v.s;
+    if (out.s && typeof v.br === "string" && v.br in BRANCH_PERKS) out.br = v.br;
     return out;
   } catch {
     return {};

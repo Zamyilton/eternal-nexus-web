@@ -33,7 +33,16 @@ export const ADMIN_MESSAGES = {
   sky: "admin:sky",
   /** The dragon (world/events.ts): a flyover, or a landing in the plains, now, in every zone (testing). */
   dragon: "admin:dragon",
+  /** Set a Legend's Martial Arts rank (by name): testing, or putting right a mistake. */
+  rank: "admin:rank",
 } as const;
+
+export interface AdminRankRequest {
+  name: string;
+  /** 1–10. */
+  tier: number;
+  requestId: string;
+}
 
 export interface AdminDragonRequest {
   kind: "flyover" | "landing";
@@ -50,6 +59,9 @@ export interface AdminSkyRequest {
 export interface AdminClassChangeRequest {
   name: string;
   classId: ClassId;
+  /** Optional: the new class's subclass, and its branch, if their rank allows it (paths.ts). */
+  subclass?: string;
+  branch?: string;
   /** Client-made id; repeating it never changes the class twice. */
   requestId: string;
 }

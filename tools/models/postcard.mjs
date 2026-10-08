@@ -6,9 +6,9 @@
 //   npm run postcard                 → apps/web/public/images/aetheria-town.webp
 //   npm run postcard -- --view=out.png --x=0 --z=0 --dist=70 --height=60   (any view, for checking)
 //
-// Needs a Chromium install (Playwright's, or set CHROMIUM_PATH).
+// Needs a Chromium install (Playwright's, or set CHROMIUM_PATH). Files are
+// handed to the page through Playwright's request routing (no local server).
 
-import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -43,7 +43,7 @@ const camera = new THREE.PerspectiveCamera(+p.get("fov"), W / H, 0.5, 1000);
 const tx = +p.get("x"), tz = +p.get("z");
 camera.position.set(tx + +p.get("dx"), +p.get("height"), tz + +p.get("dist")); camera.lookAt(tx, 0, tz);
 const layout = buildTown();
-new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load("/town.glb", (gltf) => {
+new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load("http://postcard.local/town.glb", (gltf) => {
   gltf.scene.updateMatrixWorld(true);
   let map = null; gltf.scene.traverse((o) => { if (!map && o.material?.map) map = o.material.map; });
   const material = new THREE.MeshLambertMaterial({ map, flatShading: true });
@@ -72,17 +72,8 @@ const bundle = await build({
 });
 const js = bundle.outputFiles[0].text;
 
-// 2. Serve the page and town.glb locally.
+// 2. The page and town.glb, handed over by request routing.
 const glb = await readFile(path.join(repo, "apps/web/public/models/town.glb"));
-const server = createServer((req, res) => {
-  if (req.url.startsWith("/town.glb")) return res.end(glb);
-  if (req.url.startsWith("/page.js")) return res.writeHead(200, { "content-type": "text/javascript" }).end(js);
-  res
-    .writeHead(200, { "content-type": "text/html" })
-    .end(`<!doctype html><body style="margin:0"><script type="module" src="/page.js"></script>`);
-});
-await new Promise((r) => server.listen(0, "127.0.0.1", r));
-const { port } = server.address();
 
 // 3. Render and save.
 const executablePath = process.env.CHROMIUM_PATH ?? ["/opt/pw-browsers/chromium-1194/chrome-linux/chrome"].find((p) => existsSync(p));
@@ -94,13 +85,18 @@ const w = +(args.w ?? 1600);
 const h = +(args.h ?? 1000);
 const view = { x: args.x ?? 0, z: args.z ?? 6, dx: args.dx ?? 0, dist: args.dist ?? 66, height: args.height ?? 54, fov: args.fov ?? 40 };
 const page = await browser.newPage({ viewport: { width: w, height: h } });
-await page.goto(`http://127.0.0.1:${port}/?w=${w}&h=${h}&${new URLSearchParams(view)}`);
+await page.route("http://postcard.local/**", (route) => {
+  const url = new URL(route.request().url());
+  if (url.pathname === "/town.glb") return route.fulfill({ body: glb, contentType: "model/gltf-binary" });
+  if (url.pathname === "/page.js") return route.fulfill({ body: js, contentType: "text/javascript" });
+  return route.fulfill({ body: `<!doctype html><body style="margin:0"><script type="module" src="/page.js"></script>`, contentType: "text/html" });
+});
+await page.goto(`http://postcard.local/?w=${w}&h=${h}&${new URLSearchParams(view)}`);
 await page.waitForFunction(() => document.title === "ready" || document.title.startsWith("error"), null, { timeout: 120000 });
 const title = await page.title();
 if (title !== "ready") throw new Error(title);
 const png = await page.screenshot();
 await browser.close();
-server.close();
 if (out.endsWith(".png")) await sharp(png).toFile(out);
 else await sharp(png).webp({ quality: 80 }).toFile(out);
 console.log(`postcard: ${out}`);

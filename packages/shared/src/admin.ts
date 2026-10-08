@@ -31,7 +31,13 @@ export const ADMIN_MESSAGES = {
   kit: "admin:kit",
   /** Change a zone's weather now, or move everyone's clock to the start of dawn, day, dusk or night (testing the sky). */
   sky: "admin:sky",
+  /** The dragon (world/events.ts): a flyover, or a landing in the plains, now, in every zone (testing). */
+  dragon: "admin:dragon",
 } as const;
+
+export interface AdminDragonRequest {
+  kind: "flyover" | "landing";
+}
 
 export interface AdminSkyRequest {
   zone: SkyZone;

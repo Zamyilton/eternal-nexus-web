@@ -1,10 +1,11 @@
 // Where a Legend is in the world between visits, and each zone's rules for
 // where they arrive. The game server keeps one small record per Legend
 // (whereabouts/{uid}, server only) and asks the arriving zone's policy where
-// to put them. A new zone (the Wilds, other planets) adds its own policy here
-// and decides for itself whether it remembers positions.
+// to put them. A new zone (other planets) adds its own policy here and decides
+// for itself whether it remembers positions.
 
-export type ZoneId = "aetheria" | "terra";
+export type ZoneId = "aetheria" | "terra" | "forest" | "plains";
+const ZONE_IDS: readonly ZoneId[] = ["aetheria", "terra", "forest", "plains"];
 
 /** A remembered spot in a zone: where the Legend stood and which way they faced. */
 export interface SavedSpot {
@@ -17,9 +18,9 @@ export interface SavedSpot {
 
 /** How a Legend last left the zone they were in. */
 export type LeftBy =
-  /** Through the Portal Gate after banking (or leaving a cleared floor). */
+  /** Through the Portal Gate after banking (or leaving a cleared floor), or through a zone gate in the wilds. */
   | "gate"
-  /** Fell in Terra and woke in the capital. */
+  /** Fell in Terra or the wilds and woke in the capital. */
   | "fell"
   /** Still there, as far as the server knows (closed the tab, lost the connection). */
   | null;
@@ -35,8 +36,8 @@ export interface Whereabouts {
 
 export const emptyWhereabouts = (): Whereabouts => ({ zone: null, leftBy: null, spots: {}, updatedAt: 0 });
 
-/** Where to put an arriving Legend: their remembered spot, the zone's central spawn, or the Portal Gate. */
-export type Arrival = { kind: "saved"; spot: SavedSpot } | { kind: "spawn" } | { kind: "portal" };
+/** Where to put an arriving Legend: their remembered spot, the zone's central spawn, the Portal Gate, or the gate to the Old Forest. */
+export type Arrival = { kind: "saved"; spot: SavedSpot } | { kind: "spawn" } | { kind: "portal" } | { kind: "forestGate" };
 
 export interface ZonePolicy {
   /** Positions here are saved (regularly, and when the Legend leaves or drops) and restored on return. */
@@ -52,12 +53,17 @@ export const ZONE_POLICIES: Record<ZoneId, ZonePolicy> = {
   // gate: at the gate. Anyone whose last zone was Terra but who never came
   // back through it (closed the tab or lost the connection down there), who fell,
   // who is new, or who has no saved spot: the plaza, the central spawn.
+  // From the wilds: back through the Old Forest's gate, at that gate; anyone
+  // who left the wilds any other way (closed the tab, lost the connection,
+  // fell) wakes at the plaza.
   aetheria: {
     remembersPosition: true,
     saveEveryMs: 30_000,
     arrival(w) {
       if (!w || !w.zone) return { kind: "spawn" };
       if (w.zone === "terra") return w.leftBy === "gate" ? { kind: "portal" } : { kind: "spawn" };
+      if (w.zone === "forest") return w.leftBy === "gate" ? { kind: "forestGate" } : { kind: "spawn" };
+      if (w.zone === "plains") return { kind: "spawn" };
       const spot = w.spots.aetheria;
       return spot ? { kind: "saved", spot } : { kind: "spawn" };
     },
@@ -68,12 +74,15 @@ export const ZONE_POLICIES: Record<ZoneId, ZonePolicy> = {
     saveEveryMs: 0,
     arrival: () => ({ kind: "spawn" }),
   },
+  // The wilds: always entered through a gate (WildsRoom places Legends at it); nothing remembered.
+  forest: { remembersPosition: false, saveEveryMs: 0, arrival: () => ({ kind: "spawn" }) },
+  plains: { remembersPosition: false, saveEveryMs: 0, arrival: () => ({ kind: "spawn" }) },
 };
 
 /** Cleans a stored record (missing fields, bad numbers) into a usable one. */
 export function normalizeWhereabouts(raw: unknown): Whereabouts {
   const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const zone = v.zone === "aetheria" || v.zone === "terra" ? v.zone : null;
+  const zone = ZONE_IDS.find((z) => z === v.zone) ?? null;
   const leftBy = v.leftBy === "gate" || v.leftBy === "fell" ? v.leftBy : null;
   const spots: Whereabouts["spots"] = {};
   const given = (v.spots && typeof v.spots === "object" ? v.spots : {}) as Record<string, unknown>;

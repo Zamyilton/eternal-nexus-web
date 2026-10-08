@@ -505,3 +505,67 @@ Starter-tier skills so no class feels limited, from canon's abilities where they
 - What Mana Bolt was in canon (it wasn't named there; it was our Phase 2 starter spell).
 - Whirlwind and Caltrops are invented placeholders; Lyanna's dialogue is written by us.
 - Cryomancer ice barriers, Geomancer rockslides and Electromancer "manipulating currents" aren't built yet.
+
+## The wilds: the Old Forest, the Open Plains, PvP, the dragon and fire (2026-10-07)
+
+### Zones and travel
+- **The capital stays a Safe Zone; beyond it lie two Contested Zones** (canon: "wilderness regions… open fields" are Contested): **the Old Forest** (through the new **Forest Gate** on the capital's south-east edge) and, beyond the forest, **the Open Plains**. Each is its own game-server room type with its own cap (**40 Legends per copy**, placeholder); when a copy fills, another opens. Names, sizes and layouts are placeholders.
+- **Gated transitions**: a Legend uses a gate by standing at it; the server checks they're really there, banks what they carry, and hands them a single-use ticket (valid for a minute, made out to them and that zone). The next zone only lets them in with it, so nobody can skip the forest or appear mid-plains. A themed screen covers the trip (the capital's gold dusk, the forest's passing trunks, the plains' horizon).
+- **Zone indicator**: every HUD shows "Safe Zone" (green) or "PvP Zone" (red) with the zone's name. Before leaving the capital, the Forest Gate's panel spells out the danger; arriving in a PvP Zone shows a warning for a few seconds (and whether the Legend is protected).
+- **Day, night and weather**: the wilds use the capital's clock and weather (one sky for Aetheria). The wilds have no street lamps, so there's a moonlit minimum of light at night and a warm glow around each Legend (adaptation for readability).
+- **Saved positions**: the wilds don't remember where a Legend stood. Leaving the game or losing the connection there means waking at the **capital's central spawn** next time; coming back through the Forest Gate puts them at that gate.
+- **Places**: the Forest Gate and the Enforcers' Bureau are in the capital's Places list (walk-free travel), which is also how the 2D view reaches them.
+
+### Building them (models)
+- **Forest**: KayKit Forest Nature Pack (trees, bushes, rocks, grass) on the Medieval Hexagon pack's grass tiles, dense, with a winding trail. **It darkens with depth and away from the trail, the Hollow (undead) darkest**: instances there are tinted darker and the light and fog close in as a Legend goes deeper.
+- **Plains**: the Hexagon pack's grass, hills, rocks and mountains, wide and open, with abandoned camps and the Old Battlefield's ruins at the far end.
+- Both built into `public/models/wilds.glb` by `tools/models/build-wilds.mjs` (`npm run build:wilds`). Drawn in 48 m chunks, only those near the camera (70 / 110 / 160 m on Low / Medium / High); trees and rocks between the camera and the Legend dissolve out of the way.
+- **Creatures**: Quaternius Ultimate Monsters and Ultimate Animated Animals (`creatures.glb`, four clips each) and the dragon (`dragon.glb`); undead are KayKit Skeletons. Re-coloured for the KayKit look (colours lifted towards KayKit's bright palette, re-tinted per monster, flat-shaded with a soft rim light).
+
+### Monsters and levelling
+- **Canon's types by place** (Types of Monsters): slimes and small creatures near the capital (Moss Slime, Sporeling, Thicket Fox), Beasts deeper (Timber Wolf, Thornback Stag), **Undead in the forest's darkest part, the Hollow** (Barrow Thralls, Archers and Knights, Hollow Wraiths, Duskwings). The plains: Meadow Slimes, Stingwings, Marsh Toads, Plains Aurochs, Grass Raptors, Dusk Wolves, and Spirits (Battlefield Shades) with Undead at the Old Battlefield. **Every name is a placeholder** (canon names no individual monsters).
+- **Level rises with distance from the capital**: forest 1–12, plains 12–26. A level-L monster is about as strong as a Terra monster on the floor a level-L Legend would face, a little gentler (×0.85), with Nexium ×0.8 of that floor. Camps respawn on timers (placeholders).
+- **Rewards through the existing systems**: XP (about 30 equal-level kills a level; less for monsters well below the Legend), Nexium and loot (the matching Terra floor's tables), mastery for spells, kill missions. Killers and party members nearby share it.
+- **Night**: monsters that spawn at night are stronger and give more (Terra's night bonus), and notice Legends from further away.
+- **Combat controls** are on in the wilds and off in the capital (the capital has no combat).
+- **Daily missions**: "Defeat N creatures in the wilds", "Reach the Open Plains", "Put down N of the restless dead in the wilds" join the pool.
+
+### PvP, karma and bounties (canon, followed as written)
+- **Contested Zones**: any Legend may attack any other without consent. **Falling drops a random selection of carried items and a portion of carried Nexium** in a pouch anyone can pick up; banked Nexium, the Bag and equipped gear are safe. Karma applies in full. **Adaptation**: "carried" means what was found in the wilds this trip and not yet banked (the Bag is the personal inventory vault); 40% of carried Nexium and each carried find with a 50% chance (at least one) drop (placeholders); the pouch lasts two minutes.
+- **Death and respawn** (canon: "the last checkpoint or the capital of their planet", no XP penalty): falling in the wilds means waking at the **capital's plaza**; the rest of what they carried is banked.
+- **Karma is hidden**: never shown as a number. Denizens' attitude shows it: "Marked" (karma ≤ −150) and "Noble" (≥ 250) show on the Legend's own HUD.
+- **Killing a neutral or good-karma Legend unprovoked posts a Bounty** galaxy-wide, scaling with the killer's unprovoked kills (150 Nexium for the first, ×1.6 each further, up to 20,000; placeholders), and a **mark above their name** that every Legend sees. **Killing a Bounty Legend is sanctioned**: the posted reward, a karma boost (+80), no penalty however it's done. The bounty is announced in every zone's chat, and listed on the bounty board.
+- **Clearing a bounty** (canon): it **decays** over three real hours without further unprovoked kills, or the **Redemption Fee** at the **Enforcers' Bureau** clears it at once (125% of what's left, at least 100 Nexium; placeholders). Paying doesn't restore karma.
+- **Safe Zone guards** (canon: refuse service, detain if they linger): every Denizen refuses a Legend with a bounty, and after **two minutes** in the capital the city guard marches them to the Enforcers' Bureau (and again every two minutes until they pay or leave). There are no guard models yet: it's a notice and the move.
+- **The Enforcers' Bureau**: canon names it but not where; placed as a tent and board **beside the Forest Gate** (placeholder). Its keeper isn't modelled.
+- Where canon is silent (all placeholders):
+  - **Who provoked a fight**: whoever struck the other first within the last 60 seconds is the aggressor; killing your aggressor is self-defence (no karma loss, no bounty).
+  - **Killing a Marked Legend without a bounty**: −40 karma, no bounty.
+  - **Killing the same Legend again** within 30 minutes doesn't grow the bounty (it does restart its decay).
+  - **Karma recovers slowly**: +1 per wild monster, +2 per heal of another Legend, at most 60 a day.
+  - **PvP damage** is 55% of what the same blow does to a monster, so fights last a few exchanges. Crowd control (stuns, roots, knockback) doesn't apply to other Legends, and turrets and traps only hit monsters.
+- **Party members and friends can't hurt each other** (their blows pass them by).
+- **New-player protection** (canon is silent): **below level 10, a Legend can't attack other Legends and can't be attacked by them** (a blow shows "Nullified" and says why).
+- **Spawn protection** (canon is silent): **10 seconds** after entering a zone or getting up, nothing hurts a Legend (monsters ignore them too); attacking ends it early.
+- **Combat logging** (canon is silent): a Legend who disconnects within **20 seconds** of dealing or taking another Legend's damage stays in the world, **defenceless, for 10 seconds**, then vanishes. If they're felled meanwhile, the usual drop and karma rules apply. A quiet disconnect (no fight) vanishes at once.
+
+### The dragon (world event)
+- **Emberwing, the Sky Tyrant** (Quaternius dragon, canon type Dragons; name and stats placeholders). **Every 20–35 minutes it flies across the sky over the plains, the forest and the capital, in every copy of every zone at the same moment** (each room places it from the same flight: server time and seed). A shadow sweeps the ground beneath it; it roars and its wings beat as it passes; the camera shakes as it sweeps overhead.
+- **Very rarely (8% of flights, never twice within two hours) it lands on the Scorched Rise in the plains as a world boss**, announced in every zone's chat. Anyone present can fight it; it's tougher with more Legends near when it lands. **Loot follows canon's boss rules**: every Legend present gets the boss's loot, and the killing blow gets a bonus roll. If no one slays it within 15 minutes it flies off. A landing is a level-30 fight (placeholder): it's meant for groups.
+- The schedule, landing chance and stay are set on the server (`packages/shared/src/world/events.ts`, `DRAGON_TUNING`). **Owner tools → "Flyover now" / "Land in the plains"** trigger one for testing (logged like the other owner tools).
+
+### Fire
+- **When the dragon breathes, the grass, trees and structures it hits catch fire** (the server's fire grid, 4 m cells): flames (taller from trees and structures), heat shimmer, smoke columns leaning with the wind, glowing embers, and tiny ash flakes that drift and swirl on the wind and linger after the flames die. Fire spreads, more downwind. On flyovers it breathes twice over each wilds zone; **none over the capital** (a Safe Zone).
+- **Burned areas look scorched** (ground, trees and structures char together) and **recover over 12 minutes**; burnt cells can't burn again until mostly grown back.
+- **Burning ground hurts** Legends standing in it (up to 14 HP a second at full heat).
+- **Rain puts fires out 2.5× faster and stops most spreading**; storms 4×.
+- **Graphics quality**: particle counts (flames, smoke, embers, ash, the glow and shimmer over fires), view distance and shadows follow Settings → Graphics.
+
+### 2D fallback
+- The wilds' 2D view scrolls with the Legend: trees and rocks, the trail, the gates, burning and scorched cells, pouches, bounty marks and protections over names, and the dragon's shadow passing.
+
+### Canon gaps and placeholders (for the owner)
+- The forest's and plains' names, layout, sizes and player caps; every monster name, stat and level; the dragon's name, stats, schedule and landing chance; the Enforcers' Bureau's place in the capital and its keeper.
+- PvP numbers: the new-player level (10), spawn protection (10 s), PvP damage share, combat-tag and linger times, the aggressor window, karma amounts, bounty sizes, growth and decay, the Redemption Fee, the drop shares and the pouch.
+- What "carried items" are (here: found this trip), and the guards' "detain" (here: marched to the Bureau).
+- Duels, guild wars (no karma between warring guilds), Lawless Zones and Planet Celestia's refusal of bounty Legends aren't built yet; canon's rules for them are untouched.

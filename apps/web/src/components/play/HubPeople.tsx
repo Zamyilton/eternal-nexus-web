@@ -10,6 +10,7 @@ import { LegendAvatar } from "../avatar/LegendAvatar";
 import type { AnimationName, OneShotName } from "../avatar/legendParts";
 import { DODGE_MOVE, EMOTE_MOVE } from "../avatar/emoteMoves";
 import { NamePlate } from "../three/NamePlate";
+import { BountyMark } from "../terra/CombatActors";
 import { SpeechBubble } from "../three/SpeechBubble";
 
 // The people of the capital: every other Legend online, drawn from their saved
@@ -180,6 +181,8 @@ function OtherLegend({
         />
         {!muted && <SpeechBubble getLine={() => hub.bubbles.get(legend.sessionId)} y={TAG_Y + 0.35} />}
         {inParty && <PartyCrest y={TAG_Y + 0.62} />}
+        {/* Canon: a mark above a bounty Legend's name. */}
+        {legend.bounty > 0 && <BountyMark amount={legend.bounty} y={TAG_Y + (inParty ? 1.1 : 0.62)} />}
       </Follow>
     </group>
   );

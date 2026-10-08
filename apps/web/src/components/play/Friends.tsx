@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { PARTY_MAX, type FriendView } from "@eternal-nexus/shared";
+import { PARTY_MAX, locationLabel, type FriendView } from "@eternal-nexus/shared";
 import type { SocialClient } from "@/lib/social";
 import { Panel } from "./HubUi";
 import { useSocial } from "./Social";
@@ -12,7 +12,7 @@ import { useSocial } from "./Social";
 
 function where(f: FriendView) {
   if (!f.online) return "Offline";
-  return f.location === "terra" ? `Terra · floor ${f.floor}` : "Aetheria";
+  return locationLabel(f.location, f.floor);
 }
 
 export function FriendsPanel({

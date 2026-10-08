@@ -378,7 +378,8 @@ const SKELETON_GEAR: Record<SkeletonGear, { node: string; pose: [number, number,
 
 /** A monster's parts on the shared rig: a skeleton body, its eyes glowing, gear in hand (first right, then left). */
 export function monsterLayout(look: MonsterLook): LegendLayout {
-  const body = look.body === "crystal" ? "minion" : look.body;
+  // Crystals and creatures (drawn from creatures.glb) never use the skeleton rig; fall back to a minion if asked.
+  const body = look.body === "crystal" || look.body === "creature" ? "minion" : look.body;
   const prefix = `Skeleton_${body[0]!.toUpperCase()}${body.slice(1)}`;
   const parts: MeshPart[] = [
     ...SKELETON_PARTS[body].map((p) => ({ bundle: "skeleton" as const, mesh: `${prefix}_${p}`, role: "gear" as const })),

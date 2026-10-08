@@ -27,12 +27,16 @@ import {
   type SocialNotice,
   type SocialResponse,
   type SocialState,
+  ZONE_NAME,
+  bountyNow,
+  type BountyNotice,
+  type BountyState,
 } from "@eternal-nexus/shared";
 import { filterChat } from "../chat/filter";
 import { CHAT_LIMITS, RateLimiter } from "../chat/limits";
 import { getServices, type FriendEntry, type FriendsDoc } from "../services";
 
-export type RoomKind = "aetheria" | "terra";
+export type RoomKind = "aetheria" | "terra" | "forest" | "plains";
 
 /** A player's connection and live status, as the room they're in reports it. */
 export interface Attachment {
@@ -266,6 +270,35 @@ export class SocialHub {
 
   private friendsOf(uid: string): FriendsDoc {
     return this.friendDocs.get(uid) ?? { friends: [], incoming: [], outgoing: [] };
+  }
+
+  /** Friends (as either side's list says; both are always changed together). */
+  areFriends(a: string, b: string): boolean {
+    return this.friendsOf(a).friends.some((f) => f.uid === b) || this.friendsOf(b).friends.some((f) => f.uid === a);
+  }
+
+  /* ---------- The bounty board (canon: bounties are posted galaxy-wide) ---------- */
+
+  /** Legends with a bounty the server has seen since it started: name, bounty and when it was last set. */
+  readonly bounties = new Map<string, { name: string; bounty: BountyState }>();
+
+  setBounty(uid: string, name: string, bounty: BountyState | undefined) {
+    if (bounty && bounty.amount > 0) this.bounties.set(uid, { name, bounty });
+    else this.bounties.delete(uid);
+  }
+
+  board(now: number): BountyNotice[] {
+    const out: BountyNotice[] = [];
+    for (const [uid, b] of this.bounties) {
+      const amount = bountyNow(b.bounty, now);
+      if (amount <= 0) {
+        this.bounties.delete(uid);
+        continue;
+      }
+      const a = this.online.get(uid);
+      out.push({ name: b.name, amount, kills: b.bounty.kills, seen: a ? ZONE_NAME[a.room === "terra" ? "aetheria" : a.room] : null });
+    }
+    return out.sort((x, y) => y.amount - x.amount);
   }
 
   /** Online friends see this player's status change (throttled like the party HUD). */

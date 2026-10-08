@@ -25,6 +25,7 @@ import { normalizeDaily, type DailyMissions } from "./missions";
 import { normalizeMagic, type MagicProgress } from "./magic";
 import { normalizeSkillBar } from "./skillBar";
 import { normalizePurchaseLots, normalizeTransferDay, type PurchaseLot, type TransferDay } from "./transfers";
+import { clampKarma, type BountyState } from "./wilds/pvp";
 
 export const COLLECTIONS = {
   legends: "legends",
@@ -133,6 +134,15 @@ export interface ProgressDoc {
   transfers?: TransferDay;
   /** Nexium bought with real money that can't be sent on yet (transfers.ts). */
   purchaseLots?: PurchaseLot[];
+  /**
+   * Karma (wilds/pvp.ts): hidden (canon), never shown as a number; absent means
+   * neutral (0). Written by the server only.
+   */
+  karma?: number;
+  /** Karma gained today from positive actions (capped, wilds/pvp.ts KARMA.dailyGainCap): WAT day and amount. */
+  karmaDay?: { day: string; gained: number };
+  /** An active bounty (wilds/pvp.ts), absent when there's none. */
+  bounty?: BountyState;
 }
 
 /** One entry of progress/{uid}/ledger: every Nexium credit or charge, written by the server. */
@@ -156,7 +166,12 @@ export interface LedgerEntry {
     | "bag"
     | "revive"
     | "reroll"
-    | "refund";
+    | "refund"
+    /** Nexium carried out of the wilds and banked at the capital. */
+    | "wilds"
+    /** A bounty collected, or a Redemption Fee paid at the Enforcers' Bureau. */
+    | "bounty"
+    | "redemption";
   /** Grant name, skill id, item id, portal route or run id. */
   ref: string;
   quantity: number;
@@ -256,6 +271,14 @@ export function normalizeProgress(data: unknown): ProgressDoc {
   const purchaseLots = normalizePurchaseLots(d.purchaseLots);
   const magic = normalizeMagic(d.magic);
   const skillBar = normalizeSkillBar(d.skillBar, skills);
+  const karma = typeof d.karma === "number" && Number.isFinite(d.karma) ? clampKarma(d.karma) : 0;
+  const kd = d.karmaDay && typeof d.karmaDay === "object" ? (d.karmaDay as Record<string, unknown>) : null;
+  const karmaDay = kd && typeof kd.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(kd.day) ? { day: kd.day, gained: nonNegativeInt(kd.gained, 0) } : null;
+  const b = d.bounty && typeof d.bounty === "object" ? (d.bounty as Record<string, unknown>) : null;
+  const bounty =
+    b && nonNegativeInt(b.amount, 0) > 0
+      ? { amount: nonNegativeInt(b.amount, 0), kills: Math.max(1, nonNegativeInt(b.kills, 1)), since: nonNegativeInt(b.since, 0), lastKillAt: nonNegativeInt(b.lastKillAt, 0) }
+      : null;
 
   return {
     level: Math.max(1, nonNegativeInt(d.level, 1)),
@@ -284,5 +307,8 @@ export function normalizeProgress(data: unknown): ProgressDoc {
     ...(daily ? { daily } : {}),
     ...(transfers ? { transfers } : {}),
     ...(purchaseLots ? { purchaseLots } : {}),
+    ...(karma !== 0 ? { karma } : {}),
+    ...(karmaDay ? { karmaDay } : {}),
+    ...(bounty ? { bounty } : {}),
   };
 }

@@ -37,6 +37,26 @@ connects, read from the tile geometry, so the layout can pick and rotate road
 tiles automatically. To use another pack model, add it to `MODELS` in
 `build-town.mjs` and rebuild.
 
+## The wilds (`build-wilds.mjs`)
+
+| File | Contents |
+| --- | --- |
+| `wilds.glb` | The Old Forest's trees, bushes, rocks and grass (KayKit Forest Nature Pack, `source/KayKit_Forest_Nature`) and the plains' ground, hills, mountains, rocks and camp props (KayKit Medieval Hexagon), one named node each, two palette materials. Normals dropped (rendered flat-shaded). About 350 KB. |
+| `creatures.glb` | The wilds' creatures from Quaternius Ultimate Monsters and Ultimate Animated Animals: one named root per creature with its own skeleton and four clips (rest, moving, attacking, falling), renamed `<creature>\|<clip>`. Still channels and unused clips are dropped, meshes simplified. About 530 KB. |
+| `dragon.glb` | The dragon (Quaternius `Dragon_Evolved`) with its flying, attack, hit and death clips. About 100 KB. |
+
+It also writes `packages/shared/src/wilds/creatures.json` (each creature's height
+and clips, so the game can scale it to size). The game re-colours and flat-shades
+the creatures to suit the KayKit look (`apps/web/src/components/wilds/Creature.tsx`).
+Skinned models' tiny palette atlases are stored as lossless WebP (lossy smears them).
+
+```bash
+npm run build:wilds          # all three
+node build-wilds.mjs --terrain
+node build-wilds.mjs --creatures
+node preview.mjs creatures out.png   # a quick look (also: dragon, wilds)
+```
+
 ## 2D postcard (`postcard.mjs`)
 
 Renders the real town layout and `town.glb` in headless Chromium and saves
@@ -75,3 +95,8 @@ KayKit assets by Kay Lousberg (https://kaylousberg.com). KayKit packs are
 released under CC0 1.0; the licence files weren't included in the uploads
 (Adventurers 2.0 and Medieval Hexagon), so confirm on each pack's download page
 and keep a copy here.
+
+Quaternius assets (Ultimate Monsters, Ultimate Animated Animals) by Quaternius
+(https://quaternius.com), released under CC0 1.0. As with the KayKit packs
+(the Forest Nature Pack included), the uploads had no licence files, so confirm
+on each pack's download page and keep a copy here.

@@ -205,3 +205,91 @@ export function playSpell(kind: SpellSound, volume = 1) {
       break;
   }
 }
+
+/* ---------- The dragon: a roar, wingbeats and its fire; the crackle of burning ground ---------- */
+
+/** The dragon's roar as it passes (`loudness` 0–1: further off, softer and duller). */
+export function playDragonRoar(loudness = 1) {
+  const a = audio();
+  if (!a) return;
+  const t = a.currentTime + 0.02;
+  const v = Math.max(0, Math.min(1, loudness));
+  // A growl: two detuned saws through a falling lowpass, under a breath of noise.
+  for (const [f, d] of [
+    [92, 0],
+    [97, 0.03],
+    [61, 0.05],
+  ] as const) {
+    const osc = a.createOscillator();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(f * 1.3, t + d);
+    osc.frequency.exponentialRampToValueAtTime(f * 0.7, t + 1.9);
+    const low = a.createBiquadFilter();
+    low.type = "lowpass";
+    low.frequency.setValueAtTime(260 + 900 * v, t);
+    low.frequency.exponentialRampToValueAtTime(140, t + 2);
+    const gain = a.createGain();
+    gain.gain.setValueAtTime(0, t + d);
+    gain.gain.linearRampToValueAtTime(0.16 * v, t + d + 0.25);
+    gain.gain.linearRampToValueAtTime(0.12 * v, t + 1.1);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 2.2);
+    osc.connect(low).connect(gain).connect(a.destination);
+    osc.start(t + d);
+    osc.stop(t + 2.3);
+  }
+  noiseHit(a, t, "bandpass", 700, 220, 1.8, 0.22 * v);
+}
+
+/** One beat of its wings (a heavy whump). */
+export function playWingbeat(loudness = 1) {
+  const a = audio();
+  if (!a) return;
+  noiseHit(a, a.currentTime + 0.01, "lowpass", 420, 70, 0.5, 0.4 * Math.max(0, Math.min(1, loudness)));
+}
+
+/** Its fire: a long roaring whoosh. */
+export function playDragonFire(loudness = 1) {
+  const a = audio();
+  if (!a) return;
+  const t = a.currentTime + 0.01;
+  const v = Math.max(0, Math.min(1, loudness));
+  noiseHit(a, t, "lowpass", 3200, 380, 1.6, 0.4 * v);
+  noiseHit(a, t + 0.15, "bandpass", 900, 300, 1.4, 0.2 * v);
+}
+
+let crackle: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+
+/** Burning ground nearby: a crackling hiss, 0 (none) to 1 (standing in it). Called every second or so. */
+export function setFireSound(level: number) {
+  if (level <= 0.01 && !crackle) return;
+  const a = audio();
+  if (!a) {
+    if (crackle) {
+      crackle.src.stop();
+      crackle = null;
+    }
+    return;
+  }
+  if (!crackle) {
+    const src = a.createBufferSource();
+    src.buffer = noise(a);
+    src.loop = true;
+    src.playbackRate.value = 1.3;
+    const band = a.createBiquadFilter();
+    band.type = "bandpass";
+    band.frequency.value = 1400;
+    band.Q.value = 0.7;
+    const gain = a.createGain();
+    gain.gain.value = 0;
+    src.connect(band).connect(gain).connect(a.destination);
+    src.start();
+    crackle = { src, gain };
+  }
+  // Crackle: the level wobbles a little each call.
+  crackle.gain.gain.setTargetAtTime(0.16 * level * (0.8 + Math.random() * 0.4), a.currentTime, 0.4);
+  if (level <= 0.01) {
+    const c = crackle;
+    crackle = null;
+    setTimeout(() => c.src.stop(), 3000);
+  }
+}

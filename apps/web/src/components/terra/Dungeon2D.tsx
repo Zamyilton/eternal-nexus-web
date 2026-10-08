@@ -145,6 +145,22 @@ interface Float {
   color: string;
 }
 
+/** Open ground for the 2D view (the wilds). */
+export interface OpenGround {
+  halfW: number;
+  halfD: number;
+  walkable: (x: number, z: number) => boolean;
+  floor2d: string;
+  /** Hazard colour ("r,g,b" source, a hex). */
+  torch: string;
+  /** Draws the ground in view: trees, the trail, gates, fire. */
+  drawGround: (ctx: CanvasRenderingContext2D, X: (x: number) => number, Y: (z: number) => number, ppm: number, view: { x0: number; x1: number; z0: number; z1: number }, now: number) => void;
+  /** Draws over everything (the dragon's shadow). */
+  drawOver?: (ctx: CanvasRenderingContext2D, X: (x: number) => number, Y: (z: number) => number, ppm: number, now: number) => void;
+  /** A line above another Legend's name (a bounty, a protection), in red when `danger`. */
+  tagOf?: (id: string) => { text: string; danger: boolean } | null;
+}
+
 export function Dungeon2D({
   conn,
   classId,
@@ -155,7 +171,10 @@ export function Dungeon2D({
   onHurt,
   statsPanel = 0,
   speedMult = 1,
+  open,
 }: {
+  /** The wilds: open ground that scrolls with the Legend (instead of a hall fitted to the screen). */
+  open?: OpenGround;
   conn: TerraConnection;
   classId: ClassId;
   controls: Controls;
@@ -173,6 +192,8 @@ export function Dungeon2D({
   panelRef.current = statsPanel;
   const speedRef = useRef(speedMult);
   speedRef.current = speedMult;
+  const openRef = useRef(open);
+  openRef.current = open;
 
   useEffect(() => {
     // North is up the screen, as if the camera looked straight down from the south.
@@ -273,6 +294,21 @@ export function Dungeon2D({
             fx.ring(at.x, at.z, 2.4, "#E8C46A", 0.9);
             fx.burst(at.x, at.z, "#E8C46A", 36, 2.2, 1.2);
           }
+        } else if (e.t === "nullify") {
+          // The wilds: a blow on a protected Legend, or a friend.
+          floats.push({ text: "Nullified", x: e.x, z: e.z, born: performance.now(), color: "#A98BFF" });
+          fx.ring(e.x, e.z, 1.1, "#A98BFF", 0.35);
+        } else if (e.t === "pickup") {
+          fx.burst(e.x, e.z, "#E8C46A", 20, 2, 0.8);
+          if (e.id === mine) floats.push({ text: `+${e.nexium} ◈`, x: e.x, z: e.z, born: performance.now(), color: "#E8C46A" });
+        } else if (e.t === "breath") {
+          // The dragon's fire: a gout of flame along its cone.
+          for (let i = 1; i <= 8; i++) {
+            const d = (i / 8) * e.len;
+            const spread = Math.tan(e.arc / 2) * d;
+            fx.flash(e.x + Math.sin(e.angle) * d, e.z + Math.cos(e.angle) * d, Math.max(1, spread), "#FF8A3D", 0.5);
+          }
+          shake += 6;
         } else if (e.t === "heal") {
           const l = e.id === mine ? pos : conn.state?.legends.get(e.id);
           if (l && (e.id === mine || e.by)) {
@@ -344,10 +380,13 @@ export function Dungeon2D({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = "#0E0B1A";
       ctx.fillRect(0, 0, w, h);
-      if (!st || !me || !st.floor) return;
-      const arena = arenaFor(st.floor);
-      if (placedFloor !== st.floor) {
-        placedFloor = st.floor;
+      const ground = openRef.current;
+      if (!st || !me || (!st.floor && !ground)) return;
+      const arena = arenaFor(Math.max(1, st.floor));
+      const bounds = ground ?? arena;
+      const walk = (x: number, z: number) => (ground ? ground.walkable(x, z) : arenaWalkable(arena, x, z, 0.4));
+      if (placedFloor !== (st.floor || -1)) {
+        placedFloor = st.floor || -1;
         pos.x = me.x;
         pos.z = me.z;
       }
@@ -401,11 +440,11 @@ export function Dungeon2D({
           const step = speed * dt;
           const nx = pos.x + dirX * step;
           const nz = pos.z + dirZ * step;
-          if (arenaWalkable(arena, nx, nz, 0.4)) {
+          if (walk(nx, nz)) {
             pos.x = nx;
             pos.z = nz;
-          } else if (arenaWalkable(arena, nx, pos.z, 0.4)) pos.x = nx;
-          else if (arenaWalkable(arena, pos.x, nz, 0.4)) pos.z = nz;
+          } else if (walk(nx, pos.z)) pos.x = nx;
+          else if (walk(pos.x, nz)) pos.z = nz;
           if (!roll) pos.rotY = Math.atan2(ix, iz);
           conn.sendMove({ x: pos.x, z: pos.z, y: 0, rotY: pos.rotY, gait: roll || sprint ? 2 : 1, air: false, crouch: crouch && !roll });
         } else conn.sendMove({ x: pos.x, z: pos.z, y: 0, rotY: pos.rotY, gait: 0, air: false, crouch });
@@ -427,17 +466,27 @@ export function Dungeon2D({
 
       /* Fit the hall to the screen. */
       const margin = 1.2;
-      const ppm = Math.min(w / (arena.halfW * 2 + margin * 2), h / (arena.halfD * 2 + margin * 2));
+      // Open ground scrolls with the Legend at a readable scale; a hall fits the screen.
+      const ppm = ground
+        ? Math.max(14, Math.min(34, Math.min(w, h) / 24))
+        : Math.min(w / (arena.halfW * 2 + margin * 2), h / (arena.halfD * 2 + margin * 2));
       shake *= Math.exp(-dt * 8);
       const jx = shake > 0.3 ? (Math.random() - 0.5) * shake * 0.6 : 0;
       const jy = shake > 0.3 ? (Math.random() - 0.5) * shake * 0.6 : 0;
       // Portrait phones: a little above centre, clear of the thumb buttons.
-      view = { ppm, ox: w / 2 + jx, oy: (h < w ? h / 2 : Math.max(h * 0.4, (arena.halfD + margin) * ppm + 120)) + jy };
+      view = ground
+        ? { ppm, ox: w / 2 - pos.x * ppm + jx, oy: (h < w ? h / 2 : h * 0.42) - pos.z * ppm + jy }
+        : { ppm, ox: w / 2 + jx, oy: (h < w ? h / 2 : Math.max(h * 0.4, (arena.halfD + margin) * ppm + 120)) + jy };
       const X = (x: number) => view.ox + x * ppm;
       const Y = (z: number) => view.oy + z * ppm;
 
-      // Floor and walls, in the colours of this stretch of the dungeon.
-      const theme = bandOf(st.floor).theme;
+      // Floor and walls, in the colours of this stretch of the dungeon (or the wilds' ground).
+      const theme = ground ? { floor2d: ground.floor2d, torch: ground.torch } : bandOf(st.floor).theme;
+      if (ground) {
+        ctx.fillStyle = ground.floor2d;
+        ctx.fillRect(0, 0, w, h);
+        ground.drawGround(ctx, X, Y, ppm, { x0: (0 - view.ox) / ppm, x1: (w - view.ox) / ppm, z0: (0 - view.oy) / ppm, z1: (h - view.oy) / ppm }, now);
+      } else {
       ctx.fillStyle = theme.floor2d;
       ctx.fillRect(X(-arena.halfW), Y(-arena.halfD), arena.halfW * 2 * ppm, arena.halfD * 2 * ppm);
       ctx.strokeStyle = "rgba(237,230,214,0.06)";
@@ -482,6 +531,7 @@ export function Dungeon2D({
         ctx.fill();
       }
       for (const b of arena.boxes) ctx.fillRect(X(b.x - b.hw), Y(b.z - b.hd), b.hw * 2 * ppm, b.hd * 2 * ppm);
+      }
 
       // Telegraphs and hazards (same shapes as the server's sim.ts).
       const hazardCol = rgb(theme.torch);
@@ -490,7 +540,7 @@ export function Dungeon2D({
         if (k.shape !== "room") return;
         const p = 1 - k.left / Math.max(0.05, k.duration);
         ctx.fillStyle = `rgba(229,72,77,${0.06 + p * 0.22})`;
-        ctx.fillRect(X(-arena.halfW), Y(-arena.halfD), arena.halfW * 2 * ppm, arena.halfD * 2 * ppm);
+        ctx.fillRect(X(-bounds.halfW), Y(-bounds.halfD), bounds.halfW * 2 * ppm, bounds.halfD * 2 * ppm);
       });
       st.marks.forEach((k) => {
         const p = k.hazard ? 0.6 : 1 - k.left / Math.max(0.05, k.duration);
@@ -717,6 +767,12 @@ export function Dungeon2D({
         ctx.textAlign = "center";
         ctx.fillStyle = "#EDE6D6";
         ctx.fillText(`${l.name} · ${l.level ?? 1}`, X(l.x), Y(l.z) - 0.45 * ppm - 6);
+        const tag = ground?.tagOf?.(id);
+        if (tag) {
+          ctx.font = "bold 12px Grenze, serif";
+          ctx.fillStyle = tag.danger ? "#E5484D" : "#A98BFF";
+          ctx.fillText(tag.text, X(l.x), Y(l.z) - 0.45 * ppm - 21);
+        }
         if (isEmoteId(l.emote)) {
           ctx.font = "italic 13px Grenze, serif";
           ctx.fillStyle = "#E8C46A";
@@ -838,6 +894,8 @@ export function Dungeon2D({
         ctx.globalCompositeOperation = "source-over";
       });
       fx.drawAir(ctx, X, Y, ppm, now, dt);
+      // The wilds' extras on top (the dragon's shadow).
+      ground?.drawOver?.(ctx, X, Y, ppm, now);
       // Floating numbers.
       ctx.font = "bold 15px Grenze, serif";
       ctx.textAlign = "center";

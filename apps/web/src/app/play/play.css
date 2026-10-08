@@ -1354,6 +1354,12 @@
   text-align: center;
   pointer-events: none;
 }
+/* The wilds' menu row is wide: the world boss's bar sits below it (and the Admin button). */
+@media (min-width: 641px) {
+  .wilds .boss-bar {
+    top: calc(104px + var(--safe-t));
+  }
+}
 .boss-name {
   font-family: var(--display);
   font-size: 1.35rem;
@@ -4148,4 +4154,345 @@
   .light-orb-2d {
     animation: none;
   }
+}
+
+/* ---------- Zones: Safe and PvP badges, the danger warning, the transition screen ---------- */
+.zone-badge {
+  position: absolute;
+  left: 50%;
+  top: calc(12px + var(--safe-t));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 14px 5px;
+  border-radius: 999px;
+  background: rgba(14, 11, 26, 0.78);
+  border: 1px solid currentColor;
+  font-family: var(--display);
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  z-index: 4;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.zone-badge.zone-safe {
+  color: var(--heal);
+}
+.zone-badge.zone-contested {
+  color: var(--blood);
+  box-shadow: 0 0 14px rgba(229, 72, 77, 0.35);
+}
+.zone-badge-name {
+  color: var(--ink);
+  font-family: var(--text);
+  font-size: 13px;
+  opacity: 0.85;
+}
+.zone-badge-icon {
+  font-size: 14px;
+}
+.danger-warning {
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%);
+  width: min(520px, calc(100% - 32px));
+  padding: 14px 20px 16px;
+  text-align: center;
+  background: linear-gradient(180deg, rgba(60, 10, 16, 0.92), rgba(14, 11, 26, 0.92));
+  border: 1px solid var(--blood);
+  border-radius: 4px 18px 4px 4px;
+  box-shadow: 0 0 40px rgba(229, 72, 77, 0.35);
+  z-index: 7;
+  animation: rise 0.45s ease both, fade-late 6.5s ease both;
+  pointer-events: none;
+}
+.danger-warning h2 {
+  margin: 2px 0 6px;
+  font-family: var(--display);
+  color: var(--ink);
+  font-size: 30px;
+}
+.danger-warning p {
+  margin: 4px 0;
+  color: var(--ink);
+}
+.danger-kicker {
+  color: var(--blood);
+  font-family: var(--display);
+  letter-spacing: 0.18em;
+}
+.danger-protected {
+  color: var(--void);
+}
+@keyframes fade-late {
+  0%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.zone-transition {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #0e0b1a;
+  animation: zt-in 0.45s ease both;
+}
+@keyframes zt-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.zone-transition-art,
+.zt-layer,
+.zt-motes {
+  position: absolute;
+  inset: 0;
+}
+.zt-layer {
+  background-repeat: repeat-x;
+  background-position: 0 100%;
+  animation: zt-drift 18s linear infinite;
+}
+.zt-mid {
+  animation-duration: 11s;
+}
+.zt-near {
+  animation-duration: 6s;
+}
+@keyframes zt-drift {
+  from {
+    background-position-x: 0;
+  }
+  to {
+    background-position-x: -600px;
+  }
+}
+/* The capital: a gold dusk over rooftops. */
+.zone-transition-aetheria {
+  background: radial-gradient(ellipse at 50% 85%, #7a5a2a 0%, #3a2a3a 45%, #0e0b1a 100%);
+}
+.zone-transition-aetheria .zt-far {
+  background-image: linear-gradient(transparent 70%, rgba(14, 11, 26, 0.6) 70%);
+}
+.zone-transition-aetheria .zt-near {
+  background-image: repeating-linear-gradient(90deg, transparent 0 60px, rgba(14, 11, 26, 0.85) 60px 140px, transparent 140px 200px);
+  background-size: 600px 22%;
+  background-repeat: repeat-x;
+}
+/* The Old Forest: dark green, trunks passing. */
+.zone-transition-forest {
+  background: radial-gradient(ellipse at 50% 60%, #1f3a26 0%, #0f1d14 55%, #070a08 100%);
+}
+.zone-transition-forest .zt-far {
+  background-image: repeating-linear-gradient(90deg, transparent 0 34px, rgba(10, 22, 14, 0.7) 34px 52px, transparent 52px 90px);
+  background-size: 600px 100%;
+}
+.zone-transition-forest .zt-mid {
+  background-image: repeating-linear-gradient(90deg, transparent 0 80px, rgba(6, 14, 9, 0.85) 80px 118px, transparent 118px 200px);
+  background-size: 600px 100%;
+}
+.zone-transition-forest .zt-near {
+  background-image: repeating-linear-gradient(90deg, transparent 0 160px, rgba(3, 7, 5, 0.95) 160px 230px, transparent 230px 300px);
+  background-size: 600px 100%;
+}
+/* The Open Plains: a wide golden horizon. */
+.zone-transition-plains {
+  background: linear-gradient(180deg, #2a2a4a 0%, #8a6a3a 52%, #c9a86a 58%, #4a5a2a 62%, #1a2010 100%);
+}
+.zone-transition-plains .zt-far {
+  background-image: radial-gradient(ellipse at 50% 100%, rgba(30, 40, 20, 0.7) 0 40%, transparent 41%);
+  background-size: 300px 58%;
+  background-position: 0 58%;
+  background-repeat: repeat-x;
+}
+.zone-transition-plains .zt-near {
+  background-image: repeating-linear-gradient(80deg, transparent 0 6px, rgba(230, 210, 140, 0.12) 6px 7px);
+  background-size: 600px 40%;
+}
+.zt-motes {
+  background-image: radial-gradient(circle, rgba(232, 196, 106, 0.6) 0 1.5px, transparent 2px);
+  background-size: 90px 70px;
+  animation: zt-rise 9s linear infinite;
+  opacity: 0.5;
+}
+.zone-transition-forest .zt-motes {
+  background-image: radial-gradient(circle, rgba(124, 242, 176, 0.45) 0 1.5px, transparent 2px);
+}
+@keyframes zt-rise {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 30px -280px;
+  }
+}
+.zone-transition-text {
+  position: relative;
+  text-align: center;
+  padding: 0 24px;
+  max-width: 560px;
+  animation: rise-c 0.6s ease both 0.15s;
+}
+@keyframes rise-c {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.zone-transition-text h1 {
+  font-family: var(--display);
+  font-size: clamp(40px, 9vw, 72px);
+  color: var(--ink);
+  margin: 4px 0 8px;
+  text-shadow: 0 2px 20px rgba(0, 0, 0, 0.6);
+}
+.zone-transition-text p {
+  color: var(--ink);
+  opacity: 0.9;
+}
+.zone-transition-kind {
+  font-family: var(--display);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+.zone-transition-kind.zone-safe {
+  color: var(--heal);
+}
+.zone-transition-kind.zone-contested {
+  color: var(--blood);
+}
+.zone-transition-note {
+  color: var(--gold) !important;
+}
+.zone-transition-dots {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 14px;
+}
+.zone-transition-dots span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--gold);
+  animation: zt-dot 1.2s ease-in-out infinite;
+}
+.zone-transition-dots span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.zone-transition-dots span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+@keyframes zt-dot {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+/* ---------- The wilds' HUD ---------- */
+.wilds-chip {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid currentColor;
+}
+.wilds-chip-protected {
+  color: var(--void);
+}
+.wilds-chip-bounty {
+  color: var(--blood);
+}
+.wilds-chip-marked {
+  color: #b78ad8;
+}
+.wilds-chip-noble {
+  color: var(--gold);
+}
+.gate-prompt {
+  position: absolute;
+  left: 50%;
+  bottom: calc(150px + var(--safe-b));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px 12px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 4px 18px 4px 4px;
+  z-index: 6;
+  text-align: center;
+  animation: rise 0.3s ease both;
+  max-width: min(440px, calc(100% - 32px));
+}
+.gate-prompt.is-danger {
+  border-color: var(--blood);
+}
+.gate-prompt p {
+  margin: 0;
+  font-size: 14px;
+}
+.bounty-board ol {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  text-align: left;
+}
+.bounty-board li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--panel-line);
+}
+.bounty-board .bounty-amount {
+  color: var(--blood);
+  font-family: var(--display);
+}
+.zone-badge.is-inline {
+  position: static;
+  transform: none;
+  display: inline-flex;
+  margin: 4px 0 4px;
+  padding: 1px 10px 2px;
+  font-size: 13px;
+  box-shadow: none;
+}
+.zone-transition.is-instant,
+.zone-transition.is-instant .zone-transition-text {
+  animation: none;
+}
+/* Phones: the wilds' plate keeps to what matters in a fight. */
+.wilds.is-touch .wilds-plate .terra-band,
+.wilds.is-touch .wilds-plate .hud-nexium-row,
+.wilds.is-touch .wilds-plate .hud-xp {
+  display: none;
+}
+.wilds.is-touch .wilds-chip {
+  font-size: 11px;
+  padding: 0 6px;
 }

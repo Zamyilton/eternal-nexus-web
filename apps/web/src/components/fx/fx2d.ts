@@ -172,6 +172,7 @@ export class Fx2D {
   }
 
   burst(x: number, z: number, color: string, count: number, speed: number, life = 0.5, size = 2.5) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
     const n = Math.max(1, Math.round(count * quality().burst));
     const cap = Math.round(quality().particles / 3);
     for (let i = 0; i < n; i++) {
@@ -183,15 +184,18 @@ export class Fx2D {
   }
 
   mote(x: number, z: number, color: string, size = 2) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
     this.sparks.push({ x, z, vx: (Math.random() - 0.5) * 0.4, vz: (Math.random() - 0.5) * 0.4, life: 0.35, age: 0, color, size });
   }
 
   ring(x: number, z: number, radius: number, color: string, life = 0.4) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
     if (!quality().shockwaves) return;
     this.rings.push({ x, z, radius, color, born: performance.now(), life });
   }
 
   flash(x: number, z: number, radius: number, color: string, life = 0.15) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
     this.flashes.push({ x, z, radius, color, born: performance.now(), life });
   }
 

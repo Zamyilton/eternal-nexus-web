@@ -11,7 +11,9 @@
 // re-scaled stand-ins until models made for them exist (decisions.md lists each
 // one). `look` is the only thing to change when real models arrive.
 
-export type CanonMonsterType = "Undead" | "Spirits" | "Constructs" | "Elementals" | "Monstrosities" | "Giants" | "Demons";
+import { WILD_MONSTERS } from "../wilds/monsters";
+
+export type CanonMonsterType = "Undead" | "Spirits" | "Constructs" | "Elementals" | "Monstrosities" | "Giants" | "Demons" | "Beasts" | "Dragons";
 
 /**
  * How a monster fights (sim.ts):
@@ -39,8 +41,10 @@ export type SkeletonGear =
   | "shield_small_b";
 
 export interface MonsterLook {
-  /** A KayKit skeleton body, or a glowing crystal (anchors). */
-  body: SkeletonBody | "crystal";
+  /** A KayKit skeleton body, a glowing crystal (anchors), or a creature model (wilds/creatures.json). */
+  body: SkeletonBody | "crystal" | "creature";
+  /** Creatures: which model in creatures.glb (or "dragon": dragon.glb). */
+  creature?: string;
   /** Right hand first, then left. */
   gear: SkeletonGear[];
   /** Size relative to a Legend. */
@@ -693,7 +697,7 @@ const LIST: MonsterDef[] = [
 
 export type MonsterKind = string;
 
-export const MONSTERS: Record<string, MonsterDef> = Object.fromEntries(LIST.map((d) => [d.kind, d]));
+export const MONSTERS: Record<string, MonsterDef> = Object.fromEntries([...LIST, ...WILD_MONSTERS].map((d) => [d.kind, d]));
 
 export function monsterDef(kind: string): MonsterDef {
   return MONSTERS[kind] ?? MONSTERS.shade!;

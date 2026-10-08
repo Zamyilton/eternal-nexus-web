@@ -56,6 +56,8 @@ export interface MemoryServices extends Services {
   payments: Map<string, PaymentRecord>;
   /** When each sign-in account was created (missing: long ago). */
   createdAt: Map<string, number>;
+  /** whereabouts/{uid}. */
+  whereabouts: Map<string, Whereabouts>;
 }
 
 /** Tokens look like "test:<uid>"; the account's email is "<uid>@test.example". */
@@ -307,6 +309,7 @@ export function memoryServices(): MemoryServices {
     transfers,
     payments,
     createdAt,
+    whereabouts,
     store,
     accounts,
     async verifyToken(token) {

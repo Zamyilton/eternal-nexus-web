@@ -19,7 +19,10 @@ import {
   type PeekResponse,
   type ProgressDoc,
   type Seat,
+  type TravelPlace,
 } from "@eternal-nexus/shared";
+import { BureauPanel, ForestGatePanel } from "../wilds/CapitalPanels";
+import { ZoneBadge, ZoneTransition, markTravel, takeTravel } from "../wilds/ZoneUi";
 import { addTypingCheck, installInput, onPress } from "@/lib/input";
 import { cinematicMoment } from "../fx/look";
 import { MomentBars } from "../fx/MomentBars";
@@ -49,6 +52,8 @@ type OpenPanel =
   | { kind: "bag"; sendTo?: string }
   | { kind: "places" }
   | { kind: "portal" }
+  | { kind: "forest" }
+  | { kind: "bureau" }
   | { kind: "settings"; focus?: "controls" }
   | { kind: "friends" }
   | { kind: "missions" }
@@ -73,6 +78,12 @@ export function AetheriaView() {
   const [controlsClosed, setControlsClosed] = useState(false);
   const [nearNpc, setNearNpc] = useState<NpcId | null>(null);
   const [nearPortal, setNearPortal] = useState(false);
+  /** At the Forest Gate or the Enforcers' Bureau. */
+  const [nearPlace, setNearPlace] = useState<TravelPlace | null>(null);
+  /** Back through a gate: the travel screen stays up until the capital is ready. */
+  const [arriving, setArriving] = useState(() => takeTravel(false) === "aetheria");
+  /** Out through the Forest Gate: the forest's screen covers the capital. */
+  const [leaving, setLeaving] = useState(false);
   const [nearSeat, setNearSeat] = useState<Seat | null>(null);
   const [seated, setSeated] = useState(false);
   const [wheelOpen, setWheelOpen] = useState(false);
@@ -104,6 +115,11 @@ export function AetheriaView() {
   const [affinityBusy, setAffinityBusy] = useState(false);
   const [affinityError, setAffinityError] = useState<string | null>(null);
   const [affinityAsked, setAffinityAsked] = useState(false);
+
+  // E2E tests only (never set on Vercel): the controls, for the test to steer the camera.
+  useEffect(() => {
+    if (process.env.NEXT_PUBLIC_E2E === "1") Object.assign(window, { __controls: controls });
+  }, [controls]);
 
   // Touch controls on phones and tablets, and as soon as anyone touches the screen.
   useEffect(() => {
@@ -223,16 +239,29 @@ export function AetheriaView() {
     setBannerOpen(false);
     const banked = Number(q.get("banked"));
     const lost = Number(q.get("lost"));
-    if (q.get("from") === "terra")
+    const from = q.get("from");
+    if (from === "terra")
       setNotice(
         lost > 0 ? `You wake in the capital. ${lost.toLocaleString()} unbanked Nexium was lost to Terra.` : "You wake in the capital.",
       );
+    else if (from === "wilds-fell") setNotice("You wake in the capital's plaza, safe behind its walls.");
+    else if (from === "wilds") setNotice(banked > 0 ? `Back through the Forest Gate · ${banked.toLocaleString()} Nexium banked.` : "Back through the Forest Gate.");
     else if (banked > 0) setNotice(`Back from Terra · ${banked.toLocaleString()} Nexium banked.`);
     else setNotice("Back from Terra.");
     window.history.replaceState(null, "", "/play/aetheria");
     const id = setTimeout(() => setNotice(null), 6000);
     return () => clearTimeout(id);
   }, []);
+
+  // Arriving from the wilds: the same travel screen until the capital is on screen.
+  useEffect(() => {
+    takeTravel();
+  }, []);
+  useEffect(() => {
+    if (!arriving || !online) return;
+    const id = setTimeout(() => setArriving(false), 700);
+    return () => clearTimeout(id);
+  }, [arriving, online]);
 
   const flash = useCallback((text: string, ms = 3500) => {
     setNotice(text);
@@ -268,8 +297,36 @@ export function AetheriaView() {
     } else if (nearPortal) {
       setPanel({ kind: "portal" });
       setBannerOpen(false);
+    } else if (nearPlace) {
+      setPanel({ kind: nearPlace === "forest-gate" ? "forest" : "bureau" });
+      setBannerOpen(false);
     } else if (controls.seat || nearSeat) void sitOrStand();
-  }, [nearNpc, nearPortal, nearSeat, controls, sitOrStand]);
+  }, [nearNpc, nearPortal, nearPlace, nearSeat, controls, sitOrStand]);
+
+  // Walking away from the gate or the Bureau closes its panel.
+  useEffect(() => {
+    setPanel((p) => ((p?.kind === "forest" && nearPlace !== "forest-gate") || (p?.kind === "bureau" && nearPlace !== "enforcers-bureau") ? null : p));
+  }, [nearPlace]);
+
+  // The guards and the Bureau speak through notices.
+  useEffect(() => {
+    if (!hub) return;
+    hub.onStanding = (m) => m.note && flash(m.note, 8000);
+    return () => {
+      hub.onStanding = null;
+    };
+  }, [hub, flash]);
+
+  /** Out through the Forest Gate, with the ticket the server gave. */
+  const enterForest = useCallback(
+    (ticket: string) => {
+      setPanel(null);
+      setLeaving(true);
+      markTravel("forest");
+      router.push(`/play/wilds?zone=forest&ticket=${encodeURIComponent(ticket)}`);
+    },
+    [router],
+  );
 
   // Getting up by walking off (the controller clears the seat): the prompt follows.
   useEffect(() => {
@@ -424,6 +481,7 @@ export function AetheriaView() {
           muted={muted}
           onNearNpc={setNearNpc}
           onNearPortal={setNearPortal}
+          onNearPlace={setNearPlace}
           onSelectLegend={(name) => setCard({ name })}
           onNearSeat={setNearSeat}
           gear={gear}
@@ -439,7 +497,11 @@ export function AetheriaView() {
                 ? `Talk to ${NPCS[nearNpc].name.split(" ").pop()!}`
                 : nearPortal
                   ? "Use the Portal Gate"
-                  : seated
+                  : nearPlace === "forest-gate"
+                    ? "Forest Gate"
+                    : nearPlace === "enforcers-bureau"
+                      ? "Bounty board"
+                      : seated
                     ? "Stand up"
                     : nearSeat
                       ? "Sit"
@@ -454,7 +516,9 @@ export function AetheriaView() {
       </Scene3D>
       <MomentBars />
 
-      <Hud name={legend.name} classId={legend.classId} progress={progress} status={status} othersOnline={othersOnline} />
+      <Hud name={legend.name} classId={legend.classId} progress={progress} status={status} othersOnline={othersOnline}>
+        <ZoneBadge zone="aetheria" inline />
+      </Hud>
 
       {!touch && nearNpc && !panel && (
         <button type="button" className="btn btn-gold talk-prompt" onClick={talk}>
@@ -466,7 +530,12 @@ export function AetheriaView() {
           Use the Portal Gate <KeyLabel action="talk" />
         </button>
       )}
-      {!touch && !nearNpc && !nearPortal && !panel && (seated || nearSeat) && (
+      {!touch && !nearNpc && !nearPortal && nearPlace && !panel && (
+        <button type="button" className={`btn talk-prompt ${nearPlace === "forest-gate" ? "btn-danger" : "btn-gold"}`} onClick={talk}>
+          {nearPlace === "forest-gate" ? "The Forest Gate · PvP Zone beyond" : "The Enforcers' Bureau · bounty board"} <KeyLabel action="talk" />
+        </button>
+      )}
+      {!touch && !nearNpc && !nearPortal && !nearPlace && !panel && (seated || nearSeat) && (
         <button type="button" className="btn btn-gold talk-prompt" onClick={talk} title={talkKey ? `Press ${talkKey}` : undefined}>
           {seated ? "Stand up" : "Sit on the bench"} <KeyLabel action="talk" />
         </button>
@@ -565,9 +634,18 @@ export function AetheriaView() {
           ownName={legend.name}
         />
       )}
+      {panel?.kind === "forest" && (
+        <ForestGatePanel hub={hub} online={online} progress={progress} onLeave={enterForest} onClose={() => setPanel(null)} />
+      )}
+      {panel?.kind === "bureau" && <BureauPanel hub={hub} online={online} progress={progress} onClose={() => setPanel(null)} />}
+      {(leaving || arriving) && <ZoneTransition to={leaving ? "forest" : "aetheria"} instant={arriving && !leaving} />}
       {panel?.kind === "places" && (
         <PlacesPanel
           onPortal={() => setPanel({ kind: "portal" })}
+          onPlace={(place) => {
+            setBannerOpen(false);
+            setPanel({ kind: place === "forest-gate" ? "forest" : "bureau" });
+          }}
           hub={hub}
           online={online}
           onClose={() => setPanel(null)}

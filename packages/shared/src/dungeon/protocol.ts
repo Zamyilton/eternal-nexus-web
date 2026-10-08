@@ -173,7 +173,15 @@ export type CombatEvent =
   /** Rewards were banked (checkpoint reached). */
   | { t: "banked"; id: string; amount: number; checkpoint: number }
   /** The floor was cleared: who did how much (most damage first). */
-  | { t: "summary"; floor: number; rows: FloorSummaryRow[] };
+  | { t: "summary"; floor: number; rows: FloorSummaryRow[] }
+  /** The wilds: an attack on another Legend was nullified (shown where it landed). */
+  | { t: "nullify"; id: string; x: number; z: number }
+  /** The wilds: a dragon's fire breath (a cone from (x, z) along `angle`). */
+  | { t: "breath"; id: string; x: number; z: number; angle: number; len: number; arc: number }
+  /** The wilds: a Legend fell to another Legend (everyone nearby sees who). */
+  | { t: "slain"; id: string; by: string; bounty?: number }
+  /** The wilds: a dropped pouch was picked up. */
+  | { t: "pickup"; id: string; x: number; z: number; nexium: number; items: number };
 
 /** One found item, for the pickup feed. */
 export interface DropView {

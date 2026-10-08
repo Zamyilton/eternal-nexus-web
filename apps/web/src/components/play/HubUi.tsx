@@ -30,6 +30,7 @@ import {
   type HubResponse,
   type NpcDefinition,
   type NpcId,
+  type TravelPlace,
   type PartyView,
   type ProgressDoc,
 } from "@eternal-nexus/shared";
@@ -55,12 +56,15 @@ export function Hud({
   progress,
   status,
   othersOnline,
+  children,
 }: {
   name: string;
   classId: ClassId;
   progress: ProgressDoc;
   status: HubStatus;
   othersOnline: number;
+  /** Under the name: the zone's badge. */
+  children?: ReactNode;
 }) {
   const vitals = maxVitals(buildOf(progress).stats);
   const rank = getMartialRank(progress.martialRank);
@@ -72,6 +76,7 @@ export function Hud({
         Human · {CLASSES[classId].name} · Level {progress.level}
       </div>
       <div className="hud-line">{rank?.name ?? "Novice Channeler"}</div>
+      {children}
       {/* Aetheria's capital is a Safe Zone, so HP and mana stay full here. */}
       <Bar label="HP" value={vitals.hp} max={vitals.hp} kind="hp" />
       <Bar label="Mana" value={vitals.mana} max={vitals.mana} kind="mana" />
@@ -458,6 +463,7 @@ export function PlacesPanel({
   onClose,
   onArrive,
   onPortal,
+  onPlace,
 }: {
   hub: HubConnection | null;
   online: boolean;
@@ -465,7 +471,10 @@ export function PlacesPanel({
   onArrive: (npcId: NpcId) => void;
   /** Opens the Portal Gate (also how the 2D view reaches Terra). */
   onPortal?: () => void;
+  /** Arrived at the Forest Gate or the Enforcers' Bureau (also how the 2D view reaches the wilds). */
+  onPlace?: (place: TravelPlace) => void;
 }) {
+  const [placeBusy, setPlaceBusy] = useState<TravelPlace | null>(null);
   const [busy, setBusy] = useState<NpcId | null>(null);
   const [error, setError] = useState<string | null>(null);
   return (
@@ -484,6 +493,35 @@ export function PlacesPanel({
             </button>
           </li>
         )}
+        {onPlace &&
+          (
+            [
+              ["forest-gate", "Forest Gate", "Out to the Old Forest · a PvP Zone"],
+              ["enforcers-bureau", "Enforcers' Bureau", "The bounty board · the Redemption Fee"],
+            ] as const
+          ).map(([place, name, meta]) => (
+            <li key={place} className="hub-row">
+              <div className="hub-row-main">
+                <div className="hub-row-name">{name}</div>
+                <div className="hub-row-meta">{meta}</div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-small"
+                disabled={!hub || !online || placeBusy !== null || busy !== null}
+                onClick={async () => {
+                  setPlaceBusy(place);
+                  setError(null);
+                  const res = await hub!.travel({ place });
+                  setPlaceBusy(null);
+                  if (res.ok) onPlace(place);
+                  else setError(res.error);
+                }}
+              >
+                {placeBusy === place ? "Going…" : "Go"}
+              </button>
+            </li>
+          ))}
         {NPC_LIST.map((npc) => (
           <li key={npc.id} className="hub-row">
             <div className="hub-row-main">

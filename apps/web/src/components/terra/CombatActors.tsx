@@ -30,6 +30,7 @@ import { EMOTE_MOVE } from "../avatar/emoteMoves";
 import type { FxApi } from "../fx/FxLayer";
 import { MagicCircle } from "../fx/MagicCircle";
 import { quality } from "../fx/quality";
+import { Creature, type CreatureAnim } from "../wilds/Creature";
 import { CIRCLES, spawnFx } from "../fx/spells";
 import { NamePlate } from "../three/NamePlate";
 import { TAG_Y, selectable } from "../play/HubPeople";
@@ -140,13 +141,21 @@ function Monster({ id, conn, fx, fxApi }: { id: string; conn: TerraConnection; f
   const [oneShot, setOneShot] = useState<{ name: OneShotName; key: number } | null>(null);
   const handle = useMemo(() => fx.get(id), [fx, id]);
   const tint = useMemo<AvatarTint>(() => ({ color: def.look.tint, glow: def.look.glow, opacity: def.look.opacity }), [def]);
+  // The wilds' creatures play their own clips: a strike and a flinch are counters.
+  const creature = def.look.body === "creature" ? (def.look.creature ?? "slime") : null;
+  const [strikeKey, setStrikeKey] = useState(0);
+  const [hurtKey, setHurtKey] = useState(0);
 
   useEffect(() => {
     const play = (name: OneShotName) => setOneShot((o) => ({ name, key: (o?.key ?? 0) + 1 }));
-    handle.play = play;
-    handle.strike = () => play(moves.strike);
-    // Small foes flinch; bosses and their anchors don't.
+    handle.play = creature ? undefined : play;
+    handle.strike = creature ? () => setStrikeKey((k) => k + 1) : () => play(moves.strike);
+    // Small foes flinch; bosses and their anchors don't (a creature boss shrugs, the dragon reels).
     handle.hurt = (heavy) => {
+      if (creature) {
+        if (!isBoss || creature === "dragon") setHurtKey((k) => k + 1);
+        return;
+      }
       if (!isBoss && def.look.body !== "crystal") play(heavy ? "hitHeavy" : "hit");
     };
     handle.hand = () => (hand.current ? hand.current.getWorldPosition(new THREE.Vector3()) : null);
@@ -154,7 +163,7 @@ function Monster({ id, conn, fx, fxApi }: { id: string; conn: TerraConnection; f
       handle.play = handle.strike = handle.hurt = handle.hand = undefined;
       fx.actors.delete(id);
     };
-  }, [handle, fx, id, moves, isBoss, def]);
+  }, [handle, fx, id, moves, isBoss, def, creature]);
 
   // Rising from the floor: a summoning circle in its colour.
   useEffect(() => {
@@ -205,8 +214,18 @@ function Monster({ id, conn, fx, fxApi }: { id: string; conn: TerraConnection; f
   if (!first) return null;
   return (
     <group ref={group} position={[first.x, 0, first.z]} rotation={[0, first.rotY, 0]}>
-      <group scale={def.look.scale}>
-        {def.look.body === "crystal" ? (
+      <group scale={creature ? 1 : def.look.scale}>
+        {creature ? (
+          <Creature
+            name={creature}
+            look={def.look}
+            anim={anim === "air" ? "idle" : (anim as CreatureAnim)}
+            strikeKey={strikeKey}
+            hurtKey={hurtKey}
+            flashAt={handle.flashAt}
+            hover={creature === "dragon" ? 3.2 : 0}
+          />
+        ) : def.look.body === "crystal" ? (
           <Crystal look={def.look} dead={anim === "dead"} flashAt={handle.flashAt} />
         ) : (
           <LegendAvatar
@@ -329,10 +348,11 @@ function PartyLegend({
   // Emotes already under way when we first see them aren't replayed.
   const emoteSeq = useRef(first?.emoteSeq ?? 0);
   // Gear, level and the stats gesture change rarely: kept in state, read from the live entry each frame.
-  const [look, setLook] = useState<{ gear: string; panel: PanelState; level: number }>(() => ({
+  const [look, setLook] = useState<{ gear: string; panel: PanelState; level: number; mark: string }>(() => ({
     gear: first?.gear ?? "",
     panel: panelOf(first?.panel),
     level: first?.level ?? 1,
+    mark: markOf(first),
   }));
   const gear = useMemo(() => parseGearLook(look.gear), [look.gear]);
   const hand = useRef<THREE.Object3D | null>(null);
@@ -397,8 +417,9 @@ function PartyLegend({
       setAnim(a);
     }
     if (l.guarding !== guarding) setGuarding(l.guarding);
-    if ((l.gear ?? "") !== look.gear || panelOf(l.panel) !== look.panel || (l.level ?? 1) !== look.level)
-      setLook({ gear: l.gear ?? "", panel: panelOf(l.panel), level: l.level ?? 1 });
+    const mark = markOf(l);
+    if ((l.gear ?? "") !== look.gear || panelOf(l.panel) !== look.panel || (l.level ?? 1) !== look.level || mark !== look.mark)
+      setLook({ gear: l.gear ?? "", panel: panelOf(l.panel), level: l.level ?? 1, mark });
   });
 
   if (!first || !recipe || !isClassId(first.classId)) return null;
@@ -421,7 +442,7 @@ function PartyLegend({
       <group {...selectable(first.name, onSelect)}>
         <NamePlate
           title={first.name}
-          subtitle={`Level ${look.level} · ${CLASSES[first.classId].name}`}
+          subtitle={`Level ${look.level} · ${CLASSES[first.classId].name}${look.mark && !look.mark.startsWith("bounty:") ? ` · ${look.mark}` : ""}`}
           position={[0, TAG_Y, 0]}
           height={0.45}
           near={[1.2, 2.5]}
@@ -429,8 +450,34 @@ function PartyLegend({
           color="#EDE6D6"
         />
       </group>
+      {/* Canon: a mark above a bounty Legend's name, seen by everyone. */}
+      {look.mark.startsWith("bounty:") && <BountyMark amount={Number(look.mark.slice(7))} y={TAG_Y + 0.62} />}
       {inParty && <PartyCrest y={TAG_Y + 0.62} />}
     </group>
+  );
+}
+
+/** What shows beside a Legend's name in the wilds: a bounty, or their protection. */
+function markOf(l: unknown): string {
+  const w = (l ?? {}) as { bounty?: number; shielded?: boolean; newcomer?: boolean; defenceless?: boolean };
+  if ((w.bounty ?? 0) > 0) return `bounty:${w.bounty}`;
+  if (w.defenceless) return "Defenceless";
+  if (w.newcomer) return "New Legend · protected";
+  if (w.shielded) return "Just arrived · protected";
+  return "";
+}
+
+/** The bounty mark: a blood-red banner with the price on their head. */
+export function BountyMark({ amount, y }: { amount: number; y: number }) {
+  return (
+    <NamePlate
+      title={`☠ BOUNTY ${amount.toLocaleString()} ◈`}
+      position={[0, y, 0]}
+      height={0.34}
+      near={[1.2, 2.5]}
+      far={[30, 40]}
+      color="#E5484D"
+    />
   );
 }
 

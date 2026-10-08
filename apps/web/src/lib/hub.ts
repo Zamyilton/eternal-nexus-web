@@ -53,6 +53,7 @@ import {
   type ReportResponse,
   type SnapMessage,
   type WelcomeMessage,
+  type TravelPlace,
   SKY_MESSAGES,
   type SkyState,
   CONTROLS_MESSAGES,
@@ -64,8 +65,17 @@ import {
   type EmoteResponse,
   type SaveControlsResponse,
   type SitResponse,
+  WILDS_MESSAGES,
+  WORLD_MESSAGES,
+  type BoardResponse,
+  type GateResponse,
+  type RedeemResponse,
+  type StandingMessage,
+  type WorldEvent,
+  type WorldNow,
 } from "@eternal-nexus/shared";
 import { applySkyState } from "./sky";
+import { applyWorldEvent, applyWorldNow } from "./world";
 import { connectControlPrefs, disconnectControlPrefs } from "./controlPrefs";
 import { SocialClient } from "./social";
 
@@ -109,6 +119,10 @@ export interface RemoteLegend {
   rollKind: DodgeKind;
   /** Their Light Orb is on (read every frame by the scene). */
   light: boolean;
+  /** A bounty on them (Nexium; 0 none): marked above their name (canon). */
+  bounty: number;
+  /** How NPCs see them ("marked", "neutral", "noble"). */
+  standing: string;
 }
 
 interface PresenceState {
@@ -131,6 +145,8 @@ interface PresenceState {
   roll?: number;
   rollKind?: string;
   light?: boolean;
+  bounty?: number;
+  standing?: string;
 }
 
 /** The slice of Colyseus's state-callbacks API used here (the server owns the schema types). */
@@ -158,6 +174,8 @@ export class HubConnection {
   onProgress: ((p: ProgressDoc) => void) | null = null;
   /** XP arrived outside a request (daily missions), maybe with level-ups. */
   onGrowth: ((m: ProgressMessage) => void) | null = null;
+  /** Their bounty or standing changed, or the guards stepped in (a note for a toast). */
+  onStanding: ((m: StandingMessage) => void) | null = null;
   /** The owner moved this Legend to another class. */
   onClassChanged: ((m: ClassChangedMessage) => void) | null = null;
   /** Chat of every channel, whispers, party and blocks (lib/social.ts). */
@@ -255,6 +273,8 @@ export class HubConnection {
           roll: p.roll ?? 0,
           rollKind: isDodgeKind(p.rollKind) ? p.rollKind : "forward",
           light: Boolean(p.light),
+          bounty: p.bounty ?? 0,
+          standing: p.standing ?? "neutral",
         };
         this.others.set(sessionId, remote);
         let gearJson = p.gear;
@@ -290,6 +310,11 @@ export class HubConnection {
             remote.gear = parseGearLook(p.gear);
             changed = true;
           }
+          if ((p.bounty ?? 0) !== remote.bounty || (p.standing ?? "neutral") !== remote.standing) {
+            remote.bounty = p.bounty ?? 0;
+            remote.standing = p.standing ?? "neutral";
+            changed = true;
+          }
           if (isClassId(p.classId) && p.classId !== remote.classId) {
             remote.classId = p.classId;
             changed = true;
@@ -303,6 +328,11 @@ export class HubConnection {
       });
 
       room.onMessage(HUB_MESSAGES.snap, (m: SnapMessage) => this.onTeleport?.(m, "snap"));
+      // The dragon and other world events, in every zone at once.
+      room.onMessage(WORLD_MESSAGES.event, (e: WorldEvent) => applyWorldEvent(e));
+      room.onMessage(WORLD_MESSAGES.now, (m: WorldNow) => applyWorldNow(m));
+      // Bounties: the guards' warnings, a fee paid.
+      room.onMessage(WILDS_MESSAGES.standing, (m: StandingMessage) => this.onStanding?.(m));
       // The sky the server owns: its clock and this zone's weather.
       room.onMessage(SKY_MESSAGES.state, (m: SkyState) => applySkyState(m));
       room.onMessage(GROWTH_MESSAGES.progress, (m: ProgressMessage) => {
@@ -456,6 +486,32 @@ export class HubConnection {
     }
   }
 
+  private async request<T extends { ok: boolean }>(type: string, payload: unknown): Promise<T | { ok: false; error: string }> {
+    if (!this.room || !this.online) return { ok: false, error: "Not connected to the Aetheria server." };
+    try {
+      return (await this.room.request(type, payload)) as T;
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : "The server didn't answer." };
+    }
+  }
+
+  /** Out through the Forest Gate: a single-use ticket for the Old Forest. */
+  forestGate() {
+    return this.request<GateResponse>(WILDS_MESSAGES.gate, { gateId: "forest" });
+  }
+
+  /** The Enforcers' Bureau: the bounty board, and this Legend's own bounty. */
+  bountyBoard() {
+    return this.request<BoardResponse>(WILDS_MESSAGES.board, {});
+  }
+
+  /** The Redemption Fee (canon): clears this Legend's bounty. */
+  async redeem() {
+    const res = await this.request<RedeemResponse>(WILDS_MESSAGES.redeem, {});
+    if (res.ok) this.onProgress?.(res.progress);
+    return res;
+  }
+
   learn(skillId: string) {
     return this.ask(HUB_MESSAGES.learn, { skillId, requestId: newRequestId() } satisfies LearnSkillRequest);
   }
@@ -543,10 +599,10 @@ export class HubConnection {
     }
   }
 
-  async travel(npcId: NpcId): Promise<{ ok: true } | { ok: false; error: string }> {
+  async travel(to: NpcId | { place: TravelPlace }): Promise<{ ok: true } | { ok: false; error: string }> {
     if (!this.room || !this.online) return { ok: false, error: "Not connected to the Aetheria server." };
     try {
-      const res = (await this.room.request(HUB_MESSAGES.travel, { npcId })) as
+      const res = (await this.room.request(HUB_MESSAGES.travel, typeof to === "string" ? { npcId: to } : to)) as
         | { ok: true; x: number; z: number; rotY: number }
         | { ok: false; error: string };
       if (res.ok) {

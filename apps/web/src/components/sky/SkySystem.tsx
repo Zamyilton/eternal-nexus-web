@@ -24,7 +24,26 @@ import { worldUniforms } from "./wind";
 // lamplight; cloud, rain, storms, fog and Harmattan haze come and go as the
 // server says.
 
-export function SkySystem({ layout, focus }: { layout: TownLayout; focus: RefObject<THREE.Object3D | null> }) {
+/** The deep forest's gloom. */
+const GLOOM_FOG = new THREE.Color("#22382A");
+
+export function SkySystem({
+  layout,
+  focus,
+  gloom,
+  fogCap,
+  ambientFloor = 0,
+}: {
+  /** The capital (its lamps, puddles and lawns); the wilds bring their own. */
+  layout?: TownLayout;
+  focus: RefObject<THREE.Object3D | null>;
+  /** 0–1, read every frame: how far under a thick canopy (the deep forest is darker, its fog closer). */
+  gloom?: RefObject<number>;
+  /** The fog closes in by this distance at the latest (the wilds draw only so far). */
+  fogCap?: number;
+  /** The least light there is (the wilds have no street lamps: moonlight and starlight still show the way). */
+  ambientFloor?: number;
+}) {
   const q = useQuality();
   const scene = useThree((s) => s.scene);
   const atmosphere = useMemo(() => new Atmosphere(), []);
@@ -60,21 +79,28 @@ export function SkySystem({ layout, focus }: { layout: TownLayout; focus: RefObj
     worldUniforms.uWindDir.value.copy(f.windDir);
     worldUniforms.uWet.value = f.wet;
 
+    // Under the canopy: less light, a greener gloom and closer fog.
+    const g = Math.max(0, Math.min(1, gloom?.current ?? 0));
     fog.color.copy(f.fogColor);
-    fog.near = f.fogNear;
-    fog.far = f.fogFar;
+    if (g > 0) fog.color.lerp(GLOOM_FOG, g * 0.45).multiplyScalar(1 - g * 0.2);
+    fog.near = f.fogNear * (1 - g * 0.45);
+    fog.far = f.fogFar * (1 - g * 0.35);
+    if (fogCap) {
+      fog.far = Math.min(fog.far, fogCap);
+      fog.near = Math.min(fog.near, fogCap * 0.45);
+    }
 
     const h = hemi.current;
     if (h) {
       h.color.copy(f.hemiSky);
       h.groundColor.copy(f.hemiGround);
-      h.intensity = f.hemiIntensity;
+      h.intensity = Math.max(f.hemiIntensity * (1 - g * 0.4), ambientFloor * (1 - g * 0.3));
     }
     const l = sun.current;
     const at = focus.current?.position;
     if (l) {
       l.color.copy(f.lightColor);
-      l.intensity = f.lightIntensity;
+      l.intensity = Math.max(f.lightIntensity * (1 - g * 0.55), ambientFloor * 0.35);
       // The light (and its shadow camera) follows the Legend; shadows stretch as the light sinks.
       const cx = at?.x ?? 0;
       const cz = at?.z ?? 0;
@@ -121,9 +147,9 @@ export function SkySystem({ layout, focus }: { layout: TownLayout; focus: RefObj
         shadow-bias={-0.0005}
         shadow-normalBias={0.05}
       />
-      <Lamps layout={layout} frame={atmosphere.f} focus={focus} />
-      <Puddles layout={layout} frame={atmosphere.f} />
-      {q.grass > 0 && <Grass layout={layout} count={q.grass} />}
+      {layout && <Lamps layout={layout} frame={atmosphere.f} focus={focus} />}
+      {layout && <Puddles layout={layout} frame={atmosphere.f} />}
+      {layout && q.grass > 0 && <Grass layout={layout} count={q.grass} />}
       <Rain frame={atmosphere.f} count={q.rain} />
       {q.motes > 0 && <Motes count={q.motes} focus={focus} />}
     </>

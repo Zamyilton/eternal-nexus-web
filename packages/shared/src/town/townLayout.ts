@@ -136,6 +136,10 @@ export interface TownLayout {
   spawn: { x: number; z: number; rotY: number };
   /** The Portal Gate to Planet Terra (canon: travel between planets is by Portal Gate). */
   portal: PortalGate;
+  /** The capital's south-east gate, out to the Old Forest (the wilds: a PvP zone). */
+  forestGate: PortalGate;
+  /** The Enforcers' Bureau post by the Forest Gate: the bounty board, and where a Redemption Fee is paid (canon). */
+  bureau: PortalGate;
   /** Street lanterns and wall torches: lit from dusk to dawn. */
   lamps: Lamp[];
   /** Benches along the roads and around the plaza (two seats each). */
@@ -267,6 +271,8 @@ export function buildTown(): TownLayout {
   const EAST: Axial = [4, 0]; // Mage Tower
   const SOUTH: Axial = [-2, 4]; // Archer's Lodge
   const WEST: Axial = [-4, 0]; // Market
+  /** The capital's south-east gate, where the road leaves for the Old Forest (the wilds). */
+  const FOREST_GATE_HEX: Axial = [0, 5];
   // Avenues run from the plaza and stop one hex short of each landmark, which sits at the road's end.
   // North and south zigzag (NW/NE, SE/SW) because pointy-top hexes have no due-north edge.
   path([PLAZA, [0, -1], [1, -2], [1, -3]]); // → Grand Library
@@ -275,6 +281,8 @@ export function buildTown(): TownLayout {
   path([PLAZA, [-1, 0], [-2, 0], [-3, 0]]); // → Market
   const ringRoad = ring(2);
   path([...ringRoad, ringRoad[0]!]);
+  // Out of town: from the ring road through the south-east gate, on through the hills.
+  path([[0, 2], [0, 3], [0, 4], FOREST_GATE_HEX, [0, 6], [0, 7]]);
 
   const roadHexes = new Set(connections.keys());
   const isFree = (h: Axial) => !roadHexes.has(hexKey(h)) && !used.has(hexKey(h)) && hexDistance(h) <= WALK_RADIUS;
@@ -490,6 +498,32 @@ export function buildTown(): TownLayout {
     blockers.push({ x, z: z - 0.15 * S, r: 0.36 * S, h: 0.75 * S });
   }
 
+  /* The Enforcers' Bureau post: a tent and a board beside the road to the Forest Gate (canon: bounties, the Redemption Fee). */
+  const bureau = (() => {
+    const hex: Axial = [1, 3];
+    if (!isFree(hex)) throw new Error("The Enforcers' Bureau's hex is taken");
+    used.add(hexKey(hex));
+    const [x, z] = hexToWorld(hex);
+    const rotY = faceEdge(directionTo(hex, [0, 4]));
+    const fx = Math.sin(rotY);
+    const fz = Math.cos(rotY);
+    const cx = x - fx * 0.15 * S;
+    const cz = z - fz * 0.15 * S;
+    objects.push({ model: "tent", x: cx, z: cz, rotY });
+    blockers.push({ x: cx, z: cz, r: 0.32 * S, h: 0.6 * S });
+    // The desk and the board, at the front of the tent.
+    const dx = x + fx * 0.22 * S;
+    const dz = z + fz * 0.22 * S;
+    objects.push({ model: "crate_A_big", x: dx, z: dz, rotY });
+    blockers.push({ x: dx, z: dz, r: 0.12 * S, h: 0.25 * S });
+    for (const side of [-0.38, 0.38]) {
+      objects.push({ model: "flag_red", x: x + Math.cos(rotY) * side * S + fx * 0.1 * S, z: z - Math.sin(rotY) * side * S + fz * 0.1 * S, rotY });
+    }
+    landmarks.push({ id: "enforcers-bureau", name: "Enforcers' Bureau", subtitle: "Bounty board · Redemption Fee", x, z, labelY: 0.9 * S + 1.6 });
+    const d = 0.5 * S;
+    return { x: dx, z: dz, rotY, stand: { x: dx + fx * d, z: dz + fz * d, rotY: rotY + Math.PI } };
+  })();
+
   /* Ground tiles: roads where connected, grass elsewhere. */
   for (let radius = 0; radius <= TOWN_RADIUS; radius++) {
     for (const h of ring(radius)) {
@@ -555,6 +589,20 @@ export function buildTown(): TownLayout {
     return { x, z, rotY, stand: { x: x + Math.sin(rotY) * d, z: z + Math.cos(rotY) * d, rotY } };
   })();
 
+  /* The gate to the Old Forest: on the town's edge, facing in, a stand on the town side. */
+  const forestGate = (() => {
+    const [x, z] = hexToWorld(FOREST_GATE_HEX);
+    const rotY = faceEdge(directionTo(FOREST_GATE_HEX, [0, 4]));
+    objects.push({ model: "wall_straight_gate", x, z, rotY });
+    for (const side of [-0.7, 0.7]) {
+      blockers.push({ x: x + Math.cos(rotY) * side * S, z: z - Math.sin(rotY) * side * S, r: 0.3 * S, h: 1.36 * S });
+    }
+    // Beyond the gate isn't walkable (the town's edge), so the road out is only seen.
+    landmarks.push({ id: "forest-gate", name: "Forest Gate", subtitle: "The Old Forest · PvP Zone", x, z, labelY: 1.5 * S + 1.6 });
+    const d = 0.95 * S;
+    return { x, z, rotY, stand: { x: x + Math.sin(rotY) * d, z: z + Math.cos(rotY) * d, rotY } };
+  })();
+
   /* Lamps: a lantern on the verge of every other road tile (on a side with no road), two by the well, torches on the gate. */
   const lamps: Lamp[] = [];
   const clearOf = (x: number, z: number, gap: number) =>
@@ -579,17 +627,17 @@ export function buildTown(): TownLayout {
       if (!plaza) break;
     }
   }
-  {
-    // Torches either side of the Portal Gate's doorway, on the face towards the road.
-    const fx = Math.sin(portal.rotY);
-    const fz = Math.cos(portal.rotY);
+  for (const gate of [portal, forestGate]) {
+    // Torches either side of each gate's doorway, on the face towards the road.
+    const fx = Math.sin(gate.rotY);
+    const fz = Math.cos(gate.rotY);
     for (const side of [-0.52, 0.52]) {
       lamps.push({
         kind: "torch",
-        x: portal.x + Math.cos(portal.rotY) * side * S + fx * 0.16 * S,
-        z: portal.z - Math.sin(portal.rotY) * side * S + fz * 0.16 * S,
+        x: gate.x + Math.cos(gate.rotY) * side * S + fx * 0.16 * S,
+        z: gate.z - Math.sin(gate.rotY) * side * S + fz * 0.16 * S,
         y: 0.62 * S,
-        rotY: portal.rotY,
+        rotY: gate.rotY,
       });
     }
   }
@@ -626,6 +674,7 @@ export function buildTown(): TownLayout {
           blockers.every((b) => Math.hypot(b.x - bx, b.z - bz) > b.r + BENCH.length / 2 + 0.6) &&
           npcs.every((n) => Math.hypot(n.x - bx, n.z - bz) > 4) &&
           Math.hypot(portal.x - bx, portal.z - bz) > 2.2 * S &&
+          Math.hypot(forestGate.x - bx, forestGate.z - bz) > 2.2 * S &&
           benches.every((b) => Math.hypot(b.x - bx, b.z - bz) > (plaza ? 3 : 7)) &&
           ends.every((p) => hexDistance(worldToHex(p.x + fx * BENCH.standAhead, p.z + fz * BENCH.standAhead)) <= WALK_RADIUS);
         if (!clear) continue;
@@ -659,6 +708,8 @@ export function buildTown(): TownLayout {
     npcs,
     spawn: { x: sx, z: sz + 0.45 * S, rotY: Math.PI },
     portal,
+    forestGate,
+    bureau,
     lamps,
     benches,
     seats,

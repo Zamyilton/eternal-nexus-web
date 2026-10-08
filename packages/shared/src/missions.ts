@@ -7,7 +7,17 @@
 import { BANDS } from "./dungeon/floors";
 import type { CanonMonsterType } from "./dungeon/monsters";
 
-export type MissionKind = "clearFloors" | "partyFloors" | "defeatBoss" | "defeatType" | "openChests" | "purchase";
+export type MissionKind =
+  | "clearFloors"
+  | "partyFloors"
+  | "defeatBoss"
+  | "defeatType"
+  | "openChests"
+  | "purchase"
+  /** The wilds (wilds/zones.ts): defeat creatures there, reach the Open Plains, put down the restless dead. */
+  | "wildsHunt"
+  | "wildsVenture"
+  | "wildsUndead";
 
 /** One of today's missions, as saved in progress/{uid}.daily (the spec is saved too, so changing the pool never changes a day in progress). */
 export interface Mission {
@@ -64,6 +74,10 @@ export const MISSION_POOL: readonly Template[] = [
   { kind: "defeatType", target: 40, reward: 110 },
   { kind: "openChests", target: 3, reward: 50 },
   { kind: "purchase", target: 1, reward: 30 },
+  { kind: "wildsHunt", target: 15, reward: 60 },
+  { kind: "wildsHunt", target: 30, reward: 100 },
+  { kind: "wildsVenture", target: 1, reward: 60 },
+  { kind: "wildsUndead", target: 8, reward: 90 },
 ];
 
 /** Kinds of monster a Legend can meet from floor 1 to ten floors past their checkpoint. */
@@ -153,7 +167,11 @@ export type MissionEvent =
   | { kind: "bossDefeated" }
   | { kind: "kill"; type: CanonMonsterType; count: number }
   | { kind: "chest"; count: number }
-  | { kind: "purchase" };
+  | { kind: "purchase" }
+  /** A creature of the wilds defeated (also counts as a `kill` of its type). */
+  | { kind: "wildKill"; type: CanonMonsterType; level: number }
+  /** Arrived in a zone of the wilds. */
+  | { kind: "zoneEntered"; zone: "forest" | "plains" };
 
 function counts(m: Mission, e: MissionEvent): number {
   switch (m.kind) {
@@ -169,6 +187,12 @@ function counts(m: Mission, e: MissionEvent): number {
       return e.kind === "chest" ? e.count : 0;
     case "purchase":
       return e.kind === "purchase" ? 1 : 0;
+    case "wildsHunt":
+      return e.kind === "wildKill" ? 1 : 0;
+    case "wildsVenture":
+      return e.kind === "zoneEntered" && e.zone === "plains" ? 1 : 0;
+    case "wildsUndead":
+      return e.kind === "wildKill" && (e.type === "Undead" || e.type === "Spirits") ? 1 : 0;
   }
 }
 
@@ -201,11 +225,27 @@ export function missionLabel(m: Pick<Mission, "kind" | "target" | "type">): stri
       return m.target === 1 ? "Open a chest in Terra" : `Open ${m.target} chests in Terra`;
     case "purchase":
       return "Buy from a trainer or the market";
+    case "wildsHunt":
+      return `Defeat ${m.target} creatures in the wilds`;
+    case "wildsVenture":
+      return "Reach the Open Plains";
+    case "wildsUndead":
+      return `Put down ${m.target} of the restless dead in the wilds`;
   }
 }
 
-const KINDS: readonly MissionKind[] = ["clearFloors", "partyFloors", "defeatBoss", "defeatType", "openChests", "purchase"];
-const TYPES: readonly CanonMonsterType[] = ["Undead", "Spirits", "Constructs", "Elementals", "Monstrosities", "Giants", "Demons"];
+const KINDS: readonly MissionKind[] = [
+  "clearFloors",
+  "partyFloors",
+  "defeatBoss",
+  "defeatType",
+  "openChests",
+  "purchase",
+  "wildsHunt",
+  "wildsVenture",
+  "wildsUndead",
+];
+const TYPES: readonly CanonMonsterType[] = ["Undead", "Spirits", "Constructs", "Elementals", "Monstrosities", "Giants", "Demons", "Beasts", "Dragons"];
 
 /** Reads progress/{uid}.daily, dropping anything malformed. */
 export function normalizeDaily(raw: unknown): DailyMissions | undefined {

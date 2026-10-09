@@ -13,6 +13,7 @@
 // firestore.rules enforces all of this.
 
 import { normalizeHouse, type OwnedHouse } from "./housing/protocol";
+import { normalizeHomeBuffs, normalizeRest, type HomeBuffs, type RestPoint } from "./housing/decor";
 import type { AppearanceRecipe } from "./appearance";
 import { CLASSES, type BranchId, type ClassId, type SubclassId } from "./classes";
 import { BAG_UPGRADE, ITEMS, SKILLS } from "./economy";
@@ -156,6 +157,12 @@ export interface ProgressDoc {
   house?: OwnedHouse;
   /** What the leaderboards count and when milestones were reached (leaderboards.ts). Server only. */
   records?: LegendRecords;
+  /** The bed they last slept in (their checkpoint: housing/decor.ts). Server only. */
+  rest?: RestPoint;
+  /** Well rested, well fed (housing/decor.ts). Server only. */
+  homeBuffs?: HomeBuffs;
+  /** Decor gifts sent this game day. Server only. */
+  decorGifts?: { day: number; sent: number };
 }
 
 /**
@@ -356,6 +363,10 @@ export function normalizeProgress(data: unknown): ProgressDoc {
   const ceremony = normalizeCeremony(d.ceremony);
   const house = normalizeHouse(d.house);
   const records = normalizeRecords(d.records);
+  const rest = normalizeRest(d.rest);
+  const homeBuffs = normalizeHomeBuffs(d.homeBuffs);
+  const dg = d.decorGifts && typeof d.decorGifts === "object" ? (d.decorGifts as Record<string, unknown>) : null;
+  const decorGifts = dg && typeof dg.day === "number" && Number.isInteger(dg.day) ? { day: dg.day, sent: nonNegativeInt(dg.sent, 0) } : null;
   const b = d.bounty && typeof d.bounty === "object" ? (d.bounty as Record<string, unknown>) : null;
   const bounty =
     b && nonNegativeInt(b.amount, 0) > 0
@@ -397,6 +408,9 @@ export function normalizeProgress(data: unknown): ProgressDoc {
     ...(ceremony ? { ceremony } : {}),
     ...(house ? { house } : {}),
     ...(records ? { records } : {}),
+    ...(rest ? { rest } : {}),
+    ...(homeBuffs ? { homeBuffs } : {}),
+    ...(decorGifts ? { decorGifts } : {}),
   };
 }
 

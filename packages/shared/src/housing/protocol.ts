@@ -13,6 +13,7 @@ import {
   type HouseTypeId,
 } from "./catalogue";
 import { DOOR_REACH } from "./interiors";
+import { normalizeDecor, normalizeGifts, type DecorGift, type HouseDecor } from "./decor";
 import { placeOf, plotFrame, type HousingPlace, type HousingZone, type Plot } from "./plots";
 import type { ProgressDoc } from "../legend";
 
@@ -37,6 +38,10 @@ export interface OwnedHouse {
   /** Legends who may always come in (by uid; name kept for display). */
   invites: Array<{ uid: string; name: string }>;
   boughtAt: number;
+  /** Its furniture, storage, room purposes, doors, chest and decorators (housing/decor.ts); absent until first loaded. */
+  decor?: HouseDecor;
+  /** Decor gifts from other Legends, waiting to go into storage when the house is next loaded. */
+  gifts?: DecorGift[];
 }
 
 export function normalizeHouse(v: unknown): OwnedHouse | undefined {
@@ -50,6 +55,8 @@ export function normalizeHouse(v: unknown): OwnedHouse | undefined {
         .map((i) => ({ uid: i.uid, name: i.name }))
     : [];
   const condition = typeof h.condition === "number" && Number.isFinite(h.condition) ? Math.max(HOUSING_RULES.minCondition, Math.min(100, Math.round(h.condition))) : 100;
+  const decor = normalizeDecor(h.decor, h.type);
+  const gifts = normalizeGifts(h.gifts);
   return {
     type: h.type,
     registered: h.registered === "wilds" ? "wilds" : "capital",
@@ -57,6 +64,8 @@ export function normalizeHouse(v: unknown): OwnedHouse | undefined {
     access: isHouseAccess(h.access) ? h.access : "friends",
     invites,
     boughtAt: typeof h.boughtAt === "number" ? h.boughtAt : 0,
+    ...(decor ? { decor } : {}),
+    ...(gifts.length ? { gifts } : {}),
   };
 }
 
@@ -197,7 +206,7 @@ export type MoveCopyResponse = { ok: true; copyId: string; ticket?: string; plot
 
 export interface HouseNotice {
   text: string;
-  kind: "raid" | "removed" | "invited" | "info";
+  kind: "raid" | "removed" | "invited" | "info" | "gift";
   /** An invite: where the house is. */
   zone?: HousingZone;
   copyId?: string;

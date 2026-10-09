@@ -57,3 +57,6 @@ export * from "./housing/catalogue";
 export * from "./housing/interiors";
 export * from "./housing/protocol";
 export * from "./housing/world";
+export * from "./housing/decorCatalogue";
+export * from "./housing/decor";
+export * from "./housing/decorProtocol";

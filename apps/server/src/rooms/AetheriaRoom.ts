@@ -54,6 +54,7 @@ import {
   SOCIAL_MESSAGES,
   aetheriaTown,
   buildOf,
+  pathMods,
   gearLookOf,
   isWalkable,
   maxVitals,
@@ -150,6 +151,7 @@ import {
   isIndoors,
   type MoveCopyRequest,
   type MoveCopyResponse,
+  type HouseNotice,
 } from "@eternal-nexus/shared";
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin, testKit } from "../admin/tools";
 import { trackMissions } from "../missions";
@@ -218,6 +220,8 @@ export const LegendPresence = schema(
     path: t.string(),
     /** The house they're in (its plot id), or "" out in the capital: clients draw only who shares their place. */
     inside: t.string(),
+    /** On furniture in a house: "sit", "lie", "sleep" or "floor" (housing/decor.ts PoseKind), or "". `y` is the seat's height. */
+    pose: t.string(),
   },
   "LegendPresence",
 );
@@ -329,6 +333,23 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         },
         legends: () => this.sessions.size,
         capacity: () => this.maxClients,
+        pose: (sid, pose) => this.setPose(sid, pose),
+        key: (sid) => sid,
+        // The capital is a Safe Zone: health and mana are always full here.
+        restore: () => {},
+        fighter: (sid) => {
+          const s = this.sessions.get(sid);
+          if (!s) return null;
+          const build = buildOf(s.progress);
+          const mods = pathMods(s.progress);
+          return { classId: s.classId, stats: build.stats, power: build.power, damage: mods.damage, crit: mods.crit, critDamage: mods.critDamage, skills: s.progress.skills };
+        },
+        refreshLook: async (sid) => {
+          const s = this.sessions.get(sid);
+          const legend = s ? await getServices().store.loadLegend(s.uid) : null;
+          const p = this.state.legends.get(sid);
+          if (legend && p) p.appearance = JSON.stringify(legend.appearance);
+        },
       },
       town.plots,
     );
@@ -678,7 +699,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     return { uid, token: context.token, legend, progress: granted.progress, controls, whereabouts };
   }
 
-  override onJoin(client: Client, options: HubJoinOptions | undefined, auth: AuthData) {
+  override async onJoin(client: Client, options: HubJoinOptions | undefined, auth: AuthData) {
     // One body per Legend: a second tab replaces the first, and takes over where the first one stood.
     let takeOver: { x: number; z: number; rotY: number } | null = null;
     for (const [sessionId, other] of this.sessions) {
@@ -721,6 +742,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     presence.rank = auth.progress.martialRank;
     presence.path = pathTitle(auth.legend.classId, auth.progress);
     presence.inside = "";
+    presence.pose = "";
     this.state.legends.set(client.sessionId, presence);
     this.sessions.set(client.sessionId, {
       uid: auth.uid,
@@ -766,6 +788,49 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     this.chat.system(`${auth.legend.name} arrived in Aetheria.`);
     // Today's missions (a new day draws new ones).
     void trackMissions(auth.uid, []);
+    // Fell in the wilds or Terra and last slept in their own bed: they wake there (canon: respawn at the last checkpoint).
+    if (!takeOver && !atPlot && auth.whereabouts?.leftBy === "fell") await this.wakeAtHome(client, auth);
+  }
+
+  /** Their house goes up on a free plot and they wake beside their bed (housing/host.ts wakeAtHome). */
+  private async wakeAtHome(client: Client, auth: AuthData) {
+    try {
+      const spot = await this.houses.wakeAtHome(client.sessionId, auth.progress.house, auth.progress.rest);
+      const s = this.sessions.get(client.sessionId);
+      if (!spot || !s) return;
+      s.welcome = { ...s.welcome, x: spot.x, z: spot.z, rotY: spot.rotY, arrival: "spawn" };
+      s.savedSpot = null;
+      this.clock.setTimeout(
+        () => client.send(HOUSE_MESSAGES.notice, { text: "You wake in your own bed, at home.", kind: "info" } satisfies HouseNotice),
+        1500,
+      );
+    } catch (e) {
+      console.error("waking at home failed", e);
+    }
+  }
+
+  /** On furniture (or up again): where and how they sit, lie or sleep, as everyone sees it. */
+  private setPose(sessionId: string, pose: { kind: string; x: number; z: number; y: number; rotY: number } | null) {
+    const s = this.sessions.get(sessionId);
+    const p = this.state.legends.get(sessionId);
+    if (!s || !p) return;
+    if (!pose) {
+      p.pose = "";
+      p.y = 0;
+      return;
+    }
+    this.leaveSeat(sessionId);
+    p.pose = pose.kind;
+    p.emote = "";
+    p.crouch = false;
+    p.x = pose.x;
+    p.z = pose.z;
+    p.y = pose.y;
+    p.rotY = pose.rotY;
+    p.gait = 0;
+    p.air = false;
+    resetMoveTracker(s);
+    this.clients.getById(sessionId)?.send(HUB_MESSAGES.snap, { x: p.x, z: p.z, rotY: p.rotY } satisfies SnapMessage);
   }
 
   /**
@@ -839,6 +904,11 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const s = this.sessions.get(client.sessionId);
     const p = this.state.legends.get(client.sessionId);
     if (!s || !p) return;
+    // On furniture: moving away gets them up (onto a clear spot beside it); staying put keeps them there.
+    if (p.pose) {
+      if (Math.hypot(m.x - p.x, m.z - p.z) > 0.04 || m.gait > 0) this.houses.getUp(client.sessionId);
+      return;
+    }
     const now = Date.now();
     const verdict = checkMove(s, p, m, (x, z) => this.houses.walkable(x, z, SERVER_WALK_RADIUS, (bx, bz) => isWalkable(town, bx, bz, SERVER_WALK_RADIUS)), now);
     if (!verdict.ok) {
@@ -878,7 +948,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const now = Date.now();
     if (now - s.lastEmoteAt < EMOTE_COOLDOWN_MS) return { ok: false, error: "One at a time." };
     if (p.air) return { ok: false, error: "Not in mid-air." };
-    if (p.seat) return { ok: false, error: "Stand up first." };
+    if (p.seat || p.pose) return { ok: false, error: "Stand up first." };
     s.lastEmoteAt = now;
     const def = EMOTES[id];
     p.emote = id;
@@ -901,6 +971,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const seat = typeof m?.seatId === "string" ? seatById.get(m.seatId) : undefined;
     if (!seat) return { ok: false, error: "There's no seat there." };
     if (p.air) return { ok: false, error: "Not in mid-air." };
+    if (p.pose) return { ok: false, error: "Stand up first." };
     const taker = this.seated.get(seat.id);
     if (taker && taker !== client.sessionId) return { ok: false, error: "Someone's already sitting there." };
     if (Math.hypot(p.x - seat.x, p.z - seat.z) > SEAT_REACH) return { ok: false, error: "Walk up to the bench first." };
@@ -949,7 +1020,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   private handleDodge(client: Client, m: DodgeMessage) {
     const s = this.sessions.get(client.sessionId);
     const p = this.state.legends.get(client.sessionId);
-    if (!s || !p || p.seat || !isDodgeKind(m?.kind) || !Number.isFinite(m?.dir)) return;
+    if (!s || !p || p.seat || p.pose || !isDodgeKind(m?.kind) || !Number.isFinite(m?.dir)) return;
     const now = Date.now();
     // A little slack: the client times its own cooldown and the network jitters.
     if (now < s.dodgeReadyAt - 150) return;

@@ -846,5 +846,18 @@ export const fedNow = (b: HomeBuffs | undefined, now: number) => !!b?.fed && b.f
 /** Is a bed checkpoint recent enough to wake at (canon: "a recent checkpoint")? */
 export const restIsRecent = (r: RestPoint | undefined, now: number) => !!r && now - r.at < DECOR_RULES.checkpointHours * 3_600_000;
 
+/**
+ * What a Legend's home does for them in a fight right now: well fed (mana
+ * returns faster) and a furnished trophy room (more Nexium found). Applied
+ * when they join Terra or the wilds, and whenever their progress is synced.
+ */
+export function homeMods(p: { house?: { type: HouseTypeId; decor?: HouseDecor }; homeBuffs?: HomeBuffs }, now: number): { regen: number; nexium: number } {
+  const perks = p.house?.decor ? perksOf(interiorLayout(p.house.type), p.house.decor) : NO_PERKS;
+  return { regen: fedNow(p.homeBuffs, now) ? 1 + DECOR_RULES.fedManaRegen : 1, nexium: perks.trophy ? 1 + DECOR_RULES.trophyNexium : 1 };
+}
+
+/** A furnished study's mastery bonus applies to this Legend. */
+export const studyPerk = (p: { house?: { type: HouseTypeId; decor?: HouseDecor } }) => !!p.house?.decor && perksOf(interiorLayout(p.house.type), p.house.decor).study;
+
 /** Every room purpose, for menus. */
 export const PURPOSE_LIST = ROOM_PURPOSE_IDS.map((id) => ROOM_PURPOSES[id]);

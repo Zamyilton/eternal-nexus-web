@@ -256,7 +256,9 @@ export interface LedgerEntry {
     /** A rank trial's fee (canon: paid to register, non-refundable). */
     | "rank-trial"
     /** A house bought, upgraded, registered in the capital or repaired. */
-    | "house";
+    | "house"
+    /** Furniture bought from the decor catalogue, or sold back. */
+    | "decor";
   /** Grant name, skill id, item id, portal route or run id. */
   ref: string;
   quantity: number;

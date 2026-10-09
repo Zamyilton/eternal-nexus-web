@@ -90,6 +90,7 @@ import {
   type EmoteRequest,
   type EmoteResponse,
   type LeftBy,
+  homeMods,
 } from "@eternal-nexus/shared";
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin } from "../admin/tools";
 import { trackMissions } from "../missions";
@@ -1363,13 +1364,17 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       if (!s) continue;
       try {
         let levelsGained = 0;
+        let xp = a.xp;
         const out = await getServices().store.mutate(s.uid, null, (cur) => {
           const r = awardXp(cur, a.xp, a.floor);
-          if (r.ok) levelsGained = r.levelsGained ?? 0;
+          if (r.ok) {
+            levelsGained = r.levelsGained ?? 0;
+            xp = r.xp ?? a.xp;
+          }
           return r;
         });
         if (!out.ok) throw new Error(out.error);
-        this.syncProgress(s, out.progress, { xp: a.xp, levelsGained });
+        this.syncProgress(s, out.progress, { xp, levelsGained });
       } catch (e) {
         console.error("floor XP save failed", e);
       }
@@ -1396,6 +1401,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
         l.path = pathTitle(s.classId, progress);
       }
       this.sim.setPath(p.id, progress);
+      this.sim.setHome(p.id, homeMods(progress, Date.now()));
     }
     if (news.levelsGained) socialHub().update(s.uid, { level: progress.level });
     this.sendTo(s.playerId, GROWTH_MESSAGES.progress, {

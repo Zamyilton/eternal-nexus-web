@@ -12,6 +12,7 @@ import {
   BAG_UPGRADE,
   ECONOMY_TUNING,
   bagCapacity,
+  restedNow,
   bagUpgradePrice,
   GEAR,
   GEAR_SLOTS,
@@ -81,16 +82,21 @@ export function applyXp(p: ProgressDoc, amount: number): number {
   return gained;
 }
 
-export type XpOutcome = Outcome & { levelsGained?: number };
+export type XpOutcome = Outcome & { levelsGained?: number; xp?: number };
 
-/** XP from a floor clear or a boss (and the floor counted as reached for discovery bonuses). */
-export function awardXp(current: ProgressDoc, amount: number, deepestFloor = 0): XpOutcome {
+/**
+ * XP from a floor clear, a boss or the wilds (and the floor counted as
+ * reached for discovery bonuses). Well rested (a night in a bed at home,
+ * housing/decor.ts) adds its share on top; `xp` is what was gained in all.
+ */
+export function awardXp(current: ProgressDoc, amount: number, deepestFloor = 0, now = Date.now()): XpOutcome {
   if (!Number.isInteger(amount) || amount < 0) return refuse("Bad amount.");
   if (amount === 0 && deepestFloor <= current.deepestFloor) return unchanged(current);
   const p = clone(current);
-  const levelsGained = applyXp(p, amount);
+  const xp = amount + Math.floor(amount * restedNow(current.homeBuffs, now));
+  const levelsGained = applyXp(p, xp);
   p.deepestFloor = Math.max(p.deepestFloor, deepestFloor);
-  return { ok: true, progress: p, changed: true, levelsGained };
+  return { ok: true, progress: p, changed: true, levelsGained, xp };
 }
 
 /**

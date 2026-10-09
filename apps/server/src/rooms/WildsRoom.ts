@@ -110,6 +110,7 @@ import {
   type DuelChallengeRequest,
   type DuelReplyRequest,
   type SocialResponse,
+  homeMods,
 } from "@eternal-nexus/shared";
 
 import { HouseHost } from "../housing/host";
@@ -193,6 +194,8 @@ export const WildsLegend = schema(
     defenceless: t.boolean(),
     /** The house they're in (its plot id), or "" out in the zone: clients draw only who shares their place. */
     inside: t.string(),
+    /** On furniture in a house: "sit", "lie", "sleep" or "floor" (housing/decor.ts PoseKind), or "". `y` is the seat's height. */
+    pose: t.string(),
   },
   "WildsLegend",
 );
@@ -455,6 +458,27 @@ export class WildsRoom extends Room<{ state: WildsState }> {
         },
         legends: () => this.sessions.size,
         capacity: () => this.maxClients,
+        pose: (sid, pose) => this.setPose(sid, pose),
+        key: (sid) => this.sessions.get(sid)?.playerId ?? "",
+        restore: (sid) => {
+          const s = this.sessions.get(sid);
+          const p = s && this.sim.players.get(s.playerId);
+          if (!p || !p.alive) return;
+          p.hp = p.maxHp;
+          p.mana = p.maxMana;
+        },
+        fighter: (sid) => {
+          const s = this.sessions.get(sid);
+          const p = s && this.sim.players.get(s.playerId);
+          if (!s || !p) return null;
+          return { classId: s.classId, stats: p.stats, power: p.power, damage: p.mods.damage, crit: p.mods.crit, critDamage: p.mods.critDamage, skills: [...p.skills] };
+        },
+        refreshLook: async (sid) => {
+          const s = this.sessions.get(sid);
+          const legend = s ? await getServices().store.loadLegend(s.uid) : null;
+          const l = s && this.state.legends.get(s.playerId);
+          if (legend && l) l.appearance = JSON.stringify(legend.appearance);
+        },
       },
       this.sim.layout.plots,
     );
@@ -651,6 +675,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
       mana: vitals.mana,
       maxMana: vitals.mana,
     });
+    this.sim.setHome(p.id, homeMods(progress, Date.now()));
     // Moved to this copy to claim a plot: at that plot's sign (or the first free one's).
     const spot = (ticket.copy ? this.houses.arrivalAt(ticket.plot) : null) ?? arrivalFrom(this.sim.layout, ticket.from);
     p.x = spot.x;
@@ -669,6 +694,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     l.standing = standingOf(progress.karma ?? 0);
     l.bounty = bountyNow(progress.bounty, Date.now());
     l.inside = "";
+    l.pose = "";
     this.state.legends.set(playerId, l);
     socialHub().setBounty(auth.uid, auth.legend.name, progress.bounty);
 
@@ -1101,6 +1127,11 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     const me = this.player(client);
     if (!me) return;
     const { s, p } = me;
+    // On furniture: moving away gets them up (onto a clear spot beside it); staying put keeps them there.
+    if (this.state.legends.get(p.id)?.pose) {
+      if (Math.hypot(m.x - p.x, m.z - p.z) > 0.04 || m.gait > 0) this.houses.getUp(client.sessionId);
+      return;
+    }
     const now = Date.now();
     const verdict = checkMove(s.move, p, m, (x, z) => this.sim.walkable(x, z, SERVER_WALK_RADIUS), now);
     if (!verdict.ok) {
@@ -1135,6 +1166,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     if (me.p.air) return { ok: false, error: "Not in mid-air." };
     const l = this.state.legends.get(me.p.id);
     if (!l) return { ok: false, error: "Not now." };
+    if (l.pose) return { ok: false, error: "Stand up first." };
     const def = EMOTES[id];
     me.s.lastEmoteAt = now;
     l.emote = id;
@@ -1200,6 +1232,30 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     // Out of the fight at once (the client is on its way).
     p.away = true;
     return { ok: true, to: gate.to, ticket, banked };
+  }
+
+  /** On furniture (or up again): where and how they sit, lie or sleep, as everyone sees it. */
+  private setPose(sessionId: string, pose: { kind: string; x: number; z: number; y: number; rotY: number } | null) {
+    const s = this.sessions.get(sessionId);
+    const p = s && this.sim.players.get(s.playerId);
+    const l = s && this.state.legends.get(s.playerId);
+    if (!s || !p || !l) return;
+    if (!pose) {
+      l.pose = "";
+      p.y = 0;
+      return;
+    }
+    l.pose = pose.kind;
+    l.emote = "";
+    l.crouch = false;
+    p.x = pose.x;
+    p.z = pose.z;
+    p.y = pose.y;
+    p.rotY = pose.rotY;
+    p.gait = 0;
+    p.air = false;
+    resetMoveTracker(s.move);
+    this.clients.getById(sessionId)?.send(DUNGEON_MESSAGES.snap, { x: p.x, z: p.z, rotY: p.rotY } satisfies SnapMessage);
   }
 
   /** Moves a Legend without walking (into or out of a house, off a plot as walls go up). */
@@ -1444,15 +1500,17 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     if (xp <= 0 && karma <= 0) return;
     try {
       let levelsGained = 0;
+      let gained = xp;
       const out = await getServices().store.mutate(s.uid, null, (cur) => {
         const r = awardXp(cur, xp);
         if (!r.ok) return r;
         levelsGained = r.levelsGained ?? 0;
+        gained = r.xp ?? xp;
         const k = karmaGainRule(r.progress, karma, Date.now());
         return k.ok ? { ...k, changed: r.changed || k.changed } : r;
       });
       if (!out.ok) throw new Error(out.error);
-      this.syncProgress(s, out.progress, { xp, levelsGained });
+      this.syncProgress(s, out.progress, { xp: gained, levelsGained });
     } catch (e) {
       console.error("wilds XP save failed", e);
     }
@@ -1474,6 +1532,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
         l.path = pathTitle(s.classId, progress);
       }
       this.sim.setPath(p.id, progress);
+      this.sim.setHome(p.id, homeMods(progress, Date.now()));
     }
     if (news.levelsGained) socialHub().update(s.uid, { level: progress.level });
     this.sendTo(s.playerId, GROWTH_MESSAGES.progress, {

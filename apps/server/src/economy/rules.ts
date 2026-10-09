@@ -25,6 +25,8 @@ import {
   type LedgerEntry,
   type LootDrop,
   type ProgressDoc,
+  DECOR_RULES,
+  studyPerk,
 } from "@eternal-nexus/shared";
 import { addLoot, buyStackable } from "./growth";
 
@@ -219,8 +221,11 @@ export function masteryRule(points: Partial<Record<ElementId, number>>, reached:
     if (!magic) return { ok: true, progress: current, changed: false };
     const mastery = { ...magic.mastery };
     let changed = false;
+    // A furnished study at home: mastery grows a little faster (fractions round up by chance).
+    const study = studyPerk(current) ? 1 + DECOR_RULES.studyMastery : 1;
     for (const element of magic.affinities) {
-      const add = Math.max(0, Math.floor(points[element] ?? 0));
+      const raw = Math.max(0, points[element] ?? 0) * study;
+      const add = Math.floor(raw) + (Math.random() < raw - Math.floor(raw) ? 1 : 0);
       if (!add) continue;
       const before = mastery[element] ?? 0;
       // Mastery stops counting at Master (nothing more to reach).

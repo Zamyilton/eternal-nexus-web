@@ -49,14 +49,17 @@ export const WILDS_MESSAGES = {
   duelOffer: "duel:offer",
   /** Server → one client: your duel began, or ended and how (DuelState). */
   duelState: "duel:state",
+  /** Server → client (the capital): your duel's bubble is ready; join it with this ticket (DuelGo). */
+  duelGo: "duel:go",
 } as const;
 
 /*
  * Duels (canon: a mutually agreed fight; either Legend may challenge, the
  * other must accept; a bubble isolates it from outside interference; no
- * karma, no loot, nothing lost). In this build Legends fight only in the
- * wilds, so duels are fought there (decisions.md). The loser isn't felled:
- * the blow that would fell them leaves them on 1 HP and ends the duel.
+ * karma, no loot, nothing lost). Anywhere: in the wilds and Terra where the
+ * two stand, in the capital inside a bubble of its own (duel/bubble.ts;
+ * decisions.md). The loser isn't felled: the blow that would fell them
+ * leaves them on 1 HP and ends the duel.
  */
 export const DUEL = {
   /** An unanswered challenge lapses after this (ms). */
@@ -69,6 +72,11 @@ export const DUEL = {
   maxSeconds: 180,
   /** Seconds of "3, 2, 1" before blows land. */
   countdown: 3,
+  /** The bubble drawn around a duel in the wilds and Terra (m; it follows the two). */
+  bubbleRadius: 9,
+  /** The capital's duel bubble (duel/bubble.ts): its radius, and the smallest it may be where space is tight (m). */
+  capitalRadius: 7,
+  capitalMinRadius: 4.5,
 } as const;
 
 export interface DuelChallengeRequest {
@@ -87,7 +95,14 @@ export interface DuelOffer {
 }
 
 export type DuelState =
-  | { kind: "started"; opponent: string; startsAt: number; endsAt: number }
+  | {
+      kind: "started";
+      opponent: string;
+      startsAt: number;
+      endsAt: number;
+      /** The two bodies' keys in the room's state (the bubble is drawn around them). */
+      ids?: [string, string];
+    }
   | { kind: "ended"; opponent: string; outcome: "won" | "lost" | "draw"; why: "defeated" | "yielded" | "time" | "apart" | "left" };
 
 export interface GateRequest {

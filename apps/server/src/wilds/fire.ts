@@ -54,6 +54,23 @@ export class FireField {
     return caught;
   }
 
+  /**
+   * Wind meets fire (magic.ts "spread"): if anything within `r` of (x, z) is
+   * burning, the wind carries the flames across everything burnable there.
+   * Returns how many cells caught.
+   */
+  fan(x: number, z: number, r: number): number {
+    let near = false;
+    for (const i of this.burning) {
+      const c = this.centre(i);
+      if (Math.hypot(c.x - x, c.z - z) <= r + FIRE_CELL) {
+        near = true;
+        break;
+      }
+    }
+    return near ? this.ignite(x, z, r) : 0;
+  }
+
   private light(i: number): boolean {
     const f = this.fuel[i]! as FuelKind;
     if (f === FUEL.none || this.burnLeft[i]! > 0) return false;

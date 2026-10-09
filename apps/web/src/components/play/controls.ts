@@ -29,6 +29,8 @@ export interface Controls {
   dodgeQueuedAt: number;
   /** When the next roll is allowed (performance.now; the server keeps the same cooldown). */
   dodgeReadyAt: number;
+  /** A shove from another Legend's blow (the server's "push"): slid over a quarter second. */
+  push: { dx: number; dz: number; at: number } | null;
   /** The emote this Legend just started (`seq` counts up, so the same one twice plays twice). */
   emote: { id: EmoteId; seq: number } | null;
   /** The seat they're sitting on. */
@@ -56,6 +58,7 @@ export function createControls(): Controls {
     jumpQueuedAt: -Infinity,
     dodgeQueuedAt: -Infinity,
     dodgeReadyAt: 0,
+    push: null,
     emote: null,
     seat: null,
     standQueued: false,

@@ -33,7 +33,7 @@ import { MagicCircle } from "../fx/MagicCircle";
 import { useQuality } from "../fx/quality";
 import { SwingArcs, type SwingFx } from "../terra/CombatActors";
 import { Denizens } from "./Denizens";
-import { OtherLegends } from "./HubPeople";
+import { OtherLegends, DuelBubbles } from "./HubPeople";
 import { LightOrbs, type OrbSource } from "../fx/LightOrbs";
 import { WalkingLegend, type Teleport } from "./WalkingLegend";
 import { DragonSky } from "../wilds/DragonSky";
@@ -366,6 +366,7 @@ export default function AetheriaWorld({
       />
       <Denizens layout={layout} player={body} fxApi={fxApi} swing={swing} hub={hub} />
       {hub && <OtherLegends hub={hub} muted={muted} onSelect={onSelectLegend} />}
+      {hub && <DuelBubbles hub={hub} />}
       {hub && <ServerPlacement hub={hub} teleport={teleport} controls={controls} />}
       <NpcProximity layout={layout} body={body} onNearNpc={onNearNpc} onNearPortal={onNearPortal} onNearPlace={onNearPlace} />
       <SeatProximity layout={layout} body={body} hub={hub} controls={controls} onNearSeat={onNearSeat} />

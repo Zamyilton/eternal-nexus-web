@@ -75,6 +75,12 @@ export type ClipName =
   | "dodgeBack"
   | "dodgeLeft"
   | "dodgeRight"
+  | "spinSlash"
+  | "jumpChop"
+  | "stab"
+  | "magicShoot"
+  | "magicRaise"
+  | "gunShoot"
   | ExtraClipName;
 /** Clips in the extra file (missing until it arrives; everything must work without them). */
 export type ExtraClipName =
@@ -123,6 +129,12 @@ export const CLIP_NAMES: Record<ClipName, string> = {
   dodgeBack: "Dodge_Backward",
   dodgeLeft: "Dodge_Left",
   dodgeRight: "Dodge_Right",
+  spinSlash: "Melee_2H_Attack_Spinning",
+  jumpChop: "Melee_1H_Attack_Jump_Chop",
+  stab: "Melee_1H_Attack_Stab",
+  magicShoot: "Ranged_Magic_Shoot",
+  magicRaise: "Ranged_Magic_Raise",
+  gunShoot: "Ranged_2H_Shoot",
   wave: "Waving",
   cheer: "Cheering",
   taunt: "Skeletons_Taunt",

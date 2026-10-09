@@ -13,6 +13,7 @@ import { DODGE_MOVE, EMOTE_MOVE } from "../avatar/emoteMoves";
 import { NamePlate } from "../three/NamePlate";
 import { BountyMark } from "../terra/CombatActors";
 import { SpeechBubble } from "../three/SpeechBubble";
+import { DuelDome } from "../fx/DuelDome";
 
 // The people of the capital: every other Legend online, drawn from their saved
 // appearance recipes with a name tag, their walk/sprint/jump animations, their
@@ -234,5 +235,31 @@ export function Hitbox() {
       <cylinderGeometry args={[0.5, 0.5, 2.2, 8]} />
       <meshBasicMaterial visible={false} />
     </mesh>
+  );
+}
+
+/** Duel bubbles standing in the capital: the dome over the spot and the two names (the fight itself is in the bubble's own room). */
+export function DuelBubbles({ hub }: { hub: HubConnection }) {
+  const key = useSyncExternalStore(
+    (fn) => hub.subscribe(fn),
+    () => [...hub.duelBubbles.keys()].join(","),
+    () => "",
+  );
+  return (
+    <>
+      {key
+        .split(",")
+        .filter(Boolean)
+        .map((id) => {
+          const b = hub.duelBubbles.get(id);
+          if (!b) return null;
+          return (
+            <group key={id}>
+              <DuelDome x={b.x} z={b.z} r={b.r} />
+              <NamePlate title={`${b.a} ⚔ ${b.b}`} subtitle="Duel under way" position={[b.x, b.r * 0.75 + 0.8, b.z]} height={0.6} near={[3, 6]} far={[40, 55]} color="#A98BFF" />
+            </group>
+          );
+        })}
+    </>
   );
 }

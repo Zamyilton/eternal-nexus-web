@@ -35,6 +35,10 @@ export const CIRCLES = {
   frost: { color: "#8FD8FF", accent: "#EAF8FF", points: 6, step: 1, runes: 20, spin: 1 },
   storm: { color: "#FFE27A", accent: "#FFFFFF", points: 7, step: 2, runes: 20, spin: 2.6 },
   stone: { color: "#C8A070", accent: "#F2DFC0", points: 4, step: 1, runes: 14, spin: 0.7 },
+  // The web edition's own affinities (magic.ts): water, wind and dark (light shares the Church's pale gold).
+  tide: { color: "#3FA9F5", accent: "#CDEBFF", points: 6, step: 2, runes: 20, spin: 1.3 },
+  gale: { color: "#9FE8C8", accent: "#F0FFF8", points: 5, step: 1, runes: 18, spin: 3.2 },
+  dusk: { color: "#7A4FD6", accent: "#D9C8FF", points: 7, step: 3, runes: 22, spin: -1.2 },
   // The Church: healing and light.
   holy: { color: HEAL, accent: "#FFF6D6", points: 8, step: 3, runes: 24, spin: 0.9 },
   light: { color: "#FFF1B8", accent: "#FFFFFF", points: 6, step: 1, runes: 16, spin: 1.4 },
@@ -85,7 +89,23 @@ export function moveFor(attackId: string, combo = 0): MoveName {
     case "frost-bolt":
     case "lightning-bolt":
     case "chain-lightning":
-      return "channel";
+    case "water-jet":
+    case "gale-blade":
+    case "light-lance":
+    case "dusk-bolt":
+    case "arcane-orb":
+      return "magicShoot";
+    case "repulse":
+    case "gust":
+    case "tidal-wave":
+    case "radiant-burst":
+    case "withering-grasp":
+      return "magicRaise";
+    case "maelstrom":
+    case "cyclone":
+    case "dawn-pillar":
+    case "nightfall":
+      return "conjure";
     case "flame-wave":
     case "frost-nova":
     case "earthquake":
@@ -105,7 +125,16 @@ export function moveFor(attackId: string, combo = 0): MoveName {
     case "parry":
       return "guard";
     case "whirlwind":
-      return "slash";
+    case "blade-dance":
+      return "spin";
+    case "leap-strike":
+      return "leap";
+    case "piercing-thrust":
+      return "stab";
+    case "fan-of-bolts":
+      return "fanShot";
+    case "flash-kick":
+      return "kickHard";
     default:
       return "attack";
   }
@@ -122,6 +151,12 @@ export function elementLook(el: ElementId | "holy" | "light" | undefined): { sty
       return { style: CIRCLES.storm, color: CIRCLES.storm.color, accent: CIRCLES.storm.accent };
     case "earth":
       return { style: CIRCLES.stone, color: CIRCLES.stone.color, accent: CIRCLES.stone.accent };
+    case "water":
+      return { style: CIRCLES.tide, color: CIRCLES.tide.color, accent: CIRCLES.tide.accent };
+    case "wind":
+      return { style: CIRCLES.gale, color: CIRCLES.gale.color, accent: CIRCLES.gale.accent };
+    case "dark":
+      return { style: CIRCLES.dusk, color: CIRCLES.dusk.color, accent: CIRCLES.dusk.accent };
     case "holy":
       return { style: CIRCLES.holy, color: CIRCLES.holy.color, accent: CIRCLES.holy.accent };
     case "light":
@@ -140,7 +175,8 @@ export function skillSound(skillId: string): SpellSound | null {
   if (e.kind === "heal") return "holy";
   if (e.kind === "light") return "light";
   if (e.kind === "turret" || e.kind === "trap" || (e.kind === "zone" && !e.element)) return "gadget";
-  if (skillId === "shield-bash" || skillId === "parry" || skillId === "whirlwind") return "steel";
+  if (["shield-bash", "parry", "whirlwind", "blade-dance", "leap-strike", "piercing-thrust", "flash-kick"].includes(skillId)) return "steel";
+  if (skillId === "fan-of-bolts") return "gadget";
   return null;
 }
 

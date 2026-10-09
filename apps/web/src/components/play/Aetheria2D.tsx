@@ -75,6 +75,8 @@ export function Aetheria2D({
 }) {
   const [emote, setEmote] = useState<{ id: EmoteId; seq: number; until: number } | null>(null);
   const [feed, setFeed] = useState<FeedLine[]>([]);
+  /** Duel bubbles standing in this copy (the 2D view has no map: a line each, like a dome seen from afar). */
+  const [duels, setDuels] = useState<string[]>([]);
 
   // Watch the shared input and the room a few times a second (no 3D frame loop here).
   useEffect(() => {
@@ -95,6 +97,8 @@ export function Aetheria2D({
         setEmote(null);
       }
       setEmote((e) => (e && now > e.until ? null : e));
+      const standing = hub ? [...hub.duelBubbles.values()].map((b) => `⚔ ${b.a} and ${b.b} are duelling in a bubble`) : [];
+      setDuels((d) => (d.join("|") === standing.join("|") ? d : standing));
       hub?.others.forEach((o) => {
         const wasLit = lit.get(o.sessionId);
         lit.set(o.sessionId, o.light);
@@ -143,6 +147,13 @@ export function Aetheria2D({
         <ul className="emote-2d-feed" aria-live="polite">
           {feed.map((l) => (
             <li key={l.key}>{l.text}</li>
+          ))}
+        </ul>
+      )}
+      {duels.length > 0 && (
+        <ul className="emote-2d-feed duel-2d-feed" aria-live="polite">
+          {duels.map((t) => (
+            <li key={t}>{t}</li>
           ))}
         </ul>
       )}

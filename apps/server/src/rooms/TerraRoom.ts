@@ -99,12 +99,13 @@ import { progressListeners, type ProgressListener } from "./live";
 import { allowBurst, checkMove, newMoveTracker, resetMoveTracker, type MoveTracker } from "../movement";
 import { loadControls, registerControlsHandlers } from "../prefs";
 import { getServices, type LegendIdentity } from "../services";
-import { DungeonSim, type FloorXpAward, type SimPlayer } from "../dungeon/sim";
+import { DungeonSim, legendFx, monsterFx, type FloorXpAward, type SimPlayer } from "../dungeon/sim";
 import { sky, type SkyListener } from "../world/sky";
 import { socialHub, type RunTicket } from "../social/hub";
 import { RoomChat, registerSocialHandlers } from "../social/rooms";
 import { monitorSessions } from "../security/sessions";
 import { serial } from "../security/serial";
+import { Duels, registerDuelHandlers } from "../pvp/duels";
 
 /* ---------- State seen by clients ---------- */
 
@@ -152,6 +153,10 @@ export const DungeonLegend = schema(
     path: t.string(),
     /** A buff's look while it lasts (combat.ts "buff"), or "". */
     buff: t.string(),
+    /** Conditions other Legends' spells left (duels, sparring): MONSTER_FX bits. */
+    fx: t.uint16(),
+    /** In a duel: the other duellist's key in legends (everyone sees the bubble around the two), or "". */
+    duel: t.string(),
   },
   "DungeonLegend",
 );
@@ -171,7 +176,7 @@ export const DungeonMonster = schema(
     /** Can't be hurt right now (a boss behind its phylacteries' ward). */
     shielded: t.boolean(),
     /** Conditions from Legends' skills (dungeon/protocol.ts MONSTER_FX bits). */
-    fx: t.uint8(),
+    fx: t.uint16(),
   },
   "DungeonMonster",
 );
@@ -354,6 +359,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   private missionEvents = new Map<string, MissionEvent[]>();
   /** Every Legend who has been in this run: their account. */
   private uidOfPlayer = new Map<string, string>();
+  /** Duels between Legends on this floor (pvp/duels.ts). */
+  private duels!: Duels;
 
   override onCreate(options: TerraJoinOptions) {
     monitorSessions(this, (client) => this.sessions.get(client.sessionId));
@@ -388,6 +395,23 @@ export class TerraRoom extends Room<{ state: TerraState }> {
         },
         onFloorXp: (awards) => void this.saveFloorXp(awards),
         isNight: () => sky().isNight(),
+        // The Eternium Ingot drops only in Terra (from floor 50).
+        terra: true,
+        // Duels, then the party's friendly sparring: blows between Legends land only with consent here.
+        pvp: (a, b) => {
+          const ua = this.uidOfPlayer.get(a.id);
+          const ub = this.uidOfPlayer.get(b.id);
+          if (!ua || !ub) return null;
+          return this.duels.between(ua, ub) ?? (socialHub().sparring(ua, ub) ? "spar" : null);
+        },
+        spare: (p, attacker) => {
+          const uv = this.uidOfPlayer.get(p.id);
+          const ua = this.uidOfPlayer.get(attacker.id);
+          return Boolean(uv && ua && this.duels.spare(uv, ua));
+        },
+        onPushed: (p, distance) => {
+          for (const x of this.sessions.values()) if (x.playerId === p.id) allowBurst(x.move, distance, 900);
+        },
         onFloorCleared: (boss, standing) => {
           for (const x of this.sessions.values()) void this.flushMastery(x.playerId, x.uid);
           const party = this.sim.players.size > 1;
@@ -400,6 +424,28 @@ export class TerraRoom extends Room<{ state: TerraState }> {
         },
       },
       Math.floor(Math.random() * 2 ** 31),
+    );
+    this.duels = new Duels({
+      body: (uid) => {
+        for (const x of this.sessions.values()) {
+          if (x.uid !== uid) continue;
+          const p = this.sim.players.get(x.playerId);
+          return p && p.alive && !p.away ? { id: p.id, x: p.x, z: p.z, alive: p.alive } : null;
+        }
+        return null;
+      },
+      name: (uid) => socialHub().displayName(uid),
+      send: (uid, type, message) => {
+        for (const [sid, x] of this.sessions) if (x.uid === uid) this.clients.getById(sid)?.send(type, message);
+      },
+      announce: (text) => this.chat.system(text),
+      now: () => Date.now(),
+    });
+    registerDuelHandlers(
+      this,
+      this.duels,
+      (client) => this.sessions.get(client.sessionId)?.uid ?? null,
+      (uid) => [...this.sessions.values()].some((x) => x.uid === uid),
     );
     // Terra's weather reaches the dungeon as its atmosphere; the clock decides night.
     sky().listeners.add(this.onSky);
@@ -419,12 +465,12 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     this.onMessage(DUNGEON_MESSAGES.move, (client, m: MoveMessage) => this.handleMove(client, m));
     this.onMessage(DUNGEON_MESSAGES.attack, (client, m: AttackMessage) => {
       const s = this.sessions.get(client.sessionId);
-      if (s?.ready && !s.done && typeof m?.aim === "number") this.sim.attack(s.playerId, m.aim);
+      if (s?.ready && !s.done && typeof m?.aim === "number") this.sim.attack(s.playerId, m.aim, m.assist === true);
     });
     this.onMessage(DUNGEON_MESSAGES.skill, (client, m: SkillMessage): SkillResponse => {
       const s = this.sessions.get(client.sessionId);
       if (!s?.ready || s.done || typeof m?.skillId !== "string" || typeof m.aim !== "number") return { ok: false, error: "Bad request." };
-      const error = this.sim.skill(s.playerId, m.skillId, m.aim, typeof m.dist === "number" && Number.isFinite(m.dist) ? m.dist : undefined);
+      const error = this.sim.skill(s.playerId, m.skillId, m.aim, typeof m.dist === "number" && Number.isFinite(m.dist) ? m.dist : undefined, m.assist === true);
       return error ? { ok: false, error } : { ok: true };
     });
     this.onMessage(DUNGEON_MESSAGES.potion, (client, m: PotionRequest) => this.handlePotion(client, m));
@@ -633,6 +679,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       deepestFloor: progress.deepestFloor,
       skills: new Set(progress.skills),
       path: progress,
+      affinities: progress.magic?.affinities ?? [],
       hp: vitals.hp,
       maxHp: vitals.hp,
       mana: vitals.mana,
@@ -742,6 +789,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     this.chat.leave(client.sessionId);
     socialHub().detach(s.uid, client);
     if (activeRuns.get(s.uid) === this) activeRuns.delete(s.uid);
+    if (![...this.sessions.values()].some((x) => x.uid === s.uid)) this.duels.leave(s.uid);
     const p = this.sim.players.get(s.playerId);
     // Lost for good without banking: in a party run that's still going, keep their place for a while.
     const keep = this.party && !s.done && !s.sentHome && code !== CloseCode.CONSENTED && p?.alive && this.sessions.size > 0;
@@ -833,6 +881,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     if (this.state.gathering !== gathering) this.state.gathering = gathering;
     if (gathering > 0 && Date.now() - this.firstReadyAt < GATHER_MS && this.sim.time === 0) return;
     this.sim.step(dt);
+    this.duels.step();
     const events = this.sim.drainEvents();
     if (events.length) this.broadcast(DUNGEON_MESSAGES.fx, events satisfies CombatEvent[]);
     this.sendFallenHome();
@@ -927,6 +976,9 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       l.light = p.light;
       l.cloaked = sim.time < p.cloakUntil;
       l.buff = sim.time < p.buffUntil ? p.buffLook : "";
+      l.fx = legendFx(sim.time, p);
+      const duelUid = this.uidOfPlayer.get(p.id);
+      l.duel = duelUid ? this.duels.foeBody(duelUid) : "";
     }
 
     sync(st.monsters, sim.monsters, DungeonMonster, (o, m) => {
@@ -940,12 +992,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       o.anim = m.anim;
       o.rooted = sim.time < m.rootedUntil;
       o.shielded = m.shielded;
-      o.fx =
-        (sim.time < m.burnUntil ? MONSTER_FX.burning : 0) |
-        (sim.time < m.slowUntil ? MONSTER_FX.slowed : 0) |
-        (sim.time < m.frozenUntil ? MONSTER_FX.frozen : 0) |
-        (sim.time < m.stunUntil ? MONSTER_FX.stunned : 0) |
-        (sim.time < m.rootedUntil ? MONSTER_FX.rooted : 0);
+      o.fx = monsterFx(sim.time, m);
     });
     sync(st.shots, sim.shots, DungeonShot, (o, s) => {
       o.kind = s.kind;

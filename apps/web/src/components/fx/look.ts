@@ -80,7 +80,16 @@ export function momentEnvelope(now = performance.now()): number {
  * beat of an epic moment. Positions still follow the server in real time.
  */
 export function visualTimeScale(now = performance.now()): number {
+  // Hit-stop: a blow this Legend landed or took freezes the animation for a few frames (shared dungeon/hitFeel.ts).
+  const stop = now < hitStopUntil ? 0.04 : 1;
   const m = look.moment;
-  if (!m || m.kind === "arrival") return 1;
-  return 1 - 0.65 * momentEnvelope(now);
+  if (!m || m.kind === "arrival") return stop;
+  return stop * (1 - 0.65 * momentEnvelope(now));
+}
+
+let hitStopUntil = 0;
+
+/** Freezes this screen's animations and effects for `ms` (the server says how long, from how hard the blow was). */
+export function hitStop(ms: number, now = performance.now()) {
+  if (ms > 0) hitStopUntil = Math.max(hitStopUntil, now + Math.min(ms, 140));
 }

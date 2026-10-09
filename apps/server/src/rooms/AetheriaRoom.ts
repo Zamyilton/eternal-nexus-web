@@ -115,6 +115,9 @@ import {
   type Whereabouts,
   BOUNTY,
   WILDS_MESSAGES,
+  DUEL_ROOM,
+  bubbleSpot,
+  type DuelGo,
   WORLD_MESSAGES,
   bountyNow,
   redemptionFee,
@@ -170,6 +173,8 @@ import { beginTrialRule, ceremonySeenRule, choosePathRule } from "../economy/ran
 import { issueTrialTicket } from "../trials/tickets";
 import { HouseHost } from "../housing/host";
 import { HousePlot, registerHouseHandlers, showPlot } from "../housing/rooms";
+import { Duels, registerDuelHandlers } from "../pvp/duels";
+import { closeBubble, inBubble, openBubble, ticketFor } from "../pvp/bubbles";
 import { copies } from "../housing/registry";
 
 export const LegendPresence = schema(
@@ -218,11 +223,17 @@ export const LegendPresence = schema(
 );
 export type LegendPresence = SchemaType<typeof LegendPresence>;
 
+/** A duel bubble standing in the capital (onlookers see a dome and the two names; duel/bubble.ts). */
+export const DuelBubbleState = schema({ x: t.float32(), z: t.float32(), r: t.float32(), a: t.string(), b: t.string() }, "DuelBubbleState");
+export type DuelBubbleState = SchemaType<typeof DuelBubbleState>;
+
 export const AetheriaState = schema(
   {
     legends: t.map(LegendPresence),
     /** Houses loaded on the Hearthward's plots (free plots aren't here). */
     plots: t.map(HousePlot),
+    /** Duels under way in this copy (their bubbles). */
+    bubbles: t.map(DuelBubbleState),
   },
   "AetheriaState",
 );
@@ -288,6 +299,8 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   override state = new AetheriaState();
   private sessions = new Map<string, Session>();
   private chat = new RoomChat(this, HUB_MESSAGES.chatLine);
+  /** Duel challenges in this copy; an accepted one opens a bubble (pvp/duels.ts, pvp/bubbles.ts). */
+  private duels!: Duels;
   /** Who sits where: seat id → session id. */
   private seated = new Map<string, string>();
   /** Player houses on the Hearthward's plots, in this copy of the capital. */
@@ -501,6 +514,30 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       (client, message: ReportRequest): Promise<ReportResponse> => this.chat.report(client, message?.messageId, message?.reason),
     );
     registerSocialHandlers(this, (client) => this.sessions.get(client.sessionId)?.uid);
+    // Duels (canon: anywhere, Safe Zones included). The capital has no fighting, so an accepted duel forms a bubble (DuelRoom) at the spot.
+    this.duels = new Duels({
+      body: (uid) => {
+        for (const [sid, x] of this.sessions) {
+          if (x.uid !== uid) continue;
+          const p = this.state.legends.get(sid);
+          return p && !p.inside ? { id: sid, x: p.x, z: p.z, alive: true } : null;
+        }
+        return null;
+      },
+      name: (uid) => socialHub().displayName(uid),
+      send: (uid, type, message) => {
+        for (const [sid, x] of this.sessions) if (x.uid === uid) this.clients.getById(sid)?.send(type, message);
+      },
+      announce: (text) => this.chat.system(text),
+      now: () => Date.now(),
+      bubble: (a, b) => this.openDuelBubble(a, b),
+    });
+    registerDuelHandlers(
+      this,
+      this.duels,
+      (client) => this.sessions.get(client.sessionId)?.uid ?? null,
+      (uid) => [...this.sessions.values()].some((x) => x.uid === uid),
+    );
     this.onMessage(SOCIAL_MESSAGES.partyRun, (client, message: PartyRunRequest) => this.handlePartyRun(client, message));
 
     // Out to the wilds through the Forest Gate; the Enforcers' Bureau beside it.
@@ -731,6 +768,52 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     void trackMissions(auth.uid, []);
   }
 
+  /**
+   * Forms a duel bubble for two Legends here: on clear ground at their spot,
+   * a DuelRoom only they can enter, and a dome onlookers see until it's over.
+   */
+  private async openDuelBubble(a: string, b: string): Promise<string | null> {
+    if (inBubble(a) || inBubble(b)) return "One of you is already in a duel.";
+    const at = (uid: string) => {
+      for (const [sid, x] of this.sessions) if (x.uid === uid) return this.state.legends.get(sid);
+      return undefined;
+    };
+    const pa = at(a);
+    const pb = at(b);
+    if (!pa || !pb) return "You both need to be standing here.";
+    const ring = bubbleSpot(town, pa, pb);
+    if (!ring) return "There's no open ground here for a duel. Try the plaza.";
+    const names = { a: socialHub().displayName(a), b: socialHub().displayName(b) };
+    const bubble = openBubble(ring, { uid: a, name: names.a }, { uid: b, name: names.b }, this.roomId, () => {
+      this.state.bubbles.delete(bubble.id);
+    });
+    try {
+      const room = await matchMaker.createRoom(DUEL_ROOM, { bubbleId: bubble.id });
+      const view = new DuelBubbleState();
+      view.x = ring.x;
+      view.z = ring.z;
+      view.r = ring.r;
+      view.a = names.a;
+      view.b = names.b;
+      this.state.bubbles.set(bubble.id, view);
+      for (const [uid, other] of [
+        [a, names.b],
+        [b, names.a],
+      ] as const) {
+        const ticket = ticketFor(bubble, uid);
+        if (!ticket) continue;
+        for (const [sid, x] of this.sessions)
+          if (x.uid === uid) this.clients.getById(sid)?.send(WILDS_MESSAGES.duelGo, { roomId: room.roomId, ticket, ring, opponent: other } satisfies DuelGo);
+      }
+      this.chat.system(`${names.a} and ${names.b} step into a duel bubble.`);
+      return null;
+    } catch (e) {
+      console.error("opening a duel bubble failed", e);
+      closeBubble(bubble);
+      return "The bubble wouldn't form. Try again.";
+    }
+  }
+
   override onLeave(client: Client) {
     const s = this.sessions.get(client.sessionId);
     const p = this.state.legends.get(client.sessionId);
@@ -743,6 +826,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     this.sessions.delete(client.sessionId);
     this.chat.leave(client.sessionId);
     if (s) {
+      if (![...this.sessions.values()].some((x) => x.uid === s.uid)) this.duels.leave(s.uid);
       forgetTalker(s.uid);
       socialHub().detach(s.uid, client);
       this.chat.system(`${s.name} left Aetheria.`);

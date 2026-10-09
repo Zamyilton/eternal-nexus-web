@@ -83,6 +83,7 @@ export function ElementCards({
               <span className="element-dot" aria-hidden="true" />
               {e.name}
               {has && <span className="element-held"> · held</span>}
+              {!e.canon && !has && <span className="element-held"> · web edition</span>}
             </span>
             <span className="element-plays">{e.plays}</span>
             <span className="element-spells">{spells.join(" · ")}</span>

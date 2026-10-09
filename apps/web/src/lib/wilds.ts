@@ -13,9 +13,6 @@ import {
   WILDS_ROOM,
   WORLD_MESSAGES,
   type BoardResponse,
-  type DuelOffer,
-  type DuelState,
-  type SocialResponse,
   type FellInWilds,
   type GateResponse,
   type PvpBlockedMessage,
@@ -69,9 +66,6 @@ export class WildsConnection extends TerraConnection {
   onFell: ((m: FellInWilds) => void) | null = null;
   onBlocked: ((m: PvpBlockedMessage) => void) | null = null;
   onStanding: ((m: StandingMessage) => void) | null = null;
-  /** A Legend challenges you to a duel; your duel began or ended. */
-  onDuelOffer: ((o: DuelOffer) => void) | null = null;
-  onDuelState: ((d: DuelState) => void) | null = null;
   /** Player houses on this copy's plots. */
   readonly houses: HouseClient;
 
@@ -86,12 +80,6 @@ export class WildsConnection extends TerraConnection {
     super(user, 0, null, ownName);
     this.houses = new HouseClient(zone, wildsLayout(zone).plots, () => this.welcome?.playerId ?? null);
     this.houses.onMoved = (spot) => this.onTeleport?.(spot);
-    // /duel in chat (and the Legend's card) challenge here.
-    this.social.duel = async (name) => {
-      const res = await this.duelChallenge(name);
-      if (res.ok && res.note) this.social.local(res.note);
-      return res;
-    };
     this.houses.onProgress = (progress) => {
       if (this.welcome) this.welcome = { ...this.welcome, progress, inventory: progress.inventory };
       this.onGrowth?.({ progress });
@@ -114,8 +102,6 @@ export class WildsConnection extends TerraConnection {
     room.onMessage(WILDS_MESSAGES.fell, (m: FellInWilds) => this.onFell?.(m));
     room.onMessage(WILDS_MESSAGES.blocked, (m: PvpBlockedMessage) => this.onBlocked?.(m));
     room.onMessage(WILDS_MESSAGES.standing, (m: StandingMessage) => this.onStanding?.(m));
-    room.onMessage(WILDS_MESSAGES.duelOffer, (o: DuelOffer) => this.onDuelOffer?.(o));
-    room.onMessage(WILDS_MESSAGES.duelState, (d: DuelState) => this.onDuelState?.(d));
     room.onMessage(WORLD_MESSAGES.event, (e: WorldEvent) => applyWorldEvent(e));
     room.onMessage(WORLD_MESSAGES.now, (m: WorldNow) => applyWorldNow(m));
     this.houses.attach(room);
@@ -143,17 +129,6 @@ export class WildsConnection extends TerraConnection {
   /** Through a gate onward (or home): the server banks what's carried and hands over the next zone's ticket. */
   useGate(gateId: string) {
     return this.ask<GateResponse>(WILDS_MESSAGES.gate, { gateId });
-  }
-
-  /** Challenges a Legend in this copy (their name or its start) to a duel. */
-  duelChallenge(name: string) {
-    return this.ask<SocialResponse>(WILDS_MESSAGES.duelChallenge, { name });
-  }
-  duelReply(id: string, accept: boolean) {
-    return this.ask<SocialResponse>(WILDS_MESSAGES.duelReply, { id, accept });
-  }
-  duelYield() {
-    return this.ask<SocialResponse>(WILDS_MESSAGES.duelYield, {});
   }
 
   bountyBoard() {

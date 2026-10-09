@@ -368,6 +368,7 @@ export function TrialView({ ticket }: { ticket: string }) {
             conn={conn}
             ring={welcome.ring}
             trainer={trainer}
+            over={Boolean(result)}
             recipe={legend.appearance}
             classId={legend.classId}
             controls={controls}

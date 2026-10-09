@@ -52,3 +52,34 @@ export function trialGround(ring: TrialRing, trainer: NpcId): OpenGround {
     },
   };
 }
+
+/** A duel bubble in the capital, from above: clear ground under the bubble's violet dome. */
+export function duelGround(ring: { r: number }): OpenGround {
+  const half = ring.r + 4;
+  return {
+    halfW: half,
+    halfD: half,
+    walkable: (x, z) => Math.hypot(x, z) <= ring.r - 0.4,
+    floor2d: "#6B6458",
+    torch: "#A98BFF",
+    drawGround(ctx, X, Y, ppm, view, now) {
+      const { x0, x1, z0, z1 } = view;
+      ctx.fillStyle = "#4E5A3A";
+      ctx.fillRect(X(x0), Y(z0), (x1 - x0) * ppm, (z1 - z0) * ppm);
+      ctx.fillStyle = "#6B6458";
+      ctx.beginPath();
+      ctx.arc(X(0), Y(0), (ring.r + 0.6) * ppm, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(169,139,255,0.10)";
+      ctx.beginPath();
+      ctx.arc(X(0), Y(0), ring.r * ppm, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(169,139,255,0.9)";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([12, 6]);
+      ctx.lineDashOffset = -now / 60;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    },
+  };
+}

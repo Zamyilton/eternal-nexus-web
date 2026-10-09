@@ -6,6 +6,7 @@ import * as THREE from "three";
 import {
   BASIC_ATTACKS,
   ELEMENTS,
+  REACTION_LABEL,
   RARITY,
   SKILL_COMBAT,
   TIER_INDEX,
@@ -20,17 +21,20 @@ import {
   type PanelState,
   type Rarity,
   monsterDef,
+  DUEL,
 } from "@eternal-nexus/shared";
 import type { TerraConnection } from "@/lib/terra";
 import type { OneShotName } from "../avatar/legendParts";
 import { MOVES } from "../avatar/moves";
-import { cinematicMoment, look } from "../fx/look";
+import { cinematicMoment, hitStop, look } from "../fx/look";
+import { playImpact } from "@/lib/sound";
 import { Underground } from "../sky/Underground";
 import { FxLayer, type FxApi } from "../fx/FxLayer";
 import { useQuality } from "../fx/quality";
 import { screenFlash } from "../fx/screen";
 import { castFx, deathFx, impactFx, moveFor } from "../fx/spells";
 import { LightOrbs, type OrbSource } from "../fx/LightOrbs";
+import { DuelDomes } from "../fx/DuelDome";
 import { SpellFields } from "./SpellFields";
 import { ContextLossWatcher } from "../three/ContextLossWatcher";
 import type { Controls } from "../play/controls";
@@ -185,7 +189,7 @@ function Floor({
   // Hit feedback from the server: flashes, sparks, reactions, numbers.
   useEffect(() => {
     const onFx = (events: CombatEvent[]) =>
-      combatFeedback(events, { conn, fx, floats, fxApi, floatLayer, myFlash, shake, play, onHurt, swing, othersCombo, body, myLevelUp });
+      combatFeedback(events, { conn, fx, floats, fxApi, floatLayer, myFlash, shake, play, onHurt, swing, othersCombo, body, myLevelUp, controls });
     conn.fxListeners.add(onFx);
     return () => {
       conn.fxListeners.delete(onFx);
@@ -300,6 +304,7 @@ function Floor({
       <Marks conn={conn} />
       <Shots conn={conn} fxApi={fxApi} />
       <SpellFields conn={conn} fxApi={fxApi} />
+      <DuelDomes conn={conn} radius={DUEL.bubbleRadius} />
       <LightOrbs sources={orbs} />
       <SwingArcs api={swing} />
       <FloatingText layer={floatLayer} api={floats} />
@@ -364,6 +369,8 @@ export interface CombatFeedback {
   othersCombo: RefObject<Map<string, number>>;
   body: RefObject<THREE.Group | null>;
   myLevelUp: RefObject<(() => void) | null>;
+  /** This Legend was shoved by a blow: their own controller slides them (play/controls.ts push). */
+  controls?: { push: { dx: number; dz: number; at: number } | null };
 }
 
 /** Hit feedback from the server's combat events: flashes, sparks, reactions, numbers. */
@@ -377,7 +384,13 @@ export function combatFeedback(events: CombatEvent[], c: CombatFeedback) {
         const kind = e.player ? "hurt" : e.crit ? "crit" : "dmg";
         const y = e.player ? 2.1 : 1.9;
         c.floats.current?.add(e.crit ? `${e.amount}!` : String(e.amount), e.x, y, e.z, kind);
+        if (e.resist) c.floats.current?.add("Resisted", e.x, y + 0.45, e.z, "heal");
         impactFx(fxl, e.x, 1.05, e.z, e.crit, e.player ? "#E5484D" : e.el ? ELEMENTS[e.el].color : e.crit ? "#E8C46A" : "#FFF3D6", screen, !e.player);
+        // Hit-stop: a blow this Legend landed or took freezes the animation for a beat (the server says how long).
+        if (e.hs && (e.by === mine || e.id === mine)) {
+          hitStop(e.hs);
+          playImpact(e.hs >= 80);
+        }
         if (e.id === mine) {
           c.myFlash.current = performance.now();
           c.shake.current += 3;
@@ -541,6 +554,31 @@ export function combatFeedback(events: CombatEvent[], c: CombatFeedback) {
       case "levelup":
         if (e.id === mine) c.myLevelUp.current?.();
         else c.fx.actors.get(e.id)?.levelUp?.();
+        break;
+      case "stagger": {
+        // Broken off: a jolt and a few gold stars over its head.
+        c.floats.current?.add("Staggered", e.x, 2.5, e.z, "crit");
+        const a = c.fx.actors.get(e.id);
+        if (a) {
+          a.flashAt.current = performance.now();
+          a.hurt?.(true);
+        }
+        fxl?.burst({ at: { x: e.x, y: 2, z: e.z }, color: "#E8C46A", color2: "#FFFFFF", count: 10, speed: 1.6, life: 0.6, size: 0.12, gravity: 0, drag: 2 });
+        break;
+      }
+      case "react": {
+        // Elements met (magic.ts REACTIONS): the label, a burst in the element's colour, and the leaps for lightning in water.
+        const col = ELEMENTS[e.el].color;
+        c.floats.current?.add(REACTION_LABEL[e.kind], e.x, 2.7, e.z, "react");
+        fxl?.flash({ at: { x: e.x, y: 1.1, z: e.z }, color: col, size: 2.2, life: 0.25 });
+        fxl?.ring({ at: { x: e.x, y: 0.08, z: e.z }, color: col, radius: e.kind === "spread" ? 3.5 : 1.8, life: 0.45 });
+        fxl?.burst({ at: { x: e.x, y: 1, z: e.z }, color: col, color2: ELEMENTS[e.el].accent, count: 26, speed: 4, life: 0.5, size: 0.13, gravity: e.kind === "quench" ? -3 : 1 });
+        e.points?.slice(1).forEach(([x, z]) => fxl?.burst({ at: { x, y: 1, z }, color: col, color2: "#FFFFFF", count: 10, speed: 3, life: 0.3, size: 0.1, gravity: 0 }));
+        break;
+      }
+      case "push":
+        // Shoved by another Legend's blow: this Legend's own controller slides them.
+        if (e.id === mine && c.controls) c.controls.push = { dx: e.dx, dz: e.dz, at: performance.now() };
         break;
       case "shake":
         c.shake.current = Math.min(30, c.shake.current + e.amount);

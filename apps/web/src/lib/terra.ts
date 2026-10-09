@@ -38,12 +38,17 @@ import {
   CONTROLS_MESSAGES,
   type ControlPrefs,
   type DodgeKind,
+  WILDS_MESSAGES,
+  type DuelOffer,
+  type DuelState,
+  type SocialResponse,
   type EmoteId,
   type EmoteResponse,
   type SaveControlsResponse,
   type SkillBarRequest,
 } from "@eternal-nexus/shared";
 import { applySkyState } from "./sky";
+import { getSettings } from "./settings";
 import { connectControlPrefs, disconnectControlPrefs } from "./controlPrefs";
 import { GAME_SERVER_URL, newRequestId } from "./hub";
 import { SocialClient } from "./social";
@@ -67,6 +72,10 @@ export interface LegendState {
   uncollected: number;
   guarding: boolean;
   warded: boolean;
+  /** Conditions on the Legend (MONSTER_FX bits: burning, soaked, radiant, gloom). */
+  fx?: number;
+  /** In a duel: the other duellist's key in legends (the bubble is drawn around the two), or "". */
+  duel?: string;
   /** Dropped out of a party run, keeping their place for a while. */
   away: boolean;
   /** Damage dealt to monsters this run. */
@@ -104,7 +113,7 @@ export interface MonsterState {
   rooted: boolean;
   /** A boss behind its anchors' ward: can't be hurt. */
   shielded: boolean;
-  /** Conditions on it (dungeon/protocol.ts MONSTER_FX bits: burning, slowed, frozen, stunned, rooted). */
+  /** Conditions on it (dungeon/protocol.ts MONSTER_FX bits: burning, slowed, frozen, stunned, rooted, soaked, radiant, gloom, staggered). */
   fx?: number;
 }
 /** A lasting spell area: Inferno, Blizzard, Thunderstorm, Caltrops, Smoke Bomb (`look`). */
@@ -225,6 +234,9 @@ export class TerraConnection {
   onSentHome: ((m: SentHomeMessage) => void) | null = null;
   /** Fell: a Revival Charm is on offer. */
   onRevivalOffer: ((m: RevivalOffer) => void) | null = null;
+  /** A Legend challenges you to a duel; your duel began or ended (canon: duels anywhere; pvp/duels.ts). */
+  onDuelOffer: ((o: DuelOffer) => void) | null = null;
+  onDuelState: ((d: DuelState) => void) | null = null;
   /** Chat (room, whispers, party), party state, blocks (lib/social.ts). */
   readonly social: SocialClient;
   /** Saved progress changed: a floor's XP, a level-up, points placed, a checkpoint banked. */
@@ -247,6 +259,12 @@ export class TerraConnection {
       sayRoom: (text) => this.ask(DUNGEON_MESSAGES.chat, { text }),
       report: (messageId, reason) => this.ask(DUNGEON_MESSAGES.report, { messageId, reason }),
     });
+    // /duel in chat (and the Legend's card) challenge here (rooms without duels clear it).
+    this.social.duel = async (name) => {
+      const res = await this.duelChallenge(name);
+      if (res.ok && res.note) this.social.local(res.note);
+      return res;
+    };
   }
 
   subscribe(fn: Listener) {
@@ -299,6 +317,8 @@ export class TerraConnection {
       });
       room.onMessage(DUNGEON_MESSAGES.sentHome, (m: SentHomeMessage) => this.onSentHome?.(m));
       room.onMessage(DUNGEON_MESSAGES.revivalOffer, (m: RevivalOffer) => this.onRevivalOffer?.(m));
+      room.onMessage(WILDS_MESSAGES.duelOffer, (o: DuelOffer) => this.onDuelOffer?.(o));
+      room.onMessage(WILDS_MESSAGES.duelState, (d: DuelState) => this.onDuelState?.(d));
       room.onMessage(GROWTH_MESSAGES.progress, (m: ProgressMessage) => {
         if (this.welcome) this.welcome = { ...this.welcome, progress: m.progress, inventory: m.progress.inventory };
         this.onGrowth?.(m);
@@ -402,16 +422,27 @@ export class TerraConnection {
   /** Basic attack (the server decides if it hits). */
   attack(aim: number) {
     if (!this.online) return;
-    this.room!.send(DUNGEON_MESSAGES.attack, { aim });
+    this.room!.send(DUNGEON_MESSAGES.attack, getSettings().autoAim ? { aim, assist: true } : { aim });
   }
 
   /** A skill, aimed; `dist` places area spells (Inferno, Blizzard…) that far ahead. */
   async skill(skillId: string, aim: number, dist?: number): Promise<SkillResponse> {
-    return this.ask(DUNGEON_MESSAGES.skill, dist === undefined ? { skillId, aim } : { skillId, aim, dist });
+    const assist = getSettings().autoAim ? { assist: true } : {};
+    return this.ask(DUNGEON_MESSAGES.skill, dist === undefined ? { skillId, aim, ...assist } : { skillId, aim, dist, ...assist });
   }
   /** Saves the skill bar's arrangement (mid-run too). */
   async saveSkillBar(bar: string[]): Promise<HubResponse> {
     return this.ask<HubResponse>(GROWTH_MESSAGES.skillBar, { bar, requestId: newRequestId() } satisfies SkillBarRequest);
+  }
+  /** Challenges a Legend here (their name or its start) to a duel. */
+  duelChallenge(name: string) {
+    return this.ask<SocialResponse>(WILDS_MESSAGES.duelChallenge, { name });
+  }
+  duelReply(id: string, accept: boolean) {
+    return this.ask<SocialResponse>(WILDS_MESSAGES.duelReply, { id, accept });
+  }
+  duelYield() {
+    return this.ask<SocialResponse>(WILDS_MESSAGES.duelYield, {});
   }
   async potion(itemId: string): Promise<PotionResponse> {
     return this.ask(DUNGEON_MESSAGES.potion, { itemId });

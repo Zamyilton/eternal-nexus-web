@@ -56,6 +56,8 @@ import {
 } from "@eternal-nexus/shared";
 import { MasteryList } from "./Magic";
 import { GetNexium } from "./GetNexium";
+import { GiveItem } from "./Nexium";
+import type { SocialClient } from "@/lib/social";
 
 /* ---------- Small pieces ---------- */
 
@@ -837,6 +839,7 @@ export function Inventory({
   disabled,
   equip,
   growBag,
+  social,
 }: {
   classId: ClassId;
   progress: ProgressDoc;
@@ -844,8 +847,11 @@ export function Inventory({
   equip: (request: { gearId: string } | { slot: GearSlot; gearId: null }) => Promise<HubResponse>;
   /** Buy more bag space (Aetheria only). */
   growBag?: () => Promise<HubResponse>;
+  /** Giving tradable materials to friends and party members (Aetheria only). */
+  social?: SocialClient | null;
 }) {
   const [sort, setSort] = useState<GearSort>("slot");
+  const [giving, setGiving] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const { busy, message, run } = useGrowthAction();
   const eq = equippedGear(progress);
@@ -956,6 +962,12 @@ export function Inventory({
           {stacks.map(([id, n]) => (
             <li key={id} style={MATERIALS[id] ? { color: MATERIALS[id]!.color } : undefined}>
               {ITEMS[id]?.name ?? MATERIALS[id]?.name} × {n}
+              {MATERIALS[id]?.tradable && social !== undefined && (
+                <button type="button" className="btn btn-small give-btn" onClick={() => setGiving((g) => (g === id ? null : id))} aria-expanded={giving === id}>
+                  Give
+                </button>
+              )}
+              {giving === id && <GiveItem social={social ?? null} item={id} have={n} onDone={() => setGiving(null)} />}
             </li>
           ))}
         </ul>

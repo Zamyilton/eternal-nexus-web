@@ -59,6 +59,7 @@ import { getServices, type LegendIdentity } from "../services";
 import { sky } from "../world/sky";
 import { DungeonChest, DungeonField, DungeonLegend, DungeonMark, DungeonMonster, DungeonShot, DungeonTrap, DungeonTurret, DungeonWall, TerraState, sync } from "./TerraRoom";
 import { TrialSim, type TrialEnd } from "../trials/sim";
+import { monsterFx } from "../dungeon/sim";
 import { takeTrialTicket, peekTrialTicket, type TrialTicket } from "../trials/tickets";
 import { progressListeners } from "./live";
 
@@ -123,11 +124,11 @@ export class TrialRoom extends Room<{ state: TerraState }> {
     );
     this.onMessage(DUNGEON_MESSAGES.move, (client, m: MoveMessage) => this.handleMove(client, m));
     this.onMessage(DUNGEON_MESSAGES.attack, (client, m: AttackMessage) => {
-      if (this.live(client) && typeof m?.aim === "number") this.sim!.attack(this.sim!.playerId, m.aim);
+      if (this.live(client) && typeof m?.aim === "number") this.sim!.attack(this.sim!.playerId, m.aim, m.assist === true);
     });
     this.onMessage(DUNGEON_MESSAGES.skill, (client, m: SkillMessage): SkillResponse => {
       if (!this.live(client) || typeof m?.skillId !== "string" || typeof m.aim !== "number") return { ok: false, error: "Not now." };
-      const error = this.sim!.skill(this.sim!.playerId, m.skillId, m.aim, typeof m.dist === "number" && Number.isFinite(m.dist) ? m.dist : undefined);
+      const error = this.sim!.skill(this.sim!.playerId, m.skillId, m.aim, typeof m.dist === "number" && Number.isFinite(m.dist) ? m.dist : undefined, m.assist === true);
       return error ? { ok: false, error } : { ok: true };
     });
     this.onMessage(DUNGEON_MESSAGES.dodge, (client, m: DodgeMessage) => {
@@ -231,6 +232,7 @@ export class TrialRoom extends Room<{ state: TerraState }> {
       deepestFloor: progress.deepestFloor,
       skills: new Set(progress.skills),
       path: progress,
+      affinities: progress.magic?.affinities ?? [],
       hp: vitals.hp,
       maxHp: vitals.hp,
       mana: vitals.mana,
@@ -392,12 +394,7 @@ export class TrialRoom extends Room<{ state: TerraState }> {
       o.rooted = sim.time < m.rootedUntil;
       // The echo's ward shows like a boss's shield (it can't fall yet).
       o.shielded = m.shielded || (m.id === sim.echoId && sim.warded());
-      o.fx =
-        (sim.time < m.burnUntil ? MONSTER_FX.burning : 0) |
-        (sim.time < m.slowUntil ? MONSTER_FX.slowed : 0) |
-        (sim.time < m.frozenUntil ? MONSTER_FX.frozen : 0) |
-        (sim.time < m.stunUntil ? MONSTER_FX.stunned : 0) |
-        (sim.time < m.rootedUntil ? MONSTER_FX.rooted : 0);
+      o.fx = monsterFx(sim.time, m);
     });
     sync(st.shots, sim.shots, DungeonShot, (o, s) => {
       o.kind = s.kind;

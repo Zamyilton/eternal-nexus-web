@@ -80,7 +80,8 @@ export const STAT_EFFECTS = {
   attackSpeed: { cap: 0.5, half: 150 },
   dodge: { cap: 0.25, half: 200 },
   manaCost: { cap: 0.4, half: 100 },
-  manaRegen: { base: 4, cap: 0.8, half: 80 },
+  /** Mana a second out of a fight at base Stamina (MANA_RULES: much less in one). */
+  manaRegen: { base: 1.5, cap: 0.8, half: 80 },
   priceDiscount: { cap: 0.3, half: 80 },
   nexiumGain: { cap: 0.5, half: 100 },
   sellBonus: { cap: 0.5, half: 100 },
@@ -90,6 +91,23 @@ export const STAT_EFFECTS = {
 } as const;
 
 const E = STAT_EFFECTS;
+
+/**
+ * Mana in a fight (decisions.md "Mana"): it comes back slowly, and far more
+ * slowly while fighting, so a Mage who casts without pause runs dry in a long
+ * fight. The basic staff bolt is always free, and mana potions refill it.
+ * A Legend is "in a fight" for `combatSeconds` after they last hit, were hit,
+ * or cast anything that costs mana.
+ */
+export const MANA_RULES = {
+  combatSeconds: 6,
+  /**
+   * Share of the normal rate while in a fight, by class: Mages' spells are
+   * their damage and they hold the deepest pools (canon), so theirs drops the
+   * most; Swordsmen's and Merchants' skills are short techniques from small pools.
+   */
+  combatShare: { mage: 0.25, swordsman: 0.6, merchant: 0.6 } as Record<ClassId, number>,
+} as const;
 
 export function maxVitalsOf(stats: StatBlock): { hp: number; mana: number } {
   return { hp: stats.hp * E.vitalsPerPoint, mana: stats.mana * E.vitalsPerPoint };
@@ -171,7 +189,7 @@ export function describeStat(id: StatId, classId: ClassId, stats: StatBlock): st
     case "stamina":
       return [
         `Skills cost ${pct(1 - manaCostOf(stats))} less mana.`,
-        `Mana returns at ${manaRegenOf(stats).toFixed(1)} a second in Terra.`,
+        `Mana returns at ${manaRegenOf(stats).toFixed(1)} a second out of a fight, ${(manaRegenOf(stats) * MANA_RULES.combatShare[classId]).toFixed(2)} in one.`,
       ];
     case "charisma":
       return [

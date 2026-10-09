@@ -100,6 +100,15 @@ export type MoveName =
   | "dodgeBack"
   | "dodgeLeft"
   | "dodgeRight"
+  // The class moves on the pack's combat clips: a full spinning slash, a leaping chop, a driving thrust,
+  // a Mage's shot and raised blast, a fan of bolts, a hard kick.
+  | "spin"
+  | "leap"
+  | "stab"
+  | "magicShoot"
+  | "magicRaise"
+  | "fanShot"
+  | "kickHard"
   // Swordsman.
   | "slash"
   | "slashBack"
@@ -231,6 +240,29 @@ const EMOTE_MOVES = {
 
 export const MOVES: Record<MoveName, MoveDef> = {
   attack: { clip: "attack", clipSpeed: 1.8, duration: 0.6, impact: 0.25, keys: [] },
+  // Whirlwind, Blade Dance: the pack's spinning slash turns the whole body once round, blade out.
+  spin: { clip: "spinSlash", clipSpeed: 1.1, duration: 0.62, impact: 0.3, keys: [{ at: 0.1, bones: { "upperarm.l": R(-20, 0, 40) }, lift: -0.05 }] },
+  // Leap Strike: up and forward, the blade brought down on landing (the dash carries the body).
+  leap: {
+    clip: "jumpChop",
+    clipSpeed: 1.35,
+    duration: 0.95,
+    impact: 0.55,
+    keys: [
+      { at: 0.25, lift: 0.7 },
+      { at: 0.5, ease: "snap", lift: 0 },
+    ],
+  },
+  // Piercing Thrust: the pack's stab, quickened, with a step into it.
+  stab: { clip: "stab", clipSpeed: 2, duration: 0.7, impact: 0.3, keys: [{ at: 0.28, ease: "snap", lunge: 0.35 }, { at: 0.5, lunge: 0.1 }] },
+  // Mage spells from the hand: the pack's shot (bolts, lances, orbs).
+  magicShoot: { clip: "magicShoot", clipSpeed: 1.6, duration: 0.55, impact: 0.22, keys: [] },
+  // A raised blast in front (Repulse, Gust, Tidal Wave, Radiant Burst, Withering Grasp).
+  magicRaise: { clip: "magicRaise", clipSpeed: 2.2, duration: 0.85, impact: 0.42, keys: [] },
+  // Fan of Bolts: a braced two-handed shot.
+  fanShot: { clip: "gunShoot", clipSpeed: 1.5, duration: 0.65, impact: 0.18, keys: [{ at: 0.18, ease: "snap", lunge: -0.12 }] },
+  // Flash Kick: the drill kick, harder (falls back to a punch until the extra clips arrive).
+  kickHard: { clip: "kick", clipSpeed: 1.5, duration: 0.65, impact: 0.28, keys: [{ at: 0.25, ease: "snap", lunge: 0.2 }], fallback: "punch" },
   cast: { clip: "cast", clipSpeed: 1.6, duration: 0.8, impact: 0.35, keys: [] },
 
   hit: {

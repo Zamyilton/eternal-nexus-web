@@ -34,6 +34,8 @@ export class TrialConnection extends TerraConnection {
     ownName: () => string = () => "",
   ) {
     super(user, 0, null, ownName);
+    // A trial is fought alone: no duels in the ring.
+    this.social.duel = null;
   }
 
   protected override openRoom(client: Client): Promise<Room> {

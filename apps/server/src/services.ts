@@ -115,6 +115,8 @@ export interface TransferRecord {
   at: number;
   /** Undone by the owner: when, by whom, what came back from the receiver and what the sender got back. */
   reversed?: { at: number; by: string; recovered: number; refunded: number };
+  /** A gift of a tradable material (ITEM_GIFT): `amount` and `tax` are the burned fee, `received` is 0. */
+  item?: { id: string; count: number };
 }
 
 /** Both players' progress after a transfer (or its reversal), with each side's ledger entry. */

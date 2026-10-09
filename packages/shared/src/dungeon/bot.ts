@@ -14,7 +14,7 @@ export interface BotView {
   arena: Arena;
   phase: string;
   exitOpen: boolean;
-  me: { x: number; z: number; hp: number; maxHp: number; mana: number; alive: boolean };
+  me: { x: number; z: number; hp: number; maxHp: number; mana: number; maxMana?: number; alive: boolean };
   monsters: Array<{ x: number; z: number; radius: number; kind: string; active: boolean; shielded?: boolean }>;
   marks: Array<{ shape: string; x: number; z: number; r: number; len: number; width: number; angle: number; arc?: number; inner?: number }>;
   shots: Array<{ hostile: boolean; x: number; z: number; vx: number; vz: number }>;
@@ -211,7 +211,10 @@ export class DungeonBot {
                               ? d > 2 && d < e.distance
                               : me.hp < me.maxHp * 0.5
                             : me.hp < me.maxHp * 0.8;
-        if (useful && me.mana >= 8) {
+        // Mana comes back slowly in a fight (MANA_RULES): keep a reserve for guarding, warding, parrying and healing.
+        const defensive = e.kind === "guard" || e.kind === "ward" || e.kind === "parry" || e.kind === "heal";
+        const reserve = defensive ? 8 : Math.max(8, (me.maxMana ?? 0) * 0.3);
+        if (useful && me.mana >= reserve) {
           out.skill = e.kind === "zone" && e.castRange > 0 ? { id, aim, dist: d } : { id, aim };
           this.cool(id, sk.cooldown + 0.1);
           break;

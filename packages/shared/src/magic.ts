@@ -11,11 +11,20 @@
 // subclass arrives with the rank system, its branch builds on a mastered
 // element (docs/decisions.md). Tier names, thresholds and pacing are
 // placeholders: canon names the elements and spells, not the numbers.
+//
+// Water, Wind, Light and Dark are the web edition's own affinities
+// (decisions.md "Elements and interactions"): canon names only the four
+// above. They are ordinary Mage affinities with their own spell lines, and
+// stay apart from canon's quest-reward Special Powers (Storm, Shadow,
+// Celestial Manipulation and the rest), which no Mage can learn this way.
+// Each affinity resists its own element, and elements meet in fixed ways
+// (REACTIONS below): water conducts lightning, fire melts ice, wind spreads
+// fire, earth grounds lightning, light and dark undo each other.
 
 import type { ClassId } from "./classes";
 import type { ProgressDoc } from "./legend";
 
-export const ELEMENT_IDS = ["fire", "ice", "lightning", "earth"] as const;
+export const ELEMENT_IDS = ["fire", "ice", "lightning", "earth", "water", "wind", "light", "dark"] as const;
 export type ElementId = (typeof ELEMENT_IDS)[number];
 
 export const isElementId = (v: unknown): v is ElementId => typeof v === "string" && (ELEMENT_IDS as readonly string[]).includes(v);
@@ -30,6 +39,8 @@ export interface ElementInfo {
   /** Main and highlight colours (circles, bolts, impacts, the 2D view). */
   color: string;
   accent: string;
+  /** Named in canon (the Elementalist's four), or the web edition's own (decisions.md). */
+  canon: boolean;
 }
 
 export const ELEMENTS: Record<ElementId, ElementInfo> = {
@@ -40,6 +51,7 @@ export const ELEMENTS: Record<ElementId, ElementInfo> = {
     plays: "Burns over time and bursts in flame. Wins long fights.",
     color: "#FF8A3D",
     accent: "#FFE2A8",
+    canon: true,
   },
   ice: {
     id: "ice",
@@ -48,6 +60,7 @@ export const ELEMENTS: Record<ElementId, ElementInfo> = {
     plays: "Slows and freezes. Keeps danger at arm's length.",
     color: "#8FD8FF",
     accent: "#EAF8FF",
+    canon: true,
   },
   lightning: {
     id: "lightning",
@@ -56,6 +69,7 @@ export const ELEMENTS: Record<ElementId, ElementInfo> = {
     plays: "Chains between foes and stuns them. Fast and sharp.",
     color: "#FFE27A",
     accent: "#FFFFFF",
+    canon: true,
   },
   earth: {
     id: "earth",
@@ -64,6 +78,44 @@ export const ELEMENTS: Record<ElementId, ElementInfo> = {
     plays: "Controls the ground: spikes, quakes and walls that block.",
     color: "#C8A070",
     accent: "#F2DFC0",
+    canon: true,
+  },
+  // The web edition's own affinities (not canon; "branch" names are placeholders).
+  water: {
+    id: "water",
+    name: "Water",
+    branch: "Tidecaller",
+    plays: "Soaks and shoves. Soaked foes carry lightning to each other.",
+    color: "#3FA9F5",
+    accent: "#CDEBFF",
+    canon: false,
+  },
+  wind: {
+    id: "wind",
+    name: "Wind",
+    branch: "Galecaller",
+    plays: "Cuts, throws foes back and fans flames wider. Never stands still.",
+    color: "#9FE8C8",
+    accent: "#F0FFF8",
+    canon: false,
+  },
+  light: {
+    id: "light",
+    name: "Light",
+    branch: "Dawncaller",
+    plays: "Lances and bursts that mark foes to take more. Burns away the dark.",
+    color: "#FFF1B0",
+    accent: "#FFFFFF",
+    canon: false,
+  },
+  dark: {
+    id: "dark",
+    name: "Dark",
+    branch: "Duskcaller",
+    plays: "Saps foes' strength and drinks their life. Smothers the light.",
+    color: "#7A4FD6",
+    accent: "#D9C8FF",
+    canon: false,
   },
 };
 
@@ -143,6 +195,67 @@ export function affinitySlots(magic: MagicProgress): number {
 export function canChooseAffinity(classId: ClassId, magic: MagicProgress): boolean {
   return classId === "mage" && magic.affinities.length < affinitySlots(magic);
 }
+
+/* ---------- Resistance and interactions ---------- */
+
+/**
+ * Natural resistance: a Mage takes less from the elements of their own
+ * affinities (fire Mages from fire; ice and water Mages from both water and
+ * cold; and so on), and the conditions those elements leave on them are
+ * shorter. Placeholder numbers (decisions.md).
+ */
+export const ELEMENT_RESIST = {
+  /** Share of an element's damage a resistant Legend still takes. */
+  damage: 0.65,
+  /** Share of a condition's length (burning, soaked, gloom) they still suffer. */
+  condition: 0.5,
+} as const;
+
+/** Elements each affinity resists. */
+export const RESISTS: Record<ElementId, readonly ElementId[]> = {
+  fire: ["fire"],
+  ice: ["ice", "water"],
+  lightning: ["lightning"],
+  earth: ["earth"],
+  water: ["water", "ice"],
+  wind: ["wind"],
+  light: ["light"],
+  dark: ["dark"],
+};
+
+/** Does a Legend with these affinities resist this element? */
+export function resists(affinities: readonly ElementId[] | undefined, element: ElementId | undefined): boolean {
+  if (!element || !affinities?.length) return false;
+  return affinities.some((a) => RESISTS[a]?.includes(element));
+}
+
+/**
+ * How elements meet (shown in the fight with a label and a burst):
+ *  conduct: lightning on a soaked foe hits harder and leaps to every soaked foe near it
+ *  melt:    fire on a frozen (or chilled) foe thaws it at once, for a burst of extra damage
+ *  spread:  wind on a burning foe carries the flames to those around it (in the wilds, the grass too)
+ *  ground:  earth stops lightning: an earth wall blocks bolts and leaps, and earth Mages take less from it
+ *  purge:   light on a foe in gloom (or dark on a radiant one) burns the mark away for extra damage
+ *  quench:  water puts out burning (and a soaked foe can't be set alight for a moment)
+ */
+export type ReactionKind = "conduct" | "melt" | "spread" | "ground" | "purge" | "quench";
+
+export const REACTIONS = {
+  conduct: { damage: 1.5, leap: 5, leapShare: 0.6 },
+  melt: { damage: 1.5 },
+  spread: { radius: 3.5, share: 0.8 },
+  ground: { legendShare: 0.5 },
+  purge: { damage: 1.4 },
+} as const;
+
+export const REACTION_LABEL: Record<ReactionKind, string> = {
+  conduct: "Conducted!",
+  melt: "Melted!",
+  spread: "Fanned!",
+  ground: "Grounded!",
+  purge: "Purged!",
+  quench: "Quenched!",
+};
 
 /* ---------- Messages ---------- */
 

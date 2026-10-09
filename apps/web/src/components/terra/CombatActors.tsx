@@ -1045,7 +1045,7 @@ export function meleeShape(attackId: string, classId: string) {
 /* ---------- Floating numbers (damage, loot, heals): a DOM layer over the canvas ---------- */
 
 export interface FloatApi {
-  add: (text: string, x: number, y: number, z: number, kind: "dmg" | "crit" | "hurt" | "loot" | "heal") => void;
+  add: (text: string, x: number, y: number, z: number, kind: "dmg" | "crit" | "hurt" | "loot" | "heal" | "react") => void;
 }
 
 export function FloatingText({ layer, api }: { layer: RefObject<HTMLDivElement | null>; api: RefObject<FloatApi | null> }) {

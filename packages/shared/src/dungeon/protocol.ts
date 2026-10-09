@@ -7,7 +7,7 @@ import type { ProgressDoc } from "../legend";
 import type { Rarity } from "../growth/gear";
 import type { ControlPrefs } from "../controls";
 import type { DodgeKind } from "../emotes";
-import type { ElementId } from "../magic";
+import type { ElementId, ReactionKind } from "../magic";
 
 export const TERRA_ROOM = "terra";
 
@@ -76,16 +76,20 @@ export type { MoveMessage };
 /** Client → server: use the basic attack, aimed at a world angle (radians, 0 = +z/south, like rotY). */
 export interface AttackMessage {
   aim: number;
+  /** Mages: ask the server to assist the aim (dungeon/aim.ts; Settings, on by default). */
+  assist?: boolean;
 }
 export interface SkillMessage {
   skillId: string;
   aim: number;
   /** How far ahead the Legend aimed, metres (area spells and walls land there, within their reach). */
   dist?: number;
+  /** Mages: ask the server to assist the aim. */
+  assist?: boolean;
 }
 
 /** Conditions on a monster, as bits of DungeonMonster.fx (the client tints and decorates it). */
-export const MONSTER_FX = { burning: 1, slowed: 2, frozen: 4, stunned: 8, rooted: 16 } as const;
+export const MONSTER_FX = { burning: 1, slowed: 2, frozen: 4, stunned: 8, rooted: 16, soaked: 32, radiant: 64, gloom: 128, staggered: 256 } as const;
 /** Request: drink a potion from the bag. Answered with {@link PotionResponse}. */
 export interface PotionRequest {
   itemId: string;
@@ -131,7 +135,28 @@ export interface CooldownMessage {
 /** Server → everyone: what happened this tick, for hit feedback. */
 export type CombatEvent =
   /** Something took damage. */
-  | { t: "dmg"; id: string; amount: number; crit: boolean; x: number; z: number; player: boolean; /** The element of the spell that dealt it. */ el?: ElementId }
+  | {
+      t: "dmg";
+      id: string;
+      amount: number;
+      crit: boolean;
+      x: number;
+      z: number;
+      player: boolean;
+      /** The element of the spell that dealt it. */
+      el?: ElementId;
+      /** Hit-stop for the blow, ms (dungeon/hitFeel.ts), and who struck it (both freeze for that long). */
+      hs?: number;
+      by?: string;
+      /** Took less: the target resists this element. */
+      resist?: boolean;
+    }
+  /** A monster (or a Legend) was staggered: what it was doing is broken off. */
+  | { t: "stagger"; id: string; x: number; z: number; seconds: number }
+  /** Elements met (magic.ts REACTIONS): a label and a burst where it happened. */
+  | { t: "react"; kind: ReactionKind; x: number; z: number; el: ElementId; /** Conduct: the leaps to other soaked foes. */ points?: Array<[number, number]> }
+  /** A Legend is shoved by a blow (duels, sparring, PvP): their client slides them this far. */
+  | { t: "push"; id: string; dx: number; dz: number }
   /** A Legend's shield or guard soaked a hit. */
   | { t: "block"; id: string; x: number; z: number }
   /** A Legend swung or fired (for their animation). */
@@ -145,11 +170,11 @@ export type CombatEvent =
   /** Chain Lightning's path, from the caster through each foe it leapt to. */
   | { t: "chain"; id: string; points: Array<[number, number]> }
   /** Stone Spikes erupting along a line. */
-  | { t: "spikes"; id: string; x: number; z: number; angle: number; len: number; width: number; /** A cut of force or a beam rather than stone (rank techniques). */ look?: "spikes" | "slash" | "beam" }
+  | { t: "spikes"; id: string; x: number; z: number; angle: number; len: number; width: number; /** A cut of force or a beam rather than stone (rank techniques). */ look?: "spikes" | "slash" | "beam" | "thrust" }
   /** A buff settled on a Legend (Berserker Rage, Blessing of Strength…): an aura for `seconds`. */
   | { t: "buff"; id: string; look: string; seconds: number }
   /** A Legend darted from one place to another (Lunge, Shadowstep, Teleport). */
-  | { t: "dash"; id: string; x0: number; z0: number; x1: number; z1: number; look: "lunge" | "shadow" | "blink" }
+  | { t: "dash"; id: string; x0: number; z0: number; x1: number; z1: number; look: "lunge" | "shadow" | "blink" | "leap" }
   /** A Legend's parry turned a blow aside. */
   | { t: "parry"; id: string; x: number; z: number }
   /** A spell burst where it hit (Fireball). */

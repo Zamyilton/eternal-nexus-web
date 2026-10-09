@@ -63,6 +63,13 @@ interface Spike {
   size: number;
 }
 
+/** Motes for the web edition's element marks (soaked drips, radiant sparks, gloom wisps). */
+function conditionMotes(fx: FxApi, bits: number, x: number, z: number, h: number): void {
+  if (bits & MONSTER_FX.soaked) fx.mote(x, 0.4 + Math.random() * h, z, ELEMENTS.water.color, 0.08, 0.6, 0, -1.6, 0);
+  if (bits & MONSTER_FX.radiant) fx.mote(x, 0.3 + Math.random() * h, z, Math.random() < 0.5 ? ELEMENTS.light.color : ELEMENTS.light.accent, 0.09, 0.5, 0, 0.9, 0);
+  if (bits & MONSTER_FX.gloom) fx.mote(x, 0.2 + Math.random() * h * 0.7, z, ELEMENTS.dark.color, 0.16, 0.8, 0, 0.4, 0);
+}
+
 export function SpellFields({ conn, fxApi }: { conn: TerraConnection; fxApi: RefObject<FxApi | null> }) {
   const fieldMeshes = useRef<THREE.Mesh[]>([]);
   const wallMeshes = useRef<THREE.Mesh[]>([]);
@@ -335,16 +342,33 @@ export function SpellFields({ conn, fxApi }: { conn: TerraConnection; fxApi: Ref
         if (bits & MONSTER_FX.burning) fx.mote(x, 0.3 + Math.random() * h, z, Math.random() < 0.5 ? ELEMENTS.fire.color : ELEMENTS.fire.accent, 0.13, 0.5, 0, 1.4, 0);
         if (bits & MONSTER_FX.slowed) fx.mote(x, 0.2 + Math.random() * h * 0.6, z, ELEMENTS.ice.color, 0.08, 0.6, 0, -0.3, 0);
         if (bits & MONSTER_FX.rooted) fx.mote(x, 0.06, z, ELEMENTS.earth.color, 0.14, 0.4, 0, 0, 0);
+        conditionMotes(fx, bits, x, z, h);
       }
       owed.current.set(id, o);
-      // Stunned: little stars circling the head.
-      if (bits & MONSTER_FX.stunned)
+      // Stunned or staggered: little stars circling the head.
+      if (bits & (MONSTER_FX.stunned | MONSTER_FX.staggered))
         for (let k = 0; k < 3; k++) {
           const a = t * 5 + (k * Math.PI * 2) / 3;
           fx.mote(m.x + Math.cos(a) * 0.45, h + 0.25 + m.y, m.z + Math.sin(a) * 0.45, ELEMENTS.lightning.color, 0.1, 0.06, 0, 0, 0);
         }
     });
     for (let j = ice; j < MAX_ICE; j++) if (iceMeshes.current[j]) iceMeshes.current[j]!.visible = false;
+    // Legends marked by another Legend's spell (duels, sparring, PvP): burning, soaked, radiant, in gloom.
+    if (fx)
+      st?.legends.forEach((l, id) => {
+        const bits = l.fx ?? 0;
+        if (!bits || !l.alive) return;
+        let o = (owed.current.get(`l${id}`) ?? 0) + dt * rate * 8;
+        while (o >= 1) {
+          o -= 1;
+          const a = Math.random() * Math.PI * 2;
+          const x = l.x + Math.cos(a) * 0.4;
+          const z = l.z + Math.sin(a) * 0.4;
+          if (bits & MONSTER_FX.burning) fx.mote(x, 0.3 + Math.random() * 1.4 + l.y, z, ELEMENTS.fire.color, 0.12, 0.5, 0, 1.4, 0);
+          conditionMotes(fx, bits, x, z, 1.6 + l.y);
+        }
+        owed.current.set(`l${id}`, o);
+      });
 
     // Chain Lightning's arcs: jagged, flickering, gone in a moment.
     for (const arc of arcs.current) {

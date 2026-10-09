@@ -68,6 +68,13 @@ export interface PartyView {
   members: PartyMemberView[];
   /** The party's current dungeon run, if one is going. */
   run: PartyRunView | null;
+  /**
+   * Friendly sparring (decisions.md "Party sparring"): members who have agreed
+   * (names), and whether it's on (every member has). While it's on, party
+   * members can fight each other in the wilds and Terra: no karma, no
+   * bounty, and the blow that would fell a member leaves them on 1 HP.
+   */
+  spar: { agreed: string[]; on: boolean };
 }
 
 export interface PartyInviteView {
@@ -177,7 +184,13 @@ export const SOCIAL_MESSAGES = {
   friendRemove: "social:friendRemove",
   /** Names starting with what was typed, for a picker (NameSearchRequest → NameSearchResponse). */
   search: "social:search",
+  /** Agree (or stop agreeing) to friendly sparring in your party (SparRequest → SocialResponse). */
+  spar: "social:spar",
 } as const;
+
+export interface SparRequest {
+  on: boolean;
+}
 
 /** Floors a party may start a run on: floor 1, or a checkpoint every member has reached. */
 export function partyStartFloors(checkpoints: number[]): number[] {

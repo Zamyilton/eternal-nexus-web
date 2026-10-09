@@ -56,6 +56,7 @@ import { ActionBar, BossBar, TerraPlate, actionSlots, readSnapshot, type ActionS
 import { Announcement, MainMenu, NoticeHost, RotatePrompt, type MenuItem } from "../hud/GameHud";
 import { noticeBanner, noticeFinds, noticeLevelUp } from "../hud/fightNotices";
 import { clearNotices, notify } from "@/lib/notices";
+import { DuelChip, useDuelUi } from "../play/DuelUi";
 
 // A run of the Architect's dungeon on Planet Terra, reached through the
 // Portal Gate in Aetheria. The fight runs on the game server; this page draws
@@ -97,6 +98,8 @@ export function TerraView() {
     if (text) notify({ text, weight: "critical" });
   }, []);
   useEffect(() => () => clearNotices(), []);
+  /** A duel on this floor (canon: anywhere), if one is under way. */
+  const duel = useDuelUi(conn, setToast);
   const [fell, setFell] = useState<Fell | null>(null);
   /** A Revival Charm on offer since falling (and until when). */
   const [offer, setOffer] = useState<(RevivalOffer & { until: number }) | null>(null);
@@ -705,6 +708,7 @@ export function TerraView() {
       <div className="hud-top-center">
         <NoticeHost />
         {snap?.boss && phase === "fight" && <BossBar boss={snap.boss} />}
+        {duel && conn && <DuelChip duel={duel} onYield={() => void conn.duelYield()} />}
         {phase === "fight" && (snap?.gathering ?? 0) > 0 && (
           <div className="terra-gathering" role="status">
             Waiting for {snap!.gathering} more party member{snap!.gathering === 1 ? "" : "s"} to come through the gate…

@@ -13,6 +13,7 @@ import {
   type GearLookRecipe,
   type PanelState,
   type WildsGate,
+  DUEL,
 } from "@eternal-nexus/shared";
 import type { WildsConnection } from "@/lib/wilds";
 import type { OneShotName } from "../avatar/legendParts";
@@ -42,6 +43,7 @@ import {
   type FloatApi,
   type SwingFx,
 } from "../terra/CombatActors";
+import { DuelDomes } from "../fx/DuelDome";
 import { SpellFields } from "../terra/SpellFields";
 import { runCombatFrame, type CombatInput } from "../terra/combatInput";
 import { combatFeedback } from "../terra/DungeonWorld";
@@ -189,7 +191,7 @@ function Wilds({
   // Hit feedback (shared with Terra), and the wilds' own: blows nullified, the dragon's breath, pickups.
   useEffect(() => {
     const onFx = (events: CombatEvent[]) => {
-      combatFeedback(events, { conn, fx, floats, fxApi, floatLayer, myFlash, shake, play, onHurt, swing, othersCombo, body, myLevelUp });
+      combatFeedback(events, { conn, fx, floats, fxApi, floatLayer, myFlash, shake, play, onHurt, swing, othersCombo, body, myLevelUp, controls });
       const fxl = fxApi.current;
       const mine = conn.welcome?.playerId;
       for (const e of events) {
@@ -309,6 +311,7 @@ function Wilds({
       <Marks conn={conn} />
       <Shots conn={conn} fxApi={fxApi} />
       <SpellFields conn={conn} fxApi={fxApi} />
+      <DuelDomes conn={conn} radius={DUEL.bubbleRadius} />
       <LightOrbs sources={orbs} />
       <SwingArcs api={swing} />
       <FloatingText layer={floatLayer} api={floats} />

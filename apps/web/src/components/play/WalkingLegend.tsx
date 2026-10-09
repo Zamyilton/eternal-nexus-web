@@ -83,6 +83,9 @@ function tryMove(pos: THREE.Vector3, step: THREE.Vector3, walkable: Walkable): b
 export type Walkable = (x: number, z: number) => boolean;
 export type Teleport = (spot: { x: number; z: number; rotY?: number }) => void;
 
+/** How long a shove takes, seconds. */
+const PUSH_SECONDS = 0.25;
+
 export function WalkingLegend({
   recipe,
   classId,
@@ -344,6 +347,18 @@ export function WalkingLegend({
         // Fast at first, easing off at the end (the same distance overall).
         const k = 2 * (1 - t / DODGE.seconds);
         step.set(Math.sin(r.dir), 0, Math.cos(r.dir)).multiplyScalar((DODGE.distance / DODGE.seconds) * k * dt);
+      }
+    }
+
+    // Shoved by a blow (duels, sparring, PvP): a quick slide the server allowed for.
+    const shove = controls.push;
+    if (shove) {
+      const t = (now - shove.at) / 1000;
+      if (t >= PUSH_SECONDS || dead) controls.push = null;
+      else {
+        const k = (2 * (1 - t / PUSH_SECONDS) * dt) / PUSH_SECONDS;
+        step.x += shove.dx * k;
+        step.z += shove.dz * k;
       }
     }
 

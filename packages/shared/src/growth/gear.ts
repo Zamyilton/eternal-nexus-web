@@ -270,7 +270,8 @@ export function equivalentBase(base: GearBase, classId: ClassId): GearBase | nul
 
 /* ---------- Instances ---------- */
 
-export const MAX_UPGRADE = 10;
+/** Highest upgrade: +11 and +12 need Eternium Ingots (decisions.md "Eternium"). */
+export const MAX_UPGRADE = 12;
 /** Each upgrade level adds this share of the piece's bonuses. */
 export const UPGRADE_STEP = 0.1;
 
@@ -333,6 +334,8 @@ export interface MaterialDefinition {
   fromFloor: number;
   sellValue: number;
   color: string;
+  /** Can be given to another Legend (a friend or party member), with a fee and a daily limit (transfers.ts ITEM_GIFT). */
+  tradable?: true;
   placeholder: true;
 }
 
@@ -376,6 +379,17 @@ export const MATERIALS: Record<string, MaterialDefinition> = Object.fromEntries(
         sellValue: 60,
         color: "#FF8A3D",
       },
+      {
+        id: "eternium-ingot",
+        name: "Eternium Ingot",
+        description:
+          "Metal that seems to remember being something greater. Found only on floor 50 and deeper, and almost never: Luck helps, a little. Needed for +11 and +12. Never sold by Denizens; it can be given to a friend or party member.",
+        price: null,
+        fromFloor: 50,
+        sellValue: 1500,
+        color: "#F4F1E6",
+        tradable: true,
+      },
     ] satisfies Omit<MaterialDefinition, "placeholder">[]
   ).map((m) => [m.id, { ...m, placeholder: true as const }]),
 );
@@ -400,6 +414,7 @@ export function upgradeCost(baseId: string, rarity: Rarity, from: number): Upgra
   if (next >= 4) materials["etherite-shard"] = (next - 3) * half(g);
   if (next >= 7) materials["starmetal-ingot"] = next - 6;
   if (next >= 9) materials["void-crystal"] = next - 8;
+  if (next >= 11) materials["eternium-ingot"] = next - 10;
   return { nexium: Math.round(gearPrice(base, rarity) * 0.15 * next), materials };
 }
 

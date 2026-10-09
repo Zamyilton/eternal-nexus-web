@@ -300,9 +300,22 @@ Nothing new to configure: no new accounts, keys or environment variables. The we
 To try it on a preview:
 1. In chat type `/w ` and the first few letters of a Legend's name who is in the capital with you, or `/invite ` and a start that fits several: a list appears; tap one. The **Friends** panel and the party's **+ Party** box work the same way (Friends also finds Legends elsewhere and offline once you type 3 letters).
 2. **Menu → Leaderboards**, or walk to the board beside the Portal Gate (or beside Kaelan, Thalorin or Commander Rorik) and press **E** (on a phone, **Read the board**). Also open `/leaderboards` on the site.
-3. In the Old Forest or the Open Plains, `/duel ` and a name (or **Challenge to a duel** on a Legend's card).
+3. Anywhere (the capital, a Terra floor, the wilds), `/duel ` and a name (or **Challenge to a duel** on a Legend's card). *(Since 6i, duels work everywhere.)*
 
 **Ban a player from the boards and the game:** Firebase console → **Firestore Database → Data** → `accounts` → the document whose ID is their UID (see 7b for finding it; create the document with that ID if there isn't one) → **Add field** → name `banned`, type **boolean**, value **true** → **Add**. They can't sign in to the game server from their next connection (within an hour if they're online), and they're off the boards at the next ranking (within 5 minutes). Set it to **false** (or delete the field) to lift the ban. Your own owner account never appears on the boards.
+
+### 6i. Combat feel, duels anywhere, sparring, elements and the Eternium Ingot
+
+Nothing new to configure: no new accounts, keys or environment variables, and no Firebase rules change (Nexium, inventory and progress are still written only by the game server). Redeploy the game server on Render as usual when the pull request is merged; the new duel bubble room starts with it. See `docs/decisions.md` → "Combat feel and rules" for every number.
+
+To try it on a preview (two browsers or a phone and a computer, two accounts):
+1. **A duel in the capital:** stand near the other Legend, type `/duel ` and their name (or open their card → **Challenge to a duel**). On the other screen, **Accept**. Both of you step into a violet bubble on clear ground; anyone else in the capital sees the dome with your two names. Fight; the loser is left on 1 HP, and **Back to the capital** returns you where you stood. Try **Decline** too.
+2. **A duel in Terra or the wilds:** the same command there; a violet dome follows the two of you.
+3. **Sparring:** in a party, both tick **Friendly sparring** in the party panel ("On" shows when everyone has). Your blows now land on each other in Terra and the wilds, never below 1 HP. Untick to stop.
+4. **Mage auto-aim:** as a Mage, attack a little to one side of a monster: the bolt turns to it. **Settings → Combat → Mage auto-aim** turns it off.
+5. **Mana:** as a Mage, cast spells non-stop in a long fight: the mana bar empties and the staff bolt keeps working; drink a Mana Potion to refill.
+6. **Elements:** a new Mage can pick Water, Wind, Light or Dark at creation (an existing Mage's next affinity slot works too). Soak a monster with Water Jet, then hit it with lightning: "Conducted!".
+7. **The Eternium Ingot:** it drops only on Terra floor 50 and deeper and is very rare (about 1 in 250 boss kills per Legend), so it's hard to see on a preview; the server tests check its rates, the +11/+12 upgrades and giving. Once a Legend has one, the **Bag** shows a **Give** button for friends and party members.
 
 ## 7. The 18+ age check
 

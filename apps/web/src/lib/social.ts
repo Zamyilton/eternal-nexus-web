@@ -70,7 +70,7 @@ export class SocialClient {
   missions: MissionsState | null = null;
   /** Missions just finished, for the "mission complete" note (newest last). */
   missionsDone: Array<MissionView & { at: number }> = [];
-  /** Challenges a Legend to a duel (set by the wilds' connection: duels are fought there). */
+  /** Challenges a Legend to a duel (set by each place's connection: duels happen anywhere, the capital included). */
   duel: ((name: string) => Promise<SocialResponse>) | null = null;
 
   private room: Room | null = null;
@@ -200,6 +200,10 @@ export class SocialClient {
   sendNexium(to: string, amount: number, requestId: string) {
     return this.request<SendNexiumResponse>(NEXIUM_MESSAGES.send, { to, amount, requestId });
   }
+  /** Gives a tradable material (the Eternium Ingot) to a friend or party member; the fee is burned. */
+  giftItem(to: string, item: string, count: number, requestId: string) {
+    return this.request<SendNexiumResponse>(NEXIUM_MESSAGES.gift, { to, item, count, requestId });
+  }
   async nexiumHistory(): Promise<NexiumHistory | null> {
     const res = await this.request<{ ok: true } & NexiumHistory>(NEXIUM_MESSAGES.history);
     return res.ok ? { transfers: res.transfers, purchases: res.purchases } : null;
@@ -220,6 +224,10 @@ export class SocialClient {
   }
   reply(id: string, accept: boolean) {
     return this.ask(SOCIAL_MESSAGES.inviteReply, { id, accept });
+  }
+  /** Agree (or stop agreeing) to friendly sparring: on once every member has agreed. */
+  setSpar(on: boolean) {
+    return this.ask(SOCIAL_MESSAGES.spar, { on });
   }
   leaveParty() {
     return this.ask(SOCIAL_MESSAGES.leave);
@@ -313,7 +321,7 @@ export class SocialClient {
         case "duel":
         case "challenge":
           if (!first) return { ok: false, error: "Challenge someone to a duel with /duel Name." };
-          if (!this.duel) return { ok: false, error: "Duels are fought in the wilds: the Old Forest or the Open Plains." };
+          if (!this.duel) return { ok: false, error: "No new duels here (you're already in a ring). Challenge from the capital, Terra or the wilds." };
           return this.duel(first);
         case "leave":
           return this.leaveParty();
@@ -331,7 +339,7 @@ export class SocialClient {
           return this.friendRemove(first);
         case "help":
           this.local(
-            "Chat commands: /w Name message · /r message · /p message · /invite Name · /duel Name (the wilds) · /leave · /friend Name · /unfriend Name · /block Name · /unblock Name. The start of a name is enough: /w deb hi",
+            "Chat commands: /w Name message · /r message · /p message · /invite Name · /duel Name · /leave · /friend Name · /unfriend Name · /block Name · /unblock Name. The start of a name is enough: /w deb hi",
           );
           return { ok: true };
         default:

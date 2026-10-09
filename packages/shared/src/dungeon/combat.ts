@@ -35,6 +35,10 @@ export interface AttackDef {
   burst?: { radius: number; share: number };
   /** Heals the attacker for this share of the damage dealt (Smite). */
   lifesteal?: number;
+  /** Shots: fire `count` of them fanned across `arc` radians (Fan of Bolts). */
+  spread?: { count: number; arc: number };
+  /** How hard it staggers (hitFeel.ts): 1 for most blows, more for heavy ones. */
+  poise?: number;
 }
 
 /**
@@ -58,6 +62,12 @@ export interface HitEffects {
   expose?: { factor: number; seconds: number };
   /** Turns on the Legend who hit it, for this long (a Guardian's taunt). */
   taunt?: number;
+  /** Soaked (water): lightning leaps between soaked foes and hits them harder; burning is put out. */
+  soak?: { seconds: number };
+  /** Radiant (light): takes `factor` damage for a while; dark burns the mark away. */
+  radiance?: { factor: number; seconds: number };
+  /** In gloom (dark): deals `factor` of its damage for a while; light burns the mark away. */
+  gloom?: { factor: number; seconds: number };
 }
 
 /** Bosses keep this share of any freeze, stun, root or slow. */
@@ -73,8 +83,8 @@ export const HEALING_BY_CLASS: Record<ClassId, { power: number; cooldown: number
 /** Combat numbers for every Legend in the dungeon. */
 export const PLAYER_COMBAT = {
   radius: 0.45,
-  /** Mana regained per second at base Stamina (growth/statMath.ts manaRegenOf). */
-  manaRegen: 4,
+  /** Mana regained per second at base Stamina, out of a fight (growth/statMath.ts manaRegenOf; MANA_RULES for in a fight). */
+  manaRegen: 1.5,
   /** Seconds a Legend can't be hit again after taking damage. */
   invulnerableAfterHit: 0.4,
   baseCrit: 0.08,
@@ -143,11 +153,25 @@ export type SkillEffect =
       onHit?: HitEffects;
       cloak?: number;
       look: string;
+      /** Draws foes inside towards the middle, metres per second (Cyclone, Maelstrom). */
+      pull?: number;
     }
   /** Lightning that leaps: the first foe in front within `range`, then up to `jumps` more, each within `jumpRange` of the last. */
   | { kind: "chain"; element: ElementId; range: number; arc: number; jumps: number; jumpRange: number; damage: number; falloff: number; onHit: HitEffects }
-  /** Spikes (or a cut of force, a beam) along a line from the Legend, landing after `delay`. */
-  | { kind: "line"; element?: ElementId; len: number; width: number; delay: number; damage: number; onHit: HitEffects; look?: "spikes" | "slash" | "beam" }
+  /** Spikes (or a cut of force, a beam, a thrust) along a line from the Legend, landing after `delay`. */
+  | {
+      kind: "line";
+      element?: ElementId;
+      len: number;
+      width: number;
+      delay: number;
+      damage: number;
+      onHit: HitEffects;
+      look?: "spikes" | "slash" | "beam" | "thrust";
+      /** Push-back on hit, metres (0.3 if not given). */
+      knockback?: number;
+      poise?: number;
+    }
   /** A wall across the aim, `castRange` ahead at most: monsters can't pass it and their shots break on it. */
   | { kind: "wall"; element?: ElementId; len: number; thick: number; seconds: number; castRange: number; look?: "stone" | "wood" }
   /** Healing (the Church): the Legend, the most wounded ally in reach, or everyone close by. */
@@ -167,9 +191,20 @@ export type SkillEffect =
   | { kind: "buff"; target: "self" | "party"; radius: number; seconds: number; damage?: number; taken?: number; crit?: number; speed?: number; spell?: number; look: string }
   /**
    * Dart `distance` ahead (stopping short of anything solid), striking every
-   * foe within `width` of the path; `cloak`: unseen for that long after.
+   * foe within `width` of the path; `cloak`: unseen for that long after;
+   * `land`: a blow where it ends, hitting everything within `radius` (Leap Strike).
    */
-  | { kind: "dash"; distance: number; width: number; damage: number; critBonus?: number; onHit?: HitEffects; cloak?: number; look: "lunge" | "shadow" | "blink" };
+  | {
+      kind: "dash";
+      distance: number;
+      width: number;
+      damage: number;
+      critBonus?: number;
+      onHit?: HitEffects;
+      cloak?: number;
+      look: "lunge" | "shadow" | "blink" | "leap";
+      land?: { radius: number; damage: number; knockback: number; onHit?: HitEffects; poise?: number };
+    };
 
 export interface SkillCombat {
   skillId: string;
@@ -192,15 +227,27 @@ const attack = (skillId: string, cooldown: number, a: Omit<AttackDef, "id" | "co
  */
 export const SKILL_COMBAT: Record<string, SkillCombat> = {
   /* Swordsman */
-  "rising-slash": attack("rising-slash", 4, { name: "Rising Slash", damage: 32, shape: melee(3, 180), knockback: 2.2 }),
+  "rising-slash": attack("rising-slash", 4, { name: "Rising Slash", damage: 32, shape: melee(3, 180), knockback: 2.2, poise: 1.6 }),
   "guard-stance": { skillId: "guard-stance", cooldown: 10, effect: { kind: "guard", reduction: 0.5, duration: 4 } },
   "shield-bash": attack("shield-bash", 7, { name: "Shield Bash", damage: 18, shape: melee(2.2, 70), knockback: 1, onHit: { stun: 1.2 } }),
   parry: { skillId: "parry", cooldown: 9, effect: { kind: "parry", window: 0.7, counter: 30, stun: 1 } },
-  whirlwind: attack("whirlwind", 8, { name: "Whirlwind", damage: 26, shape: melee(2.6, 360), knockback: 1.4 }),
+  whirlwind: attack("whirlwind", 8, { name: "Whirlwind", damage: 26, shape: melee(2.6, 360), knockback: 1.4, poise: 1.4 }),
+  "leap-strike": {
+    skillId: "leap-strike",
+    cooldown: 9,
+    effect: { kind: "dash", distance: 5.5, width: 1.2, damage: 0, look: "leap", land: { radius: 2.4, damage: 38, knockback: 1.6, onHit: { stun: 0.6 }, poise: 2 } },
+  },
+  "piercing-thrust": {
+    skillId: "piercing-thrust",
+    cooldown: 6,
+    effect: { kind: "line", len: 5.5, width: 1.1, delay: 0.12, damage: 44, onHit: {}, look: "thrust", knockback: 2, poise: 2 },
+  },
 
   /* Mage: the arcane basics */
   "mana-bolt": attack("mana-bolt", 2.5, { name: "Mana Bolt", damage: 30, shape: shot(13, 14, 0.45, true), knockback: 0.8 }),
   "arcane-ward": { skillId: "arcane-ward", cooldown: 12, effect: { kind: "ward", absorb: 40, duration: 6 } },
+  "arcane-orb": attack("arcane-orb", 6, { name: "Arcane Orb", damage: 34, shape: shot(7, 13, 0.7, true), knockback: 0.8, poise: 1.6 }),
+  repulse: attack("repulse", 10, { name: "Repulse", damage: 12, shape: melee(4, 140), knockback: 4.5, onHit: { stun: 0.5 }, poise: 2.2 }),
 
   /* Fire: burns over time, bursts */
   fireball: attack("fireball", 2.5, {
@@ -286,6 +333,123 @@ export const SKILL_COMBAT: Record<string, SkillCombat> = {
   }),
   terraform: { skillId: "terraform", cooldown: 16, effect: { kind: "wall", element: "earth", len: 4.5, thick: 0.9, seconds: 7, castRange: 6 } },
 
+  /* Water: soaks and shoves (the web edition's own; decisions.md) */
+  "water-jet": attack("water-jet", 2.4, {
+    name: "Water Jet",
+    element: "water",
+    damage: 22,
+    shape: shot(17, 13, 0.36),
+    onHit: { soak: { seconds: 6 }, slow: { factor: 0.8, seconds: 1.5 } },
+    knockback: 1.4,
+  }),
+  "tidal-wave": attack("tidal-wave", 7, {
+    name: "Tidal Wave",
+    element: "water",
+    damage: 26,
+    shape: melee(5, 100),
+    onHit: { soak: { seconds: 8 } },
+    knockback: 3,
+    poise: 1.8,
+  }),
+  maelstrom: {
+    skillId: "maelstrom",
+    cooldown: 18,
+    effect: {
+      kind: "zone",
+      element: "water",
+      radius: 3.4,
+      seconds: 6,
+      tick: 0.5,
+      damage: 7,
+      mode: "all",
+      castRange: 9,
+      onHit: { soak: { seconds: 2 }, slow: { factor: 0.6, seconds: 1 } },
+      look: "maelstrom",
+      pull: 1.6,
+    },
+  },
+
+  /* Wind: cuts and throws back; fans flames */
+  "gale-blade": attack("gale-blade", 2.2, { name: "Gale Blade", element: "wind", damage: 20, shape: shot(24, 15, 0.32, true), knockback: 1 }),
+  gust: attack("gust", 8, { name: "Gust", element: "wind", damage: 14, shape: melee(4, 120), knockback: 4, poise: 1.8 }),
+  cyclone: {
+    skillId: "cyclone",
+    cooldown: 17,
+    effect: {
+      kind: "zone",
+      element: "wind",
+      radius: 3.2,
+      seconds: 5,
+      tick: 0.4,
+      damage: 8,
+      mode: "all",
+      castRange: 9,
+      onHit: { slow: { factor: 0.7, seconds: 0.8 } },
+      look: "cyclone",
+      pull: 2.4,
+    },
+  },
+
+  /* Light: lances and bursts that mark foes */
+  "light-lance": attack("light-lance", 2.6, {
+    name: "Light Lance",
+    element: "light",
+    damage: 24,
+    shape: shot(30, 16, 0.25, true),
+    onHit: { radiance: { factor: 1.15, seconds: 5 } },
+    knockback: 0.3,
+    critBonus: 0.06,
+  }),
+  "radiant-burst": attack("radiant-burst", 9, {
+    name: "Radiant Burst",
+    element: "light",
+    damage: 22,
+    shape: melee(3.8, 360),
+    onHit: { radiance: { factor: 1.2, seconds: 6 }, stun: 0.4 },
+    knockback: 1.2,
+  }),
+  "dawn-pillar": {
+    skillId: "dawn-pillar",
+    cooldown: 17,
+    effect: { kind: "zone", element: "light", radius: 2.6, seconds: 4, tick: 0.5, damage: 14, mode: "all", castRange: 9, onHit: { radiance: { factor: 1.2, seconds: 1.2 } }, look: "dawn" },
+  },
+
+  /* Dark: saps strength, drinks life */
+  "dusk-bolt": attack("dusk-bolt", 2.5, {
+    name: "Dusk Bolt",
+    element: "dark",
+    damage: 20,
+    shape: shot(14, 14, 0.4),
+    onHit: { gloom: { factor: 0.75, seconds: 5 } },
+    knockback: 0.3,
+    lifesteal: 0.25,
+  }),
+  "withering-grasp": attack("withering-grasp", 8, {
+    name: "Withering Grasp",
+    element: "dark",
+    damage: 24,
+    shape: melee(4, 90),
+    onHit: { gloom: { factor: 0.7, seconds: 6 }, root: 1.2 },
+    knockback: 0,
+    lifesteal: 0.3,
+  }),
+  nightfall: {
+    skillId: "nightfall",
+    cooldown: 18,
+    effect: {
+      kind: "zone",
+      element: "dark",
+      radius: 3.4,
+      seconds: 6,
+      tick: 0.5,
+      damage: 8,
+      mode: "all",
+      castRange: 9,
+      onHit: { gloom: { factor: 0.7, seconds: 1.2 }, slow: { factor: 0.7, seconds: 0.8 } },
+      look: "nightfall",
+    },
+  },
+
   /* Merchant */
   "snare-trap": {
     skillId: "snare-trap",
@@ -304,12 +468,21 @@ export const SKILL_COMBAT: Record<string, SkillCombat> = {
     effect: { kind: "zone", radius: 3, seconds: 4, tick: 0.5, damage: 0, mode: "all", castRange: 0, onHit: { slow: { factor: 0.5, seconds: 0.8 } }, cloak: 2.5, look: "smoke" },
   },
   "clockwork-turret": { skillId: "clockwork-turret", cooldown: 16, effect: { kind: "turret", seconds: 8, interval: 0.8, damage: 10, range: 9, critBonus: 0.2 } },
+  "fan-of-bolts": attack("fan-of-bolts", 5, {
+    name: "Fan of Bolts",
+    damage: 12,
+    shape: shot(18, 10, 0.22),
+    spread: { count: 5, arc: (50 * Math.PI) / 180 },
+    critBonus: 0.15,
+    knockback: 0.4,
+  }),
+  "flash-kick": attack("flash-kick", 7, { name: "Flash Kick", damage: 18, shape: melee(2.2, 90), knockback: 3.2, onHit: { stun: 0.9 }, poise: 2 }),
 
   /* ---------- Paths and ranks (economy.ts SKILLS; placeholder numbers) ---------- */
 
   /* Knight */
   "shield-wall": { skillId: "shield-wall", cooldown: 16, effect: { kind: "guard", reduction: 0.66, duration: 5 } },
-  "crushing-blow": attack("crushing-blow", 7, { name: "Crushing Blow", damage: 46, shape: melee(2.6, 90), knockback: 1.8, onHit: { stun: 1 } }),
+  "crushing-blow": attack("crushing-blow", 7, { name: "Crushing Blow", damage: 46, shape: melee(2.6, 90), knockback: 1.8, onHit: { stun: 1 }, poise: 2.2 }),
   /* Duelist */
   lunge: { skillId: "lunge", cooldown: 6, effect: { kind: "dash", distance: 6, width: 1.4, damage: 34, look: "lunge" } },
   flurry: attack("flurry", 5, { name: "Flurry", damage: 40, shape: melee(2.5, 90), critBonus: 0.3, knockback: 0.3 }),
@@ -318,7 +491,7 @@ export const SKILL_COMBAT: Record<string, SkillCombat> = {
   "berserker-rage": { skillId: "berserker-rage", cooldown: 22, effect: { kind: "buff", target: "self", radius: 0, seconds: 8, damage: 0.35, taken: 0.15, look: "rage" } },
   "taunting-shout": attack("taunting-shout", 12, { name: "Taunting Shout", damage: 12, shape: melee(4.2, 360), knockback: 0, onHit: { taunt: 4, stun: 0.6 } }),
   /* Duelist branches */
-  "blade-dance": attack("blade-dance", 7, { name: "Blade Dance", damage: 38, shape: melee(3, 360), critBonus: 0.15, knockback: 1 }),
+  "blade-dance": attack("blade-dance", 7, { name: "Blade Dance", damage: 38, shape: melee(3, 360), critBonus: 0.15, knockback: 1, poise: 1.4 }),
   shadowstep: { skillId: "shadowstep", cooldown: 10, effect: { kind: "dash", distance: 7, width: 1.2, damage: 44, critBonus: 0.35, cloak: 2, look: "shadow" } },
   riposte: { skillId: "riposte", cooldown: 8, effect: { kind: "parry", window: 1.1, counter: 60, stun: 1.4 } },
   /* Swordsman rank techniques */

@@ -11,6 +11,7 @@ import {
   DEFAULT_APPEARANCE,
   DEFAULT_BINDINGS,
   DODGE,
+  HIT_FEEL,
   EMOTES,
   HUB_MESSAGES,
   PLAYER_COMBAT,
@@ -247,9 +248,13 @@ test("In Terra the roll makes the Legend untouchable for a moment, then the cool
   sim.hurtPlayer(p, 30, "m1");
   assert.equal(p.hp, 100, "untouchable during the roll");
   assert.equal(sim.dodge("p", "back"), false, "cooldown");
-  sim.time += DODGE.invulnerable + 0.01;
+  // Untouchable through the roll and its short grace (hitFeel.ts), then hittable.
+  sim.time += DODGE.invulnerable + HIT_FEEL.dodgeGrace - 0.02;
   sim.hurtPlayer(p, 30, "m1");
-  assert.ok(p.hp < 100, "hit once the roll is over");
+  assert.equal(p.hp, 100, "still untouchable in the grace after the roll");
+  sim.time += 0.04;
+  sim.hurtPlayer(p, 30, "m1");
+  assert.ok(p.hp < 100, "hit once the roll and its grace are over");
   sim.time += DODGE.cooldown + PLAYER_COMBAT.invulnerableAfterHit;
   assert.equal(sim.dodge("p", "left"), true);
 });

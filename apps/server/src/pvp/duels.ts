@@ -1,24 +1,32 @@
-// Duels in a copy of the wilds (canon "Duels": a mutually agreed fight that
-// either Legend may ask for and the other must accept; a bubble keeps
-// everyone else out; no karma, no loot, nothing lost). Legends fight only in
-// the wilds in this build, so that's where duels happen (decisions.md).
+// Duels (canon "Duels": a mutually agreed fight that either Legend may ask
+// for anywhere, Safe Zones included, and the other must accept; a bubble
+// keeps everyone else out; no karma, no bounty, no loot, nothing lost).
 //
-//   challenge → an offer to the other Legend (lapses after DUEL.offerMs)
+//   challenge → an offer to the other Legend (lapses after DUEL.offerMs);
+//               never between Legends who blocked each other
 //   accept    → both within DUEL.startRange; a short countdown; then blows land
 //   the end   → the blow that would fell one leaves them on 1 HP: the other wins;
 //               or one yields, leaves, walks too far away (no winner), or time runs out
 //
-// The room (WildsRoom) owns one of these and asks it, for every blow between
-// two Legends, whether a duel decides it (WildsHooks.duel, CombatHooks.spare).
+// Rooms where Legends fight (the wilds, Terra, the capital's duel bubbles)
+// own one of these and ask it, for every blow between two Legends, whether a
+// duel decides it (SimHooks.pvp, SimHooks.spare). The capital has no fighting
+// of its own: there, accepting forms a bubble (host.bubble: a DuelRoom at
+// the spot) and the fight happens in it (decisions.md "Duels anywhere").
 
+import type { Client, Room } from "@colyseus/core";
 import {
   DUEL,
   SOCIAL_MESSAGES,
   WILDS_MESSAGES,
+  type DuelChallengeRequest,
   type DuelOffer,
+  type DuelReplyRequest,
   type DuelState,
   type SocialResponse,
 } from "@eternal-nexus/shared";
+import { ABUSE_ERROR, allowSocial } from "../security/limits";
+import { pickOne, socialHub } from "../social/hub";
 
 /** What the room lends the duels. */
 export interface DuelHost {
@@ -29,6 +37,13 @@ export interface DuelHost {
   /** A line in this copy's chat. */
   announce(text: string): void;
   now(): number;
+  /**
+   * The capital: no fighting here, so an accepted duel forms a bubble
+   * elsewhere (a DuelRoom); resolves to an error, or null once both are sent.
+   */
+  bubble?(a: string, b: string): Promise<string | null>;
+  /** A duel ended (the capital's bubble closes after it). */
+  onEnd?(a: string, b: string): void;
 }
 
 interface Offer {
@@ -58,11 +73,20 @@ export class Duels {
     return this.active.get(uid);
   }
 
+  /** The other duellist's body in this copy, while this Legend is in a duel ("" if none): the bubble is drawn around the two. */
+  foeBody(uid: string): string {
+    const d = this.active.get(uid);
+    if (!d) return "";
+    return this.host.body(d.a === uid ? d.b : d.a)?.id ?? "";
+  }
+
   /** Challenges another Legend in this copy (already resolved from what was typed). */
   challenge(from: string, to: string): SocialResponse {
     const now = this.host.now();
     const toName = this.host.name(to);
     if (from === to) return { ok: false, error: "You can't duel yourself." };
+    // Blocked either way: no challenge (and no hint which way).
+    if (socialHub().blockedEither(from, to)) return { ok: false, error: `You can't challenge ${toName}.` };
     if (this.active.has(from)) return { ok: false, error: "Finish your duel first." };
     if (this.active.has(to)) return { ok: false, error: `${toName} is already in a duel.` };
     const me = this.host.body(from);
@@ -79,7 +103,7 @@ export class Duels {
     return { ok: true, note: `You challenged ${toName} to a duel.` };
   }
 
-  reply(uid: string, id: unknown, accept: boolean): SocialResponse {
+  async reply(uid: string, id: unknown, accept: boolean): Promise<SocialResponse> {
     const now = this.host.now();
     const offer = typeof id === "string" ? this.offers.get(id) : undefined;
     if (!offer || offer.to !== uid || offer.expiresAt < now) {
@@ -98,7 +122,23 @@ export class Duels {
     const b = this.host.body(uid);
     if (!a || !b) return { ok: false, error: `${fromName} isn't standing here any more.` };
     if (Math.hypot(a.x - b.x, a.z - b.z) > DUEL.startRange) return { ok: false, error: `Walk closer to ${fromName} first (within ${DUEL.startRange} m).` };
-    const duel: Duel = { a: offer.from, b: uid, startsAt: now + DUEL.countdown * 1000, endsAt: now + (DUEL.countdown + DUEL.maxSeconds) * 1000 };
+    if (socialHub().blockedEither(uid, offer.from)) return { ok: false, error: "That challenge has lapsed." };
+    if (this.host.bubble) {
+      // The capital: the fight happens in a bubble of its own.
+      for (const o of this.offers.values()) if ([o.from, o.to].some((u) => u === offer.from || u === uid)) this.offers.delete(o.id);
+      const error = await this.host.bubble(offer.from, uid);
+      return error ? { ok: false, error } : { ok: true };
+    }
+    this.begin(offer.from, uid);
+    return { ok: true };
+  }
+
+  /** Starts a duel between two Legends here (after an accepted challenge, or as a bubble opens). */
+  begin(aUid: string, bUid: string) {
+    const now = this.host.now();
+    const a = this.host.body(aUid);
+    const b = this.host.body(bUid);
+    const duel: Duel = { a: aUid, b: bUid, startsAt: now + DUEL.countdown * 1000, endsAt: now + (DUEL.countdown + DUEL.maxSeconds) * 1000 };
     this.active.set(duel.a, duel);
     this.active.set(duel.b, duel);
     // Any other challenges to or from either lapse.
@@ -107,9 +147,14 @@ export class Duels {
       [duel.a, duel.b],
       [duel.b, duel.a],
     ] as const)
-      this.host.send(me, WILDS_MESSAGES.duelState, { kind: "started", opponent: this.host.name(other), startsAt: duel.startsAt, endsAt: duel.endsAt } satisfies DuelState);
+      this.host.send(me, WILDS_MESSAGES.duelState, {
+        kind: "started",
+        opponent: this.host.name(other),
+        startsAt: duel.startsAt,
+        endsAt: duel.endsAt,
+        ...(a && b ? { ids: [a.id, b.id] as [string, string] } : {}),
+      } satisfies DuelState);
     this.host.announce(`${this.host.name(duel.a)} and ${this.host.name(duel.b)} begin a duel.`);
-    return { ok: true };
   }
 
   /** Gives up (the other wins). */
@@ -161,6 +206,7 @@ export class Duels {
     if (this.active.get(d.a) !== d) return;
     this.active.delete(d.a);
     this.active.delete(d.b);
+    this.host.onEnd?.(d.a, d.b);
     for (const [me, other] of [
       [d.a, d.b],
       [d.b, d.a],
@@ -174,4 +220,31 @@ export class Duels {
       this.host.announce(`${this.host.name(winner)} won the duel against ${loser}${why === "yielded" ? ` (${loser} yielded)` : why === "left" ? ` (${loser} left)` : ""}.`);
     } else this.host.announce(`The duel between ${an} and ${bn} ended without a winner.`);
   }
+}
+
+/**
+ * The duel messages for a room where Legends fight (the wilds, Terra) or
+ * meet (the capital): challenge by name or its start (Legends in this room
+ * only), answer, yield.
+ */
+export function registerDuelHandlers(room: Room, duels: Duels, uidOf: (client: Client) => string | null, here: (uid: string) => boolean) {
+  room.onMessage(WILDS_MESSAGES.duelChallenge, (client, m: DuelChallengeRequest): SocialResponse => {
+    const uid = uidOf(client);
+    if (!uid) return { ok: false, error: "Not here." };
+    if (!allowSocial(uid)) return { ok: false, error: ABUSE_ERROR };
+    const r = socialHub().resolveOnline(uid, m?.name, true);
+    if (r.kind === "many") return pickOne(r);
+    const other = r.kind === "one" ? r.uid : undefined;
+    if (!other || !here(other))
+      return { ok: false, error: r.kind === "none" && r.query ? `No Legend here has a name starting with “${r.query}”.` : "Challenge someone with /duel Name." };
+    return duels.challenge(uid, other);
+  });
+  room.onMessage(WILDS_MESSAGES.duelReply, async (client, m: DuelReplyRequest): Promise<SocialResponse> => {
+    const uid = uidOf(client);
+    return uid ? duels.reply(uid, m?.id, m?.accept === true) : { ok: false, error: "Not here." };
+  });
+  room.onMessage(WILDS_MESSAGES.duelYield, (client): SocialResponse => {
+    const uid = uidOf(client);
+    return uid ? duels.yieldDuel(uid) : { ok: false, error: "Not here." };
+  });
 }

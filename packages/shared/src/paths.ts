@@ -12,7 +12,7 @@
 // only the owner's class-change tool undoes it.
 
 import { CLASSES, type BranchId, type ClassId, type SubclassDefinition, type SubclassId } from "./classes";
-import type { ElementId, MagicProgress } from "./magic";
+import { ELEMENT_IDS, type ElementId, type MagicProgress } from "./magic";
 import { getMartialRank, type MartialRankTier } from "./ranks";
 import type { StatId } from "./stats";
 
@@ -90,7 +90,7 @@ export interface PathPerk {
   look: PathLook;
 }
 
-const ALL_ELEMENTS = (n: number): Partial<Record<ElementId, number>> => ({ fire: n, ice: n, lightning: n, earth: n });
+const ALL_ELEMENTS = (n: number): Partial<Record<ElementId, number>> => Object.fromEntries(ELEMENT_IDS.map((e) => [e, n]));
 
 export const SUBCLASS_PERKS: Record<SubclassId, PathPerk> = {
   knight: {

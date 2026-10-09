@@ -66,6 +66,11 @@ import {
   type SaveControlsResponse,
   type SitResponse,
   WILDS_MESSAGES,
+  type DuelBubbleView,
+  type DuelGo,
+  type DuelOffer,
+  type DuelState,
+  type SocialResponse,
   WORLD_MESSAGES,
   type BoardResponse,
   type GateResponse,
@@ -169,7 +174,9 @@ interface PresenceState {
 /** The slice of Colyseus's state-callbacks API used here (the server owns the schema types). */
 interface PresenceCallbacks {
   onAdd(property: "legends", handler: (p: PresenceState, sessionId: string) => void): () => void;
+  onAdd(property: "bubbles", handler: (b: Omit<DuelBubbleView, "id">, id: string) => void): () => void;
   onRemove(property: "legends", handler: (p: PresenceState, sessionId: string) => void): () => void;
+  onRemove(property: "bubbles", handler: (b: unknown, id: string) => void): () => void;
   onChange(instance: PresenceState, handler: () => void): () => void;
 }
 
@@ -201,6 +208,12 @@ export class HubConnection {
   onRankedUp: ((m: RankedUpMessage) => void) | null = null;
   /** Chat of every channel, whispers, party and blocks (lib/social.ts). */
   readonly social: SocialClient;
+  /** Duels (canon: anywhere, Safe Zones included): an offer to answer; an accepted one's bubble is ready to walk into. */
+  onDuelOffer: ((o: DuelOffer) => void) | null = null;
+  onDuelState: ((d: DuelState) => void) | null = null;
+  onDuelGo: ((g: DuelGo) => void) | null = null;
+  /** Duel bubbles standing in this copy (onlookers see a dome and the two names). */
+  readonly duelBubbles = new Map<string, DuelBubbleView>();
   /** The latest line said aloud per speaker, for speech bubbles. */
   readonly bubbles = new Map<string, ChatLine>();
   /** This player's own session (for their own speech bubble). */
@@ -232,6 +245,12 @@ export class HubConnection {
       if (line.kind === "say" && line.sessionId && (line.channel ?? "room") === "room") this.bubbles.set(line.sessionId, line);
     };
     this.houses.onProgress = (p) => this.onProgress?.(p);
+    // /duel in chat (and the Legend's card): accepted, the two step into a bubble at the spot.
+    this.social.duel = async (name) => {
+      const res = await this.duelChallenge(name);
+      if (res.ok && res.note) this.social.local(res.note);
+      return res;
+    };
     // Plots and who's inside where: React hears about it like any other change here.
     this.houses.subscribe(() => this.emit());
     // In or out of a house: there at once, and the camera swings round behind them.
@@ -380,6 +399,16 @@ export class HubConnection {
         if (this.others.delete(sessionId)) this.emit();
       });
 
+      callbacks.onAdd("bubbles", (b, id) => {
+        this.duelBubbles.set(id, { id, x: b.x, z: b.z, r: b.r, a: b.a, b: b.b });
+        this.emit();
+      });
+      callbacks.onRemove("bubbles", (_b, id) => {
+        if (this.duelBubbles.delete(id)) this.emit();
+      });
+      room.onMessage(WILDS_MESSAGES.duelOffer, (o: DuelOffer) => this.onDuelOffer?.(o));
+      room.onMessage(WILDS_MESSAGES.duelState, (d: DuelState) => this.onDuelState?.(d));
+      room.onMessage(WILDS_MESSAGES.duelGo, (g: DuelGo) => this.onDuelGo?.(g));
       room.onMessage(HUB_MESSAGES.snap, (m: SnapMessage) => this.onTeleport?.(m, "snap"));
       // The dragon and other world events, in every zone at once.
       room.onMessage(WORLD_MESSAGES.event, (e: WorldEvent) => applyWorldEvent(e));
@@ -416,6 +445,7 @@ export class HubConnection {
         this.social.detach();
         this.houses.detach();
         this.others.clear();
+        this.duelBubbles.clear();
         if (this.closed) return;
         if (this.nextJoin) {
           // On to another copy (housing): straight there.
@@ -570,6 +600,14 @@ export class HubConnection {
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : "The server didn't answer." };
     }
+  }
+
+  /** Challenges a Legend in this copy (their name or its start) to a duel. */
+  duelChallenge(name: string) {
+    return this.request<SocialResponse>(WILDS_MESSAGES.duelChallenge, { name });
+  }
+  duelReply(id: string, accept: boolean) {
+    return this.request<SocialResponse>(WILDS_MESSAGES.duelReply, { id, accept });
   }
 
   /** Out through the Forest Gate: a single-use ticket for the Old Forest. */

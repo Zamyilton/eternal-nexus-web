@@ -86,6 +86,14 @@ const CLIPS = new Set([
   "Dodge_Right",
   "Melee_Block_Hit",
   "Skeletons_Death",
+  // Class moves (combat feel, decisions.md): the spinning slash, the leaping chop, the thrust,
+  // a Mage's shot and raised blast, and a two-handed shot for the Merchant's fan of bolts.
+  "Melee_2H_Attack_Spinning",
+  "Melee_1H_Attack_Jump_Chop",
+  "Melee_1H_Attack_Stab",
+  "Ranged_Magic_Shoot",
+  "Ranged_Magic_Raise",
+  "Ranged_2H_Shoot",
 ]);
 
 /**

@@ -172,7 +172,7 @@ const skill = (s: Omit<SkillDefinition, "placeholder">): SkillDefinition => ({ .
 /** Price of an elemental spell by the mastery tier it needs. */
 const SPELL_PRICE = [120, 450, 1200] as const;
 const spell = (id: string, name: string, element: ElementId, tier: 0 | 1 | 2, manaCost: number, description: string) =>
-  skill({ id, name, classId: "mage", trainer: "thalorin", price: SPELL_PRICE[tier], manaCost, element, tier, canon: true, description });
+  skill({ id, name, classId: "mage", trainer: "thalorin", price: SPELL_PRICE[tier], manaCost, element, tier, ...(ELEMENTS[element].canon ? { canon: true as const } : {}), description });
 
 export const SKILLS: Record<string, SkillDefinition> = Object.fromEntries(
   [
@@ -224,6 +224,26 @@ export const SKILLS: Record<string, SkillDefinition> = Object.fromEntries(
       level: 6,
       description: "Spin with the blade out, striking everything around you and throwing it back.",
     }),
+    skill({
+      id: "leap-strike",
+      name: "Leap Strike",
+      classId: "swordsman",
+      trainer: "kaelan",
+      price: 450,
+      manaCost: 9,
+      level: 8,
+      description: "Leap ahead and bring the blade down where you land: everything close is struck, staggered and thrown back.",
+    }),
+    skill({
+      id: "piercing-thrust",
+      name: "Piercing Thrust",
+      classId: "swordsman",
+      trainer: "kaelan",
+      price: 550,
+      manaCost: 8,
+      level: 10,
+      description: "A straight, driving thrust that runs through every foe in a line and staggers them.",
+    }),
 
     /* Mage (Astral Transmuter Thalorin): the arcane basics, then the four elements (canon Elementalist spells) */
     skill({
@@ -245,6 +265,26 @@ export const SKILLS: Record<string, SkillDefinition> = Object.fromEntries(
       manaCost: 8,
       description: "A shimmering ward that absorbs the next blow.",
     }),
+    skill({
+      id: "arcane-orb",
+      name: "Arcane Orb",
+      classId: "mage",
+      trainer: "thalorin",
+      price: 450,
+      manaCost: 12,
+      level: 8,
+      description: "A slow, heavy orb of raw mana that rolls through everything in its path.",
+    }),
+    skill({
+      id: "repulse",
+      name: "Repulse",
+      classId: "mage",
+      trainer: "thalorin",
+      price: 550,
+      manaCost: 9,
+      level: 10,
+      description: "A blast of force in front of you that hurls foes away and leaves them reeling. Buys a Mage room to breathe.",
+    }),
     spell("fireball", "Fireball", "fire", 0, 5, "A ball of flame that bursts on impact and leaves foes burning."),
     spell("flame-wave", "Flame Wave", "fire", 1, 10, "A wave of fire rolls out in front of you, setting everything in it alight."),
     spell("inferno", "Inferno", "fire", 2, 18, "The ground where you aim becomes a blaze for several seconds, burning all inside."),
@@ -256,7 +296,20 @@ export const SKILLS: Record<string, SkillDefinition> = Object.fromEntries(
     spell("thunderstorm", "Thunderstorm", "lightning", 2, 18, "A storm where you aim: lightning strikes foes inside again and again."),
     spell("stone-spikes", "Stone Spikes", "earth", 0, 6, "Spikes of stone burst from the ground in a line, pinning foes where they stand."),
     spell("earthquake", "Earthquake", "earth", 1, 11, "The ground heaves around you, knocking foes down and away."),
-    spell("terraform", "Terraform", "earth", 2, 15, "Raise a wall of stone where you aim. Monsters can't pass it, and their shots break on it."),
+    spell("terraform", "Terraform", "earth", 2, 15, "Raise a wall of stone where you aim. Monsters can't pass it, their shots break on it, and lightning can't cross it."),
+    // The web edition's own affinities (not canon; decisions.md "Elements and interactions").
+    spell("water-jet", "Water Jet", "water", 0, 5, "A hard jet of water that shoves its target back and leaves it soaked. Lightning loves a soaked foe."),
+    spell("tidal-wave", "Tidal Wave", "water", 1, 10, "A wave rolls out in front of you, throwing foes back and soaking them through."),
+    spell("maelstrom", "Maelstrom", "water", 2, 18, "A whirlpool where you aim drags foes to its middle, soaking and slowing them."),
+    spell("gale-blade", "Gale Blade", "wind", 0, 5, "A blade of wind that cuts through every foe in its path. Wind on a burning foe spreads the fire."),
+    spell("gust", "Gust", "wind", 1, 9, "A blast of wind that throws everything in front of you far back."),
+    spell("cyclone", "Cyclone", "wind", 2, 17, "A whirlwind where you aim pulls foes in and cuts them. In the wilds it carries fire across the grass."),
+    spell("light-lance", "Light Lance", "light", 0, 6, "A lance of light that pierces every foe in a line and marks them to take more."),
+    spell("radiant-burst", "Radiant Burst", "light", 1, 11, "A flash all around you that dazzles foes for a moment and marks them. Burns away the dark."),
+    spell("dawn-pillar", "Dawn Pillar", "light", 2, 18, "A pillar of light where you aim, searing everything inside again and again."),
+    spell("dusk-bolt", "Dusk Bolt", "dark", 0, 5, "A bolt of darkness that saps its target's strength and gives some of its life to you."),
+    spell("withering-grasp", "Withering Grasp", "dark", 1, 10, "Dark hands rise in front of you, holding foes in place and drinking their life."),
+    spell("nightfall", "Nightfall", "dark", 2, 18, "Night falls where you aim: foes inside are weakened, slowed and worn down. Smothers the light."),
 
     /* Merchant (Commander Rorik): gadgets, traps and luck (CLAUDE.md), from canon's Inventor and Smuggler */
     skill({
@@ -305,6 +358,26 @@ export const SKILLS: Record<string, SkillDefinition> = Object.fromEntries(
       manaCost: 12,
       level: 6,
       description: "An Inventor's gadget: a little turret that fires at the nearest foe for a while. Its crits follow your Luck.",
+    }),
+    skill({
+      id: "fan-of-bolts",
+      name: "Fan of Bolts",
+      classId: "merchant",
+      trainer: "rorik",
+      price: 450,
+      manaCost: 8,
+      level: 8,
+      description: "Five bolts at once, fanned wide. Each one is its own chance at a lucky crit.",
+    }),
+    skill({
+      id: "flash-kick",
+      name: "Flash Kick",
+      classId: "merchant",
+      trainer: "rorik",
+      price: 550,
+      manaCost: 6,
+      level: 10,
+      description: "A flash of powder and a hard kick: the foe in front reels back, dazed.",
     }),
 
     /* ---------- Paths and ranks (canon: subclasses bring their own abilities; higher ranks unlock new ones) ---------- */

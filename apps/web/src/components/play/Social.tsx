@@ -357,12 +357,51 @@ export function PartyPanel({
               Leave
             </button>
           </div>
+          {party.members.length > 1 && <SparToggle social={social} agreed={party.spar?.agreed ?? []} on={party.spar?.on ?? false} ownName={ownName} total={party.members.length} onMessage={setMsg} />}
           {inviting && (
             <InviteForm social={social} onMessage={setMsg} onCancel={() => (setInviting(false), setMsg(null))} />
           )}
           {msg && <div className="party-msg">{msg}</div>}
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * Friendly sparring (decisions.md "Party sparring"): once every member agrees,
+ * party members can land blows on each other wherever Legends fight. No
+ * karma, no bounty, nothing lost: a blow that would fell leaves them on 1 HP.
+ */
+function SparToggle({
+  social,
+  agreed,
+  on,
+  ownName,
+  total,
+  onMessage,
+}: {
+  social: SocialClient | null;
+  agreed: string[];
+  on: boolean;
+  ownName: string;
+  total: number;
+  onMessage: (text: string | null) => void;
+}) {
+  const mine = agreed.includes(ownName);
+  return (
+    <div className={`party-spar${on ? " is-on" : ""}`}>
+      <label className="settings-check">
+        <input
+          type="checkbox"
+          checked={mine}
+          onChange={(e) => void social?.setSpar(e.target.checked).then((r) => onMessage(r.ok ? null : r.error))}
+        />
+        <span>Friendly sparring</span>
+      </label>
+      <span className="party-spar-state" role="status">
+        {on ? "On: party blows land (no karma, nothing lost)" : `${agreed.length}/${total} agreed`}
+      </span>
     </div>
   );
 }

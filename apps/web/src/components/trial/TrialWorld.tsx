@@ -16,7 +16,7 @@ import {
   type TownLayout,
   type TrialRing,
 } from "@eternal-nexus/shared";
-import type { TrialConnection } from "@/lib/trial";
+import type { TerraConnection } from "@/lib/terra";
 import { LegendAvatar } from "../avatar/LegendAvatar";
 import type { OneShotName } from "../avatar/legendParts";
 import { MOVES } from "../avatar/moves";
@@ -31,20 +31,26 @@ import { AetheriaTown } from "../town/AetheriaTown";
 import type { Controls } from "../play/controls";
 import { FollowCamera, type Clearance } from "../play/FollowCamera";
 import { WalkingLegend, type Teleport } from "../play/WalkingLegend";
-import { FloatingText, FxRegistry, Marks, Monsters, Shields, Shots, SwingArcs, Traps, type FloatApi, type SwingFx } from "../terra/CombatActors";
+import { FloatingText, FxRegistry, Marks, Monsters, PartyLegends, Shields, Shots, SwingArcs, Traps, type FloatApi, type SwingFx } from "../terra/CombatActors";
 import { SpellFields } from "../terra/SpellFields";
 import { runCombatFrame, type CombatInput } from "../terra/combatInput";
 import { combatFeedback } from "../terra/DungeonWorld";
+import { DuelDome } from "../fx/DuelDome";
 
 // A rank trial in 3D: the capital around a sparring ring at the trainer's
 // training ground, the trainer watching from its edge, and the fight (the
 // server runs it, in the ring's own coordinates: its middle is 0, 0, so the
-// town is drawn shifted to put the ring there).
+// town is drawn shifted to put the ring there). A duel bubble in the capital
+// is drawn the same way: no trainer, the opponent in the ring, and the
+// bubble's dome over it (DuelView).
 
 export interface TrialWorldProps {
-  conn: TrialConnection;
+  conn: TerraConnection;
   ring: TrialRing;
-  trainer: NpcId;
+  /** The trainer watching (a trial), or null (a duel bubble: the other duellist is drawn instead, under a dome). */
+  trainer: NpcId | null;
+  /** The fight is over (the trial's result, or the duel's end): no more moves. */
+  over: boolean;
   recipe: AppearanceRecipe;
   classId: ClassId;
   controls: Controls;
@@ -57,6 +63,9 @@ export interface TrialWorldProps {
   statsPanel?: PanelState;
   speedMult?: number;
 }
+
+/** A duel bubble's ring: the void's violet. */
+const DUEL_RING = { color: "#A98BFF", accent: "#EDE6FF" };
 
 /** The ring's colour per trainer: the Guild's gold, the Tower's violet, the training ground's ember. */
 const RING_COLOR: Record<string, { color: string; accent: string }> = {
@@ -104,7 +113,7 @@ export default function TrialWorld(props: TrialWorldProps) {
   );
 }
 
-function Trial({ conn, ring, trainer, recipe, classId, controls, input, floatLayer, onLoaded, onSkillError, onHurt, gear, statsPanel = 0, speedMult = 1 }: TrialWorldProps) {
+function Trial({ conn, ring, trainer, over, recipe, classId, controls, input, floatLayer, onLoaded, onSkillError, onHurt, gear, statsPanel = 0, speedMult = 1 }: TrialWorldProps) {
   const layout = useMemo(() => townAroundRing(ring), [ring]);
   const body = useRef<THREE.Group>(null);
   const teleport = useRef<Teleport | null>(null);
@@ -124,7 +133,7 @@ function Trial({ conn, ring, trainer, recipe, classId, controls, input, floatLay
   const [dead, setDead] = useState(false);
   const lastDescendAt = useRef(0);
   const myLevelUp = useRef<(() => void) | null>(null);
-  const style = RING_COLOR[trainer] ?? RING_COLOR.kaelan!;
+  const style = trainer ? (RING_COLOR[trainer] ?? RING_COLOR.kaelan!) : DUEL_RING;
 
   // The ring is the whole floor: a Legend can't step out of it.
   const walkable = useMemo(() => (x: number, z: number) => Math.hypot(x, z) <= ring.r - 0.4, [ring]);
@@ -150,7 +159,7 @@ function Trial({ conn, ring, trainer, recipe, classId, controls, input, floatLay
 
   useEffect(() => {
     const onFx = (events: CombatEvent[]) =>
-      combatFeedback(events, { conn, fx, floats, fxApi, floatLayer, myFlash, shake, play, onHurt, swing, othersCombo, body, myLevelUp });
+      combatFeedback(events, { conn, fx, floats, fxApi, floatLayer, myFlash, shake, play, onHurt, swing, othersCombo, body, myLevelUp, controls });
     conn.fxListeners.add(onFx);
     return () => {
       conn.fxListeners.delete(onFx);
@@ -163,7 +172,7 @@ function Trial({ conn, ring, trainer, recipe, classId, controls, input, floatLay
     if (me && !me.alive !== dead) setDead(!me.alive);
     if (me && me.guarding !== guarding) setGuarding(me.guarding);
     const b = body.current;
-    if (!b || conn.result) return;
+    if (!b || over) return;
     runCombatFrame({
       conn,
       classId,
@@ -200,7 +209,8 @@ function Trial({ conn, ring, trainer, recipe, classId, controls, input, floatLay
         <ringGeometry args={[ring.r - 0.12, ring.r + 0.05, 64]} />
         <meshBasicMaterial color={style.color} transparent opacity={0.8} depthWrite={false} />
       </mesh>
-      <Watcher trainer={trainer} ring={ring} />
+      {trainer ? <Watcher trainer={trainer} ring={ring} /> : <DuelDome x={0} z={0} r={ring.r} opacity={0.45} />}
+      {!trainer && <PartyLegends conn={conn} fx={fx} />}
       <WalkingLegend
         recipe={recipe}
         classId={classId}

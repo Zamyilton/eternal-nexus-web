@@ -119,6 +119,14 @@ export function SettingsPanel({
       </fieldset>
 
       <fieldset className="settings-group">
+        <legend>Combat</legend>
+        <label className="settings-row settings-check">
+          <input type="checkbox" checked={s.autoAim} onChange={(e) => setSettings({ autoAim: e.target.checked })} />
+          <span>Mage auto-aim (spells lock onto monsters; a lighter assist against Legends)</span>
+        </label>
+      </fieldset>
+
+      <fieldset className="settings-group">
         <legend>Camera</legend>
         <label className="settings-row">
           <span>Sensitivity</span>

@@ -9,6 +9,7 @@ import { storeOpen } from "./store/paystack";
 import { registerStoreRoutes } from "./store/routes";
 import { leaderboards, registerLeaderboardRoutes } from "./leaderboards";
 import { TerraRoom } from "./rooms/TerraRoom";
+import { DuelRoom } from "./rooms/DuelRoom";
 import { TrialRoom } from "./rooms/TrialRoom";
 import { WildsRoom } from "./rooms/WildsRoom";
 import type { ErrorRequestHandler } from "express";
@@ -52,6 +53,7 @@ export function makeServer() {
       // The forest and the plains: one room per copy of a zone, each with its own player cap.
       wilds: defineRoom(WildsRoom).filterBy(["zone"]),
       trial: defineRoom(TrialRoom),
+      duel: defineRoom(DuelRoom),
     },
     express: (app) => {
       app.get("/", (_req, res) => {

@@ -7,9 +7,12 @@
 
 import { createHash } from "node:crypto";
 import {
+  ITEM_GIFT,
+  MATERIALS,
   NEXIUM_MESSAGES,
   REQUEST_ID_PATTERN,
   TRANSFER_RULES,
+  type GiftItemRequest,
   lockedNexium,
   transferDay,
   transferQuote,
@@ -82,6 +85,26 @@ export function reverseRule(
   from: ProgressDoc,
   to: ProgressDoc,
 ): PairOutcome & { recovered?: number; refunded?: number } {
+  // A gift of a material: as many as the receiver still has go back; the fee too if all of them do.
+  if (t.item) {
+    const back = Math.min(t.item.count, to.inventory[t.item.id] ?? 0);
+    const refunded = back === t.item.count ? t.amount : 0;
+    const f = structuredClone(from);
+    const r = structuredClone(to);
+    f.inventory[t.item.id] = (f.inventory[t.item.id] ?? 0) + back;
+    f.nexium += refunded;
+    r.inventory[t.item.id] = (r.inventory[t.item.id] ?? 0) - back;
+    if (r.inventory[t.item.id]! <= 0) delete r.inventory[t.item.id];
+    return {
+      ok: true,
+      from: f,
+      to: r,
+      recovered: back,
+      refunded,
+      entryFrom: { kind: "transfer-reversal", ref: t.id, quantity: back, nexium: refunded, balanceAfter: f.nexium },
+      entryTo: { kind: "transfer-reversal", ref: t.id, quantity: back, nexium: 0, balanceAfter: r.nexium },
+    };
+  }
   const recovered = Math.min(t.received, to.nexium);
   const refunded = recovered + (recovered === t.received ? t.tax : 0);
   const f = structuredClone(from);
@@ -110,6 +133,7 @@ export function transferView(t: TransferRecord, uid: string): TransferView {
     tax: t.tax,
     received: t.received,
     reversed: Boolean(t.reversed),
+    ...(t.item ? { item: { ...t.item } } : {}),
   };
 }
 
@@ -190,6 +214,75 @@ export async function sendNexium(uid: string, m: SendNexiumRequest): Promise<Sen
   return {
     ok: true,
     note: `Sent ${q.received.toLocaleString()} Nexium to ${to.name} (${q.tax.toLocaleString()} burned as tax).`,
+    transfer: transferView(record, uid),
+    progress: out.from,
+  };
+}
+
+/**
+ * Gives a tradable material (the Eternium Ingot) to a friend or a party
+ * member: the giver pays ITEM_GIFT.feePerItem Nexium per item (all burned),
+ * within the daily limits, with the same account rules as sending Nexium.
+ */
+export function giftRule(t: Pick<TransferRecord, "amount" | "toName" | "id"> & { item: { id: string; count: number } }, now: number) {
+  return (from: ProgressDoc, to: ProgressDoc): PairOutcome => {
+    if (from.checkpointFloor < TRANSFER_RULES.minCheckpoint) return { ok: false, error: `Reach floor ${TRANSFER_RULES.minCheckpoint} in Terra before giving items.` };
+    const have = from.inventory[t.item.id] ?? 0;
+    const name = MATERIALS[t.item.id]?.name ?? t.item.id;
+    if (have < t.item.count) return { ok: false, error: `You have ${have} ${name}${have === 1 ? "" : "s"}.` };
+    const { locked } = lockedNexium(from, now);
+    if (from.nexium - locked < t.amount) return { ok: false, error: `Giving costs ${t.amount.toLocaleString()} Nexium (burned). You don't have enough to spend.` };
+    const sent = transferDay(from, now);
+    if ((sent.given ?? 0) + t.item.count > ITEM_GIFT.dailyGive)
+      return { ok: false, error: `You can give ${Math.max(0, ITEM_GIFT.dailyGive - (sent.given ?? 0))} more today (daily limit ${ITEM_GIFT.dailyGive}).` };
+    const got = transferDay(to, now);
+    if ((got.got ?? 0) + t.item.count > ITEM_GIFT.dailyReceive) return { ok: false, error: `${t.toName} can't receive that many more today.` };
+    const f = structuredClone(from);
+    f.nexium -= t.amount;
+    f.inventory[t.item.id] = have - t.item.count;
+    if (f.inventory[t.item.id]! <= 0) delete f.inventory[t.item.id];
+    f.transfers = { ...sent, given: (sent.given ?? 0) + t.item.count };
+    const r = structuredClone(to);
+    r.inventory[t.item.id] = (r.inventory[t.item.id] ?? 0) + t.item.count;
+    r.transfers = { ...got, got: (got.got ?? 0) + t.item.count };
+    return {
+      ok: true,
+      from: f,
+      to: r,
+      entryFrom: { kind: "transfer-out", ref: t.id, quantity: t.item.count, nexium: -t.amount, balanceAfter: f.nexium },
+      entryTo: { kind: "transfer-in", ref: t.id, quantity: t.item.count, nexium: 0, balanceAfter: r.nexium },
+    };
+  };
+}
+
+export async function giftItem(uid: string, m: GiftItemRequest): Promise<SendNexiumResponse> {
+  const now = Date.now();
+  const count = Number(m?.count);
+  if (typeof m?.requestId !== "string" || !REQUEST_ID_PATTERN.test(m.requestId)) return { ok: false, error: "Bad request." };
+  const mat = typeof m.item === "string" ? MATERIALS[m.item] : undefined;
+  if (!mat || !mat.tradable) return { ok: false, error: "That can't be given to another Legend." };
+  if (!Number.isInteger(count) || count < 1 || count > ITEM_GIFT.maxCount) return { ok: false, error: `Give 1 to ${ITEM_GIFT.maxCount} at a time.` };
+  const hub = socialHub();
+  const name = typeof m.to === "string" ? m.to.trim().toLowerCase() : "";
+  const to = hub.transferTargets(uid).find((t) => t.name.toLowerCase() === name);
+  if (!to) return { ok: false, error: "You can only give items to a friend or a member of your party." };
+  const { progress } = await getServices().store.mutate(uid, null, readOnly);
+  const blocked = await senderBlock(uid, progress, now);
+  if (blocked) return { ok: false, error: blocked.replace("send Nexium", "give items") };
+  const fee = ITEM_GIFT.feePerItem * count;
+  const id = `gf-${createHash("sha256").update(`${uid}|${m.requestId}`).digest("hex").slice(0, 24)}`;
+  const record: TransferRecord = { id, from: uid, fromName: hub.displayName(uid), to: to.uid, toName: to.name, amount: fee, tax: fee, received: 0, at: now, item: { id: mat.id, count } };
+  const out = await getServices().store.saveTransfer(record, giftRule({ ...record, item: record.item! }, now));
+  if (!out.ok) return out;
+  const what = `${count} ${mat.name}${count === 1 ? "" : "s"}`;
+  if (!out.duplicate) {
+    hub.notice(to.uid, `${record.fromName} gave you ${what}.`);
+    hub.sendTo(to.uid, NEXIUM_MESSAGES.progress, { progress: out.to });
+    console.info(`[gift] ${id} ${uid} → ${to.uid}: ${what} (fee ${fee} burned)`);
+  }
+  return {
+    ok: true,
+    note: `Gave ${what} to ${to.name} (${fee.toLocaleString()} Nexium burned as the fee).`,
     transfer: transferView(record, uid),
     progress: out.from,
   };

@@ -517,7 +517,7 @@ export function BagPanel({
   const offline = !hub || !online;
   return (
     <Panel title="Bag" kicker="Your Legend" onClose={onClose}>
-      <Inventory classId={classId} progress={progress} disabled={offline} equip={(r) => hub!.equip(r)} growBag={() => hub!.growBag()} />
+      <Inventory classId={classId} progress={progress} disabled={offline} equip={(r) => hub!.equip(r)} growBag={() => hub!.growBag()} social={hub?.social ?? null} />
 
       <h3 className="hub-sub" id="bag-skills">Skill bar</h3>
       {progress.skills.length === 0 && (

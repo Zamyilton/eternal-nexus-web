@@ -39,6 +39,9 @@ export interface TransferDay {
   day: string;
   sent: number;
   received: number;
+  /** Items given and received today (ITEM_GIFT). */
+  given?: number;
+  got?: number;
 }
 
 /** Nexium bought with real money, kept in progress/{uid}.purchaseLots while it's still locked. */
@@ -67,7 +70,7 @@ export function normalizeTransferDay(raw: unknown): TransferDay | undefined {
   const d = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
   if (!d || typeof d.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(d.day)) return undefined;
   const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
-  return { day: d.day, sent: n(d.sent), received: n(d.received) };
+  return { day: d.day, sent: n(d.sent), received: n(d.received), ...(n(d.given) ? { given: n(d.given) } : {}), ...(n(d.got) ? { got: n(d.got) } : {}) };
 }
 
 export function normalizePurchaseLots(raw: unknown): PurchaseLot[] | undefined {
@@ -96,6 +99,8 @@ export interface TransferView {
   received: number;
   /** Undone by the owner (admin tool). */
   reversed: boolean;
+  /** A gift of a material rather than Nexium: `amount` and `tax` are then the fee. */
+  item?: { id: string; count: number };
 }
 
 /** What this Legend can send right now. */
@@ -146,10 +151,38 @@ export interface PurchaseView {
 
 export type PurchaseStatus = "pending" | "paid" | "failed" | "abandoned" | "review";
 
+/**
+ * Giving a tradable material (the Eternium Ingot) to a friend or party member:
+ * the same rules as sending Nexium (account age, floor 10, friends and party
+ * only), a Nexium fee per item that is burned, and a daily limit, so the
+ * ingot can change hands without becoming an easy off-platform trade.
+ * Placeholders (decisions.md "Eternium").
+ */
+export const ITEM_GIFT = {
+  /** Nexium burned per item given (paid by the giver). */
+  feePerItem: 250,
+  /** Most items in one gift. */
+  maxCount: 3,
+  /** Most items a Legend may give, and receive, per day (WAT). */
+  dailyGive: 3,
+  dailyReceive: 3,
+} as const;
+
+export interface GiftItemRequest {
+  to: string;
+  /** A tradable material id (growth/gear.ts MATERIALS[...].tradable). */
+  item: string;
+  count: number;
+  /** Client-made id; repeating it never gives twice. */
+  requestId: string;
+}
+
 export const NEXIUM_MESSAGES = {
   /** Client → server requests. */
   status: "nexium:status",
   send: "nexium:send",
+  /** Give a tradable material (GiftItemRequest → SendNexiumResponse). */
+  gift: "nexium:gift",
   history: "nexium:history",
   /** Server → client: your balance changed (a transfer arrived, a purchase was credited). */
   progress: "nexium:progress",

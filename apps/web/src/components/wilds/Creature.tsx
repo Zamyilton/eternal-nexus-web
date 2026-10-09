@@ -1,6 +1,7 @@
 "use client";
 
 import { useFrame } from "@react-three/fiber";
+import { visualTimeScale } from "../fx/look";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -241,7 +242,8 @@ export function Creature({
   useFrame(({ clock }, rawDt) => {
     if (!built) return;
     const dt = Math.min(rawDt, 0.1);
-    built.mixer.update(dt);
+    // Hit-stop and the slow beat of an epic moment (fx/look.ts).
+    built.mixer.update(dt * visualTimeScale());
     const g = holder.current;
     if (g) {
       jolt.current = Math.max(0, jolt.current - dt * 6);

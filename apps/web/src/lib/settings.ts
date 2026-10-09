@@ -43,12 +43,17 @@ export interface PlaySettings {
   sound: boolean;
   /** How many notices and announcements show. */
   notices: NoticeLevel;
+  /**
+   * Mage auto-aim: bolts and spells turn to the nearest monster in front, and
+   * lean a little towards a Legend in a duel or PvP (the server decides how much).
+   */
+  autoAim: boolean;
 }
 
 export const SENSITIVITY_RANGE = { min: 0.25, max: 3, step: 0.05 } as const;
 
 const KEY = "en.settings";
-const DEFAULTS: PlaySettings = { controlMode: "auto", quality: "high", sensitivity: 1, invertY: false, sound: true, notices: "all" };
+const DEFAULTS: PlaySettings = { controlMode: "auto", quality: "high", sensitivity: 1, invertY: false, sound: true, notices: "all", autoAim: true };
 
 /** First visit: phones and small touch screens start on medium, everything else on high. */
 function defaultQuality(): GraphicsQuality {
@@ -77,6 +82,7 @@ function load(): PlaySettings {
       invertY: v.invertY === true,
       sound: v.sound !== false,
       notices: NOTICE_LEVELS.includes(v.notices as NoticeLevel) ? (v.notices as NoticeLevel) : "all",
+      autoAim: v.autoAim !== false,
     };
   } catch {
     return { ...DEFAULTS, quality: defaultQuality() };

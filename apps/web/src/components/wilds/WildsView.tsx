@@ -62,6 +62,7 @@ import { houseSpotAt, houseSpotKey, useHouses, type HouseSpotNear } from "../hou
 import { MainMenu, MiniBar, NoticeHost, RotatePrompt, StatsPlate, useVitalsAlert, type MenuItem } from "../hud/GameHud";
 import { noticeBanner, noticeFinds, noticeLevelUp } from "../hud/fightNotices";
 import { clearNotices, notify } from "@/lib/notices";
+import { DuelChip, useDuelUi } from "../play/DuelUi";
 
 // The wilds beyond the capital: the Old Forest and the Open Plains, PvP
 // Zones (canon: Contested Zones). The fight runs on the game server
@@ -85,9 +86,9 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
     if (text) notify({ text, weight: "critical" });
   }, []);
   useEffect(() => () => clearNotices(), []);
-  const [fell, setFell] = useState<FellInWilds | null>(null);
   /** The duel under way, if any (shown under the notices with a Yield button). */
-  const [duel, setDuel] = useState<{ opponent: string; startsAt: number; endsAt: number } | null>(null);
+  const duel = useDuelUi(conn, setToast);
+  const [fell, setFell] = useState<FellInWilds | null>(null);
   const [inventory, setInventory] = useState<Record<string, number>>({});
   const [skills, setSkills] = useState<string[]>([]);
   const [hurtKey, setHurtKey] = useState(0);
@@ -236,36 +237,9 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
     conn.onFell = (m) => setFell(m);
     conn.onBlocked = (m) => notify({ text: m.text, weight: "important", group: "blocked" });
     conn.onStanding = (m) => m.note && setToast(m.note);
-    // Duels (canon: consented; wilds/duels.ts): an offer to answer, and the duel's start and end.
-    conn.onDuelOffer = (o) =>
-      notify({
-        title: "⚔ DUEL",
-        text: `${o.from} challenges you to a duel. No karma, no loot: the loser is left on 1 HP.`,
-        weight: "critical",
-        tone: "void",
-        group: "duel-offer",
-        ms: Math.max(1000, o.expiresAt - Date.now()),
-        actions: [
-          { label: "Accept", primary: true, onClick: () => void conn.duelReply(o.id, true).then((r) => !r.ok && setToast(r.error)) },
-          { label: "Decline", onClick: () => void conn.duelReply(o.id, false) },
-        ],
-      });
-    conn.onDuelState = (d) => {
-      if (d.kind === "started") {
-        setDuel({ opponent: d.opponent, startsAt: d.startsAt, endsAt: d.endsAt });
-        notify({ title: "⚔ DUEL", text: `Against ${d.opponent}. It begins in ${Math.max(1, Math.round((d.startsAt - Date.now()) / 1000))}…`, weight: "critical", tone: "void", group: "duel", ms: 3500 });
-        return;
-      }
-      setDuel(null);
-      const how = { defeated: "", yielded: " (yielded)", time: " (time ran out)", apart: " (you walked too far apart)", left: " (they left)" }[d.why];
-      const text =
-        d.outcome === "won" ? `You won the duel against ${d.opponent}${how}.` : d.outcome === "lost" ? `${d.opponent} won the duel${how}.` : `The duel with ${d.opponent} ended without a winner${how}.`;
-      notify({ title: d.outcome === "won" ? "VICTORY" : "⚔ DUEL", text, weight: "critical", tone: d.outcome === "won" ? "gold" : "void", group: "duel", ms: 5000 });
-    };
     return () => {
       conn.fxListeners.delete(onFx);
       conn.onFell = conn.onBlocked = conn.onStanding = null;
-      conn.onDuelOffer = conn.onDuelState = null;
     };
   }, [conn, setToast]);
 
@@ -961,28 +935,6 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
       )}
 
       {(travelling || !welcomeReady) && <ZoneTransition to={travelling ?? zone} instant={!travelling && fromGate} note={travelling ? undefined : status.kind === "connecting" && status.slow ? "Waking the game server… (up to a minute)" : undefined} />}
-    </div>
-  );
-}
-
-/** The duel under way: who, the countdown or the time left, and Yield. */
-function DuelChip({ duel, onYield }: { duel: { opponent: string; startsAt: number; endsAt: number }; onYield: () => void }) {
-  const [, tick] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => tick((n) => n + 1), 250);
-    return () => clearInterval(t);
-  }, []);
-  const now = Date.now();
-  const starting = now < duel.startsAt;
-  const left = Math.max(0, Math.ceil(((starting ? duel.startsAt : duel.endsAt) - now) / 1000));
-  return (
-    <div className="duel-chip" role="status">
-      <span className="duel-chip-title">⚔ Duel</span>
-      <span className="duel-chip-who">vs {duel.opponent}</span>
-      <span className="duel-chip-time">{starting ? `Begins in ${left}` : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`}</span>
-      <button type="button" className="btn btn-small" onClick={onYield}>
-        Yield
-      </button>
     </div>
   );
 }

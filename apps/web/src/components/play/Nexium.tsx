@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
+  ITEM_GIFT,
+  MATERIALS,
   TRANSFER_RULES,
   formatNaira,
   transferQuote,
@@ -19,6 +21,96 @@ import type { SocialClient } from "@/lib/social";
 
 const day = (at: number) => new Date(at).toLocaleDateString("en-NG", { day: "numeric", month: "short" });
 const time = (at: number) => new Date(at).toLocaleTimeString("en-NG", { hour: "2-digit", minute: "2-digit" });
+
+/**
+ * Give a tradable material (the Eternium Ingot, decisions.md "Eternium Ingot")
+ * to a friend or party member: a few a day, a Nexium fee per item burned, and
+ * the same checks as sending Nexium (the server decides).
+ */
+export function GiveItem({ social, item, have, onDone }: { social: SocialClient | null; item: string; have: number; onDone: () => void }) {
+  const [status, setStatus] = useState<NexiumStatus | null>(null);
+  const [to, setTo] = useState("");
+  const [count, setCount] = useState(1);
+  const [confirming, setConfirming] = useState<{ requestId: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    void social?.nexiumStatus().then((s) => {
+      setStatus(s);
+      if (s?.recipients.length === 1) setTo(s.recipients[0]!);
+    });
+  }, [social]);
+  const name = MATERIALS[item]?.name ?? item;
+  const most = Math.max(1, Math.min(have, ITEM_GIFT.maxCount));
+  const fee = count * ITEM_GIFT.feePerItem;
+
+  if (!status) return <p className="muted small">{social?.online ? "Loading…" : "Giving needs the game server."}</p>;
+  if (status.blockedReason) return <p className="hub-msg hub-msg-err">{status.blockedReason}</p>;
+  if (!status.recipients.length) return <p className="muted small">You can give to friends and party members. Add a friend first.</p>;
+
+  const confirm = async () => {
+    if (!social || !confirming || !to) return;
+    setBusy(true);
+    const res = await social.giftItem(to, item, count, confirming.requestId);
+    setBusy(false);
+    setConfirming(null);
+    setMsg(res.ok ? { ok: true, text: res.note } : { ok: false, text: res.error });
+    if (res.ok) onDone();
+  };
+
+  return (
+    <div className="nexium-send give-item">
+      {confirming ? (
+        <div className="nexium-confirm" role="alertdialog" aria-label={`Give ${name}`}>
+          <p>
+            Give <strong>{count} × {name}</strong> to <strong>{to}</strong>? The fee, <strong>{fee.toLocaleString()} Nexium</strong>, is burned. This can&apos;t be undone.
+          </p>
+          <div className="terra-confirm-buttons">
+            <button type="button" className="btn btn-small" onClick={() => setConfirming(null)} disabled={busy}>
+              Back
+            </button>
+            <button type="button" className="btn btn-small btn-gold" onClick={() => void confirm()} disabled={busy}>
+              {busy ? "Giving…" : "Give"}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form
+          className="nexium-form"
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            setMsg(null);
+            if (!to) return setMsg({ ok: false, text: "Choose who to give to." });
+            setConfirming({ requestId: newRequestId() });
+          }}
+        >
+          <label>
+            <span>To</span>
+            <select value={to} onChange={(e) => setTo(e.target.value)}>
+              <option value="">Choose…</option>
+              {status.recipients.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>How many</span>
+            <input type="number" min={1} max={most} value={count} onChange={(e) => setCount(Math.max(1, Math.min(most, Math.floor(Number(e.target.value) || 1))))} />
+          </label>
+          <p className="muted small">
+            Fee {fee.toLocaleString()} Nexium (burned) · up to {ITEM_GIFT.dailyGive} items given and {ITEM_GIFT.dailyReceive} received a day.
+          </p>
+          <button type="submit" className="btn btn-small btn-gold" disabled={status.balance < fee}>
+            Review
+          </button>
+        </form>
+      )}
+      {msg && <p className={`hub-msg ${msg.ok ? "hub-msg-ok" : "hub-msg-err"}`}>{msg.text}</p>}
+    </div>
+  );
+}
 
 export function SendNexium({ social, preset, onSent }: { social: SocialClient | null; preset?: string; onSent: () => void }) {
   const [status, setStatus] = useState<NexiumStatus | null>(null);
@@ -180,10 +272,17 @@ export function NexiumHistoryList({ social, version }: { social: SocialClient | 
               </span>
               <span className="nexium-what">
                 {t.direction === "sent" ? `To ${t.other}` : `From ${t.other}`}
+                {t.item && <span className="muted"> · {t.item.count} × {MATERIALS[t.item.id]?.name ?? t.item.id}</span>}
                 {t.reversed && <span className="muted"> · reversed</span>}
               </span>
               <span className={`nexium-amount ${t.direction === "sent" ? "is-out" : "is-in"}`}>
-                {t.direction === "sent" ? `−${t.amount.toLocaleString()}` : `+${t.received.toLocaleString()}`}
+                {t.item
+                  ? t.direction === "sent"
+                    ? `−${t.amount.toLocaleString()} fee`
+                    : `+${t.item.count} item${t.item.count === 1 ? "" : "s"}`
+                  : t.direction === "sent"
+                    ? `−${t.amount.toLocaleString()}`
+                    : `+${t.received.toLocaleString()}`}
               </span>
             </li>
           ))}

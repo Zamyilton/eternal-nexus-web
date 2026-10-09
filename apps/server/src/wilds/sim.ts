@@ -41,7 +41,7 @@ import {
   type WildsLayout,
   type WildsZoneId,
 } from "@eternal-nexus/shared";
-import { DungeonSim, type SimHooks, type SimMonster, type SimPlayer } from "../dungeon/sim";
+import { DungeonSim, type LegendBlow, type SimHooks, type SimMonster, type SimPlayer } from "../dungeon/sim";
 
 const angleTo = (fromX: number, fromZ: number, toX: number, toZ: number) => Math.atan2(toX - fromX, toZ - fromZ);
 
@@ -57,12 +57,6 @@ const PRESENT_REACH = 60;
 export interface WildsHooks extends SimHooks {
   /** Party members or friends: they can't hurt each other. */
   allies?(a: SimPlayer, b: SimPlayer): "party" | "friend" | null;
-  /**
-   * Duels (wilds/duels.ts): "fight" when the two are duelling (blows land
-   * whatever else is true, with no karma); "bubble" when either is in a duel
-   * with someone else, or theirs hasn't begun (nothing gets in); null otherwise.
-   */
-  duel?(a: SimPlayer, b: SimPlayer): "fight" | "bubble" | null;
   /** In the same party (they share kills). */
   sameParty?(a: SimPlayer, b: SimPlayer): boolean;
   /** XP earned (the room saves it). */
@@ -480,25 +474,25 @@ export class WildsSim extends DungeonSim {
     for (const q of this.players.values()) {
       if (q === p || !q.alive || q.away || isIndoors(q.x, q.z)) continue;
       if (Math.abs(q.x - p.x) > FOE_REACH || Math.abs(q.z - p.z) > FOE_REACH) continue;
-      const duel = this.wildsHooks.duel?.(p, q);
-      if (duel === "bubble" || (duel !== "fight" && this.wildsHooks.allies?.(p, q))) continue;
+      // A duel or sparring (hooks.pvp) decides first; otherwise allies are left alone.
+      const c = this.consent(p, q);
+      if (c === "bubble" || (c !== "fight" && c !== "spar" && this.wildsHooks.allies?.(p, q))) continue;
       out.push(q);
     }
     return out;
   }
 
-  protected override hurtFoe(q: SimPlayer, raw: number, crit: boolean, by: SimPlayer, element?: ElementId) {
+  protected override hurtFoe(q: SimPlayer, raw: number, crit: boolean, by: SimPlayer, element?: ElementId, opts: Omit<LegendBlow, "element" | "crit"> = {}) {
     if (!q.alive || q.away || !by.alive || isIndoors(q.x, q.z) || isIndoors(by.x, by.z)) return;
-    const duel = this.wildsHooks.duel?.(by, q);
-    if (duel === "bubble") {
+    const c = this.consent(by, q);
+    if (c === "bubble") {
       this.emit({ t: "nullify", id: q.id, x: q.x, z: q.z });
       this.wildsHooks.onPvpBlocked?.(by, q, "duel");
       return;
     }
-    if (duel === "fight") {
-      // A duel: consented, so no protections and no karma (canon); the last blow spares (hooks.spare).
-      const dealt = this.hurtPlayer(q, raw * this.outgoing(by, element) * (crit ? by.mods.critDamage : 1) * PVP_RULES.damageShare, `legend:${by.id}`, by);
-      if (dealt > 0 && crit) this.emit({ t: "shake", amount: 2 });
+    if (c === "fight" || c === "spar") {
+      // Consented (a duel, or the party sparring): no protections and no karma (canon); the last blow spares.
+      this.legendBlow(q, raw, by, { ...opts, element, crit });
       return;
     }
     const ally = this.wildsHooks.allies?.(by, q);
@@ -512,10 +506,8 @@ export class WildsSim extends DungeonSim {
       return;
     }
     // The attacker's path passives and buffs count against Legends too (crits already rolled by the caller).
-    const dealt = this.hurtPlayer(q, raw * this.outgoing(by, element) * (crit ? by.mods.critDamage : 1) * PVP_RULES.damageShare, `legend:${by.id}`, by);
+    const dealt = this.legendBlow(q, raw, by, { ...opts, element, crit });
     if (dealt <= 0) return;
-    if (crit) this.emit({ t: "shake", amount: 2 });
-    void element;
     this.wildsHooks.onPvpHit?.(by, q, dealt);
     if (!q.alive) this.wildsHooks.onPvpKill?.(by, q);
   }
@@ -560,11 +552,13 @@ export class WildsSim extends DungeonSim {
   private dragonDefeated(m: SimMonster, def: MonsterDef, meta: WildMeta) {
     const present = this.alivePlayers().filter((p) => Math.hypot(p.x - m.x, p.z - m.z) < PRESENT_REACH);
     const sc = wildsScale(meta.level, meta.night);
+    // Each Legend's party luck: the highest Luck among their party present (strangers' Luck doesn't count).
+    const luckOf = (p: SimPlayer) => this.partyBossLuck(present.filter((q) => q === p || this.wildsHooks.sameParty?.(p, q)));
     for (const p of present) {
       const drop = Math.max(1, Math.round(def.nexium * sc.reward * p.fx.nexiumGain));
       p.uncollected += drop;
       this.emit({ t: "loot", amount: drop, x: m.x, z: m.z, id: p.id });
-      this.giveLoot(p, "boss", m.x, m.z, sc.floor);
+      this.giveLoot(p, "boss", m.x, m.z, sc.floor, luckOf(p));
       const xp = wildsKillXp(meta.level, m.kind, p.level, meta.night) * 4;
       this.emit({ t: "xp", id: p.id, amount: xp });
       this.wildsHooks.onXp?.(p, xp);
@@ -574,7 +568,7 @@ export class WildsSim extends DungeonSim {
       const bonus = Math.max(1, Math.round(KILLING_BLOW_BONUS * sc.reward * 4 * (0.5 + this.rand()) * killer.fx.nexiumGain));
       killer.uncollected += bonus;
       this.emit({ t: "loot", amount: bonus, x: m.x, z: m.z, id: killer.id, bonus: true });
-      this.giveLoot(killer, "boss", m.x, m.z, sc.floor);
+      this.giveLoot(killer, "boss", m.x, m.z, sc.floor, luckOf(killer));
     }
     this.emit({ t: "banner", title: `${def.name.split(",")[0]} falls`, sub: killer ? `${killer.name} landed the killing blow` : "The sky is quiet again" });
     this.emit({ t: "shake", amount: 24 });

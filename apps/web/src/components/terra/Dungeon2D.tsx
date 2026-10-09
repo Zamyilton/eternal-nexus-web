@@ -6,6 +6,7 @@ import {
   ELEMENTS,
   MONSTER_FX,
   DODGE,
+  DUEL,
   EMOTES,
   SPRINT_SPEED,
   WALK_SPEED,
@@ -17,6 +18,7 @@ import {
   monsterDef,
   parseGearLook,
   RARITY,
+  REACTION_LABEL,
   type ClassId,
   type CombatEvent,
   type PanelState,
@@ -260,6 +262,7 @@ export function Dungeon2D({
             color: e.player ? "#E5484D" : e.crit ? "#FF8A3D" : "#EDE6D6",
           });
           fx.impact(e.x, e.z, e.crit, e.player ? "#E5484D" : e.el ? ELEMENTS[e.el].color : e.crit ? "#E8C46A" : "#FFF3D6");
+          if (e.resist) floats.push({ text: "Resisted", x: e.x, z: e.z - 0.5, born: performance.now(), color: "#7CF2B0" });
           if (e.id === mine) {
             hurtAt = performance.now();
             onHurt();
@@ -365,6 +368,19 @@ export function Dungeon2D({
             spikes.push({ x: e.x + Math.sin(e.angle) * d, z: e.z + Math.cos(e.angle) * d, at: performance.now() + 300 + i * 25 });
           }
           window.setTimeout(() => playSpell("earth"), 300);
+        } else if (e.t === "stagger") {
+          floats.push({ text: "Staggered", x: e.x, z: e.z, born: performance.now(), color: "#E8C46A" });
+          fx.burst(e.x, e.z, "#E8C46A", 12, 2, 0.5);
+        } else if (e.t === "react") {
+          // Elements met (magic.ts REACTIONS): the label and a burst in the element's colour.
+          const col = ELEMENTS[e.el].color;
+          floats.push({ text: REACTION_LABEL[e.kind], x: e.x, z: e.z - 0.6, born: performance.now(), color: col });
+          fx.flash(e.x, e.z, 1.4, col);
+          fx.ring(e.x, e.z, e.kind === "spread" ? 3.5 : 1.8, col, 0.45);
+          fx.burst(e.x, e.z, col, 22, 4, 0.5);
+          e.points?.slice(1).forEach(([x, z]) => fx.burst(x, z, col, 8, 3, 0.3));
+        } else if (e.t === "push" && e.id === mine) {
+          controls.push = { dx: e.dx, dz: e.dz, at: performance.now() };
         } else if (e.t === "parry") {
           floats.push({ text: "Parry!", x: e.x, z: e.z, born: performance.now(), color: "#E8C46A" });
           fx.flash(e.x, e.z, 1.2, "#FFF3D6");
@@ -488,6 +504,21 @@ export function Dungeon2D({
           conn.sendMove({ x: pos.x, z: pos.z, y: 0, rotY: pos.rotY, gait: roll || sprint ? 2 : 1, air: false, crouch: crouch && !roll });
         } else conn.sendMove({ x: pos.x, z: pos.z, y: 0, rotY: pos.rotY, gait: 0, air: false, crouch });
         crouchedNow = crouch && !roll;
+        // Shoved by another Legend's blow: a quick slide the server allowed for.
+        const shove = controls.push;
+        if (shove) {
+          const t = (now - shove.at) / 1000;
+          if (t >= 0.25) controls.push = null;
+          else {
+            const k = (2 * (1 - t / 0.25) * dt) / 0.25;
+            const nx = pos.x + shove.dx * k;
+            const nz = pos.z + shove.dz * k;
+            if (walk(nx, nz)) {
+              pos.x = nx;
+              pos.z = nz;
+            }
+          }
+        }
       }
       runCombatFrame({
         conn,
@@ -770,6 +801,18 @@ export function Dungeon2D({
         drawConditions(ctx, X(m.x), Y(m.z), r, m.fx ?? 0, now);
         ctx.globalAlpha = 1;
       });
+      // Duel bubbles (canon: a visible combat bubble): a violet circle between each pair of duellists.
+      st.legends.forEach((l, id) => {
+        if (!l.duel || id > l.duel) return;
+        const o = st.legends.get(l.duel);
+        if (!o) return;
+        const mine = conn.welcome?.playerId;
+        const ax = id === mine ? pos.x : l.x;
+        const az = id === mine ? pos.z : l.z;
+        const bx = l.duel === mine ? pos.x : o.x;
+        const bz = l.duel === mine ? pos.z : o.z;
+        drawDuelBubble(ctx, X((ax + bx) / 2), Y((az + bz) / 2), DUEL.bubbleRadius * ppm, now);
+      });
       // Party Legends.
       const party = new Set((conn.social.state.party?.members ?? []).map((m) => m.name));
       st.legends.forEach((l, id) => {
@@ -793,6 +836,7 @@ export function Dungeon2D({
         ctx.arc(X(l.x), Y(l.z), (l.crouch ? 0.34 : 0.45) * ppm, 0, Math.PI * 2);
         ctx.fill();
         if (l.buff && l.alive) drawBuff(ctx, X(l.x), Y(l.z), ppm, l.buff, now);
+        if (l.alive) drawConditions(ctx, X(l.x), Y(l.z), 0.45 * ppm, l.fx ?? 0, now);
         const look = parseGearLook(l.gear);
         if (look.r && look.r !== "common") {
           ctx.strokeStyle = RARITY[look.r].color;
@@ -853,6 +897,7 @@ export function Dungeon2D({
       ctx.arc(X(pos.x), Y(pos.z), (crouchedNow ? 0.34 : 0.45) * ppm, 0, Math.PI * 2);
       ctx.fill();
       if (me.buff && me.alive) drawBuff(ctx, X(pos.x), Y(pos.z), ppm, me.buff, now);
+      if (me.alive) drawConditions(ctx, X(pos.x), Y(pos.z), 0.45 * ppm, me.fx ?? 0, now);
       if (myEmote) {
         ctx.font = "italic 13px Grenze, serif";
         ctx.textAlign = "center";
@@ -968,7 +1013,7 @@ export function Dungeon2D({
   return <canvas ref={canvas} className="terra-2d" aria-label="The dungeon floor, seen from above" />;
 }
 
-/** Conditions on a monster, from above: flames, frost, an ice shell, stars, a root ring (MONSTER_FX bits). */
+/** Conditions on a monster or Legend, from above: flames, frost, an ice shell, stars, a root ring, drips, rays, a dark haze (MONSTER_FX bits). */
 function drawConditions(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, bits: number, now: number) {
   if (!bits) return;
   if (bits & MONSTER_FX.burning) {
@@ -1006,7 +1051,33 @@ function drawConditions(ctx: CanvasRenderingContext2D, x: number, y: number, r: 
     ctx.arc(x, y, r + 7, 0, Math.PI * 2);
     ctx.stroke();
   }
-  if (bits & MONSTER_FX.stunned) {
+  if (bits & MONSTER_FX.soaked) {
+    ctx.fillStyle = "rgba(63,169,245,0.85)";
+    for (let k = 0; k < 3; k++) {
+      const fall = ((now / 500 + k / 3) % 1) * (r + 6);
+      ctx.beginPath();
+      ctx.arc(x + (k - 1) * r * 0.6, y - r + fall, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  if (bits & MONSTER_FX.radiant) {
+    ctx.strokeStyle = `rgba(255,241,176,${0.55 + Math.sin(now / 120) * 0.35})`;
+    ctx.lineWidth = 2;
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2 + now / 900;
+      ctx.beginPath();
+      ctx.moveTo(x + Math.cos(a) * (r + 3), y + Math.sin(a) * (r + 3));
+      ctx.lineTo(x + Math.cos(a) * (r + 8), y + Math.sin(a) * (r + 8));
+      ctx.stroke();
+    }
+  }
+  if (bits & MONSTER_FX.gloom) {
+    ctx.fillStyle = "rgba(122,79,214,0.28)";
+    ctx.beginPath();
+    ctx.arc(x, y, r + 6 + Math.sin(now / 260) * 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (bits & (MONSTER_FX.stunned | MONSTER_FX.staggered)) {
     ctx.fillStyle = "#FFE27A";
     for (let k = 0; k < 3; k++) {
       const a = now / 200 + (k * Math.PI * 2) / 3;
@@ -1015,4 +1086,18 @@ function drawConditions(ctx: CanvasRenderingContext2D, x: number, y: number, r: 
       ctx.fill();
     }
   }
+}
+
+/** A duel's bubble from above: a faint violet disc with a bright, slowly dashed rim. */
+export function drawDuelBubble(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, now: number) {
+  ctx.fillStyle = "rgba(169,139,255,0.10)";
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(169,139,255,0.85)";
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([12, 6]);
+  ctx.lineDashOffset = -now / 60;
+  ctx.stroke();
+  ctx.setLineDash([]);
 }

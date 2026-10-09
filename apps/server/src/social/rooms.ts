@@ -19,6 +19,8 @@ import {
   type PartyChatRequest,
   type ReportResponse,
   type SendNexiumRequest,
+  type GiftItemRequest,
+  type SparRequest,
   type SocialResponse,
   type WhisperRequest,
   type NameSearchRequest,
@@ -26,7 +28,7 @@ import {
 } from "@eternal-nexus/shared";
 import { filterChat } from "../chat/filter";
 import { CHAT_LIMITS, RateLimiter } from "../chat/limits";
-import { nexiumHistory, nexiumStatus, sendNexium } from "../economy/transfers";
+import { giftItem, nexiumHistory, nexiumStatus, sendNexium } from "../economy/transfers";
 import { rerollDailyMission, trackMissions } from "../missions";
 import { getServices } from "../services";
 import { socialHub } from "./hub";
@@ -222,6 +224,10 @@ export function registerSocialHandlers(room: Room, uidOf: (client: Client) => st
     guard<NameRequest>((uid, m) => hub.promote(uid, m.name)),
   );
   room.onMessage(
+    SOCIAL_MESSAGES.spar,
+    guard<SparRequest>((uid, m) => hub.setSpar(uid, m.on === true)),
+  );
+  room.onMessage(
     SOCIAL_MESSAGES.block,
     guard<NameRequest>((uid, m) => hub.block(uid, m.name)),
   );
@@ -275,6 +281,22 @@ export function registerSocialHandlers(room: Room, uidOf: (client: Client) => st
     } catch (e) {
       console.error("transfer failed", e);
       return { ok: false, error: "The server couldn't send that. Try again." };
+    } finally {
+      sending.delete(uid);
+    }
+  });
+  // Giving a tradable material (the Eternium Ingot) to a friend or party member.
+  room.onMessage(NEXIUM_MESSAGES.gift, async (client, m: GiftItemRequest) => {
+    const uid = uidOf(client);
+    if (!uid) return { ok: false, error: "Not connected." };
+    if (sending.has(uid)) return { ok: false, error: "Still sending your last transfer." };
+    if (!allowEconomy(uid)) return { ok: false, error: ABUSE_ERROR };
+    sending.add(uid);
+    try {
+      return await giftItem(uid, m);
+    } catch (e) {
+      console.error("gift failed", e);
+      return { ok: false, error: "The server couldn't give that. Try again." };
     } finally {
       sending.delete(uid);
     }

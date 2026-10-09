@@ -144,7 +144,7 @@ export function setRainSound(level: number) {
 
 /* ---------- Spells: a short sound for each element, the Church and the Legend's tricks ---------- */
 
-export type SpellSound = "fire" | "ice" | "lightning" | "earth" | "holy" | "light" | "steel" | "gadget";
+export type SpellSound = "fire" | "ice" | "lightning" | "earth" | "water" | "wind" | "dark" | "holy" | "light" | "steel" | "gadget";
 
 const lastSpell = new Map<SpellSound, number>();
 
@@ -189,6 +189,17 @@ export function playSpell(kind: SpellSound, volume = 1) {
     case "earth":
       noiseHit(a, t, "lowpass", 380, 60, 0.6, 0.55 * v);
       break;
+    case "water":
+      noiseHit(a, t, "bandpass", 900, 500, 0.4, 0.3 * v);
+      bell(a, 523.25, t + 0.05, 0.3, 0.04 * v);
+      break;
+    case "wind":
+      noiseHit(a, t, "bandpass", 1400, 2600, 0.5, 0.25 * v);
+      break;
+    case "dark":
+      noiseHit(a, t, "lowpass", 600, 120, 0.7, 0.35 * v);
+      bell(a, 155.56, t, 0.6, 0.05 * v);
+      break;
     case "holy":
       for (const f of [659.25, 830.61, 987.77]) bell(a, f, t, 1.1, 0.06 * v);
       break;
@@ -205,6 +216,18 @@ export function playSpell(kind: SpellSound, volume = 1) {
       break;
   }
 }
+
+/** A blow landing: a short thud, heavier for bigger blows (hit-stop's sound). */
+export function playImpact(heavy: boolean) {
+  const a = audio();
+  if (!a) return;
+  const now = performance.now();
+  if (now - lastImpact < 60) return;
+  lastImpact = now;
+  const t = a.currentTime + 0.005;
+  noiseHit(a, t, "lowpass", heavy ? 700 : 1400, heavy ? 120 : 400, heavy ? 0.22 : 0.12, heavy ? 0.4 : 0.22);
+}
+let lastImpact = 0;
 
 /* ---------- The dragon: a roar, wingbeats and its fire; the crackle of burning ground ---------- */
 

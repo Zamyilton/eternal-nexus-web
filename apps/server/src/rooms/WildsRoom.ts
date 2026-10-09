@@ -134,10 +134,10 @@ import { serial } from "../security/serial";
 import { WildsSim } from "../wilds/sim";
 import { FireField } from "../wilds/fire";
 import { dragonTool, worldEvents, type WorldListener } from "../world/events";
-import { Duels } from "../wilds/duels";
+import { Duels, registerDuelHandlers } from "../pvp/duels";
 import { issueTicket, peekTicket, takeTicket, type TravelTicket } from "../world/travel";
 import { DungeonField, DungeonMark, DungeonMonster, DungeonShot, DungeonTrap, DungeonTurret, DungeonWall, DungeonChest, sync } from "./TerraRoom";
-import type { SimPlayer } from "../dungeon/sim";
+import { legendFx, monsterFx, type SimPlayer } from "../dungeon/sim";
 
 /* ---------- State seen by clients (Terra's shape, plus the wilds' own) ---------- */
 
@@ -179,6 +179,10 @@ export const WildsLegend = schema(
     path: t.string(),
     /** A buff's look while it lasts (combat.ts "buff"), or "". */
     buff: t.string(),
+    /** Conditions other Legends' spells left (MONSTER_FX bits). */
+    fx: t.uint16(),
+    /** In a duel: the other duellist's key in legends (everyone sees the bubble around the two), or "". */
+    duel: t.string(),
     /** The wilds: a bounty on them (Nexium now; 0 none), and how NPCs see them. */
     bounty: t.uint32(),
     standing: t.string(),
@@ -207,7 +211,7 @@ export const WildsMonster = schema(
     anim: t.string(),
     rooted: t.boolean(),
     shielded: t.boolean(),
-    fx: t.uint8(),
+    fx: t.uint16(),
     level: t.uint8(),
   },
   "WildsMonster",
@@ -388,10 +392,19 @@ export class WildsRoom extends Room<{ state: WildsState }> {
         onPvpKill: (a, v) => void this.pvpKill(a, v),
         onPvpBlocked: (a, _v, why) => this.pvpBlocked(a, why),
         onDragonSlain: (killer, present) => this.dragonSlain(killer, present),
-        duel: (a, b) => {
+        // Duels first, then the party's friendly sparring (pvp/duels.ts, social/hub.ts).
+        pvp: (a, b) => {
           const ua = this.uidOfBody(a.id);
           const ub = this.uidOfBody(b.id);
-          return ua && ub ? this.duels.between(ua, ub) : null;
+          if (!ua || !ub) return null;
+          return this.duels.between(ua, ub) ?? (socialHub().sparring(ua, ub) ? "spar" : null);
+        },
+        onPushed: (p, distance) => {
+          const s = this.sessionOf(p.id);
+          if (s) allowBurst(s.move, distance, 900);
+        },
+        onWindFire: (x, z, r) => {
+          if (this.fire.fan(x, z, r) > 0) this.sim.emit({ t: "react", kind: "spread", x, z, el: "wind" });
         },
         spare: (p, attacker) => {
           const uv = this.uidOfBody(p.id);
@@ -468,13 +481,13 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     // No fighting inside a house.
     this.onMessage(DUNGEON_MESSAGES.attack, (client, m: AttackMessage) => {
       const me = this.player(client);
-      if (me && typeof m?.aim === "number" && !isIndoors(me.p.x, me.p.z)) this.sim.attack(me.p.id, m.aim);
+      if (me && typeof m?.aim === "number" && !isIndoors(me.p.x, me.p.z)) this.sim.attack(me.p.id, m.aim, m.assist === true);
     });
     this.onMessage(DUNGEON_MESSAGES.skill, (client, m: SkillMessage): SkillResponse => {
       const me = this.player(client);
       if (!me || typeof m?.skillId !== "string" || typeof m.aim !== "number") return { ok: false, error: "Bad request." };
       if (isIndoors(me.p.x, me.p.z)) return { ok: false, error: "Not inside a house." };
-      const error = this.sim.skill(me.p.id, m.skillId, m.aim, typeof m.dist === "number" && Number.isFinite(m.dist) ? m.dist : undefined);
+      const error = this.sim.skill(me.p.id, m.skillId, m.aim, typeof m.dist === "number" && Number.isFinite(m.dist) ? m.dist : undefined, m.assist === true);
       return error ? { ok: false, error } : { ok: true };
     });
     this.onMessage(DUNGEON_MESSAGES.potion, (client, m: PotionRequest) => this.handlePotion(client, m));
@@ -523,27 +536,13 @@ export class WildsRoom extends Room<{ state: WildsState }> {
       return { ok: true, bounties: socialHub().board(Date.now()), mine: amount > 0 ? { amount, fee: redemptionFee(amount) } : null };
     });
 
-    // Duels (wilds/duels.ts): challenge by name or the start of one, answer, yield.
-    this.onMessage(WILDS_MESSAGES.duelChallenge, (client, m: DuelChallengeRequest): SocialResponse => {
-      const s = this.sessions.get(client.sessionId);
-      if (!s) return { ok: false, error: "Not here." };
-      if (!allowSocial(s.uid)) return { ok: false, error: ABUSE_ERROR };
-      const r = socialHub().resolveOnline(s.uid, m?.name, true);
-      if (r.kind === "many") return pickOne(r);
-      const other = r.kind === "one" ? r.uid : undefined;
-      if (!other || ![...this.sessions.values()].some((x) => x.uid === other))
-        return { ok: false, error: r.kind === "none" && r.query ? `No Legend here has a name starting with “${r.query}”.` : "Challenge someone with /duel Name." };
-      if (socialHub().blockedEither(s.uid, other)) return { ok: false, error: `You can't challenge ${socialHub().displayName(other)}.` };
-      return this.duels.challenge(s.uid, other);
-    });
-    this.onMessage(WILDS_MESSAGES.duelReply, (client, m: DuelReplyRequest): SocialResponse => {
-      const s = this.sessions.get(client.sessionId);
-      return s ? this.duels.reply(s.uid, m?.id, m?.accept === true) : { ok: false, error: "Not here." };
-    });
-    this.onMessage(WILDS_MESSAGES.duelYield, (client): SocialResponse => {
-      const s = this.sessions.get(client.sessionId);
-      return s ? this.duels.yieldDuel(s.uid) : { ok: false, error: "Not here." };
-    });
+    // Duels (pvp/duels.ts): challenge by name or the start of one, answer, yield.
+    registerDuelHandlers(
+      this,
+      this.duels,
+      (client) => this.sessions.get(client.sessionId)?.uid ?? null,
+      (uid) => [...this.sessions.values()].some((x) => x.uid === uid),
+    );
 
     // Daily-mission XP can level a Legend while they're here.
     this.onProgress = (uid, progress) => {
@@ -646,6 +645,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
       deepestFloor: progress.deepestFloor,
       skills: new Set(progress.skills),
       path: progress,
+      affinities: progress.magic?.affinities ?? [],
       hp: vitals.hp,
       maxHp: vitals.hp,
       mana: vitals.mana,
@@ -996,6 +996,9 @@ export class WildsRoom extends Room<{ state: WildsState }> {
       l.light = p.light;
       l.cloaked = sim.time < p.cloakUntil;
       l.buff = sim.time < p.buffUntil ? p.buffLook : "";
+      l.fx = legendFx(sim.time, p);
+      const duelUid = this.uidOfBody(p.id);
+      l.duel = duelUid ? this.duels.foeBody(duelUid) : "";
       l.shielded = sim.time < p.shieldUntil;
       l.newcomer = p.level < PVP_RULES.minLevel;
       l.defenceless = this.lingering.has(p.id);
@@ -1012,12 +1015,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
       o.rooted = sim.time < m.rootedUntil;
       o.shielded = m.shielded;
       o.level = sim.levelOf(m);
-      o.fx =
-        (sim.time < m.burnUntil ? MONSTER_FX.burning : 0) |
-        (sim.time < m.slowUntil ? MONSTER_FX.slowed : 0) |
-        (sim.time < m.frozenUntil ? MONSTER_FX.frozen : 0) |
-        (sim.time < m.stunUntil ? MONSTER_FX.stunned : 0) |
-        (sim.time < m.rootedUntil ? MONSTER_FX.rooted : 0);
+      o.fx = monsterFx(sim.time, m);
     });
     sync(st.shots, sim.shots, DungeonShot, (o, s) => {
       o.kind = s.kind;

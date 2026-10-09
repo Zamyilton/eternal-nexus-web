@@ -28,6 +28,7 @@ import { FloorPlan, HousePanel, PlotsPanel, housePrompt, houseTalkLabel } from "
 import { useHouses, type HouseSpotNear } from "../housing/Houses3D";
 import { MainMenu, NoticeHost, RotatePrompt, type MenuItem } from "../hud/GameHud";
 import { clearNotices, notify, type NoticeWeight } from "@/lib/notices";
+import { useDuelUi } from "./DuelUi";
 import { ZoneBadge, ZoneTransition, markTravel, takeTravel } from "../wilds/ZoneUi";
 import { addTypingCheck, installInput, onPress } from "@/lib/input";
 import { cinematicMoment } from "../fx/look";
@@ -225,6 +226,18 @@ export function AetheriaView() {
       hub.onCeremony = null;
     };
   }, [hub, setLegend]);
+  // Duels (canon: anywhere, Safe Zones included): the offer here; accepted, the Nexus forms a bubble at the spot and both step in.
+  const duelToast = useCallback((text: string | null) => {
+    if (text) notify({ text, weight: "critical" });
+  }, []);
+  useDuelUi(hub, duelToast);
+  useEffect(() => {
+    if (!hub) return;
+    hub.onDuelGo = (g) => router.push(`/play/duel?room=${encodeURIComponent(g.roomId)}&ticket=${encodeURIComponent(g.ticket)}`);
+    return () => {
+      hub.onDuelGo = null;
+    };
+  }, [hub, router]);
   // A higher level than before (not the first reading): the moment.
   useEffect(() => {
     if (lastLevel.current && progress.level > lastLevel.current) {
@@ -278,6 +291,7 @@ export function AetheriaView() {
     if (from === "terra")
       back(lost > 0 ? `You wake in the capital. ${lost.toLocaleString()} unbanked Nexium was lost to Terra.` : "You wake in the capital.", lost > 0 ? "important" : "info");
     else if (from === "trial") back("Back from the ring.");
+    else if (from === "duel") back("The duel bubble fades. Back where you stood.");
     else if (from === "wilds-fell") back("You wake in the capital's plaza, safe behind its walls.", "important");
     else if (from === "wilds") back(banked > 0 ? `Back through the Forest Gate · ${banked.toLocaleString()} Nexium banked.` : "Back through the Forest Gate.");
     else if (banked > 0) back(`Back from Terra · ${banked.toLocaleString()} Nexium banked.`, "important");

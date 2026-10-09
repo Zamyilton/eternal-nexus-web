@@ -1243,6 +1243,16 @@
   color: var(--gold);
   font-size: 1.15rem;
 }
+/* Elements meeting (Conducted!, Melted!…): bigger, violet-edged, lingering. */
+.float-react {
+  font-family: var(--display);
+  font-size: 1.35rem;
+  color: #fff3d6;
+  text-shadow:
+    0 0 6px rgba(169, 139, 255, 0.95),
+    0 2px 0 rgba(14, 11, 26, 0.9);
+  letter-spacing: 0.03em;
+}
 .float-heal {
   color: var(--heal);
   font-size: 1.1rem;
@@ -5809,4 +5819,47 @@
 /* Fallen on touch: the Chat button stays clear of any panel. */
 .aetheria.is-touch.has-panel .terra-chat-btn {
   display: none;
+}
+
+/* Duel bubbles standing in the capital, in the 2D view (no map to draw the dome on). */
+.duel-2d-feed {
+  bottom: auto;
+  top: 30%;
+}
+.duel-2d-feed li {
+  border: 1px solid rgba(169, 139, 255, 0.6);
+  color: var(--void);
+}
+
+/* Party sparring toggle (party panel). */
+.party-spar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  margin-top: 6px;
+  font-size: 0.85rem;
+}
+.party-spar .settings-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+}
+.party-spar-state {
+  color: rgba(237, 230, 214, 0.7);
+  font-style: italic;
+}
+.party-spar.is-on .party-spar-state {
+  color: var(--ember);
+}
+
+/* Giving a tradable material from the Bag (the Eternium Ingot). */
+.give-btn {
+  margin-left: 8px;
+}
+.give-item {
+  margin-top: 6px;
+  color: var(--ink);
 }

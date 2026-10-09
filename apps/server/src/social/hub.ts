@@ -72,6 +72,8 @@ interface Party {
   leader: string;
   members: string[];
   run: { roomId: string; members: string[]; start: number } | null;
+  /** Members who agreed to friendly sparring (on only while every member has). */
+  spar: Set<string>;
 }
 
 export interface RunTicket {
@@ -686,7 +688,7 @@ export class SocialHub {
     let party = this.partyFor(inv.from);
     if (party && party.leader !== inv.from) return { ok: false, error: `${fromName} isn't leading a party any more.` };
     if (!party) {
-      party = { id: `party-${Date.now().toString(36)}-${++this.seq}`, leader: inv.from, members: [inv.from], run: null };
+      party = { id: `party-${Date.now().toString(36)}-${++this.seq}`, leader: inv.from, members: [inv.from], run: null, spar: new Set() };
       this.parties.set(party.id, party);
       this.partyOf.set(inv.from, party.id);
     }
@@ -715,6 +717,34 @@ export class SocialHub {
     return { ok: true };
   }
 
+  /**
+   * Agree (or stop agreeing) to friendly sparring (decisions.md "Party
+   * sparring"): on while every member has agreed. A new member hasn't, so it
+   * pauses until they do.
+   */
+  setSpar(uid: string, on: unknown): SocialResponse {
+    const party = this.partyFor(uid);
+    if (!party) return { ok: false, error: "You're not in a party." };
+    const was = this.sparOn(party);
+    if (on === true) party.spar.add(uid);
+    else party.spar.delete(uid);
+    const now = this.sparOn(party);
+    this.pushParty(party.id);
+    if (now !== was) this.partySystem(party, now ? "Everyone agreed: friendly sparring is on. Blows between you land, with nothing at stake." : "Friendly sparring is off.");
+    else if (on === true) this.partySystem(party, `${this.nameOf(uid)} is ready to spar (${party.spar.size} of ${party.members.length}).`);
+    return { ok: true };
+  }
+
+  private sparOn(party: Party): boolean {
+    return party.members.length >= 2 && party.members.every((m) => party.spar.has(m));
+  }
+
+  /** Are these two in the same party, sparring? */
+  sparring(a: string, b: string): boolean {
+    const party = this.partyFor(a);
+    return !!party && a !== b && party.members.includes(b) && this.sparOn(party);
+  }
+
   promote(uid: string, name: unknown): SocialResponse {
     const party = this.partyFor(uid);
     const other = this.uidOf(name);
@@ -730,6 +760,7 @@ export class SocialHub {
     const party = this.partyFor(uid);
     if (!party) return;
     party.members = party.members.filter((m) => m !== uid);
+    party.spar.delete(uid);
     this.partyOf.delete(uid);
     this.pushState(uid);
     if (why === "kicked") this.notice(uid, "You were removed from the party.");
@@ -826,6 +857,7 @@ export class SocialHub {
     return {
       id: party.id,
       leader: this.nameOf(party.leader),
+      spar: { agreed: party.members.filter((m) => party.spar.has(m)).map((m) => this.nameOf(m)), on: this.sparOn(party) },
       members: party.members.map((m) => {
         const k = this.known.get(m);
         const a = this.online.get(m);

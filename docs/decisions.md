@@ -62,7 +62,7 @@ Adaptations of canon for the web edition. One line each: what changed and why.
 - Phase 3a: the KayKit Skeletons pack wasn't available yet, so monsters reused the Adventurers character parts with a tint. Phase 3b replaced them with the Skeletons pack (below).
 - The **Warden of the First Gate** (CLAUDE.md) is a Construct guardian. Its patterns are adapted from the combat prototype: bullet rings with gaps to slip through, a summon of shades, a telegraphed leap-and-slam, and a second phase below half health ("The Warden fractures") with a spiral, denser rings and a sentinel among the summons. 900 HP solo (+60% per extra Legend, ready for Phase 4). The prototype's race-swap is not used.
 - Combat feel follows the prototype: telegraphs on the floor before enemy attacks (orange; red for heavy hits), hit flashes, floating damage numbers (crits in ember), screen shake, a red edge when hurt. A well-timed jump clears low orbs (jumping isn't canon; it's the hub's jump).
-- **Class combat**: one basic attack per class plus the two starter skills from Aetheria (CLAUDE.md: skills are class-locked). Swordsman: a 130° sword sweep. Mage: a staff bolt. Merchant: a crossbow bolt with luck-driven crits (CLAUDE.md), plus Snare Trap (roots and hurts the first monster to step in) and Lucky Shot. Guard Stance halves damage for 4 s; Arcane Ward absorbs 40. Damage, cooldowns, ranges and the stat formulas (Strength/Intelligence/Luck raise damage, Luck raises crit chance, Defense cuts damage taken) are placeholders in `packages/shared/src/dungeon/combat.ts`. Skills use the mana costs from the Aetheria trainers; mana regenerates 4/s.
+- **Class combat**: one basic attack per class plus the two starter skills from Aetheria (CLAUDE.md: skills are class-locked). Swordsman: a 130° sword sweep. Mage: a staff bolt. Merchant: a crossbow bolt with luck-driven crits (CLAUDE.md), plus Snare Trap (roots and hurts the first monster to step in) and Lucky Shot. Guard Stance halves damage for 4 s; Arcane Ward absorbs 40. Damage, cooldowns, ranges and the stat formulas (Strength/Intelligence/Luck raise damage, Luck raises crit chance, Defense cuts damage taken) are placeholders in `packages/shared/src/dungeon/combat.ts`. Skills use the mana costs from the Aetheria trainers; mana regenerates 4/s. *(2026-10-09: now 1.5/s, and far less in a fight; see "Mana" under "Combat feel and rules".)*
 - The free Adventurers pack has no weapon-swing animations, so attacks use its Throw clip and skills Use_Item; Hit_A, Death_A and Spawn_Ground are used for hits, falls and monsters rising from the floor.
 - Potions bought in Aetheria can be drunk in Terra (the server spends one from the bag), 1.5 s apart.
 - **Rewards**: Nexium from monster drops, the chest that appears on each cleared floor, and the floor-clear bonus is held as _uncollected_ (canon: dying forfeits uncollected rewards). It's banked when the Legend returns to Aetheria from a cleared floor or arrives on the floor 10 checkpoint. A full run to floor 10 banks roughly 450 Nexium at today's numbers (placeholders).
@@ -723,12 +723,12 @@ Players said the HUD popped up like ads, overlapped and pulled their eyes off th
 - **Rate limits:** 15 searches per 10 s per Legend, and 20 of the wider (other copies, offline) searches per minute. The pickers ask the server as the player types, a quarter-second after typing pauses.
 
 ### Duels (canon: "Duels")
-- **Adaptation: duels are fought in the wilds only** (the Old Forest and the Open Plains). Canon allows a duel anywhere, Safe Zones included, but the web edition only has combat in the wilds and Terra; the capital has none, and a Terra floor is a party run. `/duel` elsewhere says so.
+- *(Superseded 2026-10-09, "Combat feel and rules" below: duels now happen anywhere, the capital included, as canon says.)* **Adaptation: duels are fought in the wilds only** (the Old Forest and the Open Plains). Canon allows a duel anywhere, Safe Zones included, but the web edition only has combat in the wilds and Terra; the capital has none, and a Terra floor is a party run. `/duel` elsewhere says so.
 - Challenge with `/duel Name` (or `/challenge`), or **Challenge to a duel** on a Legend's card. The other Legend gets an Accept/Decline notice (30 s). They must be within 25 m to start.
 - A 3-second countdown, then a **bubble**: only the two can hurt each other; anyone else's blows are nullified (the Nexus says why), and the two ignore their party ties for it.
 - **No karma, no loot, no XP lost** (canon). **Adaptation:** canon has the loser fall and respawn; here the blow that would kill leaves the loser on **1 HP where they stand** instead, because falling in the wilds drops what a Legend carries and sends them back to the capital, which a duel must never do.
 - It ends at the sparing blow, when one yields (the **Yield** button on the duel chip at the top), leaves the zone or walks more than 45 m away, or after **3 minutes** (a draw). The result is announced to the zone.
-- **Not yet:** canon's Nexium wagers on duels.
+- **Not yet:** canon's Nexium wagers on duels. *(2026-10-09: the owner decided against them; see "No duel wagers" below.)*
 
 ### Leaderboards
 - Boards: **deepest floor**, **highest level** (then XP), **highest rank** (Martial Arts), **Swordsmen**, **Mages**, **Merchants** (each by level, then rank), **monsters slain**, **bounties claimed** and **dragon slayers**. Top 100 each, plus the viewer's own place even far below. Ties go to whoever got there first (the server stamps when a Legend reaches a new level, rank or deepest floor).
@@ -738,3 +738,73 @@ Players said the HUD popped up like ads, overlapped and pulled their eyes off th
 - **Counts start now:** monsters slain, bounties claimed and dragons slain are counted from this release; they weren't recorded before. A Legend who reached a level, rank or floor before this release has no date for it and counts as having got there first on a tie.
 - Dragon slayers count every Legend present when the dragon falls (canon shares boss loot with all present), not only the killing blow.
 - **Adaptation:** the trial room has no Leaderboards entry (a trial is a short solo fight with its own menu).
+
+## Combat feel and rules: moves, hit feel, Mage aim, mana, duels anywhere, sparring, elements, Luck, the Eternium Ingot (2026-10-09)
+
+Read from canon: "PvP Zones, Karma & Bounty System" (duels), "Stats System" (Luck, Mana, Stamina) and "Dungeon Rewards". Everything below is decided on the game server; clients only show it. All numbers are placeholders to tune, each kept in one file.
+
+### New class moves (`packages/shared/src/dungeon/combat.ts`, prices in `economy.ts`)
+- **Swordsman (Kaelan):** Whirlwind now plays the KayKit **360° spinning slash** (it already hit all round). New: **Leap Strike** (level 8, 450 Nexium, 9 mana, 9 s: leaps 5.5 m and lands a 2.4 m burst for 38, stuns 0.6 s) and **Piercing Thrust** (level 10, 550, 8 mana, 6 s: a 5.5 m line for 44 that pierces, shoves 2 m).
+- **Mage (Thalorin):** **Arcane Orb** (level 8, 450, 12 mana, 6 s: a slow orb, 13 m, passes through foes for 34 each) and **Repulse** (level 10, 550, 9 mana, 10 s: a 4 m blast in front for 12 that throws foes 4.5 m back and stuns 0.5 s).
+- **Merchant (Commander Rorik):** **Fan of Bolts** (level 8, 450, 8 mana, 5 s: five bolts across 50°, 12 each, +15% crit) and **Flash Kick** (level 10, 550, 6 mana, 7 s: a kick for 18 that throws 3.2 m and stuns 0.9 s).
+- Canon names no base-class skills (its abilities belong to subclasses), so these are the web edition's own, like the starter skills. KayKit clips used where the pack has them: spinning slash, jump chop, stab, magic shoot, magic raise, two-handed shoot; Flash Kick falls back to the punch. The class-locked rule holds.
+
+### Hit feel (`packages/shared/src/dungeon/hitFeel.ts`)
+- **Hit-stop:** 35 ms + up to 55 ms for a big bite (by the share of max HP taken), +25 for a crit, +35 for a stagger, at most 120 ms. Only the attacker and the one hit see it; the world never pauses for anyone else.
+- **Knockback by weight and damage:** distance = the move's knockback × clamp(0.6 + 3 × share, 0.6, 2.4) ÷ weight. Weights: ordinary foes 1, casters 0.9, exploders 0.8, summoners 1.3, heavies 3; bosses and anchors don't move.
+- **Staggers:** a blow taking 14% of max HP (× the move's poise; heavies need 28%) breaks what an ordinary monster was doing for 0.45 s, cancelling a wind-up and its warning. **Bosses:** 12% of max HP within 4 s staggers them for 0.7 s, then they're immune for 9 s. Heavy moves carry poise 1.4–2 (Whirlwind, Rising Slash, Crushing Blow, Blade Dance, Leap Strike, Piercing Thrust, Gust).
+- **Dodge:** untouchable through the roll and **0.15 s** after it.
+- **Clearer reactions:** a flash, a jolt, sparks, "Staggered" with stars; a shove on Legends hit by other Legends (half the knockback, at most 2 m, the server allows the extra distance).
+
+### Mage aiming (`packages/shared/src/dungeon/aim.ts`)
+- **Auto-aim is on by default** for Mages and switched in **Settings → Combat**. The client only asks; the server does the aiming, so it can't be made stronger.
+- **Monsters:** a full lock on the best monster within 75° of the aim and in the move's reach (closest to the aim, then nearest); area spells land on it.
+- **Legends (duels, sparring, PvP):** a soft nudge only: within 14° of the aim, half the gap, never more than 6°. A missed shot stays missed.
+- Swordsmen and Merchants aim as before.
+
+### Mana (`MANA_RULES` in `packages/shared/src/growth/statMath.ts`)
+- Mana returns at **1.5 a second** at base Stamina (was 4), still up to +80% with Stamina.
+- **In a fight it's far slower:** for 6 s after a Legend last hit, was hit, or spent mana, Mages regain **25%** of that (0.375/s at base), Swordsmen and Merchants **60%** (0.9/s). Mages hold the deepest pools and their spells are their damage, so theirs drops most; the warriors' skills are short techniques from small pools (with the Mage rate, the trial bots couldn't pass the Swordsman's rank trials).
+- The Mage's **basic staff attack stays free**. **Mana Potions** (50) and Greater Mana Potions (250) refill it. The trial and party bots keep 30% of their mana for when they need it.
+- Measured: a base Mage with 160 mana casting Fireball on cooldown runs dry in about a minute and then fights with the staff.
+
+### Duels anywhere (canon "Duels")
+- **Any Legend may challenge any other anywhere:** the capital (a Safe Zone), Terra floors and the wilds. `/duel Name`, or **Challenge to a duel** on their card. The other must accept within 30 s; **Decline** tells the challenger. **Blocked either way: no challenge**, and no hint which way.
+- **The capital (adaptation):** the capital has no fighting, so an accepted duel forms a **bubble at the spot**: a separate fight room (`DuelRoom`) on a ring of clear ground 4.5–7 m across, as near the two as it fits, drawn with the capital around it. Only the two get in, each with a single-use ticket; if they don't both arrive within 30 s it closes. Onlookers in the capital see a violet dome with "Kestrel ⚔ Lumen" over it (2D: a line on screen). The two come back to where they stood.
+- **Terra and the wilds:** fought where the two stand, inside a 9 m violet dome that follows them and that everyone there sees (2D: a dashed circle). Nobody else's blows get in.
+- **No karma, no bounty, no loot, no XP or Nexium lost** (canon). The blow that would fell the loser leaves them on 1 HP (as before). It also ends on Yield, leaving, walking 45 m apart (Terra and the wilds) or after 3 minutes.
+- **No duel wagers** (owner's decision): canon allows Nexium wagers on duels; the web edition doesn't add them. Duels never move Nexium.
+
+### Party sparring
+- The party panel has **Friendly sparring**. It's **on only when every member has ticked it**; anyone unticking turns it off. While on, party members' blows land on each other in Terra and the wilds (at the PvP damage share), with **no karma, no bounty, nothing lost**, and a blow that would fell leaves them on 1 HP. Not canon (canon's parties don't fight each other); a friendly practice mode.
+
+### Elements and interactions (adaptation, `packages/shared/src/magic.ts`)
+- **Four new Mage affinities: Water (Tidecaller), Wind (Galecaller), Light (Dawncaller), Dark (Duskcaller)**, each with three spells from Thalorin at the same tiers and prices as the canon elements: Water Jet, Tidal Wave, Maelstrom; Gale Blade, Gust, Cyclone; Light Lance, Radiant Burst, Dawn Pillar; Dusk Bolt, Withering Grasp, Nightfall. Canon names only fire, ice, lightning and earth for the Elementalist. These are ordinary affinities chosen and mastered like the others, kept apart from canon's **quest-reward Special Powers** (Storm, Shadow, Celestial Manipulation and the rest), which they don't grant and don't replace. Their "branch" names are placeholders; the affinity picker marks them "web edition".
+- **Natural resistance:** a Mage takes **65%** of the damage of their own element and its conditions last **half** as long. Fire resists fire, lightning lightning, earth earth, wind wind, light light, dark dark; **ice and water each resist both water and cold**.
+- **Interactions** (shown with a label, a burst and a ring in the element's colour, 3D and 2D):
+  - **Conducted!** Lightning on a soaked foe: ×1.5, and it leaps to every soaked foe within 5 m for 60% (×1.5 again on them).
+  - **Melted!** Fire on a frozen foe thaws it at once for ×1.5 (fire on a slowed one just ends the chill).
+  - **Fanned!** Wind on a burning foe spreads the flames to everything within 3.5 m (80% of the burn); in the wilds it also sets the grass alight through the wilds' fire system, and Cyclone fans fire it passes.
+  - **Grounded!** Earth stops lightning: a Terraform wall blocks bolts and chain leaps, and earth Mages take half from lightning.
+  - **Purged!** Light on a foe in gloom, or dark on a radiant one, burns the mark away for ×1.4.
+  - **Quenched!** Water puts out burning; fire on a soaked foe makes steam and doesn't catch.
+- **Marks:** soaked (water), radiant (light: takes 15–20% more), gloom (dark: deals 25–30% less), each with its own look. **On Legends** (duels, sparring, PvP) only burning, soaked, radiant and gloom apply; Legends are never frozen or slowed by another Legend's spell.
+
+### Luck at bosses (`BOSS_LUCK` in `packages/shared/src/growth/loot.ts`)
+- Canon: Luck influences loot quality and rare drop rates. At a boss, the **party's highest Luck** helps **every Legend present** (in the wilds, each party counts its own; strangers don't share).
+- Boss luck = 0.6 × L ÷ (L + 120), L = Luck above base: diminishing returns, **never above 0.6**. It lifts everyone's rarity tilt to at least that much (at a boss, from Rare towards Elite and Legendary too), gives a chance of **one extra find** (boss luck × 0.5), and makes rare materials likelier.
+- Measured over 20,000 boss rolls (floor 30 / floor 60): Elite-or-better gear **32% / 42%** at base Luck → **37% / 47%** at Luck 40 → **44% / 51%** at 130 → **48% / 55%** at 310 → **52% / 58%** at 1,010; finds per boss **2.5 → 2.8**.
+
+### The Eternium Ingot (the top material, `MATERIALS` in `packages/shared/src/growth/gear.ts`)
+- Above the Void Crystal. **Drops only in Terra, floor 50 and deeper**, and never anywhere else (not the wilds, not the dragon). Never sold.
+- Chance per roll: an ordinary kill **0.01%**, a big monster 0.04%, a chest 0.1%, each Legend at a boss **0.4%**, the killing blow's bonus roll 0.6%. Boss luck multiplies these by up to 1.6, so even the luckiest party sees about **one in 160 boss kills** per Legend.
+- It makes the highest upgrades: **+11 needs 1, +12 needs 2** (the cap was +10, now +12), on top of the usual Nexium and materials.
+- **Tradable, within limits:** given from the Bag to a friend or party member, **up to 3 at a time, 3 given and 3 received a day**, with a **250 Nexium fee per item burned** (paid by the giver), floor 10 reached first, recorded in the transfer ledger (the history shows it, an admin can reverse it). It can't be bought with Nexium or real money (no paid random rewards); 1-of-1 weapons and Legendary Skills stay untradeable (canon).
+
+### Canon gaps and placeholders (for the owner)
+- Every number above (damage, mana, chances, fees, weights, durations).
+- The four new elements, their spells and branch names, and the reaction rules.
+- The six new class moves.
+- The capital's duel bubble as a separate room, and the 1 HP sparing blow (canon has the loser fall).
+- Party sparring (not in canon).
+- The Eternium Ingot's name and rates.

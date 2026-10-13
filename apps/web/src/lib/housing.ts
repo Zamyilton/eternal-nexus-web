@@ -62,6 +62,7 @@ export class HouseClient {
   /** Transient events everyone in a house sees. */
   onDecorFloat: ((value: DecorFloat) => void) | null = null;
   onDecorAct: ((value: DecorAct) => void) | null = null;
+  onDecorPose: ((pose: Extract<DecorResponse, { ok: true }>["pose"] | null) => void) | null = null;
   /** News about their house (a raid, being shown out, an invite). */
   onNotice: ((n: HouseNotice) => void) | null = null;
   /** Saved progress changed (Nexium spent, their house). */
@@ -162,6 +163,8 @@ export class HouseClient {
   async decorOp(op: DecorRequest): Promise<DecorResponse> {
     const res = await this.ask<DecorResponse>(DECOR_MESSAGES.op, op);
     if (res.ok && res.view) this.applyDecor(res.view);
+    if (res.ok && res.pose) this.onDecorPose?.(res.pose);
+    if (res.ok && op.op === "stand") this.onDecorPose?.(null);
     if (res.ok && res.approach) {
       this.spot = { x: res.approach.x, z: res.approach.z };
       this.onMoved?.(res.approach);
@@ -189,6 +192,7 @@ export class HouseClient {
     const res = await this.ask<HouseMoveResponse>(type, payload);
     if (res.ok) {
       this.inside = (res as Extract<HouseMoveResponse, { ok: true }>).inside;
+      if (!this.inside) this.onDecorPose?.(null);
       if (this.decor && this.decor.plotId !== this.inside) this.decor = null;
       this.spot = { x: res.x, z: res.z };
       this.onMoved?.(res as Extract<HouseMoveResponse, { ok: true }>);

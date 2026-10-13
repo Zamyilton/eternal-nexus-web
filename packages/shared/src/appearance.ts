@@ -35,6 +35,8 @@ export interface AppearanceRecipe {
   of: number;
   /** Outfit colour. */
   oc: number;
+  /** Show equipped helmets and armour instead of the chosen hair and outfit. Absent means true for legacy Legends. */
+  showArmor?: boolean;
 }
 
 export type AppearancePart = Exclude<keyof AppearanceRecipe, "v">;
@@ -208,6 +210,11 @@ export function parseAppearance(value: unknown): AppearanceRecipe | null {
       return null;
     }
     out[part] = n;
+  }
+  // A missing setting is intentional: existing Legends keep displaying their equipped armour.
+  if (rec.showArmor !== undefined) {
+    if (typeof rec.showArmor !== "boolean") return null;
+    out.showArmor = rec.showArmor;
   }
   return out;
 }

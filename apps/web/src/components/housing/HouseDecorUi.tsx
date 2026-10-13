@@ -75,7 +75,7 @@ export function HouseDecorUi({ client, progress }: { client: HouseClient; progre
   const canEdit = Boolean(view?.you.editor);
   const rect = layout && def && selected ? footprint(def, pos) : null;
   const why = layout && view && def && selected
-    ? placementError(layout, { items: view.items }, kind, pos, { ignore: new Set(existing ? [existing.id] : []) })
+    ? placementError(layout, { items: view.items }, kind, pos, { ignore: new Set(existing ? [existing.id] : []), bodies: client.bodiesInside() })
     : null;
   const bounds = useMemo(() => {
     const rooms = layout?.rooms ?? [];

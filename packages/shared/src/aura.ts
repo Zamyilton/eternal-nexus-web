@@ -48,7 +48,10 @@ export function setAuraRule(p: ProgressDoc, mode: unknown, now = Date.now()):
   | { ok: false; error: string } {
   if (mode !== "full" && mode !== "dampen" && mode !== "conceal")
     return { ok: false, error: "Choose full, dampen or conceal." };
-  if (mode === "full") return { ok: true, progress: { ...p, aura: undefined }, changed: Boolean(p.aura) };
+  if (mode === "full") {
+    const { aura: _aura, ...withoutVeil } = p;
+    return { ok: true, progress: withoutVeil, changed: Boolean(p.aura) };
+  }
   // Buying a mode starts a fresh thirty-minute window. No free extension.
   const cost = AURA_PRICES[mode];
   if (p.nexium < cost) return { ok: false, error: `Need ${cost.toLocaleString()} Nexium to veil your aura.` };

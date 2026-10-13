@@ -212,6 +212,8 @@ export interface SimPlayer {
   readyAt: Map<string, number>;
   /** The subclass and branch passives (paths.ts). */
   mods: PathMods;
+  /** What their home does for them (housing/decor.ts homeMods): mana regen and Nexium found. */
+  home: { regen: number; nexium: number };
   /** A buff (Berserker Rage, Blessing of Strength…) until then. */
   buffUntil: number;
   buff: SimBuff;
@@ -768,6 +770,7 @@ export class DungeonSim {
       | "deepestFloor"
       | "power"
       | "mods"
+      | "home"
       | "buffUntil"
       | "buff"
       | "buffLook"
@@ -787,6 +790,7 @@ export class DungeonSim {
       status: freshStatus(),
       fx: effectsWith(input.stats, mods),
       mods,
+      home: { regen: 1, nexium: 1 },
       buffUntil: 0,
       buff: { damage: 0, taken: 0, crit: 0, speed: 0, spell: 0 },
       buffLook: "",
@@ -838,7 +842,7 @@ export class DungeonSim {
     const manaShare = p.maxMana > 0 ? p.mana / p.maxMana : 1;
     p.stats = build.stats;
     p.power = build.power;
-    p.fx = effectsWith(build.stats, p.mods);
+    p.fx = this.effectsOf(build.stats, p);
     p.maxHp = vitals.hp;
     p.maxMana = vitals.mana;
     if (p.alive) {
@@ -853,7 +857,22 @@ export class DungeonSim {
     const p = this.players.get(playerId);
     if (!p) return;
     p.mods = pathMods(path);
-    p.fx = effectsWith(p.stats, p.mods);
+    p.fx = this.effectsOf(p.stats, p);
+  }
+
+  /** What their home does for them (well fed, a trophy room) from now on. */
+  setHome(playerId: string, home: { regen: number; nexium: number }) {
+    const p = this.players.get(playerId);
+    if (!p) return;
+    p.home = home;
+    p.fx = this.effectsOf(p.stats, p);
+  }
+
+  private effectsOf(stats: StatBlock, p: Pick<SimPlayer, "mods" | "home">): StatEffects {
+    const fx = effectsWith(stats, p.mods);
+    fx.manaRegen *= p.home.regen;
+    fx.nexiumGain *= p.home.nexium;
+    return fx;
   }
 
   /** The level-up moment: HP and mana refilled, and everyone sees it. */

@@ -471,6 +471,18 @@ export const SKILLS: Record<string, SkillDefinition> = Object.fromEntries(
     skill({ id: "grand-turret", name: "Grand Turret", classId: "merchant", trainer: "rorik", price: 18000, manaCost: 24, rank: 8,
       description: "A great clockwork battery that fires hard and long at whatever comes close." }),
 
+    /* Arcane cataclysm: deliberately beyond an ordinary tier spell. */
+    skill({
+      id: "disintegration",
+      name: "Disintegration",
+      classId: "mage",
+      trainer: "thalorin",
+      price: 500000,
+      manaCost: 100,
+      level: 60,
+      rank: 6,
+      description: "Unmake everything caught in a vast spell circle. Requires a long chant, drains at least 92% maximum Mana, and takes 3 minutes to recover. Bosses resist annihilation.",
+    }),
     /* The Church (High Priestess Lyanna): healing and light for every Legend (canon) */
     skill({
       id: "mend",

@@ -540,6 +540,14 @@ export const SKILL_COMBAT: Record<string, SkillCombat> = {
   },
   "astral-beam": { skillId: "astral-beam", cooldown: 14, effect: { kind: "line", len: 14, width: 1.6, delay: 0.35, damage: 120, onHit: {}, look: "beam" } },
 
+  // Not an instant-kill network primitive: large-scale damage with a hard
+  // cost, rare unlock and huge cooldown. Bosses retain their dramatic fights.
+  "disintegration": {
+    skillId: "disintegration",
+    cooldown: 180,
+    effect: { kind: "zone", radius: 8, seconds: 0.55, tick: 1, damage: 320, mode: "all", castRange: 9, look: "disintegration" },
+  },
+
   /* Trader */
   "coin-toss": attack("coin-toss", 3, { name: "Coin Toss", damage: 22, shape: shot(22, 13, 0.25), critBonus: 0.5, knockback: 0.2 }),
   bribe: attack("bribe", 12, { name: "Bribe", damage: 4, shape: shot(16, 12, 0.35), knockback: 0, onHit: { stun: 2.5 } }),

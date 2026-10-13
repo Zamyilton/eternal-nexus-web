@@ -1001,7 +1001,11 @@ export class DungeonSim {
     const heal = e.kind === "heal" ? HEALING_BY_CLASS[p.classId] : null;
     // Stamina: skills cost less mana. Turning the light off is free.
     const free = e.kind === "light" && p.light;
-    const cost = free ? 0 : Math.max(1, Math.round(info.manaCost * p.fx.manaCost * (heal?.mana ?? 1)));
+    // Disintegration consumes nearly the entire *maximum* Mana pool, so high
+    // Stamina, enormous reserves, and potion tricks cannot turn it into spam.
+    const cost = skillId === "disintegration"
+      ? Math.max(info.manaCost, Math.ceil(p.maxMana * 0.92))
+      : free ? 0 : Math.max(1, Math.round(info.manaCost * p.fx.manaCost * (heal?.mana ?? 1)));
     if (p.mana < cost) return "Not enough mana.";
     // Healing an ally needs someone (or yourself) to heal; check before spending anything.
     if (e.kind === "heal" && !this.healTargets(p, e.target, e.radius).length) return "No one here needs healing.";
@@ -3185,7 +3189,8 @@ export class DungeonSim {
       if (f.element === "wind") this.hooks.onWindFire?.(f.x, f.z, f.r);
       if (f.damage > 0 && f.mode === "all") {
         const mult = damageMultiplier(owner.classId, owner.stats, owner.power);
-        for (const q of this.foesOf(owner)) if (Math.hypot(q.x - f.x, q.z - f.z) < f.r + PLAYER_COMBAT.radius) this.hurtFoe(q, f.damage * mult, false, owner, f.element, { onHit: f.onHit });
+        for (const q of this.foesOf(owner)) if (Math.hypot(q.x - f.x, q.z - f.z) < f.r + PLAYER_COMBAT.radius)
+          this.hurtFoe(q, f.look === "disintegration" ? Math.min(f.damage * mult, q.maxHp * 0.5) : f.damage * mult, false, owner, f.element, { onHit: f.onHit });
       }
       const inside = [...this.monsters.values()].filter(
         (m) => m.anim !== "dead" && m.spawnLeft <= 0 && m.y < 1.5 && Math.hypot(m.x - f.x, m.z - f.z) < f.r + m.radius,
@@ -3196,7 +3201,11 @@ export class DungeonSim {
       for (const m of targets) {
         if (f.damage > 0) {
           const crit = f.mode === "strike" && this.rand() < this.critOf(owner, 0.05);
-          this.hurtMonster(m, f.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit, owner, 0, f.element, f.onHit);
+          const raw = f.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1);
+          // Boss/anchor immunity to absolute erasure; ordinary foes can be
+          // destroyed, but high-HP bosses lose at most 15% per cast.
+          const dmg = f.look === "disintegration" && this.immovable(m) ? Math.min(raw, m.maxHp * 0.15) : raw;
+          this.hurtMonster(m, dmg, crit, owner, 0, f.element, f.onHit);
           if (f.mode === "strike") this.emit({ t: "burst", x: m.x, z: m.z, r: 0.9, ...(f.element ? { el: f.element } : {}) });
         } else this.applyHit(m, f.onHit, owner);
       }

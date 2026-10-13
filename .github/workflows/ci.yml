@@ -15,6 +15,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx tsx --test packages/shared/src/aura.test.ts apps/server/src/aura.test.ts apps/server/src/mage-overhaul.test.ts
+      - run: npx tsx --test packages/shared/src/aura.test.ts apps/server/src/aura.test.ts apps/server/src/mage-overhaul.test.ts apps/server/src/final-floor.test.ts
       - run: npm run typecheck
       - run: npm run build

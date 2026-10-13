@@ -259,11 +259,13 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
     const holder = new THREE.Object3D();
     holder.name = layout.floatGrimoire && g.node.startsWith("spellbook_") ? "nexus-floating-grimoire" : `${g.node}_holder`;
     if (holder.name === "nexus-floating-grimoire") {
-      // A KayKit grimoire hovering ahead of the caster rather than glued to a hand.
-      holder.position.set(0.5, 1.6, 0.95);
-      holder.rotation.set(-0.32, -0.3, 0.12);
-      const halo = glowSprite(layout.aura ?? "#A98BFF", 1.45);
-      halo.position.set(0, 0.4, 0);
+      // The open grimoire is a separate focus floating just above the waist,
+      // pages facing the caster rather than the audience. In character-local
+      // space +Z points in front and a half turn presents pages towards -Z.
+      holder.position.set(0.06, 1.04, 0.76);
+      holder.rotation.set(-0.42, Math.PI, 0.04);
+      const halo = glowSprite(layout.aura ?? "#A98BFF", 1.12);
+      halo.position.set(0, 0.14, 0);
       holder.add(halo);
       glowSprites.push(halo);
       holder.add(item);
@@ -711,9 +713,9 @@ export function LegendAvatar({
       const book = shown.root.getObjectByName("nexus-floating-grimoire");
       if (book) {
         const t = performance.now() / 1000;
-        book.position.y = 1.6 + Math.sin(t * 2.1) * 0.085;
-        book.rotation.y = -0.3 + Math.sin(t * 0.7) * 0.15;
-        book.rotation.z = 0.12 + Math.sin(t * 1.5) * 0.055;
+        book.position.y = 1.04 + Math.sin(t * 1.6) * 0.055;
+        book.rotation.y = Math.PI + Math.sin(t * 0.65) * 0.055;
+        book.rotation.z = 0.04 + Math.sin(t * 1.2) * 0.025;
       }
     }
     if (liftRef && body.current) {

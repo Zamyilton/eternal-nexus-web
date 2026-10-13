@@ -98,7 +98,7 @@ export function PowerAura({ color, level, strength, output = 1 }: { color: strin
         vertex(nextLeft.a, nextLeft.r, nextLeft.y);
       }
     }
-    waveGeometry.attributes.position.needsUpdate = true;
+    waveGeometry.getAttribute("position").needsUpdate = true;
     const a = (sparkGeometry.getAttribute("position") as THREE.BufferAttribute).array as Float32Array;
     for (let i = 0; i < sparks; i++) {
       const q = (i * 0.618033 + t * (0.14 + intensity * 0.18)) % 1;
@@ -108,7 +108,7 @@ export function PowerAura({ color, level, strength, output = 1 }: { color: strin
       a[i * 3 + 1] = 0.13 + q * (1.2 + intensity * 1.2);
       a[i * 3 + 2] = Math.sin(angle) * radius;
     }
-    sparkGeometry.attributes.position.needsUpdate = true;
+    sparkGeometry.getAttribute("position").needsUpdate = true;
     const pulse = 0.82 + 0.18 * Math.sin(t * 2.8);
     waveMat.opacity = (0.12 + 0.26 * intensity) * pulse;
     sparkMat.opacity = (0.16 + 0.64 * intensity) * pulse;

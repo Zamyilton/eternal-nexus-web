@@ -429,6 +429,14 @@ export function combatFeedback(events: CombatEvent[], c: CombatFeedback) {
         break;
       }
       case "swing":
+        // Mage spells now resolve after an authoritative chant, not when a
+        // key is pressed. Play the caster's effect on the confirmed event.
+        if (e.id === mine && c.conn.me?.classId === "mage" && e.attack !== "staff-bolt" && SKILL_COMBAT[e.attack]) {
+          const me = c.conn.me;
+          const move = moveFor(e.attack, 0);
+          c.play(move);
+          castFx(fxl, e.attack, move, { x: me.x, z: me.z, aim: me.rotY, lift: me.y }, screen, true);
+        }
         if (e.id !== mine) {
           const l = c.conn.state?.legends.get(e.id);
           const n = c.othersCombo.current.get(e.id) ?? 0;

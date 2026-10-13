@@ -540,6 +540,43 @@ export const SKILL_COMBAT: Record<string, SkillCombat> = {
   },
   "astral-beam": { skillId: "astral-beam", cooldown: 14, effect: { kind: "line", len: 14, width: 1.6, delay: 0.35, damage: 120, onHit: {}, look: "beam" } },
 
+  "runic-barrage": attack("runic-barrage", 9, {
+    name: "Runic Barrage", damage: 36, shape: shot(15, 13, 0.37, true),
+    spread: { count: 5, arc: 0.85 }, knockback: 0.45,
+  }),
+  "shadow-lance": attack("shadow-lance", 8, {
+    name: "Shadow Lance", damage: 76, element: "dark",
+    shape: shot(20, 15, 0.23, true), lifesteal: 0.18, knockback: 0.45,
+  }),
+  "tidal-prison": {
+    skillId: "tidal-prison", cooldown: 16,
+    effect: { kind: "zone", element: "water", radius: 3.3, seconds: 3, tick: 0.8,
+      damage: 12, mode: "all", castRange: 9, look: "tidal-prison", onHit: { root: 0.7 } },
+  },
+  "solar-lance": {
+    skillId: "solar-lance", cooldown: 12,
+    effect: { kind: "line", element: "light", len: 13, width: 1.2, delay: 0.2,
+      damage: 94, look: "beam", onHit: {} },
+  },
+  "gale-scissors": {
+    skillId: "gale-scissors", cooldown: 11,
+    effect: { kind: "line", element: "wind", len: 11, width: 2.2, delay: 0.16,
+      damage: 58, look: "slash", onHit: {}, knockback: 1.2 },
+  },
+  "meteor-bloom": {
+    skillId: "meteor-bloom", cooldown: 18,
+    effect: { kind: "zone", element: "fire", radius: 4, seconds: 3, tick: 0.75,
+      damage: 32, mode: "all", castRange: 10, look: "meteor-bloom",
+      onHit: { burn: { dps: 7, seconds: 3 } } },
+  },
+  // Not an instant-kill network primitive: large-scale damage with a hard
+  // cost, rare unlock and huge cooldown. Bosses retain their dramatic fights.
+  "disintegration": {
+    skillId: "disintegration",
+    cooldown: 180,
+    effect: { kind: "zone", radius: 8, seconds: 0.55, tick: 1, damage: 320, mode: "all", castRange: 9, look: "disintegration" },
+  },
+
   /* Trader */
   "coin-toss": attack("coin-toss", 3, { name: "Coin Toss", damage: 22, shape: shot(22, 13, 0.25), critBonus: 0.5, knockback: 0.2 }),
   bribe: attack("bribe", 12, { name: "Bribe", damage: 4, shape: shot(16, 12, 0.35), knockback: 0, onHit: { stun: 2.5 } }),
@@ -601,4 +638,35 @@ export function critChance(stats: StatBlock, bonus: number): number {
 
 export function damageTakenMultiplier(stats: StatBlock): number {
   return damageTakenOf(stats);
+}
+
+// An enormous Mana pool permits more casts, not an infinitely strong Fireball.
+export const CHANTLESS_INTELLIGENCE = 280;
+export const MAX_CHARGE_MS = 3500;
+export const MAX_CHARGE_MULTIPLIER = 1.45;
+export function mageChantMs(skillId: string, intelligence: number): number {
+  if (skillId === "light-orb") return 0;
+  const complexity = SKILL_COMBAT[skillId]?.effect.kind;
+  const spell = SKILL_COMBAT[skillId];
+  const higherTechnique = spell ? Math.max(0, spell.cooldown - 8) * 55 : 0;
+  const baseline = skillId === "disintegration" ? 20000 :
+    complexity === "zone" || complexity === "chain" || complexity === "line" ? 2400 :
+    complexity === "buff" || complexity === "ward" ? 1400 : 850;
+  return Math.round((baseline + higherTechnique) * Math.max(0, 1 - Math.max(0, intelligence) / CHANTLESS_INTELLIGENCE));
+}
+export function chargedSpellMultiplier(skillId: string, heldBeyondChantMs: number): number {
+  if (skillId === "disintegration") return 1;
+  return 1 + Math.min(MAX_CHARGE_MULTIPLIER - 1, Math.max(0, heldBeyondChantMs) / MAX_CHARGE_MS * (MAX_CHARGE_MULTIPLIER - 1));
+}
+
+/** Rank-gated, increasingly expensive Disintegration upgrades at the Mage Tower. */
+export const DISINTEGRATION_UPGRADES = [
+  { tier: 2, level: 70, rank: 7, nexium: 150000 },
+  { tier: 3, level: 80, rank: 8, nexium: 250000 },
+  { tier: 4, level: 90, rank: 9, nexium: 400000 },
+] as const;
+
+/** Fixed, undiscountable cost for the cataclysm spell. */
+export function disintegrationManaCost(base: number, maxMana: number): number {
+  return Math.max(base, Math.ceil(Math.max(0, maxMana) * 0.92));
 }

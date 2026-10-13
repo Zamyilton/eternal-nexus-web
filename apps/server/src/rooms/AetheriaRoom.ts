@@ -36,6 +36,8 @@
 // - World events (world/events.ts): the dragon's flights cross the capital's
 //   sky too, and world announcements reach its chat.
 
+import { upgradeDisintegration } from "../economy/rules";
+
 import { CloseCode, Room, matchMaker, type AuthContext, type Client } from "@colyseus/core";
 import { schema, t, type SchemaType } from "@colyseus/schema";
 import {
@@ -413,6 +415,31 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       this.economy(client, async (s) => {
         if (!validRequestId(m?.requestId)) return { ok: false, error: "Bad request." };
         return getServices().store.mutate(s.uid, `affinity-${m.requestId}`, (p) => chooseAffinity(p, s.classId, m.element));
+      }),
+    );
+    this.onMessage(GROWTH_MESSAGES.focusForm, (client, m: { mode: string; requestId: string }) =>
+      this.economy(client, (session) => {
+        if (!validRequestId(m?.requestId)) return Promise.resolve({ ok: false as const, error: "Bad request." });
+        if (session.classId !== "mage") return Promise.resolve({ ok: false as const, error: "Only Mages use a compact focus." });
+        if (m.mode !== "staff" && m.mode !== "wand") return Promise.resolve({ ok: false as const, error: "Choose staff or wand." });
+        return getServices().store.mutate(session.uid, `focus-${m.requestId}`, (p) => {
+          const equipped = p.gear.find((piece) => piece.id === p.equipped.weapon);
+          const model = equipped ? GEAR[equipped.base]?.look : undefined;
+          if (model && (model.kind !== "weapon" || !model.model.startsWith("staff")))
+            return { ok: false as const, error: "Equip a staff to transform it." };
+          if (p.focusForm === (m.mode === "wand" ? "wand" : undefined))
+            return { ok: true as const, progress: p, changed: false };
+          const { focusForm: _previous, ...copy } = p;
+          return { ok: true as const, progress: m.mode === "wand" ? { ...copy, focusForm: "wand" as const } : copy, changed: true };
+        });
+      }),
+    );
+    this.onMessage(GROWTH_MESSAGES.disintegrationUpgrade, (client, m: { requestId: string }) =>
+      this.economy(client, (session) => {
+        if (!validRequestId(m?.requestId)) return Promise.resolve({ ok: false as const, error: "Bad request." });
+        if (!this.isNear(client, "thalorin")) return Promise.resolve({ ok: false as const, error: "Visit Thalorin at the Mage Tower to refine this spell." });
+        return getServices().store.mutate(session.uid, `disintegration-upgrade-${m.requestId}`, (progress) =>
+          upgradeDisintegration(progress, session.classId));
       }),
     );
     this.onMessage(GROWTH_MESSAGES.skillBar, (client, m: SkillBarRequest) =>

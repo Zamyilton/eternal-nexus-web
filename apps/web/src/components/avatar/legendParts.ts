@@ -315,8 +315,10 @@ const WEAPONS: Record<string, GearPart[]> = {
   sword_2handed: [{ bundle: "arms", node: "sword_2handed", slot: "handslot.r", pose: [0.3, 0, 0.25] }],
   sword_2handed_color: [{ bundle: "arms", node: "sword_2handed_color", slot: "handslot.r", pose: [0.3, 0, 0.25] }],
   staff: GEAR.mage,
-  "staff+book": [...GEAR.mage, { bundle: "arms", node: "spellbook_open", slot: "handslot.l", pose: [-0.6, 0, 0] }],
-  "staff+orb": [...GEAR.mage, { bundle: "arms", node: "spellbook_open", slot: "handslot.l", pose: [-0.6, 0, 0] }],
+  wand: [{ bundle: "arms", node: "wand", slot: "handslot.r", pose: [0.2, 0, -0.15] }],
+  grimoire: [{ bundle: "arms", node: "spellbook_open", slot: "handslot.l", pose: [0, 0, 0] }],
+  "staff+book": GEAR.mage, // legacy model: no longer grants an unpurchased book
+  "staff+orb": GEAR.mage, // legacy model: staff retains its orb glow
   crossbow_1handed: GEAR.merchant,
   crossbow_2handed: [
     { bundle: "arms", node: "crossbow_2handed", slot: "handslot.r", pose: [0, 0, 0] },
@@ -364,13 +366,13 @@ export function layoutFor(recipe: AppearanceRecipe, classId: ClassId, unarmed = 
   // A weapon of another class's kind (a stale look) falls back to the class's own.
   const fits = weapon.length === 0 || unarmed || weaponFitsClass(gear.w, classId);
   let arms = fits ? weapon : GEAR[classId];
-  if (path?.offhand && !unarmed) {
+  if (path?.offhand && !unarmed && gear.w !== "grimoire") {
     arms = [
       ...arms.filter((g) => g.slot !== "handslot.l"),
       { bundle: "arms", node: path.offhand, slot: "handslot.l", pose: OFFHAND_POSE[path.offhand] ?? [0, 0, 0] },
     ];
   }
-  const floatGrimoire = !unarmed && classId === "mage" && fits && (gear.w === "staff+book" || gear.w === "staff+orb");
+  const floatGrimoire = !unarmed && classId === "mage" && fits && gear.w === "grimoire";
   if (floatGrimoire) {
     // Keep the grimoire even when the Mage's path grants a different off-hand.
     arms = [
@@ -402,7 +404,7 @@ export function layoutFor(recipe: AppearanceRecipe, classId: ClassId, unarmed = 
 function weaponFitsClass(model: string | undefined, classId: ClassId): boolean {
   if (!model) return true;
   if (classId === "swordsman") return model.startsWith("sword");
-  if (classId === "mage") return model.startsWith("staff");
+  if (classId === "mage") return model.startsWith("staff") || model === "wand" || model === "grimoire";
   return model.startsWith("crossbow");
 }
 

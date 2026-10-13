@@ -175,13 +175,18 @@ export function buyGear(current: ProgressDoc, classId: ClassId, baseId: string, 
   if (!base?.seller) return refuse("That isn't for sale.");
   if (!isRarity(rarity) || !RARITY[rarity].inShops) return refuse("Elite and Legendary gear only drops in Terra.");
   if (base.classId && base.classId !== classId) return refuse("Only its own class can wield that.");
-  if (current.level < gradeLevel(base.grade)) return refuse(`Reach level ${gradeLevel(base.grade)} to buy this.`);
+  const restriction = canEquip(base, classId, current.level, current.martialRank);
+  if (restriction) return refuse(restriction);
+  if (base.id === "grimoire-nexus" && current.gear.some((piece) => piece.base === base.id))
+    return refuse("You already possess your one-off Nexus Grimoire.");
+  if (base.id === "grimoire-nexus" && rarity !== "common")
+    return refuse("Nexus Grimoires are bound one-off purchases, not rarity-shop rolls.");
   if (current.gear.length >= bagCapacity(current)) return refuse("Your gear bag is full. Sell something first, or make it bigger from the Bag.");
   const price = marketPrice({ price: gearPrice(base, rarity) }, buildOf(current).stats, pathMods(current).prices);
   if (current.nexium < price) return refuse("Not enough Nexium.");
   const p = clone(current);
   p.nexium -= price;
-  p.gear.push({ id: newGearId(p), base: base.id, rarity, plus: 0 });
+  p.gear.push({ id: newGearId(p), base: base.id, rarity, plus: 0, ...(base.id === "grimoire-nexus" ? { bound: true as const } : {}) });
   return {
     ok: true,
     progress: p,
@@ -322,7 +327,7 @@ export function equipGear(current: ProgressDoc, classId: ClassId, request: { gea
   const inst = current.gear.find((g) => g.id === request.gearId);
   const base = inst && GEAR[inst.base];
   if (!inst || !base) return refuse("You don't own that.");
-  const why = canEquip(base, classId, current.level);
+  const why = canEquip(base, classId, current.level, current.martialRank);
   if (why) return refuse(why);
   if (current.equipped[base.slot] === inst.id) return unchanged(current);
   const p = clone(current);

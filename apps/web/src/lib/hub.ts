@@ -641,6 +641,14 @@ export class HubConnection {
     return res;
   }
 
+  setFocusForm(mode: "staff" | "wand") {
+    return this.ask(GROWTH_MESSAGES.focusForm, { mode, requestId: newRequestId() });
+  }
+
+  upgradeDisintegration() {
+    return this.ask(GROWTH_MESSAGES.disintegrationUpgrade, { requestId: newRequestId() });
+  }
+
   learn(skillId: string) {
     return this.ask(HUB_MESSAGES.learn, { skillId, requestId: newRequestId() } satisfies LearnSkillRequest);
   }

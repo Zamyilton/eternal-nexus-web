@@ -427,6 +427,15 @@ export class TerraConnection {
     this.room!.send(DUNGEON_MESSAGES.attack, getSettings().autoAim ? { aim, assist: true } : { aim });
   }
 
+  /** Begin and release a Mage chant; duration and charge are timed on the server. */
+  beginChant(skillId: string, aim: number, dist?: number): Promise<SkillResponse> {
+    const assist = getSettings().autoAim ? { assist: true } : {};
+    return this.ask(DUNGEON_MESSAGES.skill, { skillId, aim, ...(dist === undefined ? {} : { dist }), phase: "begin", ...assist });
+  }
+  releaseChant(skillId: string, aim: number): Promise<SkillResponse> {
+    return this.ask(DUNGEON_MESSAGES.skill, { skillId, aim, phase: "release" });
+  }
+
   /** A skill, aimed; `dist` places area spells (Inferno, Blizzard…) that far ahead. */
   async skill(skillId: string, aim: number, dist?: number): Promise<SkillResponse> {
     const assist = getSettings().autoAim ? { assist: true } : {};

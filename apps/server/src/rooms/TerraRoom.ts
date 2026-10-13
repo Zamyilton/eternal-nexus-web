@@ -83,6 +83,10 @@ import {
   type TerraJoinOptions,
   SKY_MESSAGES,
   DODGE,
+  SKILLS,
+  SKILL_COMBAT,
+  mageChantMs,
+  chargedSpellMultiplier,
   EMOTES,
   EMOTE_COOLDOWN_MS,
   isDodgeKind,
@@ -346,6 +350,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   /** Party runs: from the server's ticket. */
   private party: RunTicket | null = null;
   private sessions = new Map<string, Session>();
+  private chants = new Map<string, { skillId: string; since: number; chantMs: number; x: number; z: number; floor: number; aim: number; dist?: number; assist: boolean }>();
   private away = new Map<string, Away>();
   /** Dropped connections the SDK may still bring back (cancelled if the Legend rejoins from a new one). */
   private reconnecting = new Map<string, ReturnType<Room["allowReconnection"]>>();
@@ -482,9 +487,52 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       if (s?.ready && !s.done && typeof m?.aim === "number") this.sim.attack(s.playerId, m.aim, m.assist === true);
     });
     this.onMessage(DUNGEON_MESSAGES.skill, (client, m: SkillMessage): SkillResponse => {
-      const s = this.sessions.get(client.sessionId);
-      if (!s?.ready || s.done || typeof m?.skillId !== "string" || typeof m.aim !== "number") return { ok: false, error: "Bad request." };
-      const error = this.sim.skill(s.playerId, m.skillId, m.aim, typeof m.dist === "number" && Number.isFinite(m.dist) ? m.dist : undefined, m.assist === true);
+      const sessionId = client.sessionId;
+      const s = this.sessions.get(sessionId);
+      if (!s?.ready || s.done || typeof m?.skillId !== "string" || !Number.isFinite(m.aim))
+        return { ok: false, error: "Bad request." };
+      const p = this.sim.players.get(s.playerId);
+      if (!p?.alive) return { ok: false, error: "You can't cast now." };
+      const def = SKILL_COMBAT[m.skillId];
+      const info = SKILLS[m.skillId];
+      if (!def || !info || !p.skills.has(m.skillId) || (info.classId !== "any" && info.classId !== s.classId))
+        return { ok: false, error: "You haven't learned that spell." };
+      const dist = typeof m.dist === "number" && Number.isFinite(m.dist) ? m.dist : undefined;
+      const required = s.classId === "mage" ? mageChantMs(m.skillId, p.stats.intelligence) : 0;
+      if (m.phase === "begin") {
+        if (this.chants.has(sessionId)) return { ok: false, error: "Finish the current chant first." };
+        if ((p.readyAt.get(m.skillId) ?? -Infinity) > this.sim.time) return { ok: false, error: "Spell still cooling down." };
+        this.chants.set(sessionId, {
+          skillId: m.skillId, since: Date.now(), chantMs: required, x: p.x, z: p.z, floor: this.sim.floor,
+          aim: m.aim, ...(dist === undefined ? {} : { dist }), assist: m.assist === true,
+        });
+        return { ok: true, chantMs: required };
+      }
+      if (m.phase === "release") {
+        const started = this.chants.get(sessionId);
+        if (!started || started.skillId !== m.skillId) return { ok: false, error: "Begin the chant before releasing." };
+        const heldMs = Math.max(0, Date.now() - started.since);
+        // Client cannot claim an arbitrary charge duration. Only time actually
+        // elapsed on the server counts; early release finishes chanting first.
+        const extra = chargedSpellMultiplier(m.skillId, Math.max(0, heldMs - started.chantMs));
+        const delayMs = Math.max(0, started.chantMs - heldMs);
+        const finish = () => {
+          if (this.chants.get(sessionId) !== started) return;
+          this.chants.delete(sessionId);
+          const current = this.sessions.get(sessionId);
+          const body = current && this.sim.players.get(current.playerId);
+          if (!current || current !== s || !body?.alive || current.done || this.sim.floor !== started.floor) return;
+          // Casting while running or dodging would defeat the vulnerability of a chant.
+          if (Math.hypot(body.x - started.x, body.z - started.z) > 0.85) return;
+          this.sim.skill(current.playerId, started.skillId, started.aim, started.dist, started.assist, extra, current.welcome.progress.disintegrationTier ?? 1);
+        };
+        if (delayMs) this.clock.setTimeout(finish, delayMs);
+        else finish();
+        return { ok: true };
+      }
+      if (s.classId === "mage" && required > 0) return { ok: false, error: "Begin the chant first." };
+      if (this.chants.has(sessionId)) return { ok: false, error: "Already chanting." };
+      const error = this.sim.skill(s.playerId, m.skillId, m.aim, dist, m.assist === true);
       return error ? { ok: false, error } : { ok: true };
     });
     this.onMessage(DUNGEON_MESSAGES.potion, (client, m: PotionRequest) => this.handlePotion(client, m));
@@ -777,6 +825,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   }
 
   override onDrop(client: Client) {
+    this.chants.delete(client.sessionId);
     // A dropped connection gets a short grace period with the same session; the fight goes on meanwhile.
     const wait = this.allowReconnection(client, RECONNECT_SECONDS);
     this.reconnecting.set(client.sessionId, wait);
@@ -799,6 +848,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   }
 
   override onLeave(client: Client, code?: number) {
+    this.chants.delete(client.sessionId);
     const s = this.sessions.get(client.sessionId);
     if (!s) return;
     this.sessions.delete(client.sessionId);
@@ -863,6 +913,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   };
 
   override onDispose() {
+    this.chants.clear();
     sky().listeners.delete(this.onSky);
     progressListeners.delete(this.onProgress);
     for (const id of [...this.missionEvents.keys()]) this.flushMissions(id);

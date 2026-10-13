@@ -23,6 +23,7 @@ const downAt = new Map<string, number>();
 const TAP_MS = 60;
 let capsOn = false;
 const pressListeners = new Set<PressListener>();
+const releaseListeners = new Set<PressListener>();
 let installed = false;
 
 /** Settings is listening for a new key: the game ignores input meanwhile. */
@@ -46,7 +47,7 @@ function typing(e: Event): boolean {
   return false;
 }
 
-const MOUSE_CODE: Record<number, string> = { 1: "MouseMiddle", 3: "MouseBack", 4: "MouseForward" };
+const MOUSE_CODE: Record<number, string> = { 0: "MouseLeft", 1: "MouseMiddle", 2: "MouseRight", 3: "MouseBack", 4: "MouseForward" };
 export const mouseCode = (button: number): string | null => MOUSE_CODE[button] ?? null;
 
 /** Actions bound to a key or button code. */
@@ -73,10 +74,20 @@ export function eventIs(action: ActionId, e: KeyboardEvent): boolean {
   return e.code === a || e.code === b;
 }
 
+export function onRelease(fn: PressListener): () => void {
+  install();
+  releaseListeners.add(fn);
+  return () => releaseListeners.delete(fn);
+}
+
 export function onPress(fn: PressListener): () => void {
   install();
   pressListeners.add(fn);
   return () => pressListeners.delete(fn);
+}
+
+function emitRelease(code: string, e: KeyboardEvent | MouseEvent) {
+  for (const action of actionsFor(code)) releaseListeners.forEach((fn) => fn(action, e));
 }
 
 function emit(code: string, e: KeyboardEvent | MouseEvent) {
@@ -126,6 +137,7 @@ function install() {
       if (changed && !inputState.suspended && !typing(e)) emit("CapsLock", e);
       return;
     }
+    if (pressedCodes.has(e.code)) emitRelease(e.code, e);
     pressedCodes.delete(e.code);
   });
 
@@ -136,6 +148,7 @@ function install() {
     // Mouse 4 and 5 would go back and forward a page; the middle button would autoscroll.
     if (bound) e.preventDefault();
     if (!down) {
+      if (pressedCodes.has(code)) emitRelease(code, e);
       pressedCodes.delete(code);
       return;
     }
@@ -145,6 +158,9 @@ function install() {
   };
   window.addEventListener("mousedown", mouse(true));
   window.addEventListener("mouseup", mouse(false));
+  window.addEventListener("contextmenu", (e) => {
+    if (actionsFor("MouseRight").length && !inputState.suspended && !typing(e)) e.preventDefault();
+  });
   window.addEventListener("auxclick", (e) => {
     const code = mouseCode(e.button);
     if (code && actionsFor(code).length) e.preventDefault();

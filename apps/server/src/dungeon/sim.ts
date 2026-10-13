@@ -18,6 +18,7 @@ import {
   PLAYER_COMBAT,
   HEALING_BY_CLASS,
   SKILL_COMBAT,
+  disintegrationManaCost,
   SKILLS,
   STATUS_BOSS_SHARE,
   masteryPerHit,
@@ -988,7 +989,7 @@ export class DungeonSim {
    * and walls land there, clamped to their reach). Returns an error message,
    * or null if it happened.
    */
-  skill(playerId: string, skillId: string, aim: number, dist?: number, assist = false): string | null {
+  skill(playerId: string, skillId: string, aim: number, dist?: number, assist = false, chargeMultiplier = 1, disintegrationTier = 1): string | null {
     const p = this.players.get(playerId);
     const def = SKILL_COMBAT[skillId];
     const info = SKILLS[skillId];
@@ -997,16 +998,25 @@ export class DungeonSim {
     if (!p.skills.has(skillId)) return "You haven't learned that skill.";
     if (!this.ready(p, skillId)) return "Still recovering.";
     const e = def.effect;
+    // The server computes charge; malformed multipliers cannot raise damage.
+    const powerCharge = p.classId === "mage" && skillId !== "disintegration"
+      ? Math.max(1, Math.min(1.45, Number.isFinite(chargeMultiplier) ? chargeMultiplier : 1)) : 1;
     // The Church's healing: other classes heal less, less often, for more mana (combat.ts HEALING_BY_CLASS).
     const heal = e.kind === "heal" ? HEALING_BY_CLASS[p.classId] : null;
     // Stamina: skills cost less mana. Turning the light off is free.
     const free = e.kind === "light" && p.light;
-    const cost = free ? 0 : Math.max(1, Math.round(info.manaCost * p.fx.manaCost * (heal?.mana ?? 1)));
-    if (p.mana < cost) return "Not enough mana.";
+    // Disintegration consumes nearly the entire *maximum* Mana pool, so high
+    // Stamina, enormous reserves, and potion tricks cannot turn it into spam.
+    const cost = skillId === "disintegration"
+      ? disintegrationManaCost(info.manaCost, p.maxMana)
+      : free ? 0 : Math.max(1, Math.round(info.manaCost * p.fx.manaCost * (heal?.mana ?? 1)));
+    const charging = powerCharge > 1 && (e.kind === "attack" || e.kind === "line" || e.kind === "zone" || e.kind === "chain");
+    const totalCost = charging ? Math.ceil(cost * (1 + (powerCharge - 1) * 1.4)) : cost;
+    if (p.mana < totalCost) return "Not enough mana.";
     // Healing an ally needs someone (or yourself) to heal; check before spending anything.
     if (e.kind === "heal" && !this.healTargets(p, e.target, e.radius).length) return "No one here needs healing.";
-    p.mana -= cost;
-    if (cost > 0) this.inCombat(p);
+    p.mana -= totalCost;
+    if (totalCost > 0) this.inCombat(p);
     // A Mage's aim assist: towards the target the move can reach (and, for spells cast at a spot, that far).
     if (assist) {
       const reachOf = skillReach(e);
@@ -1017,12 +1027,12 @@ export class DungeonSim {
       }
     }
     if (e.kind !== "light" && e.kind !== "heal" && e.kind !== "guard" && e.kind !== "ward" && e.kind !== "buff") p.shieldUntil = 0;
-    this.startCooldown(p, skillId, (def.cooldown * (heal?.cooldown ?? 1)) / this.haste(p));
+    this.startCooldown(p, skillId, skillId === "disintegration" ? 180 : (def.cooldown * (heal?.cooldown ?? 1)) / this.haste(p));
     const reach = (max: number) => Math.max(0, Math.min(max, Number.isFinite(dist) ? (dist as number) : max * 0.6));
     switch (e.kind) {
       case "attack":
         p.rotY = aim;
-        this.performAttack(p, e.attack, aim);
+        this.performAttack(p, { ...e.attack, damage: e.attack.damage * powerCharge }, aim);
         break;
       case "guard":
         p.guardUntil = this.time + e.duration;
@@ -1065,12 +1075,12 @@ export class DungeonSim {
           ...(e.element ? { element: e.element } : {}),
           x: at.x,
           z: at.z,
-          r: e.radius,
+          r: skillId === "disintegration" ? e.radius + (Math.min(4,Math.max(1,disintegrationTier)) - 1) * 0.6 : e.radius,
           left: e.seconds,
           seconds: e.seconds,
           tick: e.tick,
           nextTick: 0.15,
-          damage: e.damage,
+          damage: e.damage * (skillId === "disintegration" ? 1 + (Math.min(4,Math.max(1,disintegrationTier)) - 1) * 0.2 : powerCharge),
           mode: e.mode,
           ...(e.onHit ? { onHit: e.onHit } : {}),
           ...(e.pull ? { pull: e.pull } : {}),
@@ -1082,7 +1092,7 @@ export class DungeonSim {
       case "chain":
         p.rotY = aim;
         this.emit({ t: "swing", id: p.id, attack: skillId });
-        this.chainLightning(p, aim, e);
+        this.chainLightning(p, aim, { ...e, damage: e.damage * powerCharge });
         break;
       case "line": {
         p.rotY = aim;
@@ -1094,7 +1104,7 @@ export class DungeonSim {
           at: this.time + e.delay,
           markIds: [],
           run: () => {
-            const mult = damageMultiplier(p.classId, p.stats, p.power);
+            const mult = damageMultiplier(p.classId, p.stats, p.power) * powerCharge;
             for (const m of this.monsters.values()) {
               if (m.anim === "dead" || m.spawnLeft > 0) continue;
               const along = (m.x - x) * dirX(aim) + (m.z - z) * dirZ(aim);
@@ -3185,7 +3195,8 @@ export class DungeonSim {
       if (f.element === "wind") this.hooks.onWindFire?.(f.x, f.z, f.r);
       if (f.damage > 0 && f.mode === "all") {
         const mult = damageMultiplier(owner.classId, owner.stats, owner.power);
-        for (const q of this.foesOf(owner)) if (Math.hypot(q.x - f.x, q.z - f.z) < f.r + PLAYER_COMBAT.radius) this.hurtFoe(q, f.damage * mult, false, owner, f.element, { onHit: f.onHit });
+        for (const q of this.foesOf(owner)) if (Math.hypot(q.x - f.x, q.z - f.z) < f.r + PLAYER_COMBAT.radius)
+          this.hurtFoe(q, f.look === "disintegration" ? Math.min(f.damage * mult, q.maxHp * 0.5) : f.damage * mult, false, owner, f.element, { onHit: f.onHit });
       }
       const inside = [...this.monsters.values()].filter(
         (m) => m.anim !== "dead" && m.spawnLeft <= 0 && m.y < 1.5 && Math.hypot(m.x - f.x, m.z - f.z) < f.r + m.radius,
@@ -3196,7 +3207,11 @@ export class DungeonSim {
       for (const m of targets) {
         if (f.damage > 0) {
           const crit = f.mode === "strike" && this.rand() < this.critOf(owner, 0.05);
-          this.hurtMonster(m, f.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1), crit, owner, 0, f.element, f.onHit);
+          const raw = f.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1);
+          // Boss/anchor immunity to absolute erasure; ordinary foes can be
+          // destroyed, but high-HP bosses lose at most 15% per cast.
+          const dmg = f.look === "disintegration" && this.immovable(m) ? Math.min(raw, m.maxHp * 0.15) : raw;
+          this.hurtMonster(m, dmg, crit, owner, 0, f.element, f.onHit);
           if (f.mode === "strike") this.emit({ t: "burst", x: m.x, z: m.z, r: 0.9, ...(f.element ? { el: f.element } : {}) });
         } else this.applyHit(m, f.onHit, owner);
       }

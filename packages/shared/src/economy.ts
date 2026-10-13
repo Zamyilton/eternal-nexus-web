@@ -471,6 +471,49 @@ export const SKILLS: Record<string, SkillDefinition> = Object.fromEntries(
     skill({ id: "grand-turret", name: "Grand Turret", classId: "merchant", trainer: "rorik", price: 18000, manaCost: 24, rank: 8,
       description: "A great clockwork battery that fires hard and long at whatever comes close." }),
 
+    /* Additional spell disciplines; distinct schools rather than Special Powers. */
+    skill({
+      id: "runic-barrage", name: "Runic Barrage", classId: "mage", trainer: "thalorin",
+      price: 12000, manaCost: 25, level: 28, rank: 4,
+      description: "Send five rotating rune bolts in a wide fan. A tactical way to break a crowd.",
+    }),
+    skill({
+      id: "shadow-lance", name: "Shadow Lance", classId: "mage", trainer: "thalorin",
+      price: 3800, manaCost: 19, level: 22, element: "dark", tier: 1,
+      description: "A narrow lance of Dark energy that drains a fraction of the damage as health.",
+    }),
+    skill({
+      id: "tidal-prison", name: "Tidal Prison", classId: "mage", trainer: "thalorin",
+      price: 4200, manaCost: 22, level: 24, element: "water", tier: 1,
+      description: "Raise a crushing ring of water that briefly roots enemies caught inside.",
+    }),
+    skill({
+      id: "solar-lance", name: "Solar Lance", classId: "mage", trainer: "thalorin",
+      price: 8000, manaCost: 27, level: 34, element: "light", tier: 2,
+      description: "Concentrate Light into a piercing, radiant beam.",
+    }),
+    skill({
+      id: "gale-scissors", name: "Gale Scissors", classId: "mage", trainer: "thalorin",
+      price: 4200, manaCost: 21, level: 24, element: "wind", tier: 1,
+      description: "Cross twin cutting fronts of Wind in a long line.",
+    }),
+    skill({
+      id: "meteor-bloom", name: "Meteor Bloom", classId: "mage", trainer: "thalorin",
+      price: 9000, manaCost: 30, level: 37, element: "fire", tier: 2,
+      description: "Call down a fiery impact that burns everything caught in the blast.",
+    }),
+    /* Arcane cataclysm: deliberately beyond an ordinary tier spell. */
+    skill({
+      id: "disintegration",
+      name: "Disintegration",
+      classId: "mage",
+      trainer: "thalorin",
+      price: 500000,
+      manaCost: 100,
+      level: 60,
+      rank: 6,
+      description: "Unmake everything caught in a vast spell circle. Requires a long chant, drains at least 92% maximum Mana, and takes 3 minutes to recover. Bosses resist annihilation.",
+    }),
     /* The Church (High Priestess Lyanna): healing and light for every Legend (canon) */
     skill({
       id: "mend",

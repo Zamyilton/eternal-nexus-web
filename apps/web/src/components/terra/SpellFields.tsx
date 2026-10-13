@@ -21,6 +21,9 @@ import { BUFF_COLOR, DASH_COLOR, PATH_FIELDS, STRIKE_COLOR, TURRET_LOOK, WALL_CO
 
 const FIELD_LOOK: Record<string, { color: string; accent: string; additive: boolean; opacity: number }> = {
   inferno: { color: ELEMENTS.fire.color, accent: ELEMENTS.fire.accent, additive: true, opacity: 0.45 },
+  "meteor-bloom": { color: "#D95624", accent: "#FFCE6E", additive: true, opacity: 0.53 },
+  "tidal-prison": { color: "#126FBD", accent: "#9CEBFF", additive: true, opacity: 0.42 },
+  disintegration: { color: "#19052E", accent: "#D381FF", additive: true, opacity: 0.85 },
   blizzard: { color: ELEMENTS.ice.color, accent: ELEMENTS.ice.accent, additive: true, opacity: 0.35 },
   thunderstorm: { color: "#3A3550", accent: ELEMENTS.lightning.color, additive: false, opacity: 0.4 },
   caltrops: { color: "#9C8E7A", accent: "#E8C46A", additive: false, opacity: 0.35 },

@@ -173,7 +173,7 @@ const half = (g: number) => Math.ceil(g / 2);
 
 function weaponModel(classId: ClassId, grade: number): string {
   if (classId === "swordsman") return grade <= 3 ? "sword_1handed" : grade <= 7 ? "sword_2handed" : "sword_2handed_color";
-  if (classId === "mage") return grade <= 4 ? "staff" : grade <= 7 ? "staff+book" : "staff+orb";
+  if (classId === "mage") return "staff";
   return grade <= 4 ? "crossbow_1handed" : "crossbow_2handed";
 }
 
@@ -251,6 +251,34 @@ function buildCatalog(): Record<string, GearBase> {
       };
     }
   }
+  // Three focus choices: a classic staff, a compact wand, or a separately
+  // purchased and bound grimoire. Never automatically equip a book with staff.
+  for (let g = 1; g <= GRADES; g++) {
+    const sold = g <= SHOP_MAX_GRADE;
+    const id = `wand-${g}`;
+    out[id] = {
+      id, slot: "weapon", grade: g,
+      name: g === 1 ? "Apprentice Wand" : `${MATERIAL_NAMES[g - 1]} Wand`,
+      description: `Compact arcane focus, grade ${g}. Faster handling than a long staff.`,
+      classId: "mage",
+      bonus: { intelligence: Math.round(1.5 * g), mana: g, agility: Math.ceil(g / 2) },
+      power: Math.round(7.2 * g),
+      price: Math.round(basePrice("weapon", g) * 1.18),
+      seller: sold ? "thalorin" : null,
+      look: { kind: "weapon", model: "wand" },
+      placeholder: true,
+    };
+  }
+  out["grimoire-nexus"] = {
+    id: "grimoire-nexus",
+    slot: "weapon", grade: 6, classId: "mage",
+    name: "Nexus Grimoire",
+    description: "A sovereign floating spell focus. One bound purchase per Legend. Requires level 30 and Martial Rank III.",
+    bonus: { intelligence: 24, mana: 22, perception: 8 },
+    power: 54, price: 180000, seller: "thalorin",
+    look: { kind: "weapon", model: "grimoire" },
+    placeholder: true,
+  };
   return out;
 }
 
@@ -275,10 +303,11 @@ export const MAX_UPGRADE = 12;
 /** Each upgrade level adds this share of the piece's bonuses. */
 export const UPGRADE_STEP = 0.1;
 
-export function canEquip(base: GearBase, classId: ClassId, level: number): string | null {
+export function canEquip(base: GearBase, classId: ClassId, level: number, rank = 1): string | null {
   if (base.classId && base.classId !== classId)
     return "Only a " + base.classId[0]!.toUpperCase() + base.classId.slice(1) + " can wield that.";
-  if (level < gradeLevel(base.grade)) return `Reach level ${gradeLevel(base.grade)} to use this.`;
+  if (level < (base.id === "grimoire-nexus" ? 30 : gradeLevel(base.grade))) return `Reach level ${base.id === "grimoire-nexus" ? 30 : gradeLevel(base.grade)} to use this.`;
+  if (base.id === "grimoire-nexus" && rank < 3) return "Reach Martial Rank III to wield a grimoire.";
   return null;
 }
 

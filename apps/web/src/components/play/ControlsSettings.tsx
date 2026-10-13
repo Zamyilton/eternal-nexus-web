@@ -99,12 +99,14 @@ export function ControlsSettings({ combat = false, touch = false }: { combat?: b
     window.addEventListener("mousedown", onMouse, true);
     window.addEventListener("mouseup", noNav, true);
     window.addEventListener("auxclick", noNav, true);
+    window.addEventListener("contextmenu", noNav, true);
     return () => {
       inputState.suspended = false;
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("mousedown", onMouse, true);
       window.removeEventListener("mouseup", noNav, true);
       window.removeEventListener("auxclick", noNav, true);
+      window.removeEventListener("contextmenu", noNav, true);
     };
   }, [capture, bindings]);
 
@@ -211,7 +213,7 @@ export function ControlsSettings({ combat = false, touch = false }: { combat?: b
       })}
       {capture && (
         <p className={`controls-listening${problem ? " is-problem" : ""}`} role="status">
-          {problem ?? `Press the new key for ${ACTION_BY_ID[capture.action].label} (or Mouse 4, Mouse 5, the middle button). Escape cancels.`}
+          {problem ?? `Press the new key for ${ACTION_BY_ID[capture.action].label} (including left, right and middle mouse buttons). Escape cancels.`}
         </p>
       )}
 
@@ -219,7 +221,7 @@ export function ControlsSettings({ combat = false, touch = false }: { combat?: b
         <caption>Mouse and fixed keys</caption>
         <tbody>
           <FixedRow label={combat ? "Attack, aimed there" : "Walk there"} keys="Left click" />
-          <FixedRow label="Turn and tilt the camera" keys="Right-drag · two-finger swipe" />
+          <FixedRow label="Turn and tilt the camera" keys="Mouse-look crosshair · Ctrl for traditional right-drag · two-finger swipe" />
           <FixedRow label="Zoom" keys="Wheel · pinch" />
           <FixedRow label="Close menus" keys="Escape" />
           <FixedRow label="While the emote wheel is open" keys="1–9, 0 pick" />

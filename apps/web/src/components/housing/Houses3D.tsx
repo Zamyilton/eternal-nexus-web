@@ -276,6 +276,7 @@ function Interior({ client, plot, type, body, decor }: { client: HouseClient; pl
       <FrontDoor layout={layout} />
       {furniture && <primitive object={furniture.group} />}
       <DecorModels client={client} decor={decor} body={body} origin={origin} />
+      <DecorEventPopups client={client} decor={decor} />
       <DecorGhost preview={client.decorPreview} />
       <Hearth layout={layout} origin={origin} body={body} decor={decor} />
     </group>
@@ -375,6 +376,20 @@ function DecorShape({ proc, item, color, w, d, h, y }: { proc: NonNullable<(type
       </>}
     </group>
   );
+}
+
+/** Damage from dummies and nearby interactions are visible to everyone inside. */
+function DecorEventPopups({ client, decor }: { client: HouseClient; decor: DecorView | null }) {
+  if (!decor) return null;
+  return <>
+    {client.liveDecorEvents.map((event, index) => {
+      const item = decor.items.find((i) => i.id === event.itemId);
+      const def = item && DECOR[item.kind];
+      if (!item || !def) return null;
+      return <NamePlate key={event.key} title={event.text} position={[item.x, itemY(decor.items, item) + def.h + 0.8 + index * 0.12, item.z]} height={0.38}
+        near={[0, 1]} far={[14, 27]} color={event.kind === "damage" ? "#FFCE72" : "#C7B6FF"} />;
+    })}
+  </>;
 }
 
 /** Placement ghost follows the editor's snapped map position; only the server can commit it. */

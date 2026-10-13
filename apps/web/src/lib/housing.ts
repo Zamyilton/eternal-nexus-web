@@ -9,9 +9,15 @@
 import type { Room } from "@colyseus/sdk";
 import {
   HOUSE_MESSAGES,
+  DECOR_MESSAGES,
   housingWalkable,
   isHouseTypeId,
   type CopiesResponse,
+  type DecorAct,
+  type DecorFloat,
+  type DecorRequest,
+  type DecorResponse,
+  type DecorView,
   type HouseAccess,
   type HouseMoveResponse,
   type HouseNoteResponse,
@@ -49,6 +55,11 @@ export class HouseClient {
   spot: { x: number; z: number } | null = null;
   /** Changes each time anything above changes (React reads it). */
   version = 0;
+  /** Authoritative snapshot of all placed furniture and interactive house states. */
+  decor: DecorView | null = null;
+  /** Transient events everyone in a house sees. */
+  onDecorFloat: ((value: DecorFloat) => void) | null = null;
+  onDecorAct: ((value: DecorAct) => void) | null = null;
   /** News about their house (a raid, being shown out, an invite). */
   onNotice: ((n: HouseNotice) => void) | null = null;
   /** Saved progress changed (Nexium spent, their house). */
@@ -76,6 +87,9 @@ export class HouseClient {
   attach(room: Room) {
     this.room = room;
     room.onMessage(HOUSE_MESSAGES.notice, (n: HouseNotice) => this.onNotice?.(n));
+    room.onMessage(DECOR_MESSAGES.view, (v: DecorView) => this.applyDecor(v));
+    room.onMessage(DECOR_MESSAGES.float, (event: DecorFloat) => this.onDecorFloat?.(event));
+    room.onMessage(DECOR_MESSAGES.act, (event: DecorAct) => this.onDecorAct?.(event));
     // Thirty plots at most: reading them a few times a second is cheaper than wiring callbacks.
     this.timer = setInterval(() => this.poll(), 200);
     this.poll();
@@ -87,6 +101,9 @@ export class HouseClient {
     this.room = null;
     this.plots.clear();
     this.inside = "";
+    this.decor = null;
+    this.spot = null;
+    this.snapshot = "";
     this.bump();
   }
 
@@ -104,6 +121,7 @@ export class HouseClient {
     this.snapshot = snap;
     this.plots = next;
     this.inside = inside;
+    if (this.decor && this.decor.plotId !== inside) this.decor = null;
     this.bump();
   }
 
@@ -127,6 +145,23 @@ export class HouseClient {
     return null;
   }
 
+  private applyDecor(view: DecorView) {
+    // A late message from a house we already left must never replace the current view.
+    if (this.inside && view.plotId !== this.inside) return;
+    if (this.decor?.plotId === view.plotId && view.rev < this.decor.rev) return;
+    this.decor = view;
+    this.bump();
+  }
+
+  /** Server validates reach, permissions, collisions and currency for every operation. */
+  async decorOp(op: DecorRequest): Promise<DecorResponse> {
+    const res = await this.ask<DecorResponse>(DECOR_MESSAGES.op, op);
+    if (res.ok && res.view) this.applyDecor(res.view);
+    return res;
+  }
+
+  refreshDecor() { return this.decorOp({ op: "view" }); }
+
   /* ---------- Requests ---------- */
 
   private async ask<T extends { ok: boolean }>(type: string, payload: unknown = {}): Promise<T | { ok: false; error: string }> {
@@ -144,6 +179,7 @@ export class HouseClient {
     const res = await this.ask<HouseMoveResponse>(type, payload);
     if (res.ok) {
       this.inside = (res as Extract<HouseMoveResponse, { ok: true }>).inside;
+      if (this.decor && this.decor.plotId !== this.inside) this.decor = null;
       this.spot = { x: res.x, z: res.z };
       this.onMoved?.(res as Extract<HouseMoveResponse, { ok: true }>);
       this.bump();

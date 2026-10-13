@@ -172,7 +172,6 @@ export function randomAppearance(rand: () => number = Math.random): AppearanceRe
     bd: pick("bd"),
     of: pick("of"),
     oc: pick("oc"),
-    showArmor: false,
   };
 }
 

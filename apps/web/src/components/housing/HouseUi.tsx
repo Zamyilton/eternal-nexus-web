@@ -584,6 +584,7 @@ export function FloorPlan({
         ))}
         {me && <circle cx={me.x - o.x} cy={me.z - o.z} r={0.5} className="floor-me" />}
       </svg>
+      {client.liveDecorEvents.length > 0 && <div role="status" aria-live="polite" className="hub-note">{client.liveDecorEvents.map((event) => <span key={event.key} className="muted small">{DECOR[decor?.items.find((i) => i.id === event.itemId)?.kind ?? ""]?.name ?? "Furniture"}: {event.text} </span>)}</div>}
       <div className="floor-plan-foot">
         <button
           type="button"

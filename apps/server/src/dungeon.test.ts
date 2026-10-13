@@ -115,7 +115,7 @@ test("Every floor has a walkable entrance, chest, exit lane and spawn points; fl
       assert.ok(a.sealedDoor, "floor 100 has the sealed door");
       assert.equal(atExit(a, a.exit.x, a.exit.z + 0.6), false, "no way down from floor 100");
       assert.ok(atSealedDoor(a, a.sealedDoor.x, a.sealedDoor.z + 1.2), "the door can be walked up to");
-      assert.equal(floorPlan(f).boss, null);
+      assert.equal(floorPlan(f).boss, "nexus-arbiter");
       continue;
     }
     assert.equal(a.sealedDoor, null);
@@ -344,21 +344,29 @@ test("Every boss from floor 20 to 90 telegraphs, enters a second phase, and can 
   }
 });
 
-test("Floor 100 is the sealed door: a checkpoint with no monsters and no way down", () => {
+test("Floor 100 requires the Arbiter, pays each survivor, then reveals the sealed door", () => {
   const checkpoints: number[] = [];
-  const { sim, p } = soloSim("mage", 3, { onCheckpoint: (f) => checkpoints.push(f) });
+  const { sim, p } = soloSim("mage", 3, { onCheckpoint: (f) => checkpoints.push(f) }, {}, typical(100, "mage"));
   sim.startFloor(100);
-  p.uncollected = 40;
-  for (let i = 0; i < 30 * 20; i++) sim.step(1 / 30);
-  assert.equal(sim.phase, "sealed");
+  assert.equal(sim.phase, "intro");
+  assert.equal(sim.canDescend(), false);
+  for (let i = 0; i < 90; i++) sim.step(1 / 30);
+  const arbiter = [...sim.monsters.values()].find((m) => m.kind === "nexus-arbiter");
+  assert.ok(arbiter?.director, "the final guardian uses the scripted boss AI");
+  assert.equal(sim.phase, "fight");
   assert.deepEqual(checkpoints, [100]);
-  assert.equal(sim.monsters.size, 0);
+  assert.equal(sim.canLeave(), false, "a boss may not be skipped to claim rewards");
+  // Simulated victory, deliberately bypassing the combat loop to test the
+  // rewards and terminal state independently of player balancing.
+  sim.killMonster(arbiter!);
+  assert.equal(sim.phase, "sealed", "the Architect's door remains sealed after the fight");
   assert.equal(sim.canDescend(), false);
   assert.equal(sim.canLeave(), true);
-  assert.equal(sim.exitOpen, false);
-  assert.equal(p.alive, true);
-  const banner = sim.drainEvents().find((e) => e.t === "banner");
-  assert.ok(banner && banner.t === "banner" && banner.sub.includes("sealed door"));
+  assert.ok(sim.exitOpen);
+  assert.ok(p.uncollected >= 250000, "the champion's guaranteed Nexium remains unbanked");
+  assert.ok(p.loot.some((d) => d.kind === "material" && d.id === "eternium-ingot" && d.count >= 4));
+  assert.ok(p.loot.some((d) => d.kind === "gear" && d.item.rarity === "legendary" && d.item.plus === 2));
+  assert.ok([...sim.chests.values()].some((c) => c.gold));
 });
 
 test("Hazards hurt while you stand in them; summoned monsters drop nothing; a ward blocks damage", () => {
@@ -681,19 +689,20 @@ test("Deeper checkpoints: arriving on floor 20 banks and saves it; a Legend can 
   await assert.rejects(enter("orla", 30));
 });
 
-test("Floor 100: the sealed door stays shut; leaving banks the run", { timeout: 30_000 }, async () => {
+test("Floor 100 cannot be bypassed through the portal, and the boss is server-owned", { timeout: 30_000 }, async () => {
   mem.legends.set("seal", { name: "Seal", classId: "merchant", appearance: DEFAULT_APPEARANCE });
   mem.progress.set("seal", { ...defaultProgress(), nexium: 30, checkpointFloor: 100, grants: { initialSpawn: true } });
   const { room } = await enter("seal", 100);
-  await waitFor(() => view(room).phase === "sealed");
-  await new Promise((r) => setTimeout(r, 500));
-  assert.equal(view(room).monsters.size, 0);
-  const descend = (await room.request(DUNGEON_MESSAGES.descend)) as DescendResponse;
-  assert.deepEqual(descend, { ok: false, error: "The door is sealed." });
-  const left = (await room.request(DUNGEON_MESSAGES.leave)) as LeaveResponse;
-  assert.ok(left.ok, "you can always walk back out");
-  assert.equal(mem.progress.get("seal")!.checkpointFloor, 100);
-  await room.leave();
+  try {
+    await waitFor(() => view(room).phase === "fight" && [...view(room).monsters.values()].some((m) => m.kind === "nexus-arbiter"), 8000);
+    const descend = (await room.request(DUNGEON_MESSAGES.descend)) as DescendResponse;
+    assert.equal(descend.ok, false, "cannot descend before victory");
+    const left = (await room.request(DUNGEON_MESSAGES.leave)) as LeaveResponse;
+    assert.equal(left.ok, false, "normal banking is blocked mid-boss");
+    assert.equal(mem.progress.get("seal")!.checkpointFloor, 100);
+  } finally {
+    await room.leave();
+  }
 });
 
 async function waitFor(check: () => boolean, ms = 3000) {

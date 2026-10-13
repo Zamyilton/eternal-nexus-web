@@ -1,5 +1,7 @@
 "use client";
 
+import { auraSignal } from "@eternal-nexus/shared";
+
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -682,6 +684,7 @@ export function TerraView() {
              auraLevel={progress?.level ?? 1}
              auraStrength={progress ? progress.stats.strength + progress.stats.mana + progress.stats.intelligence : undefined}
              auraAffinity={progress?.magic?.affinities[0]}
+             auraOutput={progress ? auraSignal(progress) / 100 : 1}
             speedMult={build ? moveSpeedOf(build.stats) : 1}
           />
         </Scene3D>

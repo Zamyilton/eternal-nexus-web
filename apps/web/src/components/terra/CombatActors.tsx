@@ -357,7 +357,7 @@ function PartyLegend({
   // Emotes already under way when we first see them aren't replayed.
   const emoteSeq = useRef(first?.emoteSeq ?? 0);
   // Gear, level and the stats gesture change rarely: kept in state, read from the live entry each frame.
-  const [look, setLook] = useState<{ gear: string; panel: PanelState; level: number; mark: string; rank: number; path: string }>(
+  const [look, setLook] = useState<{ gear: string; panel: PanelState; level: number; mark: string; rank: number; path: string; auraSignal: number; auraElement: string }>(
     () => ({
       gear: first?.gear ?? "",
       panel: panelOf(first?.panel),
@@ -365,6 +365,8 @@ function PartyLegend({
       mark: markOf(first),
       rank: first?.rank ?? 1,
       path: first?.path ?? "",
+      auraSignal: first?.auraSignal ?? 0,
+      auraElement: first?.auraElement ?? "",
     }),
   );
   const gear = useMemo(() => parseGearLook(look.gear), [look.gear]);
@@ -437,9 +439,11 @@ function PartyLegend({
       (l.level ?? 1) !== look.level ||
       mark !== look.mark ||
       (l.rank ?? 1) !== look.rank ||
-      (l.path ?? "") !== look.path
+      (l.path ?? "") !== look.path ||
+      (l.auraSignal ?? 0) !== look.auraSignal ||
+      (l.auraElement ?? "") !== look.auraElement
     )
-      setLook({ gear: l.gear ?? "", panel: panelOf(l.panel), level: l.level ?? 1, mark, rank: l.rank ?? 1, path: l.path ?? "" });
+      setLook({ gear: l.gear ?? "", panel: panelOf(l.panel), level: l.level ?? 1, mark, rank: l.rank ?? 1, path: l.path ?? "", auraSignal: l.auraSignal ?? 0, auraElement: l.auraElement ?? "" });
   });
 
   if (!first || !recipe || !isClassId(first.classId)) return null;
@@ -458,6 +462,8 @@ function PartyLegend({
         statsPanel={look.panel}
         levelUpAt={levelUpAt}
         auraLevel={look.level}
+        auraOutput={look.auraSignal / 100}
+        auraAffinity={look.auraElement}
       />
       {/* Only the name tag opens their card: clicking a body in a fight is an attack. */}
       <group {...selectable(first.name, onSelect)}>

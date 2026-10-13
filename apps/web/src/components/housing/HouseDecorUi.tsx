@@ -206,7 +206,10 @@ export function HouseDecorUi({ client, progress }: { client: HouseClient; progre
               {selected && def && bounds && (
                 <>
                   <svg viewBox={[bounds.x0, bounds.z0, bounds.x1 - bounds.x0, bounds.z1 - bounds.z0].join(" ")} preserveAspectRatio="none"
-                    onPointerDown={gridPick} role="img" aria-label="Tap a location to position furniture" style={{ width: "100%", maxWidth: 460, height: 250, display: "block", touchAction: "none", background: "#1A1620", border: "1px solid #594671" }}>
+                    onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); gridPick(e); }}
+                    onPointerMove={(e) => { if (e.buttons !== 0) gridPick(e); }}
+                    onPointerUp={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }}
+                    role="img" aria-label="Drag or tap to position furniture" style={{ width: "100%", maxWidth: 460, height: 250, display: "block", touchAction: "none", background: "#1A1620", border: "1px solid #594671" }}>
                     {layout.rooms.map((r) => <rect key={r.index} x={r.x0} y={r.z0} width={r.x1-r.x0} height={r.z1-r.z0} fill="#403448" stroke="#C9B79A" strokeWidth={0.10}/>)}
                     {view.items.map((i) => {
                       const f=DECOR[i.kind]; if (!f) return null;
@@ -218,6 +221,14 @@ export function HouseDecorUi({ client, progress }: { client: HouseClient; progre
                   <p className="muted small">{def.name} · X {pos.x.toFixed(2)} · Z {pos.z.toFixed(2)} · {pos.r * 90}° {why ? "· " + why : "· Position valid"}</p>
                   <div className="admin-sky-buttons">
                     <button type="button" className="btn btn-small" onClick={() => setPos((p) => ({ ...p, r: ((p.r + 1) % 4) as Turn }))}>Rotate 90°</button>
+                    {([
+                      ["←", -1, 0], ["→", 1, 0], ["↑", 0, -1], ["↓", 0, 1],
+                    ] as const).map(([label, dx, dz]) => (
+                      <button key={label} type="button" className="btn btn-small" aria-label={"Nudge " + label}
+                        onClick={() => setPos((p) => layout && def ? snapPlacement(layout, def, p.x + dx * DECOR_RULES.grid, p.z + dz * DECOR_RULES.grid, p.r) : p)}>
+                        {label}
+                      </button>
+                    ))}
                     <button type="button" className="btn btn-gold btn-small" disabled={busy || Boolean(why)}
                       onClick={() => existing ? void run({ op: "move", id: existing.id, ...pos }, { label: "Move", op: { op: "move", id: existing.id, x: existing.x, z: existing.z, r: existing.r } })
                         : stored ? void run({ op: "place", id: stored.id, ...pos }, { label: "Place", op: { op: "store", id: stored.id } })

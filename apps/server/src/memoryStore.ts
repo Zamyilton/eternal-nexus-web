@@ -82,6 +82,7 @@ export function memoryServices(): MemoryServices {
   const admins = new Set<string>();
   const ledgerEntries = new Map<string, Array<LedgerDraft & { opId: string }>>();
   const transfers = new Map<string, TransferRecord>();
+  const decorGiftTransactions = new Map<string, { from: string; to: string; kind: string }>();
   const payments = new Map<string, PaymentRecord>();
   const createdAt = new Map<string, number>();
   const writeEntry = (uid: string, opId: string, entry: LedgerDraft) => {
@@ -107,6 +108,22 @@ export function memoryServices(): MemoryServices {
       writeEntry(t.from, `transfer-${t.id}-out`, out.entryFrom);
       writeEntry(t.to, `transfer-${t.id}-in`, out.entryTo);
       transfers.set(t.id, structuredClone(t));
+      return { ok: true, duplicate: false, from: out.from, to: out.to };
+    },
+    async sendDecorGift(gift, rule) {
+      const done = decorGiftTransactions.get(gift.id);
+      if (done) {
+        if (done.from !== gift.from || done.to !== gift.to || done.kind !== gift.kind)
+          return { ok: false, error: "That gift request was already used for a different item." };
+        return { ok: true, duplicate: true, from: normalizeProgress(progress.get(gift.from)), to: normalizeProgress(progress.get(gift.to)) };
+      }
+      if (gift.from === gift.to) return { ok: false, error: "You cannot gift yourself furniture." };
+      if (!legends.has(gift.from) || !legends.has(gift.to)) return { ok: false, error: "One of these accounts has closed." };
+      const out = rule(normalizeProgress(progress.get(gift.from)), normalizeProgress(progress.get(gift.to)));
+      if (!out.ok) return out;
+      progress.set(gift.from, structuredClone(out.from));
+      progress.set(gift.to, structuredClone(out.to));
+      decorGiftTransactions.set(gift.id, { from: gift.from, to: gift.to, kind: gift.kind });
       return { ok: true, duplicate: false, from: out.from, to: out.to };
     },
     async reverseTransfer(id, by, rule) {

@@ -4641,6 +4641,67 @@
   cursor: pointer;
 }
 
+/* Home editor: compact responsive catalogue and a thumb-friendly floor grid. */
+.house-decor-ui {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+.house-decor-ui [role="tablist"] {
+  position: sticky;
+  top: -8px;
+  z-index: 2;
+  background: var(--panel);
+  border-bottom: 1px solid var(--rule);
+  padding: 8px 0;
+}
+.house-decor-ui .hub-row {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.house-decor-ui .hub-row-main {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+.house-decor-ui .hub-row-buy {
+  flex: 1 1 155px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+}
+.house-decor-ui svg[aria-label="Drag or tap to position furniture"] {
+  max-width: 100%;
+  max-height: min(33dvh, 290px);
+  border-radius: 8px;
+  user-select: none;
+}
+.house-decor-ui input,
+.house-decor-ui select {
+  max-width: 100%;
+  font-size: max(16px, 1rem);
+}
+.house-decor-ui .btn:focus-visible,
+.house-decor-ui select:focus-visible,
+.house-decor-ui input:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+@media (hover: none), (max-height: 540px) {
+  .house-decor-ui .admin-sky-buttons .btn,
+  .house-decor-ui .hub-row-buy .btn {
+    min-height: 38px;
+  }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .house-decor-ui svg[aria-label="Drag or tap to position furniture"] {
+    height: min(30dvh, 170px) !important;
+  }
+  .house-decor-ui .hub-row {
+    padding: 6px 0;
+  }
+}
+
 /* The 2D view inside a house: its floor plan. */
 .floor-plan {
   position: absolute;

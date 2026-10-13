@@ -84,10 +84,11 @@ export function CharacterCreator({ edit }: { edit: boolean }) {
     }
   }, [state, edit, router, seeded]);
 
+  const editUid = edit && existing && state.status === "signedIn" ? state.user.uid : null;
   useEffect(() => {
-    if (!edit || state.status !== "signedIn" || !state.legend || state.legend === "loading") return;
-    return watchProgress(state.user.uid, (progress) => setEquippedLook(gearLookOf(progress)));
-  }, [edit, state.status, state.status === "signedIn" ? state.user.uid : null]);
+    if (!editUid) return;
+    return watchProgress(editUid, (progress) => setEquippedLook(gearLookOf(progress)));
+  }, [editUid]);
 
   if (state.status === "unconfigured") return <FirebaseMissing />;
   if (state.status !== "signedIn" || state.legend === "loading" || (edit && !seeded) || (!edit && existing)) {

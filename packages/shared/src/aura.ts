@@ -44,15 +44,15 @@ export function auraElement(p: ProgressDoc, cls: ClassId): string {
 }
 
 export function setAuraRule(p: ProgressDoc, mode: unknown, now = Date.now()):
-  | { ok: true; progress: ProgressDoc }
+  | { ok: true; progress: ProgressDoc; changed: boolean }
   | { ok: false; error: string } {
   if (mode !== "full" && mode !== "dampen" && mode !== "conceal")
     return { ok: false, error: "Choose full, dampen or conceal." };
-  if (mode === "full") return { ok: true, progress: { ...p, aura: undefined } };
+  if (mode === "full") return { ok: true, progress: { ...p, aura: undefined }, changed: Boolean(p.aura) };
   // Buying a mode starts a fresh thirty-minute window. No free extension.
   const cost = AURA_PRICES[mode];
   if (p.nexium < cost) return { ok: false, error: `Need ${cost.toLocaleString()} Nexium to veil your aura.` };
-  return { ok: true, progress: { ...p, nexium: p.nexium - cost, aura: { mode, until: now + AURA_DURATION_MS } } };
+  return { ok: true, progress: { ...p, nexium: p.nexium - cost, aura: { mode, until: now + AURA_DURATION_MS } }, changed: true };
 }
 
 export type AuraPressure = "faint" | "steady" | "strong" | "overwhelming";

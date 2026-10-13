@@ -1,5 +1,7 @@
 "use client";
 
+import { auraSignal } from "@eternal-nexus/shared";
+
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -126,6 +128,12 @@ export function TerraView() {
   const [seenChat, setSeenChat] = useState(0);
   // Growth: saved progress (XP, level, points), the stats panel and its public gesture, finds and level-ups.
   const [progress, setProgress] = useState<ProgressDoc | null>(null);
+  const [, refreshAura] = useState(0);
+  useEffect(() => {
+    if (!progress?.aura) return;
+    const id = window.setInterval(() => refreshAura((n) => n + 1), 5000);
+    return () => window.clearInterval(id);
+  }, [progress?.aura?.until]);
   const [statsOpen, setStatsOpen] = useState(false);
   // Falling puts every panel away: the fall and what it costs come first.
   const fallen = Boolean(fell);
@@ -682,6 +690,7 @@ export function TerraView() {
              auraLevel={progress?.level ?? 1}
              auraStrength={progress ? progress.stats.strength + progress.stats.mana + progress.stats.intelligence : undefined}
              auraAffinity={progress?.magic?.affinities[0]}
+             auraOutput={progress ? auraSignal(progress) / 100 : 1}
             speedMult={build ? moveSpeedOf(build.stats) : 1}
           />
         </Scene3D>

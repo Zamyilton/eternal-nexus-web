@@ -277,6 +277,7 @@ export default function AetheriaWorld({
   auraLevel = 1,
   auraStrength,
   auraAffinity,
+  auraOutput = 1,
   lightOn = false,
 }: {
   /** The nearest free seat (or null). */
@@ -298,6 +299,7 @@ export default function AetheriaWorld({
   auraLevel?: number;
   auraStrength?: number;
   auraAffinity?: string;
+  auraOutput?: number;
   /** Their Light Orb is on. */
   lightOn?: boolean;
   hub: HubConnection | null;
@@ -362,6 +364,7 @@ export default function AetheriaWorld({
         auraLevel={auraLevel}
         auraStrength={auraStrength}
         auraAffinity={auraAffinity}
+        auraOutput={auraOutput}
         bodyRef={body}
         walkable={walkable}
         spawn={spawn}

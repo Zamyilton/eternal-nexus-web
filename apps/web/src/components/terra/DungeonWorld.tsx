@@ -86,6 +86,7 @@ export interface DungeonWorldProps {
   auraLevel?: number;
   auraStrength?: number;
   auraAffinity?: string;
+  auraOutput?: number;
   /** Agility's speed bonus (the server allows for it). */
   speedMult?: number;
 }
@@ -122,6 +123,7 @@ function Floor({
   auraLevel = 1,
   auraStrength,
   auraAffinity,
+  auraOutput = 1,
   speedMult = 1,
 }: DungeonWorldProps) {
   const gltf = useDungeonModels();
@@ -296,6 +298,7 @@ function Floor({
         auraLevel={auraLevel}
         auraStrength={auraStrength}
         auraAffinity={auraAffinity}
+        auraOutput={auraOutput}
         speedMult={speedMult}
         onDodge={(dir, kind) => {
           // The dodge roll: the server makes the Legend untouchable for a moment (and times the cooldown).

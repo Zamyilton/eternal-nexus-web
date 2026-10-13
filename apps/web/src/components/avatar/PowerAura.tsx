@@ -16,15 +16,15 @@ const BRANCHES: Record<string, string> = {
   pyromancer: "fire", cryomancer: "ice", electromancer: "lightning", geomancer: "earth",
 };
 export function auraColorFor(cls: ClassId, branch?: string, affinity?: string): string {
-  if (cls === "swordsman") return "#F5F5FF";
-  if (cls === "merchant") return "#E8C46A";
+  if (cls === "swordsman" || affinity === "white") return "#F5F5FF";
+  if (cls === "merchant" || affinity === "gold") return "#E8C46A";
   const element = affinity ?? BRANCHES[branch ?? ""] ?? "";
   return HUES[element] ?? "#B59AFF";
 }
 
-export function PowerAura({ color, level, strength }: { color: string; level: number; strength?: number }) {
+export function PowerAura({ color, level, strength, output = 1 }: { color: string; level: number; strength?: number; output?: number }) {
   const force = Math.max(1, strength ?? Math.max(1, level) * 25);
-  const intensity = Math.min(1, Math.max(0.18, Math.log2(force + 1) / 11));
+  const intensity = Math.min(1, Math.max(0.18, Math.log2(force + 1) / 11)) * Math.max(0, Math.min(1, output));
   const count = Math.max(6, Math.round(22 * quality().burst));
   const shell = useRef<THREE.Mesh>(null);
   const ring = useRef<THREE.Mesh>(null);

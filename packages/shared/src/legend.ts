@@ -89,6 +89,8 @@ export interface NameDoc {
 }
 
 export interface ProgressDoc {
+  /** Paid aura output suppression, validated server-side. */
+  aura?: import("./aura").AuraVeil;
   level: number;
   /** Total XP ever earned (growth/leveling.ts turns it into a level). */
   xp: number;
@@ -283,6 +285,13 @@ export function defaultProgress(): ProgressDoc {
 /** Id a piece of pre-rarity gear gets when it's moved into `gear`. */
 export const legacyGearId = (baseId: string) => `g-${baseId}`;
 
+const normalizeAuraDoc = (raw: unknown): import("./aura").AuraVeil | undefined => {
+  const a = raw && typeof raw === "object" ? raw as Record<string, unknown> : null;
+  if (a && (a.mode === "dampen" || a.mode === "conceal") && typeof a.until === "number" &&
+      Number.isSafeInteger(a.until) && a.until > 0) return { mode: a.mode, until: a.until };
+  return undefined;
+};
+
 const nonNegativeInt = (v: unknown, fallback: number) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : fallback);
 
 /**
@@ -384,6 +393,7 @@ export function normalizeProgress(data: unknown): ProgressDoc {
       ...(grants.firstPurchase === true ? { firstPurchase: true } : {}),
     },
     ...(magic ? { magic } : {}),
+    ...(normalizeAuraDoc(d.aura) ? { aura: normalizeAuraDoc(d.aura) } : {}),
     ...(skillBar ? { skillBar } : {}),
     ...(nonNegativeInt(d.bagSlots, 0) > 0 ? { bagSlots: Math.min(BAG_UPGRADE.maxExtra, nonNegativeInt(d.bagSlots, 0)) } : {}),
     ...(daily ? { daily } : {}),

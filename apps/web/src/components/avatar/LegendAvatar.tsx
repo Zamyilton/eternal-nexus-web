@@ -404,6 +404,8 @@ export interface LegendAvatarProps {
   auraStrength?: number;
   auraLevel?: number;
   auraAffinity?: string;
+  /** Public server output, 0 when concealed. */
+  auraOutput?: number;
 }
 
 const WHITE = new THREE.Color("#FFFFFF");
@@ -433,6 +435,7 @@ export function LegendAvatar({
   auraStrength,
   auraLevel = 1,
   auraAffinity,
+  auraOutput = 1,
 }: LegendAvatarProps) {
   // Rebuild only when the look actually changes, not when a new recipe object with the same values arrives.
   const lookKey = `${classId}|${unarmed}|${JSON.stringify(recipe)}|${JSON.stringify(gear ?? {})}`;
@@ -741,9 +744,9 @@ export function LegendAvatar({
       </group>
       {levelUpAt > 0 && <LevelUpAura at={levelUpAt} />}
       {rankUpAt > 0 && <LevelUpAura at={rankUpAt} rank />}
-      {layout.aura && <PathAura color={layout.aura} />}
+      {layout.aura && auraOutput > 0 && <PathAura color={layout.aura} output={auraOutput} />}
       {!layoutOverride && !unarmed && (
-        <PowerAura color={auraColorFor(classId, gear?.br, auraAffinity)} level={auraLevel} strength={auraStrength} />
+        <PowerAura color={auraColorFor(classId, gear?.br, auraAffinity)} level={auraLevel} strength={auraStrength} output={auraOutput} />
       )}
     </group>
   );

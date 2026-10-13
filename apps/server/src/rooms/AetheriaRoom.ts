@@ -40,6 +40,14 @@ import { CloseCode, Room, matchMaker, type AuthContext, type Client } from "@col
 import { schema, t, type SchemaType } from "@colyseus/schema";
 import {
   ADMIN_MESSAGES,
+  AURA_MESSAGES,
+  AURA_SENSE_COOLDOWN_MS,
+  auraElement,
+  auraSignal,
+  sensedBearing,
+  sensedPressure,
+  setAuraRule,
+  type AuraSenseResponse,
   BUILT_FLOORS,
   GEAR,
   GROWTH_MESSAGES,
@@ -193,6 +201,8 @@ export const LegendPresence = schema(
     /** In the air (jumping). */
     air: t.boolean(),
     level: t.uint16(),
+    auraSignal: t.uint8(),
+    auraElement: t.string(),
     /** Stats panel: 0 closed, 1 open (private), 2 open and shared. Others see the gesture. */
     panel: t.uint8(),
     /** Equipped gear's look (growth/protocol.ts GearLookRecipe), JSON-encoded. */
@@ -270,6 +280,7 @@ interface Session {
   /** Where their position was last saved, and when (saved positions). */
   savedSpot: { x: number; z: number; rotY: number } | null;
   savedAt: number;
+  lastAuraSenseAt: number;
   /** One economy request at a time per Legend. */
   busy: boolean;
   /** Where they arrived and their progress at join, for the "hello" reply. */
@@ -351,6 +362,39 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       return welcome;
     });
     this.onMessage(HUB_MESSAGES.move, (client, message: MoveMessage) => this.handleMove(client, message));
+    this.onMessage(AURA_MESSAGES.change, (client, m: { mode: unknown; requestId: string }) =>
+      this.economy(client, (session) => {
+        if (!validRequestId(m?.requestId)) return Promise.resolve({ ok: false as const, error: "Bad request." });
+        return getServices().store.mutate(session.uid, `aura-${m.requestId}`, (progress) => setAuraRule(progress, m.mode));
+      }),
+    );
+    this.onMessage(AURA_MESSAGES.sense, (client): AuraSenseResponse => {
+      const session = this.sessions.get(client.sessionId);
+      const me = this.state.legends.get(client.sessionId);
+      if (!session || !me) return { ok: false, error: "Not in Aetheria." };
+      const now = Date.now();
+      if (now - session.lastAuraSenseAt < AURA_SENSE_COOLDOWN_MS) return { ok: false, error: "Let your senses settle before scanning again." };
+      session.lastAuraSenseAt = now;
+      const reach = Math.min(32, 12 + (session.progress.stats.perception || 0) * 0.08);
+      const candidates: Array<import("@eternal-nexus/shared").AuraSenseEntry & { metres: number }> = [];
+      for (const [id, other] of this.sessions) {
+        if (id === client.sessionId || other.uid === session.uid) continue;
+        const body = this.state.legends.get(id);
+        if (!body || body.inside !== me.inside) continue;
+        const dx = body.x - me.x;
+        const dz = body.z - me.z;
+        const metres = Math.hypot(dx, dz);
+        const signal = auraSignal(other.progress, now);
+        if (signal <= 0 || metres > Math.min(reach, 6 + signal * 0.25)) continue;
+        candidates.push({
+          name: other.name, element: auraElement(other.progress, other.classId),
+          bearing: sensedBearing(dx, dz), pressure: sensedPressure(signal, metres),
+          range: metres < 6 ? "close" : metres < 15 ? "near" : "distant", metres,
+        });
+      }
+      candidates.sort((a, b) => a.metres - b.metres);
+      return { ok: true, reach: Math.round(reach), nearby: candidates.slice(0, 8).map(({ metres: _metres, ...entry }) => entry) };
+    });
     this.onMessage(HUB_MESSAGES.emote, (client, m: EmoteRequest) => this.handleEmote(client, m));
     this.onMessage(HUB_MESSAGES.sit, (client, m: SitRequest) => this.handleSit(client, m));
     this.onMessage(HUB_MESSAGES.stand, (client) => this.handleStand(client));
@@ -379,7 +423,16 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     );
     registerControlsHandlers(this, (client) => this.sessions.get(client.sessionId)?.uid);
     // Saved positions: every few seconds, save the spots of Legends who have moved since (at the zone's pace).
-    this.clock.setInterval(() => this.saveSpots(false), SAVE_SWEEP_MS);
+    this.clock.setInterval(() => {
+      this.saveSpots(false);
+      for (const [id, session] of this.sessions) {
+        const body = this.state.legends.get(id);
+        if (body) {
+          body.auraSignal = auraSignal(session.progress);
+          body.auraElement = body.auraSignal > 0 ? auraElement(session.progress, session.classId) : "";
+        }
+      }
+    }, SAVE_SWEEP_MS);
 
     this.onMessage(HUB_MESSAGES.learn, (client, message: LearnSkillRequest) =>
       this.economy(client, async (s) => {
@@ -641,6 +694,8 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         p.standing = standingOf(progress.karma ?? 0);
         p.rank = progress.martialRank;
         p.path = pathTitle(s.classId, progress);
+        p.auraSignal = auraSignal(progress);
+        p.auraElement = p.auraSignal > 0 ? auraElement(progress, s.classId) : "";
       }
       if (!wanted(s)) s.wantedSince = null;
     }
@@ -708,6 +763,8 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     presence.gait = 0;
     presence.air = false;
     presence.level = auth.progress.level;
+    presence.auraSignal = auraSignal(auth.progress);
+    presence.auraElement = presence.auraSignal > 0 ? auraElement(auth.progress, auth.legend.classId) : "";
     presence.panel = 0;
     presence.gear = JSON.stringify(gearLookOf(auth.progress));
     presence.emote = "";
@@ -737,6 +794,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       savedSpot: arrived.kind === "saved" && !atPlot ? spot : null,
       savedAt: Date.now(),
       busy: false,
+      lastAuraSenseAt: 0,
       welcome: {
         ...spot,
         progress: auth.progress,

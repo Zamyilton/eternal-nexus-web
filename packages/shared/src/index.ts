@@ -4,6 +4,7 @@ export * from "./ranks";
 export * from "./races";
 export * from "./appearance";
 export * from "./legend";
+export * from "./aura";
 export * from "./economy";
 export * from "./magic";
 export * from "./skillBar";

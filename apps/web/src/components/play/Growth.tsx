@@ -916,7 +916,7 @@ export function Inventory({
         <ul className="hub-list">
           {bag.map((g) => {
             const base = GEAR[g.base]!;
-            const why = canEquip(base, classId, progress.level);
+            const why = canEquip(base, classId, progress.level, progress.martialRank);
             return (
               <li key={g.id} className="hub-row gear-row">
                 <button
@@ -945,7 +945,7 @@ export function Inventory({
                   title={why ?? undefined}
                   onClick={() => run(g.id, () => equip({ gearId: g.id }), `Equipped ${gearName(g)}.`)}
                 >
-                  {why ? (why.startsWith("Reach") ? `Lv ${gradeLevel(base.grade)}` : "Locked") : "Equip"}
+                  {why ? "Locked" : "Equip"}
                 </button>
               </li>
             );

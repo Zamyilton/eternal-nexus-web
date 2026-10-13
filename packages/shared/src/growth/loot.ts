@@ -131,6 +131,14 @@ export const ETERNIUM = {
   chance: { kill: 0.0001, heavy: 0.0004, chest: 0.001, boss: 0.004, bonus: 0.006 } as Record<LootSource, number>,
 } as const;
 
+/** Exceptional boss-only legendary focus; zero chance without extraordinary party Luck. */
+export function eternalGrimoireChance(source: LootSource, floor: number, classId: ClassId, terra: boolean, bossLuck = 0): number {
+  if (!terra || floor < 80 || classId !== "mage" || source !== "boss") return 0;
+  const luck = Math.max(0, Math.min(BOSS_LUCK.cap, bossLuck));
+  const highLuck = Math.max(0, (luck - 0.30) / (BOSS_LUCK.cap - 0.30));
+  return 0.00035 * highLuck * highLuck;
+}
+
 export interface LootOptions {
   /** Perception's chance of a concealed extra find in a chest. */
   hiddenFind?: number;
@@ -175,6 +183,9 @@ export function rollLoot(
   // Only rolled where it can drop (no extra draw elsewhere, so other rolls stay as they were).
   const eternium = eterniumChance(source, floor, o.terra ?? false, luck);
   if (eternium > 0 && rng() < eternium) out.push({ kind: "material", id: "eternium-ingot", count: 1 });
+  const bookChance = eternalGrimoireChance(source, floor, classId, o.terra ?? false, luck);
+  if (bookChance > 0 && rng() < bookChance)
+    out.push({ kind: "gear", item: { base: "grimoire-eternal", rarity: "legendary", plus: 0 } });
   if (rng() < c.potion) out.push({ kind: "potion", id: rng() < 0.6 ? "health-potion" : "mana-potion", count: 1 });
   if (source === "chest" && rng() < hiddenFind) {
     out.push(

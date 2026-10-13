@@ -815,3 +815,16 @@ Read from canon: "PvP Zones, Karma & Bounty System" (duels), "Stats System" (Luc
 - At the player's request, an aura can be dampened for 30 minutes (250 Nexium) or concealed for 30 minutes (900 Nexium). The server makes the charge in a saved economy mutation; cancellation is free but does not refund it, and there is no automatic renewal. These figures and duration are balance placeholders pending playtesting.
 - Concealment is not physical invisibility and does not protect against attacks or tracking by ordinary line of sight. Public elemental aura metadata is removed during concealment. Terra party visuals respect the saved veil, but active manual sensing is currently Aetheria-only. Wilds, duel and Terra sensing need separate implementations.
 - No new elemental affinity or Special Power is created by this adaptation.
+
+## Floor 100 final trial (web-edition adaptation, October 2026)
+The original floor 100 was the Architect's sealed door with no fight. The web
+edition now places **The Nexus Arbiter** (an independent construct guardian,
+NOT the Architect) before that door. This is an intentional gameplay expansion.
+On defeating the Arbiter, the room becomes the existing sealed-door state;
+the door still does not open. Encounter is server-authoritative and has
+telegraphed multi-phase attacks, shield phylacteries, summons, high boss HP
+and higher damage. Each surviving Legend receives a **run-bag** reward of
+250,000 Nexium, four Eternium ingots, and one Legendary +2 gear item, alongside
+the normal boss and killing-blow rolls. Rewards are banked using the existing
+transactional dungeon-leave flow, not on damage or spawn. All figures are
+provisional and will need a deep-run balance and economy review.

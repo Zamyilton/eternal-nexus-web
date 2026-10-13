@@ -760,7 +760,7 @@ const SCRIPTS: Record<string, Script> = {
     ],
     phase2Banner: { title: "The Veil tears wider", sub: "Its fire burns longer" },
   },
-  // Floor 90: the last guardian. Shielded by phylacteries; break them, then survive everything at once.
+  // Floor 90: the last guardian before the Remnant Deep.
   "lich-sovereign": {
     range: 6.5,
     phase1: [
@@ -780,6 +780,32 @@ const SCRIPTS: Record<string, Script> = {
     phase2Banner: { title: "The Lich Sovereign rises in wrath", sub: "A new ward forms" },
     onStart: (d) => void shield(3)(d),
     onPhase2: (d) => void shield(3)(d),
+  },
+  // Floor 100: the Arbiter decides whether Legends are fit even to stand
+  // before the Architect's door. Readable, punishing and deliberately long.
+  "nexus-arbiter": {
+    range: 5,
+    phase1: [
+      [3, lanes("each-player", 2, 1.75)],
+      [2, ring(18, 3, 6)],
+      [2, strikes(5, 1.8, 0.95, { radius: 1.8, dps: 15, seconds: 4 })],
+      [2, safeZones(3, 2.5, 2.8)],
+      [1, summon(["death-knight", "lich-adept"], 0.45, 7)],
+    ],
+    phase2: [
+      [3, outIn(4.2, 14, true)],
+      [3, spiral(5, 3.1, 6)],
+      [2, storm(8, 2.1, { radius: 1.4, dps: 16, seconds: 5 })],
+      [2, lanes("fan", 6, 1.65)],
+      [2, safeZones(3, 2.2, 2.7)],
+      [1, summon(["death-knight", "hellcaller", "lich-adept"], 0.35, 8)],
+    ],
+    phase2Banner: { title: "THE FINAL VERDICT", sub: "The Arbiter unseals its second form. Break the ward." },
+    onStart: (d) => {
+      d.sim.emit({ t: "banner", title: "THE NEXUS ARBITER", sub: "Survive the judgment. The Architect still waits beyond." });
+      void shield(3)(d);
+    },
+    onPhase2: (d) => void shield(4)(d),
   },
 };
 

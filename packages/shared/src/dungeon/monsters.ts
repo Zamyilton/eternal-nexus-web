@@ -699,6 +699,19 @@ const LIST: MonsterDef[] = [
     nexium: 420,
     look: look("mage", ["staff"], 2.6, "#7A7090", "#C9B8FF"),
   }),
+  /* Floor 100: the final trial. This is NOT the Architect himself. */
+  m({
+    kind: "nexus-arbiter",
+    name: "The Nexus Arbiter",
+    canonType: "Constructs",
+    ai: "boss",
+    hp: 9000,
+    speed: 2.5,
+    radius: 1.9,
+    damage: 65,
+    nexium: 1700,
+    look: look("warrior", ["blade", "shield_large_b"], 3.65, "#1C0A35", "#B77BFF"),
+  }),
 ];
 
 export type MonsterKind = string;

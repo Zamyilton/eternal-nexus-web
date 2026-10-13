@@ -24,6 +24,8 @@ export const DECOR_MESSAGES = {
 export type DecorRequest =
   /** The house's decor as it is now. */
   | { op: "view" }
+  /** Navigate to the nearest reachable spot around an item (accessible 2D house view). */
+  | { op: "approach"; id: string }
   /** Owner: buy from the catalogue into storage (and, with a position, put it there). */
   | { op: "buy"; kind: string; requestId: string; x?: number; z?: number; r?: Turn }
   /** Owner or decorator: put a stored item in the house. */
@@ -81,6 +83,8 @@ export type DecorResponse =
       /** Saved progress changed (Nexium, the bag, the house). */
       progress?: ProgressDoc;
       view?: DecorView;
+      /** Server-selected safe standing position beside an item for accessible floor-plan travel. */
+      approach?: { x: number; z: number; rotY: number };
       /** A bookcase entry (placeholder text). */
       read?: { title: string; text: string };
       trophy?: TrophyView;

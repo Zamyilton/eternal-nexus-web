@@ -540,6 +540,35 @@ export const SKILL_COMBAT: Record<string, SkillCombat> = {
   },
   "astral-beam": { skillId: "astral-beam", cooldown: 14, effect: { kind: "line", len: 14, width: 1.6, delay: 0.35, damage: 120, onHit: {}, look: "beam" } },
 
+  "runic-barrage": attack("runic-barrage", 9, {
+    name: "Runic Barrage", damage: 36, shape: shot(15, 13, 0.37, true),
+    spread: { count: 5, arc: 0.85 }, knockback: 0.45,
+  }),
+  "shadow-lance": attack("shadow-lance", 8, {
+    name: "Shadow Lance", damage: 76, element: "dark",
+    shape: shot(20, 15, 0.23, true), lifesteal: 0.18, knockback: 0.45,
+  }),
+  "tidal-prison": {
+    skillId: "tidal-prison", cooldown: 16,
+    effect: { kind: "zone", element: "water", radius: 3.3, seconds: 3, tick: 0.8,
+      damage: 12, mode: "all", castRange: 9, look: "tidal-prison", onHit: { root: 0.7 } },
+  },
+  "solar-lance": {
+    skillId: "solar-lance", cooldown: 12,
+    effect: { kind: "line", element: "light", len: 13, width: 1.2, delay: 0.2,
+      damage: 94, look: "beam", onHit: {} },
+  },
+  "gale-scissors": {
+    skillId: "gale-scissors", cooldown: 11,
+    effect: { kind: "line", element: "wind", len: 11, width: 2.2, delay: 0.16,
+      damage: 58, look: "slash", onHit: {}, knockback: 1.2 },
+  },
+  "meteor-bloom": {
+    skillId: "meteor-bloom", cooldown: 18,
+    effect: { kind: "zone", element: "fire", radius: 4, seconds: 3, tick: 0.75,
+      damage: 32, mode: "all", castRange: 10, look: "meteor-bloom",
+      onHit: { burn: { dps: 7, seconds: 3 } } },
+  },
   // Not an instant-kill network primitive: large-scale damage with a hard
   // cost, rare unlock and huge cooldown. Bosses retain their dramatic fights.
   "disintegration": {

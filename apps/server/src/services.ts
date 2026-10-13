@@ -124,6 +124,12 @@ export type PairOutcome =
   | { ok: true; from: ProgressDoc; to: ProgressDoc; entryFrom: LedgerDraft; entryTo: LedgerDraft }
   | { ok: false; error: string };
 
+/** A single atomic furniture gift between two Legends' houses, with an idempotency key. */
+export interface DecorGiftTransfer { id: string; from: string; to: string; kind: string }
+export type DecorGiftPairOutcome =
+  | { ok: true; from: ProgressDoc; to: ProgressDoc }
+  | { ok: false; error: string };
+
 /** A Nexium store payment (payments/{reference}, server only; the Legend's receipt is receipts/{uid}/items/{reference}). */
 export interface PaymentRecord {
   reference: string;
@@ -240,6 +246,11 @@ export interface LegendStore {
   saveTransfer(
     t: TransferRecord,
     rule: (from: ProgressDoc, to: ProgressDoc) => PairOutcome,
+  ): Promise<{ ok: true; from: ProgressDoc; to: ProgressDoc; duplicate: boolean } | { ok: false; error: string }>;
+  /** A furniture gift atomically removes it from the sender and queues it at the recipient, or does neither. */
+  sendDecorGift(
+    transfer: DecorGiftTransfer,
+    rule: (from: ProgressDoc, to: ProgressDoc) => DecorGiftPairOutcome,
   ): Promise<{ ok: true; from: ProgressDoc; to: ProgressDoc; duplicate: boolean } | { ok: false; error: string }>;
   /** Undoes a transfer, atomically (owner tool). */
   reverseTransfer(

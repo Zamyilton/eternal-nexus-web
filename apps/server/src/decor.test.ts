@@ -38,6 +38,7 @@ import {
   interiorLayout,
   interiorOrigin,
   keepsWayThrough,
+  normalizeHouse,
   normalizeProgress,
   perksOf,
   placementError,
@@ -694,4 +695,48 @@ test("Saved decor is tidied when read back (bad items dropped, the chest and pur
   assert.equal(useOf(DECOR.bed_single_A!, "bed")?.spots.length, 1);
   // Arranged for another house type: dropped (an upgrade rearranges it).
   assert.equal(normalizeProgress({ ...defaultProgress(), house: { type: "cottage", registered: "capital", condition: 100, access: "friends", invites: [], boughtAt: 1, decor: raw } }).house?.decor, undefined);
+});
+
+
+test("Atomic decor gifts cannot double-deliver, cannot reuse the same request for another item, and roll back failures", async () => {
+  const standalone = memoryServices();
+  standalone.legends.set("gift-atomic-a", { name: "A", classId: "swordsman", appearance: DEFAULT_APPEARANCE });
+  standalone.legends.set("gift-atomic-b", { name: "B", classId: "swordsman", appearance: DEFAULT_APPEARANCE });
+  const homeA = seedDecor("hut");
+  homeA.stored.push({ id: "d999", kind: "stool" });
+  homeA.seq = 1000;
+  const homeB = seedDecor("hut");
+  const ownership = { type: "hut" as const, registered: "capital" as const, condition: 100, access: "public" as const, invites: [], boughtAt: Date.now() };
+  const a = defaultProgress(), b = defaultProgress();
+  a.house = { ...ownership, decor: homeA };
+  b.house = { ...ownership, decor: homeB };
+  standalone.progress.set("gift-atomic-a", a);
+  standalone.progress.set("gift-atomic-b", b);
+  const transfer = { id: "dg-atomic-test-1", from: "gift-atomic-a", to: "gift-atomic-b", kind: "stool" };
+  const rule: Parameters<typeof standalone.store.sendDecorGift>[1] = (from, to) => {
+    const senderHouse = normalizeHouse(from.house)!;
+    const receiverHouse = normalizeHouse(to.house)!;
+    const item = senderHouse.decor!.stored.find((i) => i.id === "d999");
+    if (!item) return { ok: false, error: "Furniture was already sent." };
+    const sender = structuredClone(from), recipient = structuredClone(to);
+    sender.house = { ...senderHouse, decor: { ...senderHouse.decor!, stored: senderHouse.decor!.stored.filter((i) => i.id !== item.id) } };
+    recipient.house = { ...receiverHouse, gifts: [...(receiverHouse.gifts ?? []), { kind: item.kind, from: "A", at: 100 }] };
+    return { ok: true, from: sender, to: recipient };
+  };
+  const sent = await standalone.store.sendDecorGift(transfer, rule);
+  assert.equal(sent.ok, true);
+  if (!sent.ok) return;
+  assert.equal(sent.duplicate, false);
+  assert.equal(normalizeHouse(sent.from.house)!.decor!.stored.some((i) => i.id === "d999"), false);
+  assert.equal(normalizeHouse(sent.to.house)!.gifts?.length, 1);
+  const repeated = await standalone.store.sendDecorGift(transfer, rule);
+  assert.equal(repeated.ok, true);
+  if (repeated.ok) {
+    assert.equal(repeated.duplicate, true);
+    assert.equal(normalizeHouse(repeated.to.house)!.gifts?.length, 1);
+  }
+  assert.equal((await standalone.store.sendDecorGift({ ...transfer, kind: "lamp" }, rule)).ok, false);
+  const invalid = await standalone.store.sendDecorGift({ ...transfer, id: "dg-atomic-test-2" }, () => ({ ok: false, error: "Recipient has no room" }));
+  assert.equal(invalid.ok, false);
+  assert.equal(normalizeHouse(standalone.progress.get("gift-atomic-b")!.house)!.gifts?.length, 1);
 });

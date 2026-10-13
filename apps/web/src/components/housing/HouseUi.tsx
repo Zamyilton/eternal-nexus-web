@@ -52,6 +52,7 @@ export function housePrompt(near: HouseSpotNear, client: HouseClient | null, pro
   }
   if (near.kind === "door") return h ? `Enter ${h.owner === me ? "your house" : `${h.owner}'s ${HOUSES[h.type].name}`}` : null;
   if (near.kind === "furniture") return `Use ${DECOR[client.decor?.items.find((item) => item.id === near.id)?.kind ?? ""]?.name ?? "furniture"}`;
+  if (near.kind === "interior-door") return client.decor?.doors.includes(near.door) ? "Open interior door" : "Close interior door";
   return near.kind === "inside" && near.atDoor ? "Leave the house" : null;
 }
 
@@ -61,6 +62,7 @@ export function houseTalkLabel(near: HouseSpotNear, client: HouseClient | null, 
   if (near.kind === "sign") return client.plots.has(near.plotId) ? "Plot sign" : normalizeHouse(progress.house) ? "Load House" : "Buy House";
   if (near.kind === "door") return "Enter";
   if (near.kind === "furniture") return "Use";
+  if (near.kind === "interior-door") return client.decor?.doors.includes(near.door) ? "Open door" : "Close door";
   return near.kind === "inside" && near.atDoor ? "Leave house" : null;
 }
 

@@ -27,6 +27,8 @@ import { CloseCode, Room, type AuthContext, type Client } from "@colyseus/core";
 import { schema, t, type SchemaType } from "@colyseus/schema";
 import {
   ADMIN_MESSAGES,
+  auraSignal,
+  auraElement,
   BUILT_FLOORS,
   DUNGEON_MESSAGES,
   GROWTH_MESSAGES,
@@ -134,6 +136,8 @@ export const DungeonLegend = schema(
     /** Damage dealt to monsters this run (the party's damage list). */
     damage: t.uint32(),
     level: t.uint16(),
+    auraSignal: t.uint8(),
+    auraElement: t.string(),
     /** Stats panel: 0 closed, 1 open (private), 2 open and shared. Others see the gesture. */
     panel: t.uint8(),
     /** Equipped gear's look (growth/protocol.ts GearLookRecipe), JSON-encoded. */
@@ -690,6 +694,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     legend.classId = auth.legend.classId;
     legend.appearance = JSON.stringify(auth.legend.appearance);
     legend.level = progress.level;
+    legend.auraSignal = auraSignal(progress);
+    legend.auraElement = auraElement(progress, auth.legend.classId);
     legend.panel = 0;
     legend.gear = JSON.stringify(gearLookOf(progress));
     legend.rank = progress.martialRank;
@@ -1394,6 +1400,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
         l.gear = JSON.stringify(gearLookOf(progress));
         l.rank = progress.martialRank;
         l.path = pathTitle(s.classId, progress);
+        l.auraSignal = auraSignal(progress);
+        l.auraElement = auraElement(progress, s.classId);
       }
       this.sim.setPath(p.id, progress);
     }

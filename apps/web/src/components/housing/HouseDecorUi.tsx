@@ -98,7 +98,7 @@ export function HouseDecorUi({ client, progress }: { client: HouseClient; progre
       return;
     }
     setNote({ good: true, text: result.note ?? "Done." });
-    setUndo(previous ?? null);
+    if (["place", "move", "store", "buy", "sell", "discard"].includes(op.op)) setUndo(previous ?? null);
     if (result.chest) setChest({ id: "id" in op && typeof op.id === "string" ? op.id : chest?.id ?? "", contents: result.chest });
     if (result.read) setReading(result.read);
     if (result.trophy) setTrophy(result.trophy);

@@ -669,7 +669,7 @@ export function Shots({ conn, fxApi }: { conn: TerraConnection; fxApi: RefObject
         <sphereGeometry args={[1, 10, 8]} /><meshBasicMaterial color="#FFFFFF" toneMapped={false} />
       </instancedMesh>
       <instancedMesh ref={flame} args={[undefined, undefined, MAX_SHOTS]} frustumCulled={false}>
-        <icosahedronGeometry args={[1, 0]} /><meshBasicMaterial color="#FFFFFF" toneMapped={false} />
+        <coneGeometry args={[0.65, 2, 5]} /><meshBasicMaterial color="#FFFFFF" toneMapped={false} />
       </instancedMesh>
       <instancedMesh ref={ice} args={[undefined, undefined, MAX_SHOTS]} frustumCulled={false}>
         <coneGeometry args={[0.55, 2, 5]} /><meshBasicMaterial color="#FFFFFF" toneMapped={false} />

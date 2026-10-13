@@ -744,7 +744,7 @@ export function LegendAvatar({
       </group>
       {levelUpAt > 0 && <LevelUpAura at={levelUpAt} />}
       {rankUpAt > 0 && <LevelUpAura at={rankUpAt} rank />}
-      {layout.aura && <PathAura color={layout.aura} />}
+      {layout.aura && auraOutput > 0 && <PathAura color={layout.aura} output={auraOutput} />}
       {!layoutOverride && !unarmed && (
         <PowerAura color={auraColorFor(classId, gear?.br, auraAffinity)} level={auraLevel} strength={auraStrength} output={auraOutput} />
       )}

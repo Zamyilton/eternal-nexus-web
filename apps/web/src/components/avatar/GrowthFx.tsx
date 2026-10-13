@@ -174,7 +174,7 @@ const RANK_CIRCLE = { color: VOID, accent: GOLD, points: 10, step: 3, runes: 36,
  * A Legend's path (subclass and branch) shows as a faint ring of its colour
  * turning at their feet. Off at the lowest graphics setting.
  */
-export function PathAura({ color }: { color: string }) {
+export function PathAura({ color, output = 1 }: { color: string; output?: number }) {
   const ring = useRef<THREE.Mesh>(null);
   const on = quality().burst > 0.3;
   const material = useMemo(
@@ -193,7 +193,7 @@ export function PathAura({ color }: { color: string }) {
     const r = ring.current;
     if (!r) return;
     r.rotation.z = clock.elapsedTime * 0.6;
-    material.opacity = 0.22 + Math.sin(clock.elapsedTime * 2) * 0.08;
+    material.opacity = (0.22 + Math.sin(clock.elapsedTime * 2) * 0.08) * Math.max(0, Math.min(1, output));
   });
   if (!on) return null;
   return (

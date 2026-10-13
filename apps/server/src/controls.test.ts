@@ -67,3 +67,14 @@ test("In Aetheria: the card is owed on a new Legend's first visit, gone for good
   assert.equal(vet.welcome.progress.grants.controlsCard, undefined, "existing Legends never see it");
   await vet.room.leave();
 });
+
+test("Control saves cannot roll back an account to stale bindings", async () => {
+  const uid = "controls-order";
+  const newer = { v: 1 as const, updatedAt: 200, bindings: { jump: ["KeyR", null] as [string, null] }, sprintMode: "hold" as const, crouchMode: "toggle" as const };
+  const older = { ...newer, updatedAt: 100, bindings: { jump: ["Space", null] as [string, null] } };
+  await mem.store.saveControls(uid, newer);
+  await mem.store.saveControls(uid, older);
+  const loaded = await mem.store.loadControls(uid);
+  assert.equal(loaded?.updatedAt, 200);
+  assert.equal(loaded?.bindings.jump?.[0], "KeyR");
+});

@@ -89,6 +89,8 @@ export interface NameDoc {
 }
 
 export interface ProgressDoc {
+  /** Staff focus can compact to a wand without replacing weapon stats. */
+  focusForm?: "wand";
   /** Level 2–4 of the Mage-only, one-off Disintegration spell (server-trainer upgrades). */
   disintegrationTier?: number;
   /** Paid aura output suppression, validated server-side. */
@@ -395,6 +397,7 @@ export function normalizeProgress(data: unknown): ProgressDoc {
       ...(grants.firstPurchase === true ? { firstPurchase: true } : {}),
     },
     ...(magic ? { magic } : {}),
+    ...(d.focusForm === "wand" ? { focusForm: "wand" as const } : {}),
     ...(nonNegativeInt(d.disintegrationTier, 1) > 1 ? { disintegrationTier: Math.min(4, nonNegativeInt(d.disintegrationTier, 1)) } : {}),
     ...(normalizeAuraDoc(d.aura) ? { aura: normalizeAuraDoc(d.aura) } : {}),
     ...(skillBar ? { skillBar } : {}),

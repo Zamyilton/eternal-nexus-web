@@ -18,6 +18,7 @@ export const GROWTH_MESSAGES = {
   reallocate: "growth:reallocate",
   /** Buy a piece of gear from the Denizen who sells it. */
   buyGear: "growth:buyGear",
+  focusForm: "growth:focusForm",
   /** Sell gear and stackables to the Market Trader. */
   sell: "growth:sell",
   /** Upgrade a piece at the Blacksmith. */
@@ -113,7 +114,7 @@ export interface GearLookRecipe {
   br?: string;
 }
 
-export function gearLookOf(p: { gear: GearInstance[]; equipped: Partial<Record<GearSlot, string>>; subclass?: string; branch?: string }): GearLookRecipe {
+export function gearLookOf(p: { gear: GearInstance[]; equipped: Partial<Record<GearSlot, string>>; subclass?: string; branch?: string; focusForm?: "wand" }): GearLookRecipe {
   const eq = equippedGear(p);
   const out: GearLookRecipe = {};
   if (p.subclass) out.s = p.subclass;
@@ -124,7 +125,7 @@ export function gearLookOf(p: { gear: GearInstance[]; equipped: Partial<Record<G
   };
   const w = look("weapon");
   if (w?.kind === "weapon") {
-    out.w = w.model;
+    out.w = p.focusForm === "wand" && w.model.startsWith("staff") ? "wand" : w.model;
     out.r = eq.weapon!.rarity;
   }
   const h = look("head");

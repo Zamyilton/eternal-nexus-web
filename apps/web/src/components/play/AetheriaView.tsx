@@ -794,7 +794,7 @@ export function AetheriaView() {
         >
           <h3 className="hub-sub">Skill bar</h3>
           <SkillBarEditor classId={legend.classId} progress={progress} save={online && hub ? (bar) => hub.saveSkillBar(bar) : null} />
-          {legend.classId === "mage" && <CastingStylesEditor progress={progress} />}
+          {legend.classId === "mage" && <CastingStylesEditor progress={progress} setFocusForm={online && hub ? (mode) => hub.setFocusForm(mode) : undefined} />}
         </StatsPanel>
       )}
       {panel?.kind === "peek" && <PeekPanel peek={panel.peek} onClose={() => setPanel(null)} />}

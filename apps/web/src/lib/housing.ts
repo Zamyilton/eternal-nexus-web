@@ -131,6 +131,7 @@ export class HouseClient {
     const snap = JSON.stringify([...next]) + inside;
     if (snap === this.snapshot) return;
     this.snapshot = snap;
+    const entered = inside && inside !== this.inside;
     this.plots = next;
     this.inside = inside;
     if (this.decor && this.decor.plotId !== inside) {
@@ -139,6 +140,7 @@ export class HouseClient {
       this.focusedDecor = null;
     }
     this.bump();
+    if (entered && !this.decor) void this.refreshDecor();
   }
 
   private bump() {
@@ -228,6 +230,7 @@ export class HouseClient {
       this.spot = { x: res.x, z: res.z };
       this.onMoved?.(res as Extract<HouseMoveResponse, { ok: true }>);
       this.bump();
+      if (this.inside && !this.decor) void this.refreshDecor();
     }
     return res;
   }

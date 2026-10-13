@@ -124,7 +124,10 @@ function OtherLegend({
     // updates, nudged toward the reported height so it never drifts.
     if (legend.air && !wasAir.current) vy.current = JUMP_VELOCITY;
     wasAir.current = legend.air;
-    if (legend.air) {
+    if (legend.pose) {
+      lift.current = Math.max(0, legend.y);
+      vy.current = 0;
+    } else if (legend.air) {
       vy.current -= GRAVITY * dt;
       lift.current = Math.max(0, lift.current + vy.current * dt);
       lift.current += (legend.y - lift.current) * Math.min(1, dt * 3);
@@ -143,7 +146,10 @@ function OtherLegend({
       seen.current.roll = legend.roll;
       setShot((o) => ({ name: DODGE_MOVE[legend.rollKind], key: (o?.key ?? 0) + 1 }));
     }
-    const posture = legend.seat ? "sitChair" : legend.emote ? EMOTES[legend.emote].posture : undefined;
+    const posture = legend.pose === "sit" ? "sitChair"
+      : legend.pose === "floor" ? "sitFloor"
+      : legend.pose === "lie" || legend.pose === "sleep" ? "lie"
+      : legend.seat ? "sitChair" : legend.emote ? EMOTES[legend.emote].posture : undefined;
     const anim: AnimationName = posture
       ? posture
       : legend.air

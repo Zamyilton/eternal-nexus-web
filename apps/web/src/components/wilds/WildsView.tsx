@@ -343,6 +343,7 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
       if (near.kind === "sign") setHousePlot(near.plotId);
       else if (near.kind === "door") void conn.houses.enter(near.plotId).then((r) => !r.ok && setToast(r.error));
       else if (near.kind === "furniture") conn.houses.focusDecor(near.id);
+      else if (near.kind === "interior-door") void conn.houses.decorOp({ op: "door", door: near.door }).then((r) => !r.ok && setToast(r.error));
       else if (near.kind === "inside" && near.atDoor) void conn.houses.exit().then((r) => !r.ok && setToast(r.error));
       else setHousePlot(near.plotId);
     },

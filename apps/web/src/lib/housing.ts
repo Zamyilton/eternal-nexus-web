@@ -104,6 +104,7 @@ export class HouseClient {
     this.room = null;
     this.plots.clear();
     this.inside = "";
+    this.onDecorPose?.(null);
     this.decor = null;
     this.spot = null;
     this.snapshot = "";

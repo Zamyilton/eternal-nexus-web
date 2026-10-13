@@ -176,6 +176,8 @@ function OtherLegend({
         levelUpAt={legend.levelUpAt}
         rankUpAt={legend.rankUpAt}
         auraLevel={legend.level}
+        auraOutput={legend.auraSignal / 100}
+        auraAffinity={legend.auraElement}
       />
       {onSelect && <Hitbox />}
       <Follow lift={lift}>

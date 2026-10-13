@@ -9,6 +9,9 @@ import type { Room } from "@colyseus/sdk";
 import type { User } from "firebase/auth";
 import {
   AETHERIA_ROOM,
+  AURA_MESSAGES,
+  type AuraMode,
+  type AuraSenseResponse,
   GROWTH_MESSAGES,
   HUB_MESSAGES,
   MAGIC_MESSAGES,
@@ -114,6 +117,8 @@ export interface RemoteLegend {
   gait: Gait;
   air: boolean;
   level: number;
+  auraSignal: number;
+  auraElement: string;
   /** Stats panel: 0 closed, 1 open, 2 open and shared (they hold out a hand with a glowing panel). */
   panel: PanelState;
   /** Equipped gear's look. */
@@ -155,6 +160,8 @@ interface PresenceState {
   gait: number;
   air: boolean;
   level: number;
+  auraSignal?: number;
+  auraElement?: string;
   panel: number;
   gear: string;
   emote?: string;
@@ -322,6 +329,8 @@ export class HubConnection {
           gait: (p.gait as Gait) ?? 0,
           air: p.air,
           level: p.level ?? 1,
+          auraSignal: p.auraSignal ?? 0,
+          auraElement: p.auraElement ?? "",
           panel: panelState(p.panel),
           gear: parseGearLook(p.gear),
           levelUpAt: 0,
@@ -368,6 +377,11 @@ export class HubConnection {
           }
           if ((p.level ?? 1) !== remote.level) changed = true;
           remote.level = p.level ?? 1;
+          if ((p.auraSignal ?? 0) !== remote.auraSignal || (p.auraElement ?? "") !== remote.auraElement) {
+            remote.auraSignal = p.auraSignal ?? 0;
+            remote.auraElement = p.auraElement ?? "";
+            changed = true;
+          }
           if (panelState(p.panel) !== remote.panel) {
             remote.panel = panelState(p.panel);
             changed = true;
@@ -693,6 +707,16 @@ export class HubConnection {
   /** Saves the skill bar's arrangement. */
   saveSkillBar(bar: string[]) {
     return this.ask(GROWTH_MESSAGES.skillBar, { bar, requestId: newRequestId() } satisfies SkillBarRequest);
+  }
+
+  /** Server-authoritative aura veiling, paid in Nexium. */
+  changeAura(mode: AuraMode) {
+    return this.ask(AURA_MESSAGES.change, { mode, requestId: newRequestId() });
+  }
+
+  /** Nearby sensed pressure without revealing exact stats or coordinates. */
+  senseAura() {
+    return this.request<AuraSenseResponse>(AURA_MESSAGES.sense, {});
   }
 
   /** Light Orb on or off (everyone sees it). */

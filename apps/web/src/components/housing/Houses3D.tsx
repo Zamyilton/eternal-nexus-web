@@ -6,7 +6,12 @@ import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
   DOOR_REACH,
+  DECOR,
   FURNITURE_SCALE,
+  itemY,
+  turnRotY,
+  useOf,
+  type DecorView,
   HOUSES,
   SIGN_REACH,
   houseDoor,
@@ -215,10 +220,11 @@ export function HouseInterior({ client, body }: { client: HouseClient; body: Ref
   const plot = client.inside ? client.plot(client.inside) : undefined;
   const type = plot ? client.plots.get(plot.id)?.type : undefined;
   if (!plot || !type) return null;
-  return <Interior key={`${plot.id}:${type}`} plot={plot} type={type} body={body} />;
+  const decor = client.decor?.plotId === plot.id ? client.decor : null;
+  return <Interior key={`${plot.id}:${type}`} plot={plot} type={type} body={body} decor={decor} />;
 }
 
-function Interior({ plot, type, body }: { plot: Plot; type: HouseTypeId; body: RefObject<THREE.Group | null> }) {
+function Interior({ plot, type, body, decor }: { plot: Plot; type: HouseTypeId; body: RefObject<THREE.Group | null>; decor: DecorView | null }) {
   const gltf = useModels(INTERIORS_URL);
   const layout = interiorLayout(type);
   const origin = interiorOrigin(plot);
@@ -227,7 +233,18 @@ function Interior({ plot, type, body }: { plot: Plot; type: HouseTypeId; body: R
     const mats = materialsFor(gltf);
     const group = buildInstances(
       gltf,
-      layout.furniture.map((f) => ({ model: f.model, x: f.x, z: f.z, rotY: f.rotY, ...(f.y !== undefined ? { y: f.y } : {}), ...(f.scale ? { scale: f.scale } : {}) })),
+      decor ? decor.items.flatMap((i) => {
+        const def = DECOR[i.kind];
+        if (!def) return [];
+        const r = turnRotY(i.r);
+        const cos = Math.cos(r), sin = Math.sin(r);
+        return (def.parts ?? []).map((part) => {
+          const dx = part.x ?? 0, dz = part.z ?? 0;
+          return { model: part.model, x: i.x + dx * cos + dz * sin,
+            z: i.z - dx * sin + dz * cos, y: itemY(decor.items, i) + (part.y ?? 0) + (def.mount ?? 0),
+            rotY: r + (part.rotY ?? 0), ...(part.scale ? { scale: part.scale } : {}) };
+        });
+      }) : layout.furniture.map((f) => ({ model: f.model, x: f.x, z: f.z, rotY: f.rotY, ...(f.y !== undefined ? { y: f.y } : {}), ...(f.scale ? { scale: f.scale } : {}) })),
       mats.byModel,
       FURNITURE_SCALE,
     );
@@ -236,7 +253,7 @@ function Interior({ plot, type, body }: { plot: Plot; type: HouseTypeId; body: R
       if (m.isInstancedMesh) m.castShadow = m.receiveShadow = true;
     });
     return { group, mats };
-  }, [gltf, layout]);
+  }, [gltf, layout, decor]);
   useEffect(
     () => () => {
       furniture?.mats.all().forEach((m) => m.dispose());
@@ -255,8 +272,46 @@ function Interior({ plot, type, body }: { plot: Plot; type: HouseTypeId; body: R
       <Walls layout={layout} origin={origin} body={body} />
       <FrontDoor layout={layout} />
       {furniture && <primitive object={furniture.group} />}
-      <Hearth layout={layout} origin={origin} body={body} />
+      <DecorModels decor={decor} />
+      <Hearth layout={layout} origin={origin} body={body} decor={decor} />
     </group>
+  );
+}
+
+/** Server-synced furniture meshes, a low-poly stand-in for hand-built furnishings, and local light sources. */
+function DecorModels({ decor }: { decor: DecorView | null }) {
+  if (!decor) return null;
+  return (
+    <>
+      {decor.items.map((item) => {
+        const def = DECOR[item.kind];
+        if (!def) return null;
+        const y = itemY(decor.items, item);
+        const lamp = item.on !== false ? useOf(def, "light") : undefined;
+        return (
+          <group key={item.id}>
+            {def.proc && (
+              <mesh position={[item.x, y + (def.mount ?? 0) + def.h / 2, item.z]} rotation={[0, turnRotY(item.r), 0]} castShadow receiveShadow>
+                <boxGeometry args={[def.w, def.h, def.d]} />
+                <meshLambertMaterial color={def.color} />
+              </mesh>
+            )}
+            {lamp && <pointLight position={[item.x, y + lamp.y, item.z]} color={lamp.color} distance={lamp.radius} decay={2} intensity={lamp.intensity * 6} />}
+          </group>
+        );
+      })}
+      {decor.doors.map((idx) => {
+        const d = interiorLayout(decor.type).doorways[idx];
+        if (!d) return null;
+        const width = Math.max(d.x1 - d.x0, 0.14), depth = Math.max(d.z1 - d.z0, 0.14);
+        return (
+          <mesh key={idx} position={[(d.x0 + d.x1) / 2, 1.05, (d.z0 + d.z1) / 2]} castShadow>
+            <boxGeometry args={[width, 2.1, depth]} />
+            <meshLambertMaterial color="#61412D" />
+          </mesh>
+        );
+      })}
+    </>
   );
 }
 
@@ -374,7 +429,7 @@ function FrontDoor({ layout }: { layout: InteriorLayout }) {
 }
 
 /** Warm light that follows the Legend through the rooms (one light, not one per room: phones), brighter at night. */
-function Hearth({ layout, origin, body }: { layout: InteriorLayout; origin: { x: number; z: number }; body: RefObject<THREE.Group | null> }) {
+function Hearth({ layout, origin, body, decor }: { layout: InteriorLayout; origin: { x: number; z: number }; body: RefObject<THREE.Group | null>; decor: DecorView | null }) {
   const light = useRef<THREE.PointLight>(null);
   const fill = useRef<THREE.AmbientLight>(null);
   useFrame(({ clock }) => {
@@ -387,8 +442,10 @@ function Hearth({ layout, origin, body }: { layout: InteriorLayout; origin: { x:
     l.position.x += (cx - l.position.x) * 0.1;
     l.position.z += (cz - l.position.z) * 0.1;
     const night = activeSky.frame?.night ?? 0;
-    l.intensity = (14 + night * 18) * (0.95 + Math.sin(clock.elapsedTime * 6.3) * 0.03);
-    if (fill.current) fill.current.intensity = 0.35 + night * 0.5;
+    // Darkness is meaningful when no furniture lights are lit. The room has a small safety fill for visibility.
+    const lit = Boolean(decor?.items.some((i) => i.on !== false && useOf(DECOR[i.kind]!, "light")));
+    l.intensity = (lit ? 6 + night * 3 : 2 + night * 0.4) * (0.95 + Math.sin(clock.elapsedTime * 6.3) * 0.03);
+    if (fill.current) fill.current.intensity = 0.18 + night * 0.06;
   });
   return (
     <>

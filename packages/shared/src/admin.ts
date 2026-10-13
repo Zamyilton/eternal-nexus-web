@@ -37,7 +37,18 @@ export const ADMIN_MESSAGES = {
   rank: "admin:rank",
   /** The wilds: monsters raid your loaded house now (testing house damage). */
   raid: "admin:raid",
+  /** Grant a bound Legendary Grimoire, or bind/unbind a Mage grimoire by instance id. */
+  grimoire: "admin:grimoire",
 } as const;
+
+export interface AdminGrimoireRequest {
+  /** Offline Legends supported; name is resolved by the owner-only server. */
+  name: string;
+  action: "grant" | "bind" | "unbind";
+  /** Required for bind/unbind when the player owns multiple grimoires. */
+  gearId?: string;
+  requestId: string;
+}
 
 export interface AdminRankRequest {
   name: string;

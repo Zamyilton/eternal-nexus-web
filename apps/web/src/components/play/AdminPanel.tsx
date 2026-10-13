@@ -11,6 +11,7 @@ import {
   MARTIAL_RANKS,
   expectedFloorForLevel,
   type AdminClassChangeRequest,
+  type AdminGrimoireRequest,
   type AdminRankRequest,
   type AdminKitRequest,
   type ClassId,
@@ -58,6 +59,9 @@ export default function AdminPanel({
   const [rankOf, setRankOf] = useState("");
   const [rankTier, setRankTier] = useState("2");
   const [kitLevel, setKitLevel] = useState("31");
+  const [grimoireTarget, setGrimoireTarget] = useState("");
+  const [grimoireGearId, setGrimoireGearId] = useState("");
+  const [grimoireAction, setGrimoireAction] = useState<AdminGrimoireRequest["action"]>("grant");
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   const run = async (type: string, body: unknown, after?: (res: AdminResponse) => void) => {
@@ -110,6 +114,15 @@ export default function AdminPanel({
       ...(newSub && newBranch ? { branch: newBranch } : {}),
       requestId: newRequestId(),
     } satisfies AdminClassChangeRequest);
+  };
+  const manageBook = (e: FormEvent) => {
+    e.preventDefault();
+    if (!grimoireTarget.trim()) return;
+    void run(ADMIN_MESSAGES.grimoire, {
+      name: grimoireTarget.trim(), action: grimoireAction,
+      ...(grimoireGearId.trim() ? { gearId: grimoireGearId.trim() } : {}),
+      requestId: newRequestId(),
+    } satisfies AdminGrimoireRequest);
   };
   const setRank = (e: FormEvent) => {
     e.preventDefault();
@@ -267,6 +280,31 @@ export default function AdminPanel({
           friends stay. Not while they&apos;re in Terra.
         </p>
       )}
+      <form className="admin-row" onSubmit={manageBook}>
+        <label>
+          <span>Grimoire: Legend's name</span>
+          <input value={grimoireTarget} onChange={(e) => setGrimoireTarget(e.target.value)}
+            maxLength={32} placeholder="Mage's name" aria-label="Mage receiving or changing a grimoire bind" />
+        </label>
+        <label>
+          <span>Admin action</span>
+          <select className="gear-select" value={grimoireAction}
+            onChange={(e) => setGrimoireAction(e.target.value as AdminGrimoireRequest["action"])}>
+            <option value="grant">Grant bound Legendary Grimoire</option>
+            <option value="bind">Bind owned grimoire</option>
+            <option value="unbind">Remove grimoire bind</option>
+          </select>
+        </label>
+        {grimoireAction !== "grant" && <label>
+          <span>Gear ID (optional if only one)</span>
+          <input value={grimoireGearId} onChange={(e) => setGrimoireGearId(e.target.value)}
+            placeholder="e.g. g42" maxLength={80} aria-label="Exact grimoire instance ID" />
+        </label>}
+        <button type="submit" className="btn btn-small btn-gold" disabled={busy || !grimoireTarget.trim()}>
+          Apply grimoire change
+        </button>
+        <p className="muted small">All changes are logged and server-verified. An unbound Nexus Grimoire can be sold but cannot be bought again.</p>
+      </form>
       <form className="admin-row" onSubmit={setRank}>
         <label>
           <span>Set Martial Arts rank of</span>

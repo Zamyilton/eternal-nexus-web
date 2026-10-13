@@ -454,8 +454,11 @@ function GearShopRow({
 }) {
   const full = gearPrice(base, rarity);
   const price = marketPrice({ price: full }, stats, pathMods(progress).prices);
-  const needs = gradeLevel(base.grade);
+  const needs = base.id === "grimoire-nexus" ? 30 : gradeLevel(base.grade);
   const tooLow = progress.level < needs;
+  const rankLocked = base.id === "grimoire-nexus" && progress.martialRank < 3;
+  const purchased = base.id === "grimoire-nexus" && (progress.grimoirePurchased || progress.gear.some((g) => g.base === base.id));
+  const rarityLocked = base.id === "grimoire-nexus" && rarity !== "common";
   const wrongClass = Boolean(base.classId && base.classId !== classId);
   const inst = { base: base.id, rarity, plus: 0 };
   return (
@@ -477,7 +480,7 @@ function GearShopRow({
         <button
           type="button"
           className="btn btn-small btn-gold"
-          disabled={disabled || tooLow || wrongClass || progress.nexium < price || busy !== null}
+          disabled={disabled || tooLow || wrongClass || rankLocked || purchased || rarityLocked || progress.nexium < price || busy !== null}
           onClick={onBuy}
         >
           {busy === base.id
@@ -486,6 +489,9 @@ function GearShopRow({
               ? `Level ${needs}`
               : wrongClass
                 ? "Class-locked"
+                : rankLocked ? "Rank III required"
+                : purchased ? "Already purchased"
+                : rarityLocked ? "Common only"
                 : progress.nexium < price
                   ? "Too costly"
                   : "Buy"}
@@ -875,6 +881,7 @@ export function Inventory({
                   <>
                     <GearTitle inst={g} />
                     <div className="hub-row-meta">{bonusLine(g)}</div>
+                    {(g.base === "grimoire-nexus" || g.base === "grimoire-eternal") && <div className="muted small">Grimoire ID: {g.id}</div>}
                   </>
                 ) : (
                   <span className="muted">{slot === "weapon" ? `Starter ${CLASSES[classId].weaponName.toLowerCase()}` : "—"}</span>
@@ -916,7 +923,7 @@ export function Inventory({
         <ul className="hub-list">
           {bag.map((g) => {
             const base = GEAR[g.base]!;
-            const why = canEquip(base, classId, progress.level);
+            const why = canEquip(base, classId, progress.level, progress.martialRank);
             return (
               <li key={g.id} className="hub-row gear-row">
                 <button
@@ -935,6 +942,7 @@ export function Inventory({
                   {open === g.id && (
                     <div className="muted small">
                       {why ?? base.description} Sells for ◈ {gearSellValue(g)}.
+                      {(g.base === "grimoire-nexus" || g.base === "grimoire-eternal") && <> Grimoire ID: {g.id} (owner support).</>}
                     </div>
                   )}
                 </button>
@@ -945,7 +953,7 @@ export function Inventory({
                   title={why ?? undefined}
                   onClick={() => run(g.id, () => equip({ gearId: g.id }), `Equipped ${gearName(g)}.`)}
                 >
-                  {why ? (why.startsWith("Reach") ? `Lv ${gradeLevel(base.grade)}` : "Locked") : "Equip"}
+                  {why ? "Locked" : "Equip"}
                 </button>
               </li>
             );

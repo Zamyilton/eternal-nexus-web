@@ -89,6 +89,8 @@ export interface NameDoc {
 }
 
 export interface ProgressDoc {
+  /** Nexus Grimoire has been purchased; cannot be bought again after unbinding or sale. */
+  grimoirePurchased?: true;
   /** Staff focus can compact to a wand without replacing weapon stats. */
   focusForm?: "wand";
   /** Level 2–4 of the Mage-only, one-off Disintegration spell (server-trainer upgrades). */
@@ -398,6 +400,7 @@ export function normalizeProgress(data: unknown): ProgressDoc {
     },
     ...(magic ? { magic } : {}),
     ...(d.focusForm === "wand" ? { focusForm: "wand" as const } : {}),
+    ...(d.grimoirePurchased === true ? { grimoirePurchased: true as const } : {}),
     ...(nonNegativeInt(d.disintegrationTier, 1) > 1 ? { disintegrationTier: Math.min(4, nonNegativeInt(d.disintegrationTier, 1)) } : {}),
     ...(normalizeAuraDoc(d.aura) ? { aura: normalizeAuraDoc(d.aura) } : {}),
     ...(skillBar ? { skillBar } : {}),

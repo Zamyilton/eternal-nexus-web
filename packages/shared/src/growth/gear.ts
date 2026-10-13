@@ -269,6 +269,16 @@ function buildCatalog(): Record<string, GearBase> {
       placeholder: true,
     };
   }
+  out["grimoire-eternal"] = {
+    id: "grimoire-eternal",
+    slot: "weapon", grade: 10, classId: "mage",
+    name: "Eternal Grimoire",
+    description: "A legendary arcane tome recovered only through extraordinary luck in Terra's deepest boss fights. Requires level 65 and Martial Rank VI. An admin can bind it to its owner.",
+    bonus: { intelligence: 75, mana: 90, perception: 28 },
+    power: 126, price: 1250000, seller: null,
+    look: { kind: "weapon", model: "grimoire" },
+    placeholder: true,
+  };
   out["grimoire-nexus"] = {
     id: "grimoire-nexus",
     slot: "weapon", grade: 6, classId: "mage",
@@ -306,8 +316,10 @@ export const UPGRADE_STEP = 0.1;
 export function canEquip(base: GearBase, classId: ClassId, level: number, rank = 1): string | null {
   if (base.classId && base.classId !== classId)
     return "Only a " + base.classId[0]!.toUpperCase() + base.classId.slice(1) + " can wield that.";
-  if (level < (base.id === "grimoire-nexus" ? 30 : gradeLevel(base.grade))) return `Reach level ${base.id === "grimoire-nexus" ? 30 : gradeLevel(base.grade)} to use this.`;
-  if (base.id === "grimoire-nexus" && rank < 3) return "Reach Martial Rank III to wield a grimoire.";
+  const grimoire = base.id === "grimoire-nexus" || base.id === "grimoire-eternal";
+  const requiredLevel = base.id === "grimoire-eternal" ? 65 : base.id === "grimoire-nexus" ? 30 : gradeLevel(base.grade);
+  if (level < requiredLevel) return `Reach level ${requiredLevel} to use this.`;
+  if (grimoire && rank < (base.id === "grimoire-eternal" ? 6 : 3)) return `Reach Martial Rank ${base.id === "grimoire-eternal" ? "VI" : "III"} to wield this grimoire.`;
   return null;
 }
 

@@ -177,7 +177,7 @@ export function buyGear(current: ProgressDoc, classId: ClassId, baseId: string, 
   if (base.classId && base.classId !== classId) return refuse("Only its own class can wield that.");
   const restriction = canEquip(base, classId, current.level, current.martialRank);
   if (restriction) return refuse(restriction);
-  if (base.id === "grimoire-nexus" && current.gear.some((piece) => piece.base === base.id))
+  if (base.id === "grimoire-nexus" && (current.grimoirePurchased || current.gear.some((piece) => piece.base === base.id)))
     return refuse("You already possess your one-off Nexus Grimoire.");
   if (base.id === "grimoire-nexus" && rarity !== "common")
     return refuse("Nexus Grimoires are bound one-off purchases, not rarity-shop rolls.");
@@ -186,6 +186,7 @@ export function buyGear(current: ProgressDoc, classId: ClassId, baseId: string, 
   if (current.nexium < price) return refuse("Not enough Nexium.");
   const p = clone(current);
   p.nexium -= price;
+  if (base.id === "grimoire-nexus") p.grimoirePurchased = true;
   p.gear.push({ id: newGearId(p), base: base.id, rarity, plus: 0, ...(base.id === "grimoire-nexus" ? { bound: true as const } : {}) });
   return {
     ok: true,
@@ -348,8 +349,8 @@ export function addLoot(p: ProgressDoc, drops: LootDrop[]): number {
   for (const d of drops) {
     if (d.kind === "gear") {
       if (!GEAR[d.item.base]) continue;
-      const inst: GearInstance = { id: "", base: d.item.base, rarity: d.item.rarity, plus: 0, ...(d.item.bound ? { bound: true } : {}) };
-      if (p.gear.length >= bagCapacity(p)) {
+      const inst: GearInstance = { id: "", base: d.item.base, rarity: d.item.rarity, plus: Math.min(MAX_UPGRADE, Math.max(0, d.item.plus ?? 0)), ...(d.item.bound ? { bound: true } : {}) };
+      if (p.gear.length >= bagCapacity(p) && d.item.base !== "grimoire-eternal") {
         sold += Math.round(gearSellValue(inst) * bonus);
         continue;
       }
@@ -449,6 +450,12 @@ export function changeClassRule(
   for (const inst of [...p.gear]) {
     const base = GEAR[inst.base];
     if (!base?.classId || base.classId === to) continue;
+    // Exceptional grimoires stay owned across an admin class change. They
+    // simply remain unusable until the Legend returns to Mage, never refunded.
+    if (base.look.kind === "weapon" && base.look.model === "grimoire") {
+      if (p.equipped.weapon === inst.id) delete p.equipped.weapon;
+      continue;
+    }
     const other = inst.bound ? null : equivalentBase(base, to);
     if (other) {
       summary.gearConverted.push({ from: gearName(inst), to: gearName({ base: other.id, plus: inst.plus }) });
@@ -490,7 +497,7 @@ export function changeClassRule(
   for (const slot of GEAR_SLOTS) {
     const inst = p.gear.find((g) => g.id === p.equipped[slot]);
     const base = inst && GEAR[inst.base];
-    if (base && canEquip(base, to, p.level)) delete p.equipped[slot];
+    if (base && canEquip(base, to, p.level, p.martialRank)) delete p.equipped[slot];
   }
 
   const refund = summary.skillRefund + gearRefund;

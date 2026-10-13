@@ -105,6 +105,11 @@ test("Nexium, skills or inventory can't be smuggled into the Legend record", asy
   await assertFails(updateDoc(doc(db, "legends/ava"), { inventory: { "health-potion": 5 }, updatedAt: serverTimestamp() }));
   // Changing the look is still allowed.
   await assertSucceeds(updateDoc(doc(db, "legends/ava"), { appearance: { ...appearance, hc: 3 }, updatedAt: serverTimestamp() }));
+  // Cosmetics only: the owner may opt out of armor visuals without changing equipment.
+  await assertSucceeds(updateDoc(doc(db, "legends/ava"), { appearance: { ...appearance, hc: 3, showArmor: false }, updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(doc(db, "legends/ava"), { appearance: { ...appearance, showArmor: true }, updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db, "legends/ava"), { appearance: { ...appearance, showArmor: "no" }, updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db, "legends/ava"), { appearance: { ...appearance, showArmor: false }, equipped: {}, updatedAt: serverTimestamp() }));
 
   // A brand-new Legend can't be created with Nexium either.
   const bram = as("bram");

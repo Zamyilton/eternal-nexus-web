@@ -68,6 +68,9 @@ export class HouseClient {
   /** Transient events everyone in a house sees. */
   onDecorFloat: ((value: DecorFloat) => void) | null = null;
   onDecorAct: ((value: DecorAct) => void) | null = null;
+  /** Brief shared notices anchored to furniture: dummy damage, drinks, books and more. */
+  liveDecorEvents: Array<{ key: number; itemId: string; text: string; kind: "damage" | "action" }> = [];
+  private decorEventSeq = 0;
   onDecorPose: ((pose: Extract<DecorResponse, { ok: true }>["pose"] | null) => void) | null = null;
   /** News about their house (a raid, being shown out, an invite). */
   onNotice: ((n: HouseNotice) => void) | null = null;
@@ -97,8 +100,15 @@ export class HouseClient {
     this.room = room;
     room.onMessage(HOUSE_MESSAGES.notice, (n: HouseNotice) => this.onNotice?.(n));
     room.onMessage(DECOR_MESSAGES.view, (v: DecorView) => this.applyDecor(v));
-    room.onMessage(DECOR_MESSAGES.float, (event: DecorFloat) => this.onDecorFloat?.(event));
-    room.onMessage(DECOR_MESSAGES.act, (event: DecorAct) => this.onDecorAct?.(event));
+    room.onMessage(DECOR_MESSAGES.float, (event: DecorFloat) => {
+      this.recordDecorEvent(event.itemId, `${event.crit ? "CRIT " : ""}${Math.round(event.amount).toLocaleString()}`, "damage");
+      this.onDecorFloat?.(event);
+    });
+    room.onMessage(DECOR_MESSAGES.act, (event: DecorAct) => {
+      const actions: Record<DecorAct["what"], string> = { drink: "Cheers!", meal: "Dinner time", water: "Watered", read: "Reading", train: "Training" };
+      this.recordDecorEvent(event.itemId, actions[event.what], "action");
+      this.onDecorAct?.(event);
+    });
     // Thirty plots at most: reading them a few times a second is cheaper than wiring callbacks.
     this.timer = setInterval(() => this.poll(), 200);
     this.poll();
@@ -112,6 +122,7 @@ export class HouseClient {
     this.inside = "";
     this.onDecorPose?.(null);
     this.decor = null;
+    this.liveDecorEvents = [];
     this.decorPreview = null;
     this.focusedDecor = null;
     this.spot = null;
@@ -138,6 +149,7 @@ export class HouseClient {
       this.decor = null;
       this.decorPreview = null;
       this.focusedDecor = null;
+      this.liveDecorEvents = [];
     }
     this.bump();
     if (entered && !this.decor) void this.refreshDecor();
@@ -164,6 +176,18 @@ export class HouseClient {
   ownPlot(name: string): string | null {
     for (const [id, p] of this.plots) if (p.owner === name) return id;
     return null;
+  }
+
+  private recordDecorEvent(itemId: string, text: string, kind: "damage" | "action") {
+    if (!this.inside) return;
+    const key = ++this.decorEventSeq;
+    this.liveDecorEvents = [...this.liveDecorEvents, { key, itemId, text, kind }].slice(-10);
+    this.bump();
+    setTimeout(() => {
+      if (!this.liveDecorEvents.some((event) => event.key === key)) return;
+      this.liveDecorEvents = this.liveDecorEvents.filter((event) => event.key !== key);
+      this.bump();
+    }, 1800);
   }
 
   setDecorPreview(preview: HouseClient["decorPreview"]) {

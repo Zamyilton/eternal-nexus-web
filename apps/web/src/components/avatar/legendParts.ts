@@ -374,14 +374,16 @@ const HEADGEAR: Record<NonNullable<GearLookRecipe["h"]>, number> = { hood: 5, ha
 /**
  * `unarmed`: no weapon in hand (Commander Rorik teaches unarmed combat).
  * `gear`: equipped gear's look; it replaces the class's starter weapon, the
- * headwear and the outfit where the pack has a matching part (hair colour,
- * skin and dye stay the Legend's own).
+ * headwear and the outfit where the pack has a matching part, unless the
+ * Legend opts into their saved cosmetic look. Weapons, off-hands and auras
+ * still follow equipped gear and class; stats are calculated elsewhere.
  */
 export function layoutFor(recipe: AppearanceRecipe, classId: ClassId, unarmed = false, gear: GearLookRecipe = {}): LegendLayout {
   // The path (subclass, branch): an off-hand piece, perhaps a hood, an aura.
   const path = gear.s ? pathLook({ subclass: gear.s as never, ...(gear.br ? { branch: gear.br as never } : {}) }) : null;
-  const head = HEADS[gear.h ? HEADGEAR[gear.h] : path?.head === "hood" ? HEADGEAR.hood : recipe.hs] ?? HEADS[0]!;
-  const outfit = OUTFITS[gear.b ?? recipe.of] ?? OUTFITS[0]!;
+  const showArmor = recipe.showArmor !== false;
+  const head = HEADS[showArmor && gear.h ? HEADGEAR[gear.h] : showArmor && path?.head === "hood" ? HEADGEAR.hood : recipe.hs] ?? HEADS[0]!;
+  const outfit = OUTFITS[showArmor ? (gear.b ?? recipe.of) : recipe.of] ?? OUTFITS[0]!;
   const outfitParts: MeshPart[] = (["Body", "ArmLeft", "ArmRight", "LegLeft", "LegRight"] as const).map((part) => {
     const source = outfit.parts?.[part] ?? outfit;
     return { bundle: source.bundle, mesh: `${source.prefix}_${part}`, role: "outfit" as const };

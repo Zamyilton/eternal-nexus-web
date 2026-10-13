@@ -52,8 +52,8 @@ service cloud.firestore {
         && inRange(a.hc, 8)
         && inRange(a.sk, 8)
         && inRange(a.bd, 3)
-        && inRange(a.of, 5)
-        && inRange(a.oc, 8);
+        && inRange(a.of, 15)
+        && inRange(a.oc, 16);
     }
 
     function legendPath(uid) {

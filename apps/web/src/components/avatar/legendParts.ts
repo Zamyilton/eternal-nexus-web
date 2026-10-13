@@ -222,13 +222,39 @@ const HEADS: ReadonlyArray<{ head: MeshPart; hat?: MeshPart; dyeHead?: boolean }
   { head: { bundle: "knight", mesh: "Knight_Head", role: "head" }, hat: { bundle: "knight", mesh: "Knight_Helmet", role: "hat" } }, // Knight's helm
 ];
 
-/** Outfit index → pack costume. */
-const OUTFITS: ReadonlyArray<{ bundle: BundleId; prefix: string; cape: boolean }> = [
+/** Outfit indices are stable. New styles remix compatible KayKit costume
+ * parts on the same skeleton, so existing Legends retain their appearance. */
+type OutfitPart = "Body" | "ArmLeft" | "ArmRight" | "LegLeft" | "LegRight";
+type CostumePiece = { bundle: BundleId; prefix: string };
+type CostumePreset = CostumePiece & {
+  cape: boolean;
+  capeFrom?: CostumePiece;
+  parts?: Partial<Record<OutfitPart, CostumePiece>>;
+};
+const OUTFITS: ReadonlyArray<CostumePreset> = [
   { bundle: "ranger", prefix: "Ranger", cape: true }, // Ranger tunic
   { bundle: "mage", prefix: "Mage", cape: true }, // Mage robe
   { bundle: "rogue", prefix: "Rogue", cape: true }, // Rogue leathers
   { bundle: "barbarian", prefix: "Barbarian", cape: false }, // Barbarian furs
   { bundle: "knight", prefix: "Knight", cape: true }, // Knight plate
+  { bundle: "mage", prefix: "Mage", cape: false }, // Arcane scholar
+  { bundle: "rogue", prefix: "Rogue", cape: true,
+    parts: { Body: { bundle: "ranger", prefix: "Ranger" } } }, // Shadow wanderer
+  { bundle: "knight", prefix: "Knight", cape: true,
+    parts: { Body: { bundle: "mage", prefix: "Mage" } } }, // Imperial battlemage
+  { bundle: "ranger", prefix: "Ranger", cape: false,
+    parts: { ArmLeft: { bundle: "rogue", prefix: "Rogue" }, ArmRight: { bundle: "rogue", prefix: "Rogue" } } }, // Duelist
+  { bundle: "barbarian", prefix: "Barbarian", cape: false,
+    parts: { Body: { bundle: "rogue", prefix: "Rogue" } } }, // Exile
+  { bundle: "mage", prefix: "Mage", cape: true,
+    parts: { LegLeft: { bundle: "ranger", prefix: "Ranger" }, LegRight: { bundle: "ranger", prefix: "Ranger" } } }, // Pilgrim
+  { bundle: "ranger", prefix: "Ranger", cape: true,
+    parts: { Body: { bundle: "rogue", prefix: "Rogue" } } }, // Storm chaser
+  { bundle: "knight", prefix: "Knight", cape: false }, // Sentinel
+  { bundle: "mage", prefix: "Mage", cape: true,
+    parts: { ArmLeft: { bundle: "knight", prefix: "Knight" }, ArmRight: { bundle: "knight", prefix: "Knight" } } }, // Spellblade
+  { bundle: "rogue", prefix: "Rogue", cape: false,
+    parts: { ArmLeft: { bundle: "knight", prefix: "Knight" }, ArmRight: { bundle: "knight", prefix: "Knight" } } }, // Warden
 ];
 
 const GEAR: Record<ClassId, GearPart[]> = {
@@ -356,11 +382,14 @@ export function layoutFor(recipe: AppearanceRecipe, classId: ClassId, unarmed = 
   const path = gear.s ? pathLook({ subclass: gear.s as never, ...(gear.br ? { branch: gear.br as never } : {}) }) : null;
   const head = HEADS[gear.h ? HEADGEAR[gear.h] : path?.head === "hood" ? HEADGEAR.hood : recipe.hs] ?? HEADS[0]!;
   const outfit = OUTFITS[gear.b ?? recipe.of] ?? OUTFITS[0]!;
-  const outfitParts: MeshPart[] = ["Body", "ArmLeft", "ArmRight", "LegLeft", "LegRight", ...(outfit.cape ? ["Cape"] : [])].map((p) => ({
-    bundle: outfit.bundle,
-    mesh: `${outfit.prefix}_${p}`,
-    role: "outfit" as const,
-  }));
+  const outfitParts: MeshPart[] = (["Body", "ArmLeft", "ArmRight", "LegLeft", "LegRight"] as const).map((part) => {
+    const source = outfit.parts?.[part] ?? outfit;
+    return { bundle: source.bundle, mesh: `${source.prefix}_${part}`, role: "outfit" as const };
+  });
+  if (outfit.cape) {
+    const cape = outfit.capeFrom ?? outfit;
+    outfitParts.push({ bundle: cape.bundle, mesh: `${cape.prefix}_Cape`, role: "outfit" });
+  }
   const parts = [head.head, ...(head.hat ? [head.hat] : []), ...outfitParts];
   const weapon = unarmed ? [] : (gear.w && WEAPONS[gear.w]) || GEAR[classId];
   // A weapon of another class's kind (a stale look) falls back to the class's own.

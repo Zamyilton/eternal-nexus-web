@@ -91,6 +91,16 @@ export const OUTFITS: readonly NamedOption[] = [
   { name: "Rogue leathers" },
   { name: "Barbarian furs" },
   { name: "Knight plate" },
+  { name: "Arcane scholar" },
+  { name: "Shadow wanderer" },
+  { name: "Imperial battlemage" },
+  { name: "Duelist's coat" },
+  { name: "Exile's wraps" },
+  { name: "Celestial pilgrim" },
+  { name: "Storm chaser" },
+  { name: "Nexus sentinel" },
+  { name: "Royal spellblade" },
+  { name: "Warden's leathers" },
 ];
 
 export const OUTFIT_COLORS: readonly ColorOption[] = [
@@ -102,6 +112,14 @@ export const OUTFIT_COLORS: readonly ColorOption[] = [
   { name: "Ink", hex: "#EDE6D6" },
   { name: "Abyss", hex: "#2A2240" },
   { name: "Sky", hex: "#6FA8FF" },
+  { name: "Onyx", hex: "#14101F" },
+  { name: "Ivory", hex: "#F3E9D8" },
+  { name: "Royal purple", hex: "#6032C7" },
+  { name: "Midnight blue", hex: "#162E6E" },
+  { name: "Crimson", hex: "#921B33" },
+  { name: "Emerald", hex: "#147B53" },
+  { name: "Azure", hex: "#2D9EE6" },
+  { name: "Silver", hex: "#A8AEBE" },
 ];
 
 export const APPEARANCE_OPTIONS: Record<AppearancePart, readonly NamedOption[]> = {

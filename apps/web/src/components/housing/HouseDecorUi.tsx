@@ -21,6 +21,7 @@ import {
   type DecorResponse,
   type DecorUseKind,
   type PlacedDecor,
+  type ProgressDoc,
   type RoomPurpose,
   type Turn,
   type TrophyView,
@@ -41,7 +42,7 @@ const ACTIONS: Partial<Record<DecorUseKind, DecorAction[]>> = {
   water: ["water"], admire: ["admire"], floorSit: ["floor"],
 };
 
-export function HouseDecorUi({ client, nexium }: { client: HouseClient; nexium: number }) {
+export function HouseDecorUi({ client, progress }: { client: HouseClient; progress: ProgressDoc }) {
   useHouses(client);
   const view = client.decor?.plotId === client.inside ? client.decor : null;
   const [tab, setTab] = useState<Tab>("use");
@@ -243,7 +244,7 @@ export function HouseDecorUi({ client, nexium }: { client: HouseClient; nexium: 
           )}
           {view.you.owner && <label className="picker-label">Recipient for gifts <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Legend name" /></label>}
           {view.you.owner && <p className="muted small">Gifts remaining today: {view.giftsLeft ?? 0}</p>}
-          <p className="muted small">Nexium in bank: ◈ {nexium.toLocaleString()}</p>
+          <p className="muted small">Nexium in bank: ◈ {progress.nexium.toLocaleString()}</p>
         </>
       )}
       {tab === "rooms" && (
@@ -273,6 +274,15 @@ export function HouseDecorUi({ client, nexium }: { client: HouseClient; nexium: 
       {chest && (
         <div className="hub-note">
           <h3>House chest ({chest.contents.used}/{chest.contents.slots})</h3>
+          {view.you.owner && <>
+            <p className="muted small">Put items from your bag into the chest:</p>
+            <div className="admin-sky-buttons">{Object.entries(progress.inventory).filter(([, count]) => count > 0).map(([id, count]) => (
+              <button key={id} type="button" className="btn btn-small" disabled={busy} onClick={() => void run({ op: "chestPut", id: chest.id, item: id, count: 1 })}>Store {id} ({count})</button>
+            ))}</div>
+            <div className="admin-sky-buttons">{progress.gear.filter((g) => !Object.values(progress.equipped).includes(g.id)).map((g) => (
+              <button key={g.id} type="button" className="btn btn-small" disabled={busy} onClick={() => void run({ op: "chestPut", id: chest.id, gearId: g.id })}>Store {g.base}</button>
+            ))}</div>
+          </>}
           <div className="admin-sky-buttons">{Object.entries(chest.contents.items).map(([id, count]) => <button type="button" className="btn btn-small" key={id} disabled={busy} onClick={() => void run({ op: "chestTake", id: chest.id, item: id, count: 1 })}>Take {id} ({count})</button>)}</div>
           <div className="admin-sky-buttons">{chest.contents.gear.map((g) => <button className="btn btn-small" key={g.id} disabled={busy} onClick={() => void run({ op: "chestTake", id: chest.id, gearId: g.id })}>Take {g.base}</button>)}</div>
           <button className="btn btn-small" type="button" onClick={() => setChest(null)}>Close chest</button>

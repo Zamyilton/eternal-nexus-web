@@ -11,6 +11,7 @@ import {
   SKILLS,
   SKILL_BAR_SLOTS,
   STARTING_NEXIUM,
+  DISINTEGRATION_UPGRADES,
   canChooseAffinity,
   elementSpells,
   isElementId,
@@ -79,6 +80,24 @@ export function learnSkill(current: ProgressDoc, classId: ClassId, skillId: stri
     changed: true,
     entry: { kind: "skill", ref: skillId, quantity: 1, nexium: -skill.price, balanceAfter: p.nexium },
   };
+}
+
+/** Buying spell refinement is a separate transaction from learning the spell. */
+export function upgradeDisintegration(current: ProgressDoc, classId: ClassId): Outcome {
+  if (classId !== "mage") return refuse("Only Mages can refine this spell.");
+  if (!current.skills.includes("disintegration")) return refuse("Learn Disintegration from Thalorin first.");
+  const next = DISINTEGRATION_UPGRADES.find((t) => t.tier === (current.disintegrationTier ?? 1) + 1);
+  if (!next) return refuse("Disintegration is already fully refined.");
+  if (current.level < next.level || current.martialRank < next.rank)
+    return refuse(`Requires level ${next.level} and Martial Rank ${next.rank}.`);
+  if (current.nexium < next.nexium) return refuse(`You need ${next.nexium.toLocaleString()} Nexium.`);
+  const p = clone(current);
+  p.nexium -= next.nexium;
+  p.disintegrationTier = next.tier;
+  return { ok: true, changed: true, progress: p, entry: {
+    kind: "skill", ref: `disintegration+${next.tier}`, quantity: 1,
+    nexium: -next.nexium, balanceAfter: p.nexium,
+  } };
 }
 
 /** Potions and Rune Dust (growth.ts buyStackable). */

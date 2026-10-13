@@ -988,7 +988,7 @@ export class DungeonSim {
    * and walls land there, clamped to their reach). Returns an error message,
    * or null if it happened.
    */
-  skill(playerId: string, skillId: string, aim: number, dist?: number, assist = false, chargeMultiplier = 1): string | null {
+  skill(playerId: string, skillId: string, aim: number, dist?: number, assist = false, chargeMultiplier = 1, disintegrationTier = 1): string | null {
     const p = this.players.get(playerId);
     const def = SKILL_COMBAT[skillId];
     const info = SKILLS[skillId];
@@ -1074,12 +1074,12 @@ export class DungeonSim {
           ...(e.element ? { element: e.element } : {}),
           x: at.x,
           z: at.z,
-          r: e.radius,
+          r: skillId === "disintegration" ? e.radius + (Math.min(4,Math.max(1,disintegrationTier)) - 1) * 0.6 : e.radius,
           left: e.seconds,
           seconds: e.seconds,
           tick: e.tick,
           nextTick: 0.15,
-          damage: e.damage * powerCharge,
+          damage: e.damage * (skillId === "disintegration" ? 1 + (Math.min(4,Math.max(1,disintegrationTier)) - 1) * 0.2 : powerCharge),
           mode: e.mode,
           ...(e.onHit ? { onHit: e.onHit } : {}),
           ...(e.pull ? { pull: e.pull } : {}),

@@ -627,3 +627,10 @@ export function chargedSpellMultiplier(skillId: string, heldBeyondChantMs: numbe
   if (skillId === "disintegration") return 1;
   return 1 + Math.min(MAX_CHARGE_MULTIPLIER - 1, Math.max(0, heldBeyondChantMs) / MAX_CHARGE_MS * (MAX_CHARGE_MULTIPLIER - 1));
 }
+
+/** Rank-gated, increasingly expensive Disintegration upgrades at the Mage Tower. */
+export const DISINTEGRATION_UPGRADES = [
+  { tier: 2, level: 70, rank: 7, nexium: 150000 },
+  { tier: 3, level: 80, rank: 8, nexium: 250000 },
+  { tier: 4, level: 90, rank: 9, nexium: 400000 },
+] as const;

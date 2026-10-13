@@ -524,7 +524,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
           if (!current || current !== s || !body?.alive || current.done || this.sim.floor !== started.floor) return;
           // Casting while running or dodging would defeat the vulnerability of a chant.
           if (Math.hypot(body.x - started.x, body.z - started.z) > 0.85) return;
-          this.sim.skill(current.playerId, started.skillId, started.aim, started.dist, started.assist, extra);
+          this.sim.skill(current.playerId, started.skillId, started.aim, started.dist, started.assist, extra, current.welcome.progress.disintegrationTier ?? 1);
         };
         if (delayMs) this.clock.setTimeout(finish, delayMs);
         else finish();

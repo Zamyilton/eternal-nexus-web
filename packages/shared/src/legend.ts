@@ -89,6 +89,8 @@ export interface NameDoc {
 }
 
 export interface ProgressDoc {
+  /** Level 2–4 of the Mage-only, one-off Disintegration spell (server-trainer upgrades). */
+  disintegrationTier?: number;
   /** Paid aura output suppression, validated server-side. */
   aura?: import("./aura").AuraVeil;
   level: number;
@@ -393,6 +395,7 @@ export function normalizeProgress(data: unknown): ProgressDoc {
       ...(grants.firstPurchase === true ? { firstPurchase: true } : {}),
     },
     ...(magic ? { magic } : {}),
+    ...(nonNegativeInt(d.disintegrationTier, 1) > 1 ? { disintegrationTier: Math.min(4, nonNegativeInt(d.disintegrationTier, 1)) } : {}),
     ...(normalizeAuraDoc(d.aura) ? { aura: normalizeAuraDoc(d.aura) } : {}),
     ...(skillBar ? { skillBar } : {}),
     ...(nonNegativeInt(d.bagSlots, 0) > 0 ? { bagSlots: Math.min(BAG_UPGRADE.maxExtra, nonNegativeInt(d.bagSlots, 0)) } : {}),

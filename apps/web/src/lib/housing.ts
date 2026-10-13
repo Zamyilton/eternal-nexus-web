@@ -11,6 +11,8 @@ import {
   HOUSE_MESSAGES,
   DECOR_MESSAGES,
   housingWalkable,
+  decorSolids,
+  interiorLayout,
   isHouseTypeId,
   type CopiesResponse,
   type DecorAct,
@@ -132,7 +134,10 @@ export class HouseClient {
 
   /** Where a Legend can walk here (houses are solid; their insides walkable), on top of the zone's own rule. */
   walkable(x: number, z: number, radius: number, base: (x: number, z: number) => boolean): boolean {
-    return housingWalkable(this.plotList, (id) => this.plots.get(id)?.type, x, z, radius, base);
+    return housingWalkable(this.plotList, (id) => this.plots.get(id)?.type, x, z, radius, base, (id) => {
+      const v = this.decor;
+      return v && v.plotId === id ? decorSolids(interiorLayout(v.type), { items: v.items, doors: v.doors }) : null;
+    });
   }
 
   plot(id: string): Plot | undefined {

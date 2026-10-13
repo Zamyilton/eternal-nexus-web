@@ -600,6 +600,9 @@ export function AetheriaView() {
               statsPanel={panelState}
               levelUpAt={levelUp?.at ?? 0}
               rankUpAt={rankUpAt}
+              auraLevel={progress.level}
+              auraStrength={progress.stats.strength + progress.stats.mana + progress.stats.intelligence}
+              auraAffinity={progress.magic?.affinities[0]}
               controls={controls}
               hub={hub}
               lightOn={lightOn}

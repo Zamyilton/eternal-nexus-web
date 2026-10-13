@@ -655,6 +655,9 @@ export function TerraView() {
                 onSkillError={onSkillError}
                 onHurt={onHurt}
                 statsPanel={panelState}
+                auraLevel={progress?.level ?? 1}
+                auraStrength={progress ? progress.stats.strength + progress.stats.mana + progress.stats.intelligence : undefined}
+                auraAffinity={progress?.magic?.affinities[0]}
                 speedMult={build ? moveSpeedOf(build.stats) : 1}
               />
               <Sky2D zone="terra" underground />

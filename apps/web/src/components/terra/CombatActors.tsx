@@ -457,6 +457,7 @@ function PartyLegend({
         gear={gear}
         statsPanel={look.panel}
         levelUpAt={levelUpAt}
+        auraLevel={look.level}
       />
       {/* Only the name tag opens their card: clicking a body in a fight is an attack. */}
       <group {...selectable(first.name, onSelect)}>

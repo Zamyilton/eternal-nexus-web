@@ -881,6 +881,7 @@ export function Inventory({
                   <>
                     <GearTitle inst={g} />
                     <div className="hub-row-meta">{bonusLine(g)}</div>
+                    {(g.base === "grimoire-nexus" || g.base === "grimoire-eternal") && <div className="muted small">Grimoire ID: {g.id}</div>}
                   </>
                 ) : (
                   <span className="muted">{slot === "weapon" ? `Starter ${CLASSES[classId].weaponName.toLowerCase()}` : "—"}</span>
@@ -941,6 +942,7 @@ export function Inventory({
                   {open === g.id && (
                     <div className="muted small">
                       {why ?? base.description} Sells for ◈ {gearSellValue(g)}.
+                      {(g.base === "grimoire-nexus" || g.base === "grimoire-eternal") && <> Grimoire ID: {g.id} (owner support).</>}
                     </div>
                   )}
                 </button>

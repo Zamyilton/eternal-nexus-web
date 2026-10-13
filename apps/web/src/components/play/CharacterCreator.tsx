@@ -96,10 +96,10 @@ export function CharacterCreator({ edit }: { edit: boolean }) {
   }
   const uid = state.user.uid;
 
-  const set = (part: AppearancePart, value: number) => setRecipe((r) => ({ ...r, [part]: value }));
+  const set = (part: AppearancePart, value: number) => setRecipe((r) => ({ ...r, [part]: value, showArmor: false }));
   const cycle = (part: AppearancePart, dir: 1 | -1) => {
     const n = APPEARANCE_OPTIONS[part].length;
-    setRecipe((r) => ({ ...r, [part]: (r[part] + dir + n) % n }));
+    setRecipe((r) => ({ ...r, [part]: (r[part] + dir + n) % n, showArmor: false }));
   };
 
   async function onSaveLook() {
@@ -208,7 +208,7 @@ export function CharacterCreator({ edit }: { edit: boolean }) {
             <section>
               <div className="section-row">
                 <h2>Appearance</h2>
-                <button type="button" className="btn btn-small" onClick={() => setRecipe((current) => ({ ...randomAppearance(), showArmor: current.showArmor }))}>
+                <button type="button" className="btn btn-small" onClick={() => setRecipe({ ...randomAppearance(), showArmor: false })}>
                   Randomise
                 </button>
               </div>

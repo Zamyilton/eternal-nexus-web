@@ -66,8 +66,8 @@ export function HouseDecorUi({ client, nexium }: { client: HouseClient; nexium: 
   const layout = useMemo(() => view ? interiorLayout(view.type) : null, [view?.type]);
   const existing = view?.items.find((i) => i.id === selected);
   const stored = view?.stored?.find((i) => i.id === selected);
-  const kind = existing?.kind ?? stored?.kind ?? (DECOR[selected ?? ""] ? selected : "");
-  const def = DECOR[kind];
+  const kind = existing?.kind ?? stored?.kind ?? (selected && DECOR[selected] ? selected : "");
+  const def = kind ? DECOR[kind] : undefined;
   const canEdit = Boolean(view?.you.editor);
   const rect = layout && def && selected ? footprint(def, pos) : null;
   const why = layout && view && def && selected
@@ -292,9 +292,10 @@ export function HouseDecorUi({ client, nexium }: { client: HouseClient; nexium: 
           ))}
           <button type="button" className="btn btn-gold btn-small" disabled={busy} onClick={() => {
             if (state.status !== "signedIn" || !state.legend || state.legend === "loading") return;
+            const currentLegend = state.legend;
             setBusy(true);
             void updateAppearance(state.user.uid, recipe).then(async () => {
-              setLegend({ ...state.legend, appearance: recipe });
+              setLegend({ ...currentLegend, appearance: recipe });
               await client.decorOp({ op: "lookSaved" });
               setEditLook(false);
               setNote({ good: true, text: "Appearance saved." });

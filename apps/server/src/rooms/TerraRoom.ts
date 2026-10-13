@@ -368,6 +368,13 @@ export class TerraRoom extends Room<{ state: TerraState }> {
 
   override onCreate(options: TerraJoinOptions) {
     monitorSessions(this, (client) => this.sessions.get(client.sessionId));
+    // Expire paid veils without waiting for a floor clear or a reconnect.
+    this.clock.setInterval(() => {
+      for (const session of this.sessions.values()) {
+        const legend = this.state.legends.get(session.playerId);
+        if (legend) legend.auraSignal = auraSignal(session.welcome.progress);
+      }
+    }, 5000);
     this.runId = `${Date.now().toString(36)}-${this.roomId}`;
     // A party run only with a ticket the server issued (clients can't make one up).
     this.party = options?.ticket ? (socialHub().takeRunTicket(options.ticket) ?? null) : null;

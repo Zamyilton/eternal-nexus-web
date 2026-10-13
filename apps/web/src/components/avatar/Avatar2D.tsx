@@ -48,9 +48,10 @@ export function Avatar2D({ recipe, classId, className, title, gear, statsPanel =
   const look = gear ?? {};
   const glowId = `glow-${useId().replace(/:/g, "")}`;
   const layout = layoutFor(recipe, classId, false, look);
-  // Equipped headgear and armour show over the Legend's own hair style and outfit (as in 3D).
-  const hs = look.h ? HEADGEAR_2D[look.h] : recipe.hs;
-  const outfitIndex = look.b ?? recipe.of;
+  // Mirror 3D: cosmetic mode hides only armour/headgear visuals, never the held weapon.
+  const showArmor = recipe.showArmor !== false;
+  const hs = showArmor && look.h ? HEADGEAR_2D[look.h] : recipe.hs;
+  const outfitIndex = showArmor ? (look.b ?? recipe.of) : recipe.of;
   // 2D fallback mirrors the silhouette family of the expanded modular looks.
   const newBases = [1, 2, 4, 0, 3, 1, 0, 4, 1, 2];
   const of = outfitIndex < 5 ? outfitIndex : (newBases[outfitIndex - 5] ?? 0);

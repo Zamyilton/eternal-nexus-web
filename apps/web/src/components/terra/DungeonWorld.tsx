@@ -83,6 +83,9 @@ export interface DungeonWorldProps {
   gear?: GearLookRecipe;
   /** Their stats panel: open (1), open and shared (2). */
   statsPanel?: PanelState;
+  auraLevel?: number;
+  auraStrength?: number;
+  auraAffinity?: string;
   /** Agility's speed bonus (the server allows for it). */
   speedMult?: number;
 }
@@ -116,6 +119,9 @@ function Floor({
   onSelectLegend,
   gear,
   statsPanel = 0,
+  auraLevel = 1,
+  auraStrength,
+  auraAffinity,
   speedMult = 1,
 }: DungeonWorldProps) {
   const gltf = useDungeonModels();
@@ -287,6 +293,9 @@ function Floor({
         gear={gear}
         statsPanel={statsPanel}
         levelUpAt={levelUpAt}
+        auraLevel={auraLevel}
+        auraStrength={auraStrength}
+        auraAffinity={auraAffinity}
         speedMult={speedMult}
         onDodge={(dir, kind) => {
           // The dodge roll: the server makes the Legend untouchable for a moment (and times the cooldown).

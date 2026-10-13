@@ -294,6 +294,8 @@ export interface LegendLayout {
   weaponOrb?: boolean;
   /** The Legend's path (subclass and branch): the colour of its aura. */
   aura?: string;
+  /** Mage grimoire floats independently of the hand bones. */
+  floatGrimoire?: boolean;
 }
 
 const HEAD_SCALES: ReadonlyArray<[number, number, number]> = [
@@ -368,11 +370,20 @@ export function layoutFor(recipe: AppearanceRecipe, classId: ClassId, unarmed = 
       { bundle: "arms", node: path.offhand, slot: "handslot.l", pose: OFFHAND_POSE[path.offhand] ?? [0, 0, 0] },
     ];
   }
+  const floatGrimoire = !unarmed && classId === "mage" && fits && (gear.w === "staff+book" || gear.w === "staff+orb");
+  if (floatGrimoire) {
+    // Keep the grimoire even when the Mage's path grants a different off-hand.
+    arms = [
+      ...arms.filter((item) => item.node !== "spellbook_open" && item.node !== "spellbook_closed"),
+      { bundle: "arms", node: "spellbook_open", slot: "handslot.l", pose: [0, 0, 0] },
+    ];
+  }
   const bundles = [...new Set([...parts.map((p) => p.bundle), ...arms.map((g) => g.bundle)])];
   const rarity = gear.r && gear.r !== "common" && fits && !unarmed ? RARITY[gear.r].color : undefined;
   return {
     weaponGlow: rarity,
     weaponOrb: gear.w === "staff+orb" && fits && !unarmed,
+    floatGrimoire,
     ...(path ? { aura: path.color } : {}),
     parts,
     gear: arms,

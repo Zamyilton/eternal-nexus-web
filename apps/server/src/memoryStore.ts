@@ -206,6 +206,8 @@ export function memoryServices(): MemoryServices {
       return c ? normalizeControlPrefs(structuredClone(c)) : null;
     },
     async saveControls(uid, prefs) {
+      const old = controls.get(uid);
+      if (old && old.updatedAt > prefs.updatedAt) return;
       controls.set(uid, structuredClone(prefs));
     },
     async loadWhereabouts(uid) {

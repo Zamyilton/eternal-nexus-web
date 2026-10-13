@@ -175,6 +175,7 @@ function OtherLegend({
         statsPanel={legend.panel}
         levelUpAt={legend.levelUpAt}
         rankUpAt={legend.rankUpAt}
+        auraLevel={legend.level}
       />
       {onSelect && <Hitbox />}
       <Follow lift={lift}>

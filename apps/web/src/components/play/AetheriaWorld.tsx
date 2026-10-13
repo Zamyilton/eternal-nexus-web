@@ -274,6 +274,9 @@ export default function AetheriaWorld({
   statsPanel = 0,
   levelUpAt = 0,
   rankUpAt = 0,
+  auraLevel = 1,
+  auraStrength,
+  auraAffinity,
   lightOn = false,
 }: {
   /** The nearest free seat (or null). */
@@ -292,6 +295,9 @@ export default function AetheriaWorld({
   levelUpAt?: number;
   /** performance.now() when their trainer presented a new rank. */
   rankUpAt?: number;
+  auraLevel?: number;
+  auraStrength?: number;
+  auraAffinity?: string;
   /** Their Light Orb is on. */
   lightOn?: boolean;
   hub: HubConnection | null;
@@ -353,6 +359,9 @@ export default function AetheriaWorld({
         statsPanel={statsPanel}
         levelUpAt={levelUpAt}
         rankUpAt={rankUpAt}
+        auraLevel={auraLevel}
+        auraStrength={auraStrength}
+        auraAffinity={auraAffinity}
         bodyRef={body}
         walkable={walkable}
         spawn={spawn}

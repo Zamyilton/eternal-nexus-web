@@ -82,7 +82,16 @@ function firestoreStore(): LegendStore {
     },
 
     async saveControls(uid, prefs) {
-      await db.collection(COLLECTIONS.prefs).doc(uid).set({ controls: prefs, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      const ref = db.collection(COLLECTIONS.prefs).doc(uid);
+      // Across devices and room changes, requests can arrive out of order.
+      // Never let an older browser copy roll back newer account controls.
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const raw = snap.data()?.controls;
+        const saved = raw ? normalizeControlPrefs(raw) : null;
+        if (saved && saved.updatedAt > prefs.updatedAt) return;
+        tx.set(ref, { controls: prefs, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      });
     },
 
     async loadWhereabouts(uid) {

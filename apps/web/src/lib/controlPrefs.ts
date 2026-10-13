@@ -71,27 +71,77 @@ export function getBindings(): Bindings {
   return bindings;
 }
 
-async function push(p: ControlPrefs) {
+// The server rejects writes closer than 1.5 seconds. Coalesce quick edits,
+// then serialize requests so an older response cannot pretend the latest edit
+// was saved (or overwrite it on a slow connection).
+const SAVE_QUIET_MS = 1700;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let saveInFlight = false;
+let sendAfter = 0;
+let changedWhileSaving = false;
+
+function cancelScheduledSave() {
+  if (saveTimer !== null) clearTimeout(saveTimer);
+  saveTimer = null;
+}
+
+function scheduleSave() {
+  cancelScheduledSave();
   if (!saver) {
     setSave("browser");
     return;
   }
   setSave("saving");
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    void flushSave();
+  }, Math.max(SAVE_QUIET_MS, sendAfter - Date.now()));
+}
+
+async function flushSave() {
+  if (saveInFlight) {
+    changedWhileSaving = true;
+    return;
+  }
+  const target = saver;
+  if (!target) {
+    setSave("browser");
+    return;
+  }
+  const submitted = prefs;
+  saveInFlight = true;
+  sendAfter = Date.now() + SAVE_QUIET_MS;
   try {
-    const res = await saver(p);
-    if (res.ok) setSave("account");
-    else setSave("error", res.error);
+    const res = await target(submitted);
+    if (target !== saver) {
+      // Aetheria/Terra changed connections while this request was in flight.
+      changedWhileSaving = true;
+    } else if (!res.ok) {
+      setSave("error", res.error);
+    } else if (prefs.updatedAt === submitted.updatedAt && !changedWhileSaving) {
+      setSave("account");
+    } else {
+      changedWhileSaving = true;
+    }
   } catch (e) {
-    setSave("error", e instanceof Error ? e.message : "The server didn't answer.");
+    if (target === saver) setSave("error", e instanceof Error ? e.message : "The server didn't answer.");
+    else changedWhileSaving = true;
+  } finally {
+    saveInFlight = false;
+    if (changedWhileSaving) {
+      changedWhileSaving = false;
+      scheduleSave();
+    }
   }
 }
 
 /** Changes the controls (Settings): saved here at once, then to the account. */
 export function updateControlPrefs(change: Partial<Omit<ControlPrefs, "v" | "updatedAt">>) {
   ensureLoaded();
-  const next = normalizeControlPrefs({ ...prefs, ...change, updatedAt: Date.now() });
+  const next = normalizeControlPrefs({ ...prefs, ...change, updatedAt: Math.max(Date.now(), prefs.updatedAt + 1) });
   set(next, true);
-  void push(next);
+  if (saveInFlight) changedWhileSaving = true;
+  scheduleSave();
 }
 
 /**
@@ -100,25 +150,36 @@ export function updateControlPrefs(change: Partial<Omit<ControlPrefs, "v" | "upd
  */
 export function connectControlPrefs(save: Saver | null, account: ControlPrefs | null | undefined) {
   ensureLoaded();
+  const previousSaver = saver;
   saver = save;
   if (!save) {
+    cancelScheduledSave();
     setSave("browser");
     return;
   }
   const remote = account ? normalizeControlPrefs(account) : null;
-  if (remote && remote.updatedAt >= prefs.updatedAt) {
+  if (remote && remote.updatedAt > prefs.updatedAt) {
+    // A genuinely newer account copy wins; don't accidentally resubmit an
+    // obsolete browser edit from the old connection.
+    cancelScheduledSave();
+    changedWhileSaving = false;
     set(remote, true);
     setSave("account");
-  } else if (prefs.updatedAt > 0) {
-    // Changed on this device since the account last heard: send it up.
-    void push(prefs);
-  } else setSave("account");
+  } else if (prefs.updatedAt > 0 && (previousSaver !== save || saveState !== "account")) {
+    // The browser has an edit newer than the account, or a save was in flight
+    // when we changed worlds. Retry the latest copy, never the stale one.
+    if (saveInFlight) changedWhileSaving = true;
+    else scheduleSave();
+  } else {
+    setSave("account");
+  }
 }
 
 /** The connection went away: changes stay in this browser until the next one. */
 export function disconnectControlPrefs(save: Saver) {
   if (saver === save) {
     saver = null;
+    cancelScheduledSave();
     setSave("browser");
   }
 }

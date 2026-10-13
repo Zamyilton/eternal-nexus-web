@@ -81,6 +81,8 @@ export interface AttackMessage {
 }
 export interface SkillMessage {
   skillId: string;
+  /** Mages first begin an authoritative chant, then release it. */
+  phase?: "begin" | "release";
   aim: number;
   /** How far ahead the Legend aimed, metres (area spells and walls land there, within their reach). */
   dist?: number;

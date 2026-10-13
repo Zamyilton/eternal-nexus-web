@@ -988,7 +988,7 @@ export class DungeonSim {
    * and walls land there, clamped to their reach). Returns an error message,
    * or null if it happened.
    */
-  skill(playerId: string, skillId: string, aim: number, dist?: number, assist = false): string | null {
+  skill(playerId: string, skillId: string, aim: number, dist?: number, assist = false, chargeMultiplier = 1): string | null {
     const p = this.players.get(playerId);
     const def = SKILL_COMBAT[skillId];
     const info = SKILLS[skillId];
@@ -997,6 +997,9 @@ export class DungeonSim {
     if (!p.skills.has(skillId)) return "You haven't learned that skill.";
     if (!this.ready(p, skillId)) return "Still recovering.";
     const e = def.effect;
+    // The server computes charge; malformed multipliers cannot raise damage.
+    const powerCharge = p.classId === "mage" && skillId !== "disintegration"
+      ? Math.max(1, Math.min(1.45, Number.isFinite(chargeMultiplier) ? chargeMultiplier : 1)) : 1;
     // The Church's healing: other classes heal less, less often, for more mana (combat.ts HEALING_BY_CLASS).
     const heal = e.kind === "heal" ? HEALING_BY_CLASS[p.classId] : null;
     // Stamina: skills cost less mana. Turning the light off is free.
@@ -1006,11 +1009,13 @@ export class DungeonSim {
     const cost = skillId === "disintegration"
       ? Math.max(info.manaCost, Math.ceil(p.maxMana * 0.92))
       : free ? 0 : Math.max(1, Math.round(info.manaCost * p.fx.manaCost * (heal?.mana ?? 1)));
-    if (p.mana < cost) return "Not enough mana.";
+    const charging = powerCharge > 1 && (e.kind === "attack" || e.kind === "line" || e.kind === "zone" || e.kind === "chain");
+    const totalCost = charging ? Math.ceil(cost * (1 + (powerCharge - 1) * 1.4)) : cost;
+    if (p.mana < totalCost) return "Not enough mana.";
     // Healing an ally needs someone (or yourself) to heal; check before spending anything.
     if (e.kind === "heal" && !this.healTargets(p, e.target, e.radius).length) return "No one here needs healing.";
-    p.mana -= cost;
-    if (cost > 0) this.inCombat(p);
+    p.mana -= totalCost;
+    if (totalCost > 0) this.inCombat(p);
     // A Mage's aim assist: towards the target the move can reach (and, for spells cast at a spot, that far).
     if (assist) {
       const reachOf = skillReach(e);
@@ -1026,7 +1031,7 @@ export class DungeonSim {
     switch (e.kind) {
       case "attack":
         p.rotY = aim;
-        this.performAttack(p, e.attack, aim);
+        this.performAttack(p, { ...e.attack, damage: e.attack.damage * powerCharge }, aim);
         break;
       case "guard":
         p.guardUntil = this.time + e.duration;
@@ -1074,7 +1079,7 @@ export class DungeonSim {
           seconds: e.seconds,
           tick: e.tick,
           nextTick: 0.15,
-          damage: e.damage,
+          damage: e.damage * powerCharge,
           mode: e.mode,
           ...(e.onHit ? { onHit: e.onHit } : {}),
           ...(e.pull ? { pull: e.pull } : {}),
@@ -1086,7 +1091,7 @@ export class DungeonSim {
       case "chain":
         p.rotY = aim;
         this.emit({ t: "swing", id: p.id, attack: skillId });
-        this.chainLightning(p, aim, e);
+        this.chainLightning(p, aim, { ...e, damage: e.damage * powerCharge });
         break;
       case "line": {
         p.rotY = aim;
@@ -1098,7 +1103,7 @@ export class DungeonSim {
           at: this.time + e.delay,
           markIds: [],
           run: () => {
-            const mult = damageMultiplier(p.classId, p.stats, p.power);
+            const mult = damageMultiplier(p.classId, p.stats, p.power) * powerCharge;
             for (const m of this.monsters.values()) {
               if (m.anim === "dead" || m.spawnLeft > 0) continue;
               const along = (m.x - x) * dirX(aim) + (m.z - z) * dirZ(aim);

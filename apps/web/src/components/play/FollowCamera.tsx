@@ -9,7 +9,7 @@ import { getSettings, noteWheel, wheelMode } from "@/lib/settings";
 import { CAMERA_LIMITS, type Controls } from "./controls";
 
 // A Roblox-style third-person camera that follows the Legend:
-//  - mouse: hold the right button and drag to orbit, scroll the wheel to zoom;
+//  - mouse: click the 3D view for locked crosshair look; Ctrl toggles classic RMB drag;
 //  - trackpad: two-finger swipe orbits and tilts, pinch zooms;
 //  - keyboard: the camera keys (arrows turn and tilt, + and − or Page Up/Page Down
 //    zoom, unless rebound in Settings: lib/input.ts);
@@ -72,6 +72,23 @@ export function FollowCamera({
 
     // Active pointers on the canvas: right-mouse drags and finger touches.
     const pointers = new Map<number, { x: number; y: number }>();
+    let wantsLocked = true;
+    const isLocked = () => document.pointerLockElement === dom;
+    const updateCrosshair = () => {
+      document.body.classList.toggle("nexus-aim-locked", isLocked());
+      dom.style.cursor = isLocked() ? "none" : "";
+    };
+    const lockChanged = () => {
+      updateCrosshair();
+      if (!isLocked()) wantsLocked = false; // Escape releases control normally.
+    };
+    const toggleLookMode = (e: KeyboardEvent) => {
+      if ((e.code !== "ControlLeft" && e.code !== "ControlRight") || e.repeat || e.metaKey || e.altKey) return;
+      if (document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes((document.activeElement as HTMLElement).tagName)) return;
+      wantsLocked = !wantsLocked;
+      if (wantsLocked) void dom.requestPointerLock?.();
+      else if (isLocked()) document.exitPointerLock?.();
+    };
     let pinchStart = 0;
     let pinchDistance = 0;
     const spread = () => {
@@ -81,6 +98,11 @@ export function FollowCamera({
 
     const down = (e: PointerEvent) => {
       const isRight = e.pointerType === "mouse" && e.button === 2;
+      if (e.pointerType === "mouse" && wantsLocked && !isLocked()) {
+        if (e.button === 0) void dom.requestPointerLock?.();
+        return;
+      }
+      if (isLocked()) return;
       if (!isRight && e.pointerType !== "touch") return;
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pointers.size === 2) {
@@ -90,6 +112,13 @@ export function FollowCamera({
       if (isRight) dom.setPointerCapture(e.pointerId);
     };
     const move = (e: PointerEvent) => {
+      if (isLocked() && e.pointerType === "mouse") {
+        const { sensitivity, invertY } = getSettings();
+        cam.yaw -= e.movementX * ROTATE_SPEED * sensitivity;
+        cam.pitch += e.movementY * ROTATE_SPEED * sensitivity * (invertY ? -1 : 1);
+        clamp();
+        return;
+      }
       const p = pointers.get(e.pointerId);
       if (!p) return;
       const dx = e.clientX - p.x;
@@ -151,6 +180,9 @@ export function FollowCamera({
     installInput();
 
     dom.addEventListener("pointerdown", down);
+    window.addEventListener("keydown", toggleLookMode);
+    document.addEventListener("pointerlockchange", lockChanged);
+    updateCrosshair();
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
@@ -162,6 +194,11 @@ export function FollowCamera({
       dom.removeEventListener("gesturestart", gestureStart);
       dom.removeEventListener("gesturechange", gestureChange);
       dom.removeEventListener("pointerdown", down);
+      window.removeEventListener("keydown", toggleLookMode);
+      document.removeEventListener("pointerlockchange", lockChanged);
+      if (isLocked()) document.exitPointerLock?.();
+      document.body.classList.remove("nexus-aim-locked");
+      dom.style.cursor = "";
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);

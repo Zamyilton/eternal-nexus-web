@@ -5874,3 +5874,15 @@
 .aura-option-cost { white-space: nowrap; font-size: .85rem; }
 .aura-readings { list-style: none; display: grid; gap: 7px; padding: 0; font-size: .92rem; }
 .aura-readings li { padding: 9px 11px; border-left: 2px solid var(--gold); background: rgba(14,11,26,.55); }
+
+/* Reticle only appears while the browser actually owns the mouse pointer. */
+body.nexus-aim-locked::after {
+ content:""; position:fixed; left:50%; top:50%; z-index:1001;
+ width:18px; height:18px; pointer-events:none; transform:translate(-50%,-50%);
+ background:radial-gradient(circle,transparent 0 2px,rgba(255,255,255,.93) 3px 4px,transparent 5px),
+ linear-gradient(#e8c46a,#e8c46a) center top / 1px 5px no-repeat,
+ linear-gradient(#e8c46a,#e8c46a) center bottom / 1px 5px no-repeat,
+ linear-gradient(90deg,#e8c46a,#e8c46a) left center / 5px 1px no-repeat,
+ linear-gradient(90deg,#e8c46a,#e8c46a) right center / 5px 1px no-repeat;
+ filter:drop-shadow(0 1px 2px #0e0b1a);
+}

@@ -46,7 +46,7 @@ function typing(e: Event): boolean {
   return false;
 }
 
-const MOUSE_CODE: Record<number, string> = { 1: "MouseMiddle", 3: "MouseBack", 4: "MouseForward" };
+const MOUSE_CODE: Record<number, string> = { 0: "MouseLeft", 1: "MouseMiddle", 2: "MouseRight", 3: "MouseBack", 4: "MouseForward" };
 export const mouseCode = (button: number): string | null => MOUSE_CODE[button] ?? null;
 
 /** Actions bound to a key or button code. */
@@ -145,6 +145,9 @@ function install() {
   };
   window.addEventListener("mousedown", mouse(true));
   window.addEventListener("mouseup", mouse(false));
+  window.addEventListener("contextmenu", (e) => {
+    if (actionsFor("MouseRight").length && !inputState.suspended && !typing(e)) e.preventDefault();
+  });
   window.addEventListener("auxclick", (e) => {
     const code = mouseCode(e.button);
     if (code && actionsFor(code).length) e.preventDefault();

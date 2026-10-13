@@ -165,7 +165,7 @@ const RESERVED: Record<string, string> = {
   NumLock: "Num Lock changes what the number pad types.",
 };
 
-const MOUSE_CODES = new Set(["MouseMiddle", "MouseBack", "MouseForward"]);
+const MOUSE_CODES = new Set(["MouseLeft", "MouseRight", "MouseMiddle", "MouseBack", "MouseForward"]);
 
 /** Why a key can't be bound (null if it can). `mods`: Ctrl or Cmd was held with it (a browser shortcut). */
 export function reservedReason(code: string, mods?: { ctrl?: boolean; meta?: boolean }): string | null {
@@ -284,6 +284,8 @@ const NAMED: Record<string, string> = {
   PageDown: "PgDn",
   Insert: "Ins",
   Delete: "Del",
+  MouseLeft: "Left mouse",
+  MouseRight: "Right mouse",
   MouseMiddle: "Middle mouse",
   MouseBack: "Mouse 4",
   MouseForward: "Mouse 5",

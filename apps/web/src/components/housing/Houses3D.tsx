@@ -301,12 +301,7 @@ function DecorModels({ client, decor, body, origin }: { client: HouseClient; dec
               <boxGeometry args={[Math.max(0.35, hit.x1 - hit.x0), Math.max(1.3, def.h), Math.max(0.35, hit.z1 - hit.z0)]} />
               <meshBasicMaterial transparent opacity={0} depthWrite={false} />
             </mesh>
-            {def.proc && (
-              <mesh position={[item.x, y + (def.mount ?? 0) + def.h / 2, item.z]} rotation={[0, turnRotY(item.r), 0]} castShadow receiveShadow>
-                <boxGeometry args={[def.w, def.h, def.d]} />
-                <meshLambertMaterial color={def.color} />
-              </mesh>
-            )}
+            {def.proc && <DecorShape proc={def.proc} item={item} color={def.color} w={def.w} d={def.d} h={def.h} y={y + (def.mount ?? 0)} />}
           </group>
         );
       })}
@@ -323,6 +318,62 @@ function DecorModels({ client, decor, body, origin }: { client: HouseClient; dec
         );
       })}
     </>
+  );
+}
+
+/** Simple interactive 3D forms where the furniture packs do not supply a suitable mesh. */
+function DecorShape({ proc, item, color, w, d, h, y }: { proc: NonNullable<(typeof DECOR)[string]["proc"]>; item: DecorView["items"][number]; color: string; w: number; d: number; h: number; y: number }) {
+  const wood = "#513525";
+  return (
+    <group position={[item.x, y, item.z]} rotation={[0, turnRotY(item.r), 0]}>
+      {(proc === "mirror" || proc === "wall-mirror") && <>
+        <mesh position={[0, h / 2, 0]} castShadow>
+          <boxGeometry args={[w, h, Math.max(0.07, d)]} />
+          <meshStandardMaterial color="#B4874E" roughness={0.65} metalness={0.45} />
+        </mesh>
+        <mesh position={[0, h / 2, Math.max(0.07, d) / 2 + 0.012]}>
+          <planeGeometry args={[w * 0.84, h * 0.88]} />
+          <meshStandardMaterial color="#C7D7DB" metalness={0.85} roughness={0.14} envMapIntensity={1} />
+        </mesh>
+      </>}
+      {(proc === "hearth" || proc === "grand-hearth") && <>
+        <mesh position={[0, h * 0.45, 0]} castShadow>
+          <boxGeometry args={[w, h * 0.9, d]} />
+          <meshLambertMaterial color="#70625E" />
+        </mesh>
+        <mesh position={[0, h * 0.35, d / 2 + 0.018]}>
+          <planeGeometry args={[w * 0.58, h * 0.47]} />
+          <meshBasicMaterial color="#180F0C" />
+        </mesh>
+        {item.on !== false && <mesh position={[0, h * 0.32, d / 2 + 0.04]}>
+          <coneGeometry args={[w * 0.16, h * 0.34, 5]} />
+          <meshBasicMaterial color="#FFA83B" />
+        </mesh>}
+        <mesh position={[0, h * 0.93, 0]} castShadow><boxGeometry args={[w * 1.18, h * 0.13, d * 1.14]} /><meshLambertMaterial color="#897772" /></mesh>
+      </>}
+      {(proc === "dummy" || proc === "heavy-dummy") && <>
+        <mesh position={[0, h * 0.08, 0]} castShadow><cylinderGeometry args={[w * 0.36, w * 0.45, h * 0.16, 8]} /><meshLambertMaterial color="#675038" /></mesh>
+        <mesh position={[0, h * 0.52, 0]} castShadow><cylinderGeometry args={[w * 0.11, w * 0.12, h * 0.71, 8]} /><meshLambertMaterial color={wood}/></mesh>
+        <mesh position={[0, h * 0.67, 0]} castShadow><cylinderGeometry args={[w * 0.32, w * 0.28, h * 0.29, 10]} /><meshLambertMaterial color={color}/></mesh>
+        <mesh position={[0, h * 0.88, 0]} castShadow><sphereGeometry args={[Math.min(w * 0.21, h * 0.12), 10, 8]} /><meshLambertMaterial color="#BEA27B" /></mesh>
+        <mesh position={[0, h * 0.7, 0]} castShadow><boxGeometry args={[w * 0.91, h * 0.065, d * 0.30]} /><meshLambertMaterial color={wood}/></mesh>
+      </>}
+      {(proc === "bench") && <>
+        <mesh position={[0, h * 0.53, 0]} castShadow><boxGeometry args={[w, h * 0.16, d]} /><meshLambertMaterial color={color}/></mesh>
+        {[-0.42,0.42].map((x)=> <mesh key={x} position={[x*w, h * 0.24, 0]} castShadow><boxGeometry args={[Math.max(0.09, w * 0.12), h * 0.5, d * 0.75]} /><meshLambertMaterial color={wood}/></mesh>)}
+      </>}
+      {proc === "wardrobe" && <>
+        <mesh position={[0, h * 0.5, 0]} castShadow><boxGeometry args={[w, h, d]} /><meshLambertMaterial color={color}/></mesh>
+        {[-0.26,0.26].map((x) => <mesh key={x} position={[x * w, h * 0.5, d * 0.505]}><boxGeometry args={[w * 0.46, h * 0.93, 0.025]} /><meshLambertMaterial color={wood}/></mesh>)}
+        {[-0.065,0.065].map((x) => <mesh key={x} position={[x * w, h * 0.52, d * 0.525]}><sphereGeometry args={[0.035, 8, 6]} /><meshStandardMaterial color="#E3C27C" metalness={0.65}/></mesh>)}
+      </>}
+      {proc === "window" && <>
+        <mesh position={[0, h / 2, 0]}><boxGeometry args={[w, h, Math.max(0.07, d)]}/><meshLambertMaterial color="#695039"/></mesh>
+        <mesh position={[0, h / 2, d / 2 + 0.013]}><planeGeometry args={[w * 0.79, h * 0.84]}/><meshStandardMaterial color={item.on === false ? "#586780" : "#ACD8E9"} metalness={0.18} roughness={0.28}/></mesh>
+        <mesh position={[0, h / 2, d / 2 + 0.027]}><boxGeometry args={[0.07, h * 0.86, 0.032]}/><meshLambertMaterial color="#765139"/></mesh>
+        {item.on === false && <mesh position={[0, h / 2, d / 2 + 0.05]}><planeGeometry args={[w * 0.75, h * 0.81]}/><meshLambertMaterial color="#7B4261" side={THREE.DoubleSide}/></mesh>}
+      </>}
+    </group>
   );
 }
 

@@ -39,7 +39,7 @@ export interface AppearanceRecipe {
   showArmor?: boolean;
 }
 
-export type AppearancePart = Exclude<keyof AppearanceRecipe, "v">;
+export type AppearancePart = Exclude<keyof AppearanceRecipe, "v" | "showArmor">;
 
 export interface NamedOption {
   name: string;
@@ -172,6 +172,7 @@ export function randomAppearance(rand: () => number = Math.random): AppearanceRe
     bd: pick("bd"),
     of: pick("of"),
     oc: pick("oc"),
+    showArmor: false,
   };
 }
 

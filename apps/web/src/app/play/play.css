@@ -5890,3 +5890,10 @@ body.nexus-aim-locked::after {
 .cast-styles { display:grid; gap:8px; margin-top:18px; }
 .cast-style-row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:.9rem; border-bottom:1px solid rgba(232,196,106,.12); padding:6px 0; }
 .cast-style-row select { max-width:58%; padding:7px 9px; border-radius:6px; border:1px solid rgba(232,196,106,.35); background:#14101f; color:#f7ecda; }
+
+.nexus-chant-meter { position:absolute; z-index:15; left:50%; bottom:108px; transform:translateX(-50%);
+ min-width:240px; width:min(360px,calc(100% - 30px)); display:grid; gap:5px; text-align:center;
+ padding:10px 14px; pointer-events:none; border:1px solid rgba(180,127,247,.6);
+ background:rgba(15,6,32,.92); border-radius:10px; color:#e9d6ff; box-shadow:0 0 28px rgba(116,61,209,.25); }
+.nexus-chant-track { height:5px; border-radius:5px; background:rgba(255,255,255,.12); overflow:hidden; }
+.nexus-chant-track i { height:100%; display:block; background:linear-gradient(90deg,#8848eb,#f3dbff); transition:width 70ms linear; }

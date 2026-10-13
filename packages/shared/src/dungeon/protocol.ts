@@ -99,7 +99,7 @@ export interface PotionRequest {
 export type PotionResponse = { ok: true; inventory: Record<string, number> } | { ok: false; error: string };
 
 /** Answer to a skill request (attacks are fire-and-forget). */
-export type SkillResponse = { ok: true } | { ok: false; error: string };
+export type SkillResponse = { ok: true; chantMs?: number } | { ok: false; error: string };
 
 /** Request: go down to the next floor (only once the floor is cleared). */
 export type DescendResponse = { ok: true } | { ok: false; error: string };

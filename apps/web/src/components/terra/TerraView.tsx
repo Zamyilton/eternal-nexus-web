@@ -362,11 +362,19 @@ export function TerraView() {
   const onSkillError = useCallback((message: string) => setToast(message), []);
   const onHurt = useCallback(() => setHurtKey((k) => k + 1), []);
 
+  const [chantDisplay, setChantDisplay] = useState<{ id: string; name: string; started: number; required: number } | null>(null);
+  const [, chantTick] = useState(0);
+  useEffect(() => {
+    if (!chantDisplay) return;
+    const id = window.setInterval(() => chantTick((n) => n + 1), 70);
+    return () => window.clearInterval(id);
+  }, [chantDisplay]);
   const activeChant = useRef<{ skillId: string; action: string | null; released: boolean; acknowledged: boolean } | null>(null);
   const releaseChant = useCallback((action: string | null) => {
     const cast = activeChant.current;
     if (!cast || cast.action !== action) return;
     cast.released = true;
+    setChantDisplay(null);
     if (cast.acknowledged && conn) {
       activeChant.current = null;
       void conn.releaseChant(cast.skillId, conn.me?.rotY ?? 0).then((r) => {
@@ -395,11 +403,13 @@ export function TerraView() {
           const response = await conn.beginChant(slot.id, conn.me?.rotY ?? 0);
           if (activeChant.current !== cast) return;
           if (!response.ok) {
+            setChantDisplay(null);
             activeChant.current = null;
             setToast(response.error);
             return;
           }
           cast.acknowledged = true;
+          if (!cast.released) setChantDisplay({ id: slot.id, name: slot.label, started: performance.now(), required: response.chantMs ?? 0 });
           if (cast.released) releaseChant(action);
           else setToast(`Chanting ${slot.label}… hold to charge, release to cast.`);
           return;
@@ -685,6 +695,17 @@ export function TerraView() {
       onPointerDown={(e) => onStagePointer(e, true)}
       onPointerUp={(e) => onStagePointer(e, false)}
     >
+      {chantDisplay && (() => {
+        const age = performance.now() - chantDisplay.started;
+        const portion = chantDisplay.required <= 0 ? 1 : Math.min(1, age / chantDisplay.required);
+        const bonus = Math.min(45, Math.round(Math.max(0, age - chantDisplay.required) / 3500 * 45));
+        return <div className="nexus-chant-meter" role="status">
+          <span className="kicker">ARCANE INVOCATION</span>
+          <strong>{chantDisplay.name}</strong>
+          <div className="nexus-chant-track"><i style={{ width: `${portion * 100}%` }} /></div>
+          <small>{portion < 1 ? `Chanting… ${(Math.max(0, chantDisplay.required - age) / 1000).toFixed(1)}s` : `Charge +${bonus}% · release to cast`}</small>
+        </div>;
+      })()}
       {conn && (
         <Scene3D
           checking={<div className="stage-loading">Stepping through the Portal Gate…</div>}

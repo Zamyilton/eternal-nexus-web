@@ -506,7 +506,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
           skillId: m.skillId, since: Date.now(), chantMs: required, x: p.x, z: p.z, floor: this.sim.floor,
           aim: m.aim, ...(dist === undefined ? {} : { dist }), assist: m.assist === true,
         });
-        return { ok: true };
+        return { ok: true, chantMs: required };
       }
       if (m.phase === "release") {
         const started = this.chants.get(sessionId);

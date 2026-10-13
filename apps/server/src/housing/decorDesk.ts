@@ -248,6 +248,8 @@ export class DecorDesk {
     switch (op) {
       case "view":
         return ok({ view: this.viewFor(sessionId, h) });
+      case "approach":
+        return this.approach(sessionId, h, id);
       case "buy":
         return owner ? this.buy(sessionId, h, m!) : no("Only the owner buys furniture for a house.");
       case "place":
@@ -285,6 +287,19 @@ export class DecorDesk {
       default:
         return no("Bad request.");
     }
+  }
+
+  /** The 2D floor plan can bring a Legend beside an item without trusting client positions. */
+  private approach(sessionId: string, h: DecorHouse, id: string): DecorResponse {
+    const item = h.decor.items.find((i) => i.id === id);
+    if (!item) return no("That furniture is no longer here.");
+    const spot = standSpot(interiorLayout(h.house.type), h.solids, item);
+    if (!spot) return no("There is no clear way to stand beside that item.");
+    this.getUp(sessionId);
+    const o = interiorOrigin(h.plot);
+    const next = { x: o.x + spot.x, z: o.z + spot.z, rotY: spot.rotY };
+    this.host.place(sessionId, next);
+    return ok({ approach: next });
   }
 
   /* ---------- Decorating ---------- */

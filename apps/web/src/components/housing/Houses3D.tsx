@@ -272,14 +272,14 @@ function Interior({ plot, type, body, decor }: { plot: Plot; type: HouseTypeId; 
       <Walls layout={layout} origin={origin} body={body} />
       <FrontDoor layout={layout} />
       {furniture && <primitive object={furniture.group} />}
-      <DecorModels decor={decor} />
+      <DecorModels decor={decor} body={body} origin={origin} />
       <Hearth layout={layout} origin={origin} body={body} decor={decor} />
     </group>
   );
 }
 
 /** Server-synced furniture meshes, a low-poly stand-in for hand-built furnishings, and local light sources. */
-function DecorModels({ decor }: { decor: DecorView | null }) {
+function DecorModels({ decor, body, origin }: { decor: DecorView | null; body: RefObject<THREE.Group | null>; origin: { x: number; z: number } }) {
   if (!decor) return null;
   return (
     <>
@@ -287,7 +287,6 @@ function DecorModels({ decor }: { decor: DecorView | null }) {
         const def = DECOR[item.kind];
         if (!def) return null;
         const y = itemY(decor.items, item);
-        const lamp = item.on !== false ? useOf(def, "light") : undefined;
         return (
           <group key={item.id}>
             {def.proc && (
@@ -296,10 +295,10 @@ function DecorModels({ decor }: { decor: DecorView | null }) {
                 <meshLambertMaterial color={def.color} />
               </mesh>
             )}
-            {lamp && <pointLight position={[item.x, y + lamp.y, item.z]} color={lamp.color} distance={lamp.radius} decay={2} intensity={lamp.intensity * 6} />}
           </group>
         );
       })}
+      <FurnitureLights decor={decor} body={body} origin={origin} />
       {decor.doors.map((idx) => {
         const d = interiorLayout(decor.type).doorways[idx];
         if (!d) return null;
@@ -313,6 +312,34 @@ function DecorModels({ decor }: { decor: DecorView | null }) {
       })}
     </>
   );
+}
+
+/** Limit dynamic lights to the four nearest lit fixtures; dozens of individual lights hurt phone GPUs. */
+function FurnitureLights({ decor, body, origin }: { decor: DecorView; body: RefObject<THREE.Group | null>; origin: { x: number; z: number } }) {
+  const sources = useMemo(() => decor.items.flatMap((item) => {
+    const def = DECOR[item.kind];
+    if (!def || item.on === false) return [];
+    const light = useOf(def, "light");
+    return light ? [{ x: item.x, z: item.z, y: itemY(decor.items, item) + light.y, radius: light.radius, color: light.color, intensity: light.intensity }] : [];
+  }), [decor]);
+  const lamps = useRef<Array<THREE.PointLight | null>>([]);
+  useFrame(() => {
+    const px = (body.current?.position.x ?? origin.x) - origin.x;
+    const pz = (body.current?.position.z ?? origin.z) - origin.z;
+    const nearest = [...sources].sort((a, b) => (a.x - px) ** 2 + (a.z - pz) ** 2 - ((b.x - px) ** 2 + (b.z - pz) ** 2)).slice(0, 4);
+    lamps.current.forEach((lamp, i) => {
+      if (!lamp) return;
+      const source = nearest[i];
+      if (!source) { lamp.intensity = 0; return; }
+      lamp.position.set(source.x, source.y, source.z);
+      lamp.color.set(source.color);
+      lamp.distance = source.radius;
+      lamp.intensity = source.intensity * 6;
+    });
+  });
+  return <>
+    {Array.from({ length: 4 }, (_, i) => <pointLight key={i} ref={(lamp) => { lamps.current[i] = lamp; }} intensity={0} decay={2} />)}
+  </>;
 }
 
 /** Plank floors (a canvas texture, tiled per room). */

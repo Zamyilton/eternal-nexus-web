@@ -144,6 +144,9 @@ export function HouseDecorUi({ client, progress }: { client: HouseClient; progre
     <section className="house-decor-ui" aria-label="House furniture and decorating">
       <h3 className="hub-sub">Your home, lived in</h3>
       <p className="muted small">Comfort {view.comfort} · Well rested +{Math.round(view.rested * 100)}% XP · {view.items.length} placed · {view.stored?.length ?? 0} stored</p>
+      {client.liveDecorEvents.length > 0 && <div role="status" aria-live="polite" className="hub-note">
+        {client.liveDecorEvents.map((event) => <p key={event.key} className="muted small">{DECOR[view.items.find((i) => i.id === event.itemId)?.kind ?? ""]?.name ?? "Furniture"}: {event.text}</p>)}
+      </div>}
       <div className="admin-sky-buttons" role="tablist" aria-label="House furniture">
         {(["use", "decorate", "storage", "rooms", "access"] as Tab[]).filter((t) => t !== "access" || view.you.owner).map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} className={"btn btn-small" + (tab === t ? " btn-gold" : "")} onClick={() => setTab(t)}>

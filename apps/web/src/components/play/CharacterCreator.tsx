@@ -20,11 +20,13 @@ import {
   STATS,
   type AppearancePart,
   type AppearanceRecipe,
+  type GearLookRecipe,
   type ClassId,
   type ColorOption,
   type ElementId,
 } from "@eternal-nexus/shared";
-import { createLegend, isNameAvailable, updateAppearance } from "@/lib/legends";
+import { createLegend, isNameAvailable, updateAppearance, watchProgress } from "@/lib/legends";
+import { gearLookOf } from "@eternal-nexus/shared";
 import { Avatar2D } from "../avatar/Avatar2D";
 import { Scene3D } from "../three/Scene3D";
 import { useAuth } from "./AuthProvider";
@@ -58,7 +60,8 @@ export function CharacterCreator({ edit }: { edit: boolean }) {
   const existing = state.status === "signedIn" && state.legend !== "loading" ? state.legend : null;
 
   const [step, setStep] = useState<Step>("look");
-  const [recipe, setRecipe] = useState<AppearanceRecipe>(DEFAULT_APPEARANCE);
+  const [recipe, setRecipe] = useState<AppearanceRecipe>({ ...DEFAULT_APPEARANCE, showArmor: false });
+  const [equippedLook, setEquippedLook] = useState<GearLookRecipe>({});
   const [classId, setClassId] = useState<ClassId>("swordsman");
   const [element, setElement] = useState<ElementId | null>(null);
   const [name, setName] = useState("");
@@ -73,11 +76,18 @@ export function CharacterCreator({ edit }: { edit: boolean }) {
     if (state.legend && !edit) router.replace("/play/aetheria");
     if (!state.legend && edit) router.replace("/play/create");
     if (state.legend && edit && !seeded) {
-      setRecipe(state.legend.appearance);
+      // Legacy Legends displayed their equipped armour; the editor defaults to
+      // the chosen cosmetic look so saving actually changes their appearance.
+      setRecipe({ ...state.legend.appearance, showArmor: state.legend.appearance.showArmor ?? false });
       setClassId(state.legend.classId);
       setSeeded(true);
     }
   }, [state, edit, router, seeded]);
+
+  useEffect(() => {
+    if (!edit || state.status !== "signedIn" || !state.legend || state.legend === "loading") return;
+    return watchProgress(state.user.uid, (progress) => setEquippedLook(gearLookOf(progress)));
+  }, [edit, state.status, state.status === "signedIn" ? state.user.uid : null]);
 
   if (state.status === "unconfigured") return <FirebaseMissing />;
   if (state.status !== "signedIn" || state.legend === "loading" || (edit && !seeded) || (!edit && existing)) {
@@ -99,8 +109,12 @@ export function CharacterCreator({ edit }: { edit: boolean }) {
       await updateAppearance(uid, recipe);
       setLegend({ ...existing, appearance: recipe });
       router.push("/play/aetheria");
-    } catch {
-      setError("Couldn't save your look. Check your connection and try again.");
+    } catch (err) {
+      setError(
+        err instanceof FirebaseError && err.code === "permission-denied"
+          ? "Your look couldn't be saved: appearance updates are blocked by the deployed Firestore rules."
+          : "Couldn't save your look. Check your connection and try again.",
+      );
       setBusy(false);
     }
   }
@@ -160,12 +174,12 @@ export function CharacterCreator({ edit }: { edit: boolean }) {
               <No3DNotice reason={reason} onRetry={retry} compact />
               <div className="stage-2d-figure">
                 {stageTag}
-                <Avatar2D recipe={recipe} classId={classId} className="stage-2d-avatar" />
+                <Avatar2D recipe={recipe} classId={classId} gear={edit ? equippedLook : undefined} className="stage-2d-avatar" />
               </div>
             </div>
           )}
         >
-          <CreatorStage recipe={recipe} classId={classId} />
+          <CreatorStage recipe={recipe} classId={classId} gear={edit ? equippedLook : undefined} />
           {stageTag}
           <div className="stage-hint">Drag to turn · pinch or scroll to zoom</div>
         </Scene3D>
@@ -193,7 +207,7 @@ export function CharacterCreator({ edit }: { edit: boolean }) {
             <section>
               <div className="section-row">
                 <h2>Appearance</h2>
-                <button type="button" className="btn btn-small" onClick={() => setRecipe(randomAppearance())}>
+                <button type="button" className="btn btn-small" onClick={() => setRecipe((current) => ({ ...randomAppearance(), showArmor: current.showArmor }))}>
                   Randomise
                 </button>
               </div>
@@ -234,6 +248,20 @@ export function CharacterCreator({ edit }: { edit: boolean }) {
                     </div>
                   </div>
                 ))}
+                <label className="picker" style={{ cursor: "pointer" }}>
+                  <span className="picker-label">
+                    Show equipped armour visually
+                    <small className="muted" style={{ display: "block" }}>
+                      Turn off to wear your chosen outfit and hairstyle while keeping all equipped items and their bonuses.
+                    </small>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={recipe.showArmor === true}
+                    onChange={(e) => setRecipe((current) => ({ ...current, showArmor: e.target.checked }))}
+                    aria-label="Show equipped armour visually"
+                  />
+                </label>
               </div>
             </section>
           )}

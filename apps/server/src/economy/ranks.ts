@@ -21,6 +21,8 @@ import {
   type ProgressDoc,
   type SubclassId,
   type BranchId,
+  GEAR,
+  canEquip,
 } from "@eternal-nexus/shared";
 import type { Outcome } from "./rules";
 
@@ -194,6 +196,13 @@ export function adminRankRule(current: ProgressDoc, classId: ClassId, tier: unkn
   delete p.rankTrial;
   if (p.ceremony && p.ceremony.tier > tier) delete p.ceremony;
   const fit = fitRankAndPath(p, classId);
+  // Downgrading rank cannot leave a restricted grimoire actively equipped.
+  for (const [slot, id] of Object.entries(p.equipped)) {
+    const inst = p.gear.find((g) => g.id === id);
+    const base = inst ? GEAR[inst.base] : undefined;
+    if (base && canEquip(base, classId, p.level, p.martialRank))
+      delete p.equipped[slot as keyof typeof p.equipped];
+  }
   const changed = from !== tier || fit.pathCleared.length > 0 || fit.skillsRemoved.length > 0 || !!current.rankTrial;
   if (!changed) return refuse("They're already that rank.");
   return {

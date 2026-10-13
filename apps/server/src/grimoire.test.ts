@@ -7,6 +7,7 @@ import {
 import { ownerGrimoireRule } from "./admin/tools";
 import { buyGear, changeClassRule, equipGear, sellToMarket } from "./economy/growth";
 import { bankRun } from "./economy/rules";
+import { adminRankRule } from "./economy/ranks";
 
 const mage = (over: Partial<ProgressDoc> = {}): ProgressDoc =>
   ({ ...defaultProgress(), level: 80, martialRank: 8, nexium: 2000000, ...over });
@@ -95,4 +96,12 @@ test("Admin class changes preserve exceptional grimoires instead of refunding or
   const result = yes(changeClassRule(p, "mage", "swordsman"));
   assert.equal(result.progress.gear.find((g) => g.id === "g1")?.plus, 3);
   assert.equal(result.progress.equipped.weapon, undefined);
+});
+
+test("Admin rank downgrades automatically unequip Mage grimoires without deleting them", () => {
+  const p = mage({ martialRank: 6, gear: [{ id: "g1", base: "grimoire-eternal", rarity: "legendary", plus: 0, bound: true }],
+    equipped: { weapon: "g1" } });
+  const out = yes(adminRankRule(p, "mage", 2, "admin"));
+  assert.equal(out.progress.equipped.weapon, undefined);
+  assert.equal(out.progress.gear.find((g) => g.id === "g1")?.bound, true);
 });

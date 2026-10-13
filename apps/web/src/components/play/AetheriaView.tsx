@@ -57,6 +57,8 @@ import { KeyLabel, useKeyText } from "./KeyLabel";
 import { TouchControls } from "./TouchControls";
 import { useHub } from "./useHub";
 import { AffinityModal, SkillBarEditor, readPendingAffinity, setPendingAffinity } from "./Magic";
+import { AuraPanel } from "./AuraPanel";
+import { auraSignal } from "@eternal-nexus/shared";
 
 type OpenPanel =
   | { kind: "npc"; id: NpcId }
@@ -69,6 +71,7 @@ type OpenPanel =
   | { kind: "friends" }
   | { kind: "missions" }
   | { kind: "admin" }
+  | { kind: "aura" }
   | { kind: "stats" }
   | { kind: "peek"; peek: PeekResponse }
   | { kind: "house"; plotId: string }
@@ -544,6 +547,7 @@ export function AetheriaView() {
     ...(hub?.houses.inside ? [{ key: "house", label: "House", onSelect: () => togglePanel({ kind: "house", plotId: hub.houses.inside }), active: panel?.kind === "house" }] : []),
     { key: "places", label: "Places", onSelect: () => togglePanel({ kind: "places" }), active: panel?.kind === "places" },
     { key: "bag", label: "Bag", onSelect: () => togglePanel({ kind: "bag" }), active: panel?.kind === "bag" },
+    { key: "aura", label: "Aura", onSelect: () => togglePanel({ kind: "aura" }), active: panel?.kind === "aura" },
     { key: "stats", label: "Stats", onSelect: () => togglePanel({ kind: "stats" }), dot: progress.statPoints > 0, active: panel?.kind === "stats" },
     { key: "friends", label: "Friends", onSelect: () => togglePanel({ kind: "friends" }), dot: friendAsks > 0, active: panel?.kind === "friends" },
     { key: "missions", label: "Missions", onSelect: () => togglePanel({ kind: "missions" }), active: panel?.kind === "missions" },
@@ -641,6 +645,7 @@ export function AetheriaView() {
            auraLevel={progress.level}
            auraStrength={progress.stats.strength + progress.stats.mana + progress.stats.intelligence}
            auraAffinity={progress.magic?.affinities[0]}
+          auraOutput={auraSignal(progress) / 100}
           lightOn={lightOn}
         />
         {touch && !panel && (
@@ -754,6 +759,7 @@ export function AetheriaView() {
           }}
         />
       )}
+      {panel?.kind === "aura" && <AuraPanel progress={progress} hub={online ? hub : null} onClose={() => setPanel(null)} />}
       {panel?.kind === "settings" && <SettingsPanel touch={touch} focus={panel.focus} onClose={() => setPanel(null)} />}
       {panel?.kind === "friends" && <FriendsPanel social={social} ownName={legend.name} onWhisper={whisperTo} onClose={() => setPanel(null)} />}
       {panel?.kind === "missions" && <MissionsPanel social={social} onClose={() => setPanel(null)} />}

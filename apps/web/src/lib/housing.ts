@@ -154,7 +154,7 @@ export class HouseClient {
 
   private applyDecor(view: DecorView) {
     // A late message from a house we already left must never replace the current view.
-    if (this.inside && view.plotId !== this.inside) return;
+    if (view.plotId !== this.inside) return;
     if (this.decor?.plotId === view.plotId && view.rev < this.decor.rev) return;
     this.decor = view;
     this.bump();

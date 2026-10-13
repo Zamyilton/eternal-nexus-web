@@ -7,6 +7,7 @@ import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
   DOOR_REACH,
   DECOR,
+  DECOR_RULES,
   FURNITURE_SCALE,
   distToRect,
   footprint,
@@ -523,6 +524,7 @@ export type HouseSpotNear =
   | { kind: "sign"; plotId: string }
   | { kind: "door"; plotId: string }
   | { kind: "inside"; plotId: string; atDoor: boolean }
+  | { kind: "furniture"; plotId: string; id: string }
   | null;
 
 /** What a Legend standing at (x, z) is at: a plot's sign, a house's front door, or inside a house (and at the way out). */
@@ -533,7 +535,21 @@ export function houseSpotAt(client: HouseClient, x: number, z: number): HouseSpo
     if (!plot || !type) return null;
     const o = interiorOrigin(plot);
     const L = interiorLayout(type);
-    return { kind: "inside", plotId: plot.id, atDoor: Math.hypot(x - o.x - L.door.x, z - o.z - L.door.z) < DOOR_REACH };
+    const atDoor = Math.hypot(x - o.x - L.door.x, z - o.z - L.door.z) < DOOR_REACH;
+    if (atDoor) return { kind: "inside", plotId: plot.id, atDoor: true };
+    const decor = client.decor?.plotId === plot.id ? client.decor : null;
+    if (decor) {
+      let best = DECOR_RULES.reach - 0.2;
+      let id = "";
+      for (const item of decor.items) {
+        const def = DECOR[item.kind];
+        if (!def) continue;
+        const dist = distToRect(footprint(def, item), x - o.x, z - o.z);
+        if (dist < best) { best = dist; id = item.id; }
+      }
+      if (id) return { kind: "furniture", plotId: plot.id, id };
+    }
+    return { kind: "inside", plotId: plot.id, atDoor: false };
   }
   // A little inside the server's reach, so a press that shows the prompt always works.
   let near: HouseSpotNear = null;
@@ -555,7 +571,7 @@ export function houseSpotAt(client: HouseClient, x: number, z: number): HouseSpo
   return null;
 }
 
-export const houseSpotKey = (near: HouseSpotNear) => (near ? `${near.kind}:${near.plotId}:${near.kind === "inside" ? near.atDoor : ""}` : "");
+export const houseSpotKey = (near: HouseSpotNear) => (near ? `${near.kind}:${near.plotId}:${near.kind === "inside" ? near.atDoor : near.kind === "furniture" ? near.id : ""}` : "");
 
 /** Tells the page which plot sign or front door the Legend stands at, or that they're inside (and at the way out). */
 export function HouseProximity({ client, body, onNear }: { client: HouseClient; body: RefObject<THREE.Group | null>; onNear: (near: HouseSpotNear) => void }) {

@@ -450,6 +450,12 @@ export function changeClassRule(
   for (const inst of [...p.gear]) {
     const base = GEAR[inst.base];
     if (!base?.classId || base.classId === to) continue;
+    // Exceptional grimoires stay owned across an admin class change. They
+    // simply remain unusable until the Legend returns to Mage, never refunded.
+    if (base.look.kind === "weapon" && base.look.model === "grimoire") {
+      if (p.equipped.weapon === inst.id) delete p.equipped.weapon;
+      continue;
+    }
     const other = inst.bound ? null : equivalentBase(base, to);
     if (other) {
       summary.gearConverted.push({ from: gearName(inst), to: gearName({ base: other.id, plus: inst.plus }) });
@@ -491,7 +497,7 @@ export function changeClassRule(
   for (const slot of GEAR_SLOTS) {
     const inst = p.gear.find((g) => g.id === p.equipped[slot]);
     const base = inst && GEAR[inst.base];
-    if (base && canEquip(base, to, p.level)) delete p.equipped[slot];
+    if (base && canEquip(base, to, p.level, p.martialRank)) delete p.equipped[slot];
   }
 
   const refund = summary.skillRefund + gearRefund;

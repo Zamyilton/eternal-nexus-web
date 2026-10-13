@@ -8,6 +8,10 @@
 import {
   ADMIN_KIT_MAX_LEVEL,
   ADMIN_MESSAGES,
+  GEAR,
+  type AdminGrimoireRequest,
+  type ProgressDoc,
+  type ClassId as GrimoireClass,
   CLASSES,
   GROWTH_MESSAGES,
   NEXIUM_MESSAGES,
@@ -251,8 +255,74 @@ export async function testKit(actor: AdminActor, classId: ClassId, m: AdminKitRe
   };
 }
 
+/** Pure atomic owner operation. Bound means account-bound, not eternally
+ * unremovable. Never alter another slot or accidentally grant tradeable
+ * legendary equipment when the requested action was a bind. */
+export function ownerGrimoireRule(
+  current: ProgressDoc, classId: GrimoireClass, action: AdminGrimoireRequest["action"], gearId?: string,
+): { ok: true; progress: ProgressDoc; changed: boolean } | { ok: false; error: string } {
+  if (action !== "grant" && action !== "bind" && action !== "unbind") return { ok: false, error: "Unknown grimoire action." };
+  const p = structuredClone(current);
+  if (action === "grant") {
+    if (classId !== "mage") return { ok: false, error: "Legend must be a Mage to receive an Eternal Grimoire." };
+    if (p.gear.some((g) => g.base === "grimoire-eternal"))
+      return { ok: false, error: "This Mage already possesses an Eternal Grimoire." };
+    const id = `g${p.gearSeq++}`;
+    if (p.gear.some((g) => g.id === id)) return { ok: false, error: "Gear sequence conflict; contact support." };
+    p.gear.push({ id, base: "grimoire-eternal", rarity: "legendary", plus: 0, bound: true });
+    return { ok: true, progress: p, changed: true };
+  }
+  const owned = p.gear.filter((g) => GEAR[g.base]?.look.kind === "weapon" && GEAR[g.base]?.look.kind === "weapon" &&
+    (GEAR[g.base]!.look as { kind: "weapon"; model: string }).model === "grimoire");
+  const item = gearId ? owned.find((g) => g.id === gearId) : owned.length === 1 ? owned[0] : undefined;
+  if (!item) return { ok: false, error: owned.length > 1 && !gearId ? "Multiple grimoires found; provide the item ID." : "That Legend doesn't own the specified grimoire." };
+  if (action === "bind") {
+    if (item.bound) return { ok: true, progress: current, changed: false };
+    item.bound = true;
+  } else {
+    if (!item.bound) return { ok: true, progress: current, changed: false };
+    delete item.bound;
+    // Removing a bind never resets the one-off Thalorin purchase history.
+    if (item.base === "grimoire-nexus") p.grimoirePurchased = true;
+  }
+  return { ok: true, progress: p, changed: true };
+}
+
+/** Admin authority comes from runAdmin; no player can invoke this directly. */
+export async function manageGrimoire(m: AdminGrimoireRequest): Promise<AdminResponse> {
+  if (!m || typeof m.requestId !== "string" || !REQUEST_ID_PATTERN.test(m.requestId)) return { ok: false, error: "Bad request." };
+  if (typeof m.name !== "string" || !m.name.trim() || m.name.trim().length > 32)
+    return { ok: false, error: "Enter a Legend's name." };
+  if (m.action !== "grant" && m.action !== "bind" && m.action !== "unbind")
+    return { ok: false, error: "Unknown grimoire action." };
+  if (m.gearId !== undefined && (typeof m.gearId !== "string" || m.gearId.length > 80))
+    return { ok: false, error: "Invalid gear instance ID." };
+  const target = await socialHub().lookup(m.name.trim());
+  if (!target) return { ok: false, error: "There's no Legend by that name." };
+  if (socialHub().where(target.uid)?.room === "terra")
+    return { ok: false, error: "Wait until that Legend leaves Terra; gear cannot change during a run." };
+  const legend = await getServices().store.loadLegend(target.uid);
+  if (!legend) return { ok: false, error: "There's no Legend by that name." };
+  const out = await getServices().store.mutate(target.uid, `admin-grimoire-${m.requestId}`, (p) =>
+    ownerGrimoireRule(p, legend.classId, m.action, m.gearId));
+  if (!out.ok) return { ok: false, error: out.error };
+  for (const listener of progressListeners) listener(target.uid, out.progress);
+  socialHub().sendTo(target.uid, GROWTH_MESSAGES.progress, { progress: out.progress } satisfies ProgressMessage);
+  socialHub().notice(target.uid, m.action === "grant"
+    ? "An Eternal Grimoire has been bound to your Legend by an administrator."
+    : `An administrator has ${m.action === "bind" ? "bound" : "unbound"} your grimoire.`);
+  return { ok: true, note: `${target.name}: grimoire ${m.action === "grant" ? "granted and bound" : m.action === "bind" ? "bound" : "unbound"}.` };
+}
+
 /** Owner tools that work the same in every room: transfer history and reversals. */
 export function registerAdminAccountHandlers(room: Room, actorOf: (client: Client) => AdminActor | null, where: () => string) {
+  room.onMessage(ADMIN_MESSAGES.grimoire, (client, m: AdminGrimoireRequest) =>
+    runAdmin(actorOf(client), "grimoire", {
+      name: String(m?.name ?? "").slice(0, 32),
+      action: String(m?.action ?? "").slice(0, 12),
+      gearId: String(m?.gearId ?? "").slice(0, 80),
+    }, where(), () => manageGrimoire(m)),
+  );
   room.onMessage(ADMIN_MESSAGES.transfers, (client, m: AdminTransfersRequest) =>
     runAdmin<AdminTransfersResponse>(actorOf(client), "transfers", { name: String(m?.name ?? "").slice(0, 32) }, where(), () =>
       transfersOf(m?.name),

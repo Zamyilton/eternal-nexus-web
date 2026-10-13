@@ -13,6 +13,7 @@ import {
   housingWalkable,
   decorSolids,
   interiorLayout,
+  interiorOrigin,
   isHouseTypeId,
   type CopiesResponse,
   type DecorAct,
@@ -83,6 +84,7 @@ export class HouseClient {
   private timer: ReturnType<typeof setInterval> | null = null;
   private listeners = new Set<Listener>();
   private snapshot = "";
+  private previewTick = 0;
 
   constructor(
     readonly zone: HousingZone,
@@ -140,7 +142,13 @@ export class HouseClient {
     const key = this.selfKey();
     const inside = (key && st.legends?.get(key)?.inside) || "";
     const snap = JSON.stringify([...next]) + inside;
-    if (snap === this.snapshot) return;
+    if (snap === this.snapshot) {
+      if (this.decorPreview && Date.now() - this.previewTick > 650) {
+        this.previewTick = Date.now();
+        this.bump();
+      }
+      return;
+    }
     this.snapshot = snap;
     const entered = inside && inside !== this.inside;
     this.plots = next;
@@ -166,6 +174,20 @@ export class HouseClient {
       const v = this.decor;
       return v && v.plotId === id ? decorSolids(interiorLayout(v.type), { items: v.items, doors: v.doors }) : null;
     });
+  }
+
+  /** Server-reported player positions make the ghost red instead of placing a chair inside someone's body. */
+  bodiesInside(): Array<{ x: number; z: number }> {
+    const plot = this.inside ? this.plot(this.inside) : undefined;
+    if (!plot || !this.room) return [];
+    const origin = interiorOrigin(plot);
+    const roomState = this.room.state as unknown as { legends?: ReadMap<{ inside?: string; x: number; z: number; pose?: string }> };
+    const bodies: Array<{ x: number; z: number }> = [];
+    roomState.legends?.forEach((player) => {
+      if (player.inside === this.inside && !player.pose)
+        bodies.push({ x: player.x - origin.x, z: player.z - origin.z });
+    });
+    return bodies;
   }
 
   plot(id: string): Plot | undefined {

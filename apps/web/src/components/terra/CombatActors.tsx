@@ -580,6 +580,7 @@ export function Shots({ conn, fxApi }: { conn: TerraConnection; fxApi: RefObject
   const axisY = useMemo(() => new THREE.Vector3(0, 1, 0), []);
   const axisZ = useMemo(() => new THREE.Vector3(0, 0, 1), []);
   const color = useMemo(() => new THREE.Color(), []);
+  const spin = useMemo(() => new THREE.Quaternion(), []);
   useFrame(({ clock }, rawDt) => {
     const dt = Math.min(rawDt, 0.1);
     const active = conn.state?.shots;
@@ -617,7 +618,7 @@ export function Shots({ conn, fxApi }: { conn: TerraConnection; fxApi: RefObject
       // diamonds travel nose first. Fire and shadow tumble independently.
       const orientAlong = type === "wind" ? axisZ : axisY;
       quaternion.setFromUnitVectors(orientAlong, direction);
-      if (type === "flame" || type === "dark") quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(axisY, clock.elapsedTime * 4 + haloCount));
+      if (type === "flame" || type === "dark") quaternion.multiply(spin.setFromAxisAngle(axisY, clock.elapsedTime * 4 + haloCount));
       const wobble = type === "lightning" ? Math.sin(clock.elapsedTime * 34 + haloCount * 3) * radius * 0.22 : 0;
       position.set(p.x + wobble * direction.z, y + (type === "wind" ? Math.sin(clock.elapsedTime * 6 + haloCount) * 0.06 : 0), p.z - wobble * direction.x);
       const length = type === "ice" || type === "light" || type === "lightning" ? 2.2 : type === "wind" ? 1.4 : 1.2;

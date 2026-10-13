@@ -372,7 +372,10 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     this.clock.setInterval(() => {
       for (const session of this.sessions.values()) {
         const legend = this.state.legends.get(session.playerId);
-        if (legend) legend.auraSignal = auraSignal(session.welcome.progress);
+        if (legend) {
+          legend.auraSignal = auraSignal(session.welcome.progress);
+          legend.auraElement = legend.auraSignal > 0 ? auraElement(session.welcome.progress, session.classId) : "";
+        }
       }
     }, 5000);
     this.runId = `${Date.now().toString(36)}-${this.roomId}`;
@@ -702,7 +705,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     legend.appearance = JSON.stringify(auth.legend.appearance);
     legend.level = progress.level;
     legend.auraSignal = auraSignal(progress);
-    legend.auraElement = auraElement(progress, auth.legend.classId);
+    legend.auraElement = legend.auraSignal > 0 ? auraElement(progress, auth.legend.classId) : "";
     legend.panel = 0;
     legend.gear = JSON.stringify(gearLookOf(progress));
     legend.rank = progress.martialRank;
@@ -1408,7 +1411,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
         l.rank = progress.martialRank;
         l.path = pathTitle(s.classId, progress);
         l.auraSignal = auraSignal(progress);
-        l.auraElement = auraElement(progress, s.classId);
+        l.auraElement = l.auraSignal > 0 ? auraElement(progress, s.classId) : "";
       }
       this.sim.setPath(p.id, progress);
     }

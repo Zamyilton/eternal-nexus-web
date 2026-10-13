@@ -427,7 +427,10 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       this.saveSpots(false);
       for (const [id, session] of this.sessions) {
         const body = this.state.legends.get(id);
-        if (body) body.auraSignal = auraSignal(session.progress);
+        if (body) {
+          body.auraSignal = auraSignal(session.progress);
+          body.auraElement = body.auraSignal > 0 ? auraElement(session.progress, session.classId) : "";
+        }
       }
     }, SAVE_SWEEP_MS);
 
@@ -692,7 +695,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         p.rank = progress.martialRank;
         p.path = pathTitle(s.classId, progress);
         p.auraSignal = auraSignal(progress);
-        p.auraElement = auraElement(progress, s.classId);
+        p.auraElement = p.auraSignal > 0 ? auraElement(progress, s.classId) : "";
       }
       if (!wanted(s)) s.wantedSince = null;
     }
@@ -761,7 +764,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     presence.air = false;
     presence.level = auth.progress.level;
     presence.auraSignal = auraSignal(auth.progress);
-    presence.auraElement = auraElement(auth.progress, auth.legend.classId);
+    presence.auraElement = presence.auraSignal > 0 ? auraElement(auth.progress, auth.legend.classId) : "";
     presence.panel = 0;
     presence.gear = JSON.stringify(gearLookOf(auth.progress));
     presence.emote = "";

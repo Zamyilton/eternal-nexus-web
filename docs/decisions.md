@@ -808,3 +808,10 @@ Read from canon: "PvP Zones, Karma & Bounty System" (duels), "Stats System" (Luc
 - The capital's duel bubble as a separate room, and the 1 HP sparing blow (canon has the loser fall).
 - Party sparring (not in canon).
 - The Eternium Ingot's name and rates.
+
+## Aura sensing and concealment (web-edition adaptation, October 2026)
+- Character aura is a social, visual signal rather than a combat damage multiplier. Swordsmen emit white, Merchants gold, and Mages their affinity color. In the web edition, output scales conservatively with progression.
+- Perception-based aura sensing in Aetheria uses server-checked player positions, same room/house restrictions, a 3-second cooldown, and a maximum of eight impressions. The response returns only a name, element, broad pressure, bearing and distance band; never raw stats or coordinates. A concealed signature is not listed.
+- At the player's request, an aura can be dampened for 30 minutes (250 Nexium) or concealed for 30 minutes (900 Nexium). The server makes the charge in a saved economy mutation; cancellation is free but does not refund it, and there is no automatic renewal. These figures and duration are balance placeholders pending playtesting.
+- Concealment is not physical invisibility and does not protect against attacks or tracking by ordinary line of sight. Public elemental aura metadata is removed during concealment. Terra party visuals respect the saved veil, but active manual sensing is currently Aetheria-only. Wilds, duel and Terra sensing need separate implementations.
+- No new elemental affinity or Special Power is created by this adaptation.

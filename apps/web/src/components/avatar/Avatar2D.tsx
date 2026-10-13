@@ -50,7 +50,11 @@ export function Avatar2D({ recipe, classId, className, title, gear, statsPanel =
   const layout = layoutFor(recipe, classId, false, look);
   // Equipped headgear and armour show over the Legend's own hair style and outfit (as in 3D).
   const hs = look.h ? HEADGEAR_2D[look.h] : recipe.hs;
-  const of = look.b ?? recipe.of;
+  const outfitIndex = look.b ?? recipe.of;
+  // 2D fallback mirrors the silhouette family of the expanded modular looks.
+  const newBases = [1, 2, 4, 0, 3, 1, 0, 4, 1, 2];
+  const of = outfitIndex < 5 ? outfitIndex : (newBases[outfitIndex - 5] ?? 0);
+  const noCape = new Set([3, 5, 8, 9, 12, 14]).has(outfitIndex);
   const { skin, hair, dye } = layout.colors;
   const p: Palette = {
     skin,
@@ -76,7 +80,7 @@ export function Avatar2D({ recipe, classId, className, title, gear, statsPanel =
       <ellipse cx="100" cy="266" rx={46 * bx} ry="8" fill="#000" opacity="0.35" />
 
       {/* Behind the body */}
-      <Cape outfit={of} p={p} tw={tw} />
+      {!noCape && <Cape outfit={of} p={p} tw={tw} />}
       <g transform={`translate(${HEAD_X} ${HEAD_Y}) scale(${hx} ${hy})`}>
         <HairBack style={hs} p={p} />
       </g>
@@ -117,7 +121,7 @@ export function Avatar2D({ recipe, classId, className, title, gear, statsPanel =
       {weapons.includes("sword_2handed_color") && <Sword x={100 - shoulder - 6} big gilded />}
       {weapons.includes("crossbow_1handed") && <Crossbow x={100 - shoulder - 4} />}
       {weapons.includes("crossbow_2handed") && <Crossbow x={100 - shoulder - 4} big />}
-      {weapons.includes("spellbook_open") && <Book x={100 + shoulder + 8} />}
+      {weapons.includes("spellbook_open") && <Book x={100} />}
       {weapons.includes("smokebomb") && <SmokeBomb x={100 + shoulder + 6} />}
 
       {/* Head */}

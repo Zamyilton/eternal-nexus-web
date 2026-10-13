@@ -106,6 +106,7 @@ export function WalkingLegend({
   onJump,
   onDodge,
   onStand,
+  onFurnitureStand,
   gear,
   statsPanel = 0,
   levelUpAt = 0,
@@ -163,6 +164,8 @@ export function WalkingLegend({
   onDodge?: (dir: number, kind: DodgeKind) => void;
   /** Got up from a seat: tell the server (it moves them to the spot in front of it). */
   onStand?: () => void;
+  /** Got up from a house bed, chair, couch or rug. */
+  onFurnitureStand?: () => void;
 }) {
   const destination = useRef<THREE.Vector3 | null>(null);
   const marker = useRef<THREE.Mesh>(null);
@@ -275,6 +278,17 @@ export function WalkingLegend({
       destination.current = null;
     }
 
+    // House furniture follows the server's pose, unlike client-side emotes.
+    const furniture = controls.furniturePose;
+    if (furniture && !rising.current) {
+      body.position.set(furniture.x, 0, furniture.z);
+      body.rotation.y = furniture.rotY;
+      lift.current = furniture.y;
+      vy.current = 0;
+      destination.current = null;
+      posture.current = furniture.kind === "sit" ? "sitChair" : furniture.kind === "floor" ? "sitFloor" : "lie";
+    }
+
     // Wanting to move while holding a pose: get up first.
     const wantsMove =
       amount > 0.05 ||
@@ -283,6 +297,10 @@ export function WalkingLegend({
       now - controls.jumpQueuedAt < JUMP_BUFFER_MS ||
       now - controls.dodgeQueuedAt < DODGE_BUFFER_MS;
     controls.standQueued = false;
+    if (furniture && wantsMove && !rising.current) {
+      controls.furniturePose = null;
+      onFurnitureStand?.();
+    }
     if (posture.current && wantsMove && !rising.current) {
       const from = posture.current;
       const seat = controls.seat;
@@ -430,7 +448,7 @@ export function WalkingLegend({
       setAnimation(anim);
     }
     // On a seat, or getting up from one, the server already knows where they are (the seat, then the spot in front of it).
-    const onSeat = posture.current === "sitChair" || Boolean(rising.current?.from);
+    const onSeat = posture.current === "sitChair" || Boolean(rising.current) || Boolean(controls.furniturePose);
     if (!dead && !onSeat) onMove?.({ x: body.position.x, z: body.position.z, y: lift.current, rotY: body.rotation.y, gait, air, crouch: crouching });
   });
 

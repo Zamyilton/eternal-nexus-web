@@ -128,6 +128,12 @@ export function TerraView() {
   const [seenChat, setSeenChat] = useState(0);
   // Growth: saved progress (XP, level, points), the stats panel and its public gesture, finds and level-ups.
   const [progress, setProgress] = useState<ProgressDoc | null>(null);
+  const [, refreshAura] = useState(0);
+  useEffect(() => {
+    if (!progress?.aura) return;
+    const id = window.setInterval(() => refreshAura((n) => n + 1), 5000);
+    return () => window.clearInterval(id);
+  }, [progress?.aura?.until]);
   const [statsOpen, setStatsOpen] = useState(false);
   // Falling puts every panel away: the fall and what it costs come first.
   const fallen = Boolean(fell);

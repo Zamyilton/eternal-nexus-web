@@ -91,6 +91,14 @@ export function AetheriaView() {
   const { state, signOut, setLegend } = useAuth();
   const router = useRouter();
   const [progress, setProgress] = useState<ProgressDoc>(defaultProgress);
+  // A veil has a real-time expiry; refresh the client's own aura without
+  // forcing a server progress mutation just to redraw a visual.
+  const [, refreshAura] = useState(0);
+  useEffect(() => {
+    if (!progress.aura) return;
+    const id = window.setInterval(() => refreshAura((n) => n + 1), 5000);
+    return () => window.clearInterval(id);
+  }, [progress.aura?.until]);
   const [controlsClosed, setControlsClosed] = useState(false);
   const [nearNpc, setNearNpc] = useState<NpcId | null>(null);
   const [nearPortal, setNearPortal] = useState(false);

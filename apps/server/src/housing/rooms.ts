@@ -3,7 +3,7 @@
 
 import type { Client, Room } from "@colyseus/core";
 import { schema, t, type SchemaType } from "@colyseus/schema";
-import { HOUSE_MESSAGES, type Plot, type PlotView } from "@eternal-nexus/shared";
+import { DECOR_MESSAGES, HOUSE_MESSAGES, type Plot, type PlotView } from "@eternal-nexus/shared";
 import type { HouseHost } from "./host";
 
 /** A loaded house on a plot, as everyone in the room sees it (shared PlotView). Free plots aren't in the map. */
@@ -62,4 +62,6 @@ export function registerHouseHandlers(room: Room, host: () => HouseHost, ok: (cl
   on(HOUSE_MESSAGES.uninvite, (sid, m: { name?: unknown }) => host().uninvite(sid, m));
   on(HOUSE_MESSAGES.remove, (sid, m: { name?: unknown }) => host().remove(sid, m));
   on(HOUSE_MESSAGES.copies, () => host().listCopies());
+  // Decorating and using furniture (housing/decorDesk.ts).
+  on(DECOR_MESSAGES.op, (sid, m: Record<string, unknown>) => host().desk.request(sid, m));
 }

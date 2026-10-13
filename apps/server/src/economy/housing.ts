@@ -13,6 +13,7 @@ import {
   isHouseAccess,
   normalizeHouse,
   placeOf,
+  refitDecor,
   registrationQuote,
   repairQuote,
   upgradeQuote,
@@ -59,7 +60,8 @@ export function upgradeHouseRule(current: ProgressDoc, to: HouseTypeId, zone: Ho
   if (current.nexium < q.cost) return refuse(`Not enough Nexium: the upgrade costs ${q.cost.toLocaleString()}.`);
   const p = clone(current);
   p.nexium -= q.cost;
-  p.house = { ...owned, type: to, registered: placeOf(zone), condition: 100 };
+  // Its furniture is rearranged for the new house: what was bought or gifted goes to storage.
+  p.house = { ...owned, type: to, registered: placeOf(zone), condition: 100, ...(owned.decor ? { decor: refitDecor(owned.decor, to) } : {}) };
   return { ok: true, progress: p, changed: true, entry: { kind: "house", ref: houseRef("upgrade", to), quantity: 1, nexium: -q.cost, balanceAfter: p.nexium } };
 }
 

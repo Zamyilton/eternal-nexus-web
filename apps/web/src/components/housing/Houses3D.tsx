@@ -6,7 +6,15 @@ import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
   DOOR_REACH,
+  DECOR,
+  DECOR_RULES,
   FURNITURE_SCALE,
+  distToRect,
+  footprint,
+  itemY,
+  turnRotY,
+  useOf,
+  type DecorView,
   HOUSES,
   SIGN_REACH,
   houseDoor,
@@ -215,10 +223,11 @@ export function HouseInterior({ client, body }: { client: HouseClient; body: Ref
   const plot = client.inside ? client.plot(client.inside) : undefined;
   const type = plot ? client.plots.get(plot.id)?.type : undefined;
   if (!plot || !type) return null;
-  return <Interior key={`${plot.id}:${type}`} plot={plot} type={type} body={body} />;
+  const decor = client.decor?.plotId === plot.id ? client.decor : null;
+  return <Interior key={`${plot.id}:${type}`} client={client} plot={plot} type={type} body={body} decor={decor} />;
 }
 
-function Interior({ plot, type, body }: { plot: Plot; type: HouseTypeId; body: RefObject<THREE.Group | null> }) {
+function Interior({ client, plot, type, body, decor }: { client: HouseClient; plot: Plot; type: HouseTypeId; body: RefObject<THREE.Group | null>; decor: DecorView | null }) {
   const gltf = useModels(INTERIORS_URL);
   const layout = interiorLayout(type);
   const origin = interiorOrigin(plot);
@@ -227,7 +236,18 @@ function Interior({ plot, type, body }: { plot: Plot; type: HouseTypeId; body: R
     const mats = materialsFor(gltf);
     const group = buildInstances(
       gltf,
-      layout.furniture.map((f) => ({ model: f.model, x: f.x, z: f.z, rotY: f.rotY, ...(f.y !== undefined ? { y: f.y } : {}), ...(f.scale ? { scale: f.scale } : {}) })),
+      decor ? decor.items.flatMap((i) => {
+        const def = DECOR[i.kind];
+        if (!def) return [];
+        const r = turnRotY(i.r);
+        const cos = Math.cos(r), sin = Math.sin(r);
+        return (def.parts ?? []).map((part) => {
+          const dx = part.x ?? 0, dz = part.z ?? 0;
+          return { model: part.model, x: i.x + dx * cos + dz * sin,
+            z: i.z - dx * sin + dz * cos, y: itemY(decor.items, i) + (part.y ?? 0) + (def.mount ?? 0),
+            rotY: r + (part.rotY ?? 0), ...(part.scale ? { scale: part.scale } : {}) };
+        });
+      }) : layout.furniture.map((f) => ({ model: f.model, x: f.x, z: f.z, rotY: f.rotY, ...(f.y !== undefined ? { y: f.y } : {}), ...(f.scale ? { scale: f.scale } : {}) })),
       mats.byModel,
       FURNITURE_SCALE,
     );
@@ -236,7 +256,7 @@ function Interior({ plot, type, body }: { plot: Plot; type: HouseTypeId; body: R
       if (m.isInstancedMesh) m.castShadow = m.receiveShadow = true;
     });
     return { group, mats };
-  }, [gltf, layout]);
+  }, [gltf, layout, decor]);
   useEffect(
     () => () => {
       furniture?.mats.all().forEach((m) => m.dispose());
@@ -255,9 +275,174 @@ function Interior({ plot, type, body }: { plot: Plot; type: HouseTypeId; body: R
       <Walls layout={layout} origin={origin} body={body} />
       <FrontDoor layout={layout} />
       {furniture && <primitive object={furniture.group} />}
-      <Hearth layout={layout} origin={origin} body={body} />
+      <DecorModels client={client} decor={decor} body={body} origin={origin} />
+      <DecorEventPopups client={client} decor={decor} />
+      <DecorGhost preview={client.decorPreview} />
+      <Hearth layout={layout} origin={origin} body={body} decor={decor} />
     </group>
   );
+}
+
+/** Server-synced furniture meshes, a low-poly stand-in for hand-built furnishings, and local light sources. */
+function DecorModels({ client, decor, body, origin }: { client: HouseClient; decor: DecorView | null; body: RefObject<THREE.Group | null>; origin: { x: number; z: number } }) {
+  if (!decor) return null;
+  return (
+    <>
+      {decor.items.map((item) => {
+        const def = DECOR[item.kind];
+        if (!def) return null;
+        const y = itemY(decor.items, item);
+        const hit = footprint(def, item);
+        return (
+          <group key={item.id}>
+            <mesh position={[(hit.x0 + hit.x1) / 2, y + Math.max(0.65, def.h / 2), (hit.z0 + hit.z1) / 2]}
+              onClick={(e) => { if (e.delta > 6 || e.nativeEvent.button !== 0) return; e.stopPropagation(); client.focusDecor(item.id); }}
+              onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = "pointer"; }}
+              onPointerOut={() => { document.body.style.cursor = ""; }}>
+              <boxGeometry args={[Math.max(0.35, hit.x1 - hit.x0), Math.max(1.3, def.h), Math.max(0.35, hit.z1 - hit.z0)]} />
+              <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+            </mesh>
+            {def.proc && <DecorShape proc={def.proc} item={item} color={def.color} w={def.w} d={def.d} h={def.h} y={y + (def.mount ?? 0)} />}
+          </group>
+        );
+      })}
+      <FurnitureLights decor={decor} body={body} origin={origin} />
+      {decor.doors.map((idx) => {
+        const d = interiorLayout(decor.type).doorways[idx];
+        if (!d) return null;
+        const width = Math.max(d.x1 - d.x0, 0.14), depth = Math.max(d.z1 - d.z0, 0.14);
+        return (
+          <mesh key={idx} position={[(d.x0 + d.x1) / 2, 1.05, (d.z0 + d.z1) / 2]} castShadow
+            onClick={(e) => { if (e.delta > 6 || e.nativeEvent.button !== 0) return; e.stopPropagation(); void client.decorOp({ op: "door", door: idx }); }}>
+            <boxGeometry args={[width, 2.1, depth]} />
+            <meshLambertMaterial color="#61412D" />
+          </mesh>
+        );
+      })}
+    </>
+  );
+}
+
+/** Simple interactive 3D forms where the furniture packs do not supply a suitable mesh. */
+function DecorShape({ proc, item, color, w, d, h, y }: { proc: NonNullable<(typeof DECOR)[string]["proc"]>; item: DecorView["items"][number]; color: string; w: number; d: number; h: number; y: number }) {
+  const wood = "#513525";
+  return (
+    <group position={[item.x, y, item.z]} rotation={[0, turnRotY(item.r), 0]}>
+      {(proc === "mirror" || proc === "wall-mirror") && <>
+        <mesh position={[0, h / 2, 0]} castShadow>
+          <boxGeometry args={[w, h, Math.max(0.07, d)]} />
+          <meshStandardMaterial color="#B4874E" roughness={0.65} metalness={0.45} />
+        </mesh>
+        <mesh position={[0, h / 2, Math.max(0.07, d) / 2 + 0.012]}>
+          <planeGeometry args={[w * 0.84, h * 0.88]} />
+          <meshStandardMaterial color="#C7D7DB" metalness={0.85} roughness={0.14} envMapIntensity={1} />
+        </mesh>
+      </>}
+      {(proc === "hearth" || proc === "grand-hearth") && <>
+        <mesh position={[0, h * 0.45, 0]} castShadow>
+          <boxGeometry args={[w, h * 0.9, d]} />
+          <meshLambertMaterial color="#70625E" />
+        </mesh>
+        <mesh position={[0, h * 0.35, d / 2 + 0.018]}>
+          <planeGeometry args={[w * 0.58, h * 0.47]} />
+          <meshBasicMaterial color="#180F0C" />
+        </mesh>
+        {item.on !== false && <mesh position={[0, h * 0.32, d / 2 + 0.04]}>
+          <coneGeometry args={[w * 0.16, h * 0.34, 5]} />
+          <meshBasicMaterial color="#FFA83B" />
+        </mesh>}
+        <mesh position={[0, h * 0.93, 0]} castShadow><boxGeometry args={[w * 1.18, h * 0.13, d * 1.14]} /><meshLambertMaterial color="#897772" /></mesh>
+      </>}
+      {(proc === "dummy" || proc === "heavy-dummy") && <>
+        <mesh position={[0, h * 0.08, 0]} castShadow><cylinderGeometry args={[w * 0.36, w * 0.45, h * 0.16, 8]} /><meshLambertMaterial color="#675038" /></mesh>
+        <mesh position={[0, h * 0.52, 0]} castShadow><cylinderGeometry args={[w * 0.11, w * 0.12, h * 0.71, 8]} /><meshLambertMaterial color={wood}/></mesh>
+        <mesh position={[0, h * 0.67, 0]} castShadow><cylinderGeometry args={[w * 0.32, w * 0.28, h * 0.29, 10]} /><meshLambertMaterial color={color}/></mesh>
+        <mesh position={[0, h * 0.88, 0]} castShadow><sphereGeometry args={[Math.min(w * 0.21, h * 0.12), 10, 8]} /><meshLambertMaterial color="#BEA27B" /></mesh>
+        <mesh position={[0, h * 0.7, 0]} castShadow><boxGeometry args={[w * 0.91, h * 0.065, d * 0.30]} /><meshLambertMaterial color={wood}/></mesh>
+      </>}
+      {(proc === "bench") && <>
+        <mesh position={[0, h * 0.53, 0]} castShadow><boxGeometry args={[w, h * 0.16, d]} /><meshLambertMaterial color={color}/></mesh>
+        {[-0.42,0.42].map((x)=> <mesh key={x} position={[x*w, h * 0.24, 0]} castShadow><boxGeometry args={[Math.max(0.09, w * 0.12), h * 0.5, d * 0.75]} /><meshLambertMaterial color={wood}/></mesh>)}
+      </>}
+      {proc === "wardrobe" && <>
+        <mesh position={[0, h * 0.5, 0]} castShadow><boxGeometry args={[w, h, d]} /><meshLambertMaterial color={color}/></mesh>
+        {[-0.26,0.26].map((x) => <mesh key={x} position={[x * w, h * 0.5, d * 0.505]}><boxGeometry args={[w * 0.46, h * 0.93, 0.025]} /><meshLambertMaterial color={wood}/></mesh>)}
+        {[-0.065,0.065].map((x) => <mesh key={x} position={[x * w, h * 0.52, d * 0.525]}><sphereGeometry args={[0.035, 8, 6]} /><meshStandardMaterial color="#E3C27C" metalness={0.65}/></mesh>)}
+      </>}
+      {proc === "window" && <>
+        <mesh position={[0, h / 2, 0]}><boxGeometry args={[w, h, Math.max(0.07, d)]}/><meshLambertMaterial color="#695039"/></mesh>
+        <mesh position={[0, h / 2, d / 2 + 0.013]}><planeGeometry args={[w * 0.79, h * 0.84]}/><meshStandardMaterial color={item.on === false ? "#586780" : "#ACD8E9"} metalness={0.18} roughness={0.28}/></mesh>
+        <mesh position={[0, h / 2, d / 2 + 0.027]}><boxGeometry args={[0.07, h * 0.86, 0.032]}/><meshLambertMaterial color="#765139"/></mesh>
+        {item.on === false && <mesh position={[0, h / 2, d / 2 + 0.05]}><planeGeometry args={[w * 0.75, h * 0.81]}/><meshLambertMaterial color="#7B4261" side={THREE.DoubleSide}/></mesh>}
+      </>}
+    </group>
+  );
+}
+
+/** Damage from dummies and nearby interactions are visible to everyone inside. */
+function DecorEventPopups({ client, decor }: { client: HouseClient; decor: DecorView | null }) {
+  if (!decor) return null;
+  return <>
+    {client.liveDecorEvents.map((event, index) => {
+      const item = decor.items.find((i) => i.id === event.itemId);
+      const def = item && DECOR[item.kind];
+      if (!item || !def) return null;
+      return <NamePlate key={event.key} title={event.text} position={[item.x, itemY(decor.items, item) + def.h + 0.8 + index * 0.12, item.z]} height={0.38}
+        near={[0, 1]} far={[14, 27]} color={event.kind === "damage" ? "#FFCE72" : "#C7B6FF"} />;
+    })}
+  </>;
+}
+
+/** Placement ghost follows the editor's snapped map position; only the server can commit it. */
+function DecorGhost({ preview }: { preview: HouseClient["decorPreview"] }) {
+  if (!preview) return null;
+  const def = DECOR[preview.kind];
+  if (!def) return null;
+  const rect = footprint(def, preview);
+  const w = Math.max(0.08, rect.x1 - rect.x0), d = Math.max(0.08, rect.z1 - rect.z0);
+  const cx = (rect.x0 + rect.x1) / 2, cz = (rect.z0 + rect.z1) / 2;
+  const color = preview.valid ? "#35D49A" : "#FF6666";
+  return (
+    <group>
+      <mesh position={[cx, Math.max(0.08, def.h / 2 + (def.mount ?? 0)), cz]} raycast={() => null}>
+        <boxGeometry args={[w, Math.max(0.12, def.h), d]} />
+        <meshBasicMaterial color={color} transparent opacity={0.34} depthWrite={false} />
+      </mesh>
+      <lineSegments position={[cx, 0.05, cz]} raycast={() => null}>
+        <edgesGeometry args={[new THREE.BoxGeometry(w, 0.03, d)]} />
+        <lineBasicMaterial color={color} />
+      </lineSegments>
+      <gridHelper position={[cx, 0.035, cz]} args={[6, 24, "#987AAE", "#554260"]} raycast={() => null} />
+    </group>
+  );
+}
+
+/** Limit dynamic lights to the four nearest lit fixtures; dozens of individual lights hurt phone GPUs. */
+function FurnitureLights({ decor, body, origin }: { decor: DecorView; body: RefObject<THREE.Group | null>; origin: { x: number; z: number } }) {
+  const sources = useMemo(() => decor.items.flatMap((item) => {
+    const def = DECOR[item.kind];
+    if (!def || item.on === false) return [];
+    const light = useOf(def, "light");
+    return light ? [{ x: item.x, z: item.z, y: itemY(decor.items, item) + light.y, radius: light.radius, color: light.color, intensity: light.intensity }] : [];
+  }), [decor]);
+  const lamps = useRef<Array<THREE.PointLight | null>>([]);
+  useFrame(() => {
+    const px = (body.current?.position.x ?? origin.x) - origin.x;
+    const pz = (body.current?.position.z ?? origin.z) - origin.z;
+    const nearest = [...sources].sort((a, b) => (a.x - px) ** 2 + (a.z - pz) ** 2 - ((b.x - px) ** 2 + (b.z - pz) ** 2)).slice(0, 4);
+    lamps.current.forEach((lamp, i) => {
+      if (!lamp) return;
+      const source = nearest[i];
+      if (!source) { lamp.intensity = 0; return; }
+      lamp.position.set(source.x, source.y, source.z);
+      lamp.color.set(source.color);
+      lamp.distance = source.radius;
+      lamp.intensity = source.intensity * 6;
+    });
+  });
+  return <>
+    {Array.from({ length: 4 }, (_, i) => <pointLight key={i} ref={(lamp) => { lamps.current[i] = lamp; }} intensity={0} decay={2} />)}
+  </>;
 }
 
 /** Plank floors (a canvas texture, tiled per room). */
@@ -374,7 +559,7 @@ function FrontDoor({ layout }: { layout: InteriorLayout }) {
 }
 
 /** Warm light that follows the Legend through the rooms (one light, not one per room: phones), brighter at night. */
-function Hearth({ layout, origin, body }: { layout: InteriorLayout; origin: { x: number; z: number }; body: RefObject<THREE.Group | null> }) {
+function Hearth({ layout, origin, body, decor }: { layout: InteriorLayout; origin: { x: number; z: number }; body: RefObject<THREE.Group | null>; decor: DecorView | null }) {
   const light = useRef<THREE.PointLight>(null);
   const fill = useRef<THREE.AmbientLight>(null);
   useFrame(({ clock }) => {
@@ -387,8 +572,10 @@ function Hearth({ layout, origin, body }: { layout: InteriorLayout; origin: { x:
     l.position.x += (cx - l.position.x) * 0.1;
     l.position.z += (cz - l.position.z) * 0.1;
     const night = activeSky.frame?.night ?? 0;
-    l.intensity = (14 + night * 18) * (0.95 + Math.sin(clock.elapsedTime * 6.3) * 0.03);
-    if (fill.current) fill.current.intensity = 0.35 + night * 0.5;
+    // Darkness is meaningful when no furniture lights are lit. The room has a small safety fill for visibility.
+    const lit = Boolean(decor?.items.some((i) => i.on !== false && useOf(DECOR[i.kind]!, "light")));
+    l.intensity = (lit ? 6 + night * 3 : 2 + night * 0.4) * (0.95 + Math.sin(clock.elapsedTime * 6.3) * 0.03);
+    if (fill.current) fill.current.intensity = 0.18 + night * 0.06;
   });
   return (
     <>
@@ -404,6 +591,8 @@ export type HouseSpotNear =
   | { kind: "sign"; plotId: string }
   | { kind: "door"; plotId: string }
   | { kind: "inside"; plotId: string; atDoor: boolean }
+  | { kind: "furniture"; plotId: string; id: string }
+  | { kind: "interior-door"; plotId: string; door: number }
   | null;
 
 /** What a Legend standing at (x, z) is at: a plot's sign, a house's front door, or inside a house (and at the way out). */
@@ -414,7 +603,28 @@ export function houseSpotAt(client: HouseClient, x: number, z: number): HouseSpo
     if (!plot || !type) return null;
     const o = interiorOrigin(plot);
     const L = interiorLayout(type);
-    return { kind: "inside", plotId: plot.id, atDoor: Math.hypot(x - o.x - L.door.x, z - o.z - L.door.z) < DOOR_REACH };
+    const atDoor = Math.hypot(x - o.x - L.door.x, z - o.z - L.door.z) < DOOR_REACH;
+    if (atDoor) return { kind: "inside", plotId: plot.id, atDoor: true };
+    // Interior doors respond to the same interact key as furniture.
+    for (let index = 0; index < L.doorways.length; index++) {
+      const doorway = L.doorways[index]!;
+      if (doorway.a < 0) continue;
+      if (distToRect(doorway, x - o.x, z - o.z) < 1.3)
+        return { kind: "interior-door", plotId: plot.id, door: index };
+    }
+    const decor = client.decor?.plotId === plot.id ? client.decor : null;
+    if (decor) {
+      let best = DECOR_RULES.reach - 0.2;
+      let id = "";
+      for (const item of decor.items) {
+        const def = DECOR[item.kind];
+        if (!def) continue;
+        const dist = distToRect(footprint(def, item), x - o.x, z - o.z);
+        if (dist < best) { best = dist; id = item.id; }
+      }
+      if (id) return { kind: "furniture", plotId: plot.id, id };
+    }
+    return { kind: "inside", plotId: plot.id, atDoor: false };
   }
   // A little inside the server's reach, so a press that shows the prompt always works.
   let near: HouseSpotNear = null;
@@ -436,7 +646,7 @@ export function houseSpotAt(client: HouseClient, x: number, z: number): HouseSpo
   return null;
 }
 
-export const houseSpotKey = (near: HouseSpotNear) => (near ? `${near.kind}:${near.plotId}:${near.kind === "inside" ? near.atDoor : ""}` : "");
+export const houseSpotKey = (near: HouseSpotNear) => (near ? `${near.kind}:${near.plotId}:${near.kind === "inside" ? near.atDoor : near.kind === "furniture" ? near.id : near.kind === "interior-door" ? near.door : ""}` : "");
 
 /** Tells the page which plot sign or front door the Legend stands at, or that they're inside (and at the way out). */
 export function HouseProximity({ client, body, onNear }: { client: HouseClient; body: RefObject<THREE.Group | null>; onNear: (near: HouseSpotNear) => void }) {

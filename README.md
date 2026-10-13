@@ -234,3 +234,19 @@ docs/setup.md §8.
   `fx/spells.ts` (which move, circle and impact each attack or skill gets),
   `fx/screen.ts` (screen tints), `fx/fx2d.ts` (the 2D view's versions) and
   `fx/quality.ts` (what Settings → Graphics: Low / Medium / High allows).
+
+## House decorating (draft PR #38)
+
+House furniture and its actions are defined in `packages/shared/src/housing/decorCatalogue.ts`, including prices, sizes, comfort, functional uses, room-purpose requirements and provisional bonuses. Placement, walkability, seed migration and save normalization are in `packages/shared/src/housing/decor.ts`. The authoritative server executes requests in `apps/server/src/housing/decorDesk.ts`; the client only previews placement.
+
+In Aetheria's Hearthward or in the wilds, own or enter a house and open **Menu → House**. The house panel includes **Interact**, **Decorate**, **Storage**, **Rooms**, and owner **Permissions**. Press the interact key or mobile Use button by furniture, or click furniture in 3D, to open the relevant actions. Interior doors respond to the same key and can also be clicked when shut. Decorate uses a touch-draggable grid with quarter-turn rotations, nudge controls, and a synchronized green/red 3D ghost preview. You can buy, position, move or store furniture, change room purposes, grant decorating permission, gift owned decor and use beds, seats, lamps, mirrors, wardrobes, books, training dummies and house chests. A simplified 2D floor plan displays placed items and can move you beside furniture on the server's authority.
+
+Development verification:
+
+```bash
+npx tsx --test --test-force-exit --test-timeout=180000 apps/server/src/decor.test.ts
+npm run typecheck
+npm run build
+```
+
+**This is an unfinished feature draft.** Do not merge into production until desktop/mobile-landscape playtesting, direct world interaction controls, the remaining procedural 3D assets, server persistence/retry cases and multiplayer seat/respawn recovery have been manually verified. Nothing in this PR requires changing Firestore security rules. Atomic decor gifting automatically creates an Admin-SDK-only `decorGiftTransactions` collection; there are no new environment variables or manual Firebase setup steps. House data is written by the game server to the existing progress document. Consult `docs/decisions.md` for placeholders and known deviations from canon.

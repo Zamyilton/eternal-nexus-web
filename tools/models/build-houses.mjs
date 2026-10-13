@@ -4,10 +4,14 @@
 //                  their colours (the twenty houses in
 //                  packages/shared/src/housing/catalogue.ts are made of
 //                  these), their dressing, and the dirt patch an empty lot shows.
-//   interiors.glb  The insides: KayKit Furniture Bits (beds, couches, tables,
-//                  shelves, rugs, lamps, frames) and Dungeon pieces (chests,
-//                  candles, banners, pillars, torches, wooden floors) that
-//                  packages/shared/src/housing/interiors.ts places.
+//   interiors.glb  The insides: KayKit Furniture Bits (beds, couches, chairs,
+//                  tables, shelves, books, cabinets, rugs, lamps, frames,
+//                  cacti) and Dungeon pieces (beds, stools, chests, trunks,
+//                  candles, banners, pillars, torches, barrels, crates,
+//                  kegs, plates, bottles, wooden floors): the furniture
+//                  houses come with (housing/interiors.ts) and the decor
+//                  catalogue (housing/decorCatalogue.ts). Loaded only
+//                  while a Legend is inside a house.
 //
 //   npm ci && npm run build:houses      (also part of npm run build)
 //
@@ -69,17 +73,28 @@ export const HOUSE_MODELS = [
   "flag_yellow",
 ];
 
-// Must cover every model named in packages/shared/src/housing/interiors.ts (a server test checks).
+// Must cover every model named in packages/shared/src/housing/interiors.ts and the decor
+// catalogue, packages/shared/src/housing/decorCatalogue.ts (a server test checks).
 export const FURNITURE_MODELS = [
   "bed_single_A",
   "bed_single_B",
   "bed_double_A",
+  "bed_double_B",
   "table_small",
   "table_medium",
+  "table_medium_long",
   "table_low",
+  "chair_A",
   "chair_A_wood",
+  "chair_B",
   "chair_B_wood",
   "chair_C",
+  "chair_stool",
+  "chair_stool_wood",
+  "armchair",
+  "armchair_pillows",
+  "couch",
+  "couch_pillows",
   "rug_oval_A",
   "rug_oval_B",
   "rug_rectangle_A",
@@ -91,39 +106,79 @@ export const FURNITURE_MODELS = [
   "pictureframe_large_A",
   "pictureframe_large_B",
   "pictureframe_medium",
+  "pictureframe_small_A",
+  "pictureframe_small_B",
+  "pictureframe_small_C",
   "pictureframe_standing_A",
   "pictureframe_standing_B",
   "cabinet_small",
   "cabinet_small_decorated",
-  "couch",
-  "couch_pillows",
-  "armchair",
-  "armchair_pillows",
+  "cabinet_medium",
+  "cabinet_medium_decorated",
+  "shelf_A_small",
+  "shelf_A_big",
+  "shelf_B_small",
+  "shelf_B_large",
   "shelf_B_large_decorated",
+  "shelf_B_small_decorated",
   "book_set",
+  "book_single",
+  "cactus_small_A",
+  "cactus_small_B",
+  "cactus_medium_A",
+  "cactus_medium_B",
 ];
+// Dungeon pieces (names the Furniture Bits pack doesn't also use).
 export const DUNGEON_INTERIOR_MODELS = [
   "floor_wood_large",
+  "bed_floor",
+  "bed_frame",
+  "bed_decorated",
+  "stool",
+  "chair",
   "barrel_large",
   "barrel_small",
+  "barrel_small_stack",
+  "box_small",
+  "box_large",
+  "crates_stacked",
   "keg",
+  "plate_food_A",
+  "plate_food_B",
+  "bottle_A_labeled_brown",
+  "bottle_A_labeled_green",
   "shelf_small",
+  "shelf_large",
+  "shelf_small_candles",
+  "shelves",
+  "table_long",
+  "table_long_tablecloth",
+  "table_medium_tablecloth",
+  "table_medium_decorated_A",
+  "table_medium_tablecloth_decorated_B",
   "table_long_tablecloth_decorated_A",
   "table_long_decorated_A",
-  "chair",
+  "candle_lit",
+  "candle_thin_lit",
   "candle_triple",
+  "trunk_small_A",
+  "trunk_medium_A",
+  "trunk_large_A",
+  "trunk_large_B",
   "chest",
   "chest_gold",
-  "box_large",
   "coin_stack_large",
   "sword_shield",
   "sword_shield_gold",
   "pillar_decorated",
   "torch_mounted",
   "banner_patternA_red",
+  "banner_patternA_blue",
+  "banner_patternB_green",
   "banner_patternC_yellow",
   "banner_shield_red",
   "banner_triple_blue",
+  "banner_thin_red",
 ];
 
 await MeshoptEncoder.ready;

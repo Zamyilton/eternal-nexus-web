@@ -342,11 +342,19 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
       if (!conn || !near) return;
       if (near.kind === "sign") setHousePlot(near.plotId);
       else if (near.kind === "door") void conn.houses.enter(near.plotId).then((r) => !r.ok && setToast(r.error));
-      else if (near.atDoor) void conn.houses.exit().then((r) => !r.ok && setToast(r.error));
+      else if (near.kind === "furniture") conn.houses.focusDecor(near.id);
+      else if (near.kind === "interior-door") void conn.houses.decorOp({ op: "door", door: near.door }).then((r) => !r.ok && setToast(r.error));
+      else if (near.kind === "inside" && near.atDoor) void conn.houses.exit().then((r) => !r.ok && setToast(r.error));
       else setHousePlot(near.plotId);
     },
     [conn],
   );
+  useEffect(() => {
+    if (!conn) return;
+    const client = conn.houses;
+    client.onDecorFocus = () => { if (client.inside) setHousePlot(client.inside); };
+    return () => { client.onDecorFocus = null; };
+  }, [conn]);
   const houseRef = useRef(nearHouse);
   houseRef.current = nearHouse;
   // Walking away from a plot's sign closes its panel (not one opened from inside the house).

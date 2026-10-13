@@ -11,8 +11,16 @@
 // the Legend stands, what they own, what they can pay (economy/housing.ts).
 
 import {
+  DECOR,
   HOUSES,
   HOUSE_MESSAGES,
+  decorSolids,
+  decorWalkable,
+  hasUse,
+  restIsRecent,
+  standSpot,
+  type PoseKind,
+  type RestPoint,
   HOUSING_RULES,
   canLoadIn,
   houseDoor,
@@ -26,7 +34,6 @@ import {
   normalizeHouse,
   placeOf,
   roomAt,
-  roomSpot,
   ACCESS_LABEL,
   REQUEST_ID_PATTERN,
   type CopiesResponse,
@@ -57,6 +64,7 @@ import {
 import { ABUSE_ERROR, allowEconomy } from "../security/limits";
 import { socialHub } from "../social/hub";
 import { copies } from "./registry";
+import { DecorDesk, type DecorHouse, type Fighter } from "./decorDesk";
 
 export interface HouseSpot {
   x: number;
@@ -82,6 +90,16 @@ export interface HostAdapter {
   /** Legends in the room now, and the most it takes. */
   legends(): number;
   capacity(): number;
+  /** Sitting, lying, sleeping or sitting on the floor on furniture, there (null: up again; `place` moves them off). */
+  pose(sessionId: string, pose: { kind: PoseKind; x: number; z: number; y: number; rotY: number } | null): void;
+  /** Their key in the room state's `legends` (session id in the capital, player id in the wilds). */
+  key(sessionId: string): string;
+  /** Full health and mana (a night's sleep; the capital keeps everyone full anyway). */
+  restore(sessionId: string): void;
+  /** What they'd strike a training dummy with. */
+  fighter(sessionId: string): Fighter | null;
+  /** Their look changed (a mirror or wardrobe): read it again and show it. */
+  refreshLook(sessionId: string): Promise<void>;
 }
 
 interface Person {
@@ -89,7 +107,7 @@ interface Person {
   name: string;
 }
 
-interface Loaded {
+interface Loaded extends DecorHouse {
   plot: Plot;
   ownerUid: string;
   ownerName: string;
@@ -119,6 +137,8 @@ export class HouseHost {
   private busy = new Set<string>();
   /** "Copy 2": set by the registry. */
   label = "Copy 1";
+  /** Decorating and using furniture in the houses here. */
+  readonly desk: DecorDesk;
 
   constructor(
     readonly room: HostAdapter,
@@ -127,6 +147,31 @@ export class HouseHost {
     this.plots = plots;
     this.byId = new Map(plots.map((p) => [p.id, p]));
     this.byIndex = new Map(plots.map((p) => [p.index, p]));
+    this.desk = new DecorDesk({
+      house: (plotId) => this.loaded.get(plotId),
+      houseOf: (sid) => {
+        const plotId = this.inside.get(sid);
+        return plotId ? this.loaded.get(plotId) : undefined;
+      },
+      sessionsInside: (plotId) => [...this.inside].filter(([, pid]) => pid === plotId).map(([sid]) => sid),
+      person: (sid) => this.people.get(sid),
+      body: (sid) => room.body(sid),
+      place: (sid, spot) => room.place(sid, spot),
+      pose: (sid, pose) => room.pose(sid, pose),
+      send: (sid, type, message) => room.send(sid, type, message),
+      key: (sid) => room.key(sid),
+      restore: (sid) => room.restore(sid),
+      fighter: (sid) => room.fighter(sid),
+      refreshLook: (sid) => room.refreshLook(sid),
+      progressFor: (uid, progress) => this.progressFor(uid, progress),
+      run: (sid, go) => this.run(sid, go),
+      loadedElsewhere: (uid) => copies().loadedFor(uid).map((h) => h.desk),
+      housesOwnedBy: (uid) => {
+        const plotId = this.ownerPlot.get(uid);
+        const h = plotId ? this.loaded.get(plotId) : undefined;
+        return h ? [h] : [];
+      },
+    });
     copies().add(this);
   }
 
@@ -149,6 +194,7 @@ export class HouseHost {
   /** They left the room: out of any house, and their own house comes down (the plot is free again). */
   async leave(sessionId: string) {
     const me = this.people.get(sessionId);
+    this.desk.leaving(sessionId);
     this.inside.delete(sessionId);
     this.people.delete(sessionId);
     if (!me || [...this.people.values()].some((p) => p.uid === me.uid)) return;
@@ -163,6 +209,7 @@ export class HouseHost {
   forget(sessionId: string) {
     const plotId = this.inside.get(sessionId);
     if (!plotId) return;
+    this.desk.leaving(sessionId);
     this.inside.delete(sessionId);
     this.room.setInside(sessionId, "");
     this.refreshVisitors(plotId);
@@ -206,12 +253,22 @@ export class HouseHost {
    * floors. Outside: wherever the zone allows (`base`), and not inside a house.
    */
   walkable(x: number, z: number, radius: number, base: (x: number, z: number) => boolean): boolean {
-    return housingWalkable(this.plots, this.typeAt, x, z, radius, base);
+    return housingWalkable(this.plots, this.typeAt, x, z, radius, base, this.desk.solidsAt);
   }
 
   /** Inside a loaded house's walls (outside view). */
   solidAt(x: number, z: number, radius: number): boolean {
-    return !housingWalkable(this.plots, this.typeAt, x, z, radius, () => true);
+    return !housingWalkable(this.plots, this.typeAt, x, z, radius, () => true, this.desk.solidsAt);
+  }
+
+  /** Sitting, lying or sleeping on furniture (moving gets them up first). */
+  isPosed(sessionId: string): boolean {
+    return this.desk.isPosed(sessionId);
+  }
+
+  /** Up from furniture onto a clear spot beside it. */
+  getUp(sessionId: string) {
+    this.desk.getUp(sessionId);
   }
 
   private typeAt = (plotId: string) => this.loaded.get(plotId)?.house.type;
@@ -350,8 +407,7 @@ export class HouseHost {
     const plotId = this.inside.get(sessionId);
     const h = plotId ? this.loaded.get(plotId) : undefined;
     if (!h) return { ok: false, error: "You're not in a house." };
-    const layout = interiorLayout(h.house.type);
-    const spot = typeof m?.room === "number" ? roomSpot(layout, m.room) : null;
+    const spot = typeof m?.room === "number" ? this.clearSpot(h, m.room) : null;
     if (!spot) return { ok: false, error: "There's no such room." };
     const o = interiorOrigin(h.plot);
     return this.moveInside(sessionId, h, { x: o.x + spot.x, z: o.z + spot.z, rotY: Math.PI });
@@ -367,16 +423,66 @@ export class HouseHost {
     return roomAt(interiorLayout(h.house.type), spot.x - o.x, spot.z - o.z);
   }
 
+  /** A clear spot in a room, among its furniture (local coordinates), or null. */
+  private clearSpot(h: Loaded, index: number): { x: number; z: number } | null {
+    const layout = interiorLayout(h.house.type);
+    const r = layout.rooms[index];
+    if (!r) return null;
+    const cx = (r.x0 + r.x1) / 2;
+    const cz = (r.z0 + r.z1) / 2;
+    const w = r.x1 - r.x0;
+    for (let ring = 0; ring <= 8; ring++)
+      for (let i = -ring; i <= ring; i++)
+        for (const [dx, dz] of [[i, ring], [i, -ring], [ring, i], [-ring, i]] as const) {
+          const x = cx + (dx * w) / 18;
+          const z = cz + 0.15 * w + (dz * w) / 18;
+          if (decorWalkable(layout, h.solids, x, z, 0.45)) return { x, z };
+        }
+    return null;
+  }
+
   private moveInside(sessionId: string, h: Loaded, spot: HouseSpot): HouseMoveResponse {
+    const already = this.inside.get(sessionId) === h.plot.id;
+    if (already) this.desk.leaving(sessionId);
     this.room.place(sessionId, spot);
     this.inside.set(sessionId, h.plot.id);
     this.room.setInside(sessionId, h.plot.id);
     this.refreshVisitors(h.plot.id);
+    if (!already) this.desk.entered(sessionId, h);
     return { ok: true, ...spot, inside: h.plot.id };
+  }
+
+  /**
+   * Waking at home after a fall (canon: a defeated Legend respawns at their
+   * last checkpoint, which resting sets): their house goes up on a free plot
+   * here and they wake beside the bed they last slept in. Null: no recent
+   * bed checkpoint here, or no free plot (they arrive as usual).
+   */
+  async wakeAtHome(sessionId: string, house: OwnedHouse | undefined, rest: RestPoint | undefined): Promise<HouseSpot | null> {
+    const me = this.people.get(sessionId);
+    if (!me || !house || !rest || rest.owner !== me.uid || !restIsRecent(rest, Date.now()) || !canLoadIn(house, this.zone)) return null;
+    let plotId = this.ownerPlot.get(me.uid);
+    if (!plotId) {
+      plotId = this.firstFreePlot() ?? undefined;
+      if (!plotId) return null;
+      await copies().unloadEverywhere(me.uid);
+      if (this.loaded.has(plotId) || this.claiming.has(plotId)) return null;
+      this.load(me, this.byId.get(plotId)!, house);
+    }
+    const h = this.loaded.get(plotId)!;
+    const layout = interiorLayout(h.house.type);
+    const bed = h.decor.items.find((i) => i.id === rest.itemId && DECOR[i.kind] && hasUse(DECOR[i.kind]!, "bed"));
+    const o = interiorOrigin(h.plot);
+    const by = bed ? standSpot(layout, h.solids, bed) : null;
+    const local = by ?? { ...layout.entry };
+    const spot = { x: o.x + local.x, z: o.z + local.z, rotY: local.rotY };
+    this.moveInside(sessionId, h, spot);
+    return spot;
   }
 
   /** Out through the front door (onto the step), facing away from the house. */
   private putOut(sessionId: string, h: Loaded): HouseSpot {
+    this.desk.leaving(sessionId);
     const spot = this.outsideSpot(sessionId)!;
     this.inside.delete(sessionId);
     this.room.setInside(sessionId, "");
@@ -568,7 +674,7 @@ export class HouseHost {
   }
 
   /** One house request at a time per Legend, within the economy rate limit. */
-  private async run(sessionId: string, go: (uid: string) => Promise<MutationResult>): Promise<MutationResult | { ok: false; error: string }> {
+  async run(sessionId: string, go: (uid: string) => Promise<MutationResult>): Promise<MutationResult | { ok: false; error: string }> {
     const me = this.people.get(sessionId);
     if (!me) return { ok: false, error: "Not here." };
     if (this.busy.has(me.uid)) return { ok: false, error: "Still working on your last request." };
@@ -586,16 +692,33 @@ export class HouseHost {
     }
   }
 
-  private progressFor(uid: string, progress: ProgressDoc) {
+  progressFor(uid: string, progress: ProgressDoc) {
     for (const sid of this.sessionsOf(uid)) this.room.progressChanged(sid, progress);
   }
 
   private load(me: Person, plot: Plot, house: OwnedHouse) {
-    const h: Loaded = { plot, ownerUid: me.uid, ownerName: me.name, house, removed: new Map(), pendingDamage: 0, raided: false };
+    const { decor } = this.desk.decorFor(house);
+    const h: Loaded = {
+      plot,
+      ownerUid: me.uid,
+      ownerName: me.name,
+      house,
+      removed: new Map(),
+      pendingDamage: 0,
+      raided: false,
+      decor,
+      solids: decorSolids(interiorLayout(house.type), decor),
+      rev: 0,
+      seats: new Map(),
+      dirty: false,
+      saving: false,
+      saveTimer: null,
+    };
     this.loaded.set(plot.id, h);
     this.ownerPlot.set(me.uid, plot.id);
     this.clearLot(h);
     this.show(h);
+    this.desk.loaded(h);
   }
 
   /** Anyone standing where the walls go up steps to the sign. */
@@ -613,7 +736,9 @@ export class HouseHost {
     const h = this.loaded.get(plotId);
     if (!h) return;
     for (const [sid, pid] of [...this.inside]) if (pid === plotId) this.putOut(sid, h);
+    const reshaped = house.type !== h.house.type;
     h.house = house;
+    if (reshaped) this.desk.refit(h, house.type);
     this.clearLot(h);
     this.show(h);
   }
@@ -631,7 +756,7 @@ export class HouseHost {
     this.loaded.delete(plotId);
     this.ownerPlot.delete(uid);
     this.room.showPlot(h.plot, null);
-    await this.saveDamage(h);
+    await Promise.all([this.saveDamage(h), this.desk.unloading(h)]);
   }
 
   /** Is this Legend's house standing here? */

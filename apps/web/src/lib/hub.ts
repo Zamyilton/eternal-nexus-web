@@ -130,6 +130,8 @@ export interface RemoteLegend {
   emoteSeq: number;
   /** The seat they're on ("" none). */
   seat: string;
+  /** Server-validated house-furniture animation. */
+  pose: string;
   crouch: boolean;
   /** Dodge rolls: a count that changes with each one, and which way the last one went. */
   roll: number;
@@ -167,6 +169,7 @@ interface PresenceState {
   emote?: string;
   emoteSeq?: number;
   seat?: string;
+  pose?: string;
   crouch?: boolean;
   roll?: number;
   rollKind?: string;
@@ -337,6 +340,7 @@ export class HubConnection {
           emote: isEmoteId(p.emote) ? p.emote : "",
           emoteSeq: p.emoteSeq ?? 0,
           seat: p.seat ?? "",
+          pose: p.pose ?? "",
           crouch: Boolean(p.crouch),
           roll: p.roll ?? 0,
           rollKind: isDodgeKind(p.rollKind) ? p.rollKind : "forward",
@@ -361,6 +365,7 @@ export class HubConnection {
           remote.emote = isEmoteId(p.emote) ? p.emote : "";
           remote.emoteSeq = p.emoteSeq ?? 0;
           remote.seat = p.seat ?? "";
+          remote.pose = p.pose ?? "";
           remote.crouch = Boolean(p.crouch);
           remote.rollKind = isDodgeKind(p.rollKind) ? p.rollKind : "forward";
           remote.roll = p.roll ?? 0;

@@ -146,6 +146,7 @@ const FOREST_CIRCLE = { color: "#E5484D", accent: "#FF8A3D", points: 5, step: 2,
  */
 function ServerPlacement({ hub, teleport, controls }: { hub: HubConnection; teleport: RefObject<Teleport | null>; controls: Controls }) {
   useEffect(() => {
+    hub.houses.onDecorPose = (pose) => { controls.furniturePose = pose ?? null; };
     hub.onTeleport = (spot, reason) => {
       if (reason === "travel" && spot.rotY !== undefined) {
         // Behind the Legend, over the shoulder, so the Denizen they face isn't hidden.
@@ -158,6 +159,8 @@ function ServerPlacement({ hub, teleport, controls }: { hub: HubConnection; tele
     if (hub.welcome) teleport.current?.(hub.welcome);
     return () => {
       hub.onTeleport = null;
+      hub.houses.onDecorPose = null;
+      controls.furniturePose = null;
     };
   }, [hub, teleport, controls]);
   return null;
@@ -373,6 +376,7 @@ export default function AetheriaWorld({
         onMove={hub ? (m) => hub.sendMove(m) : undefined}
         onDodge={hub ? (dir, kind) => hub.dodge(dir, kind) : undefined}
         onStand={hub ? () => hub.stand() : undefined}
+        onFurnitureStand={hub ? () => { void hub.houses.decorOp({ op: "stand" }); } : undefined}
         teleportRef={teleport}
         bubble={hub ? () => (hub.sessionId ? hub.bubbles.get(hub.sessionId) : undefined) : undefined}
       />

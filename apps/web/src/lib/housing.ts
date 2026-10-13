@@ -9,9 +9,19 @@
 import type { Room } from "@colyseus/sdk";
 import {
   HOUSE_MESSAGES,
+  DECOR_MESSAGES,
   housingWalkable,
+  decorSolids,
+  interiorLayout,
+  interiorOrigin,
   isHouseTypeId,
   type CopiesResponse,
+  type DecorAct,
+  type DecorFloat,
+  type DecorRequest,
+  type DecorResponse,
+  type DecorView,
+  type Turn,
   type HouseAccess,
   type HouseMoveResponse,
   type HouseNoteResponse,
@@ -49,6 +59,20 @@ export class HouseClient {
   spot: { x: number; z: number } | null = null;
   /** Changes each time anything above changes (React reads it). */
   version = 0;
+  /** Authoritative snapshot of all placed furniture and interactive house states. */
+  decor: DecorView | null = null;
+  /** A client-only placement preview; never trusted as saved furniture. */
+  decorPreview: { kind: string; x: number; z: number; r: Turn; valid: boolean } | null = null;
+  /** Interact with a selected piece using the House panel. */
+  focusedDecor: string | null = null;
+  onDecorFocus: ((itemId: string) => void) | null = null;
+  /** Transient events everyone in a house sees. */
+  onDecorFloat: ((value: DecorFloat) => void) | null = null;
+  onDecorAct: ((value: DecorAct) => void) | null = null;
+  /** Brief shared notices anchored to furniture: dummy damage, drinks, books and more. */
+  liveDecorEvents: Array<{ key: number; itemId: string; text: string; kind: "damage" | "action" }> = [];
+  private decorEventSeq = 0;
+  onDecorPose: ((pose: Extract<DecorResponse, { ok: true }>["pose"] | null) => void) | null = null;
   /** News about their house (a raid, being shown out, an invite). */
   onNotice: ((n: HouseNotice) => void) | null = null;
   /** Saved progress changed (Nexium spent, their house). */
@@ -60,6 +84,7 @@ export class HouseClient {
   private timer: ReturnType<typeof setInterval> | null = null;
   private listeners = new Set<Listener>();
   private snapshot = "";
+  private previewTick = 0;
 
   constructor(
     readonly zone: HousingZone,
@@ -76,6 +101,16 @@ export class HouseClient {
   attach(room: Room) {
     this.room = room;
     room.onMessage(HOUSE_MESSAGES.notice, (n: HouseNotice) => this.onNotice?.(n));
+    room.onMessage(DECOR_MESSAGES.view, (v: DecorView) => this.applyDecor(v));
+    room.onMessage(DECOR_MESSAGES.float, (event: DecorFloat) => {
+      this.recordDecorEvent(event.itemId, `${event.crit ? "CRIT " : ""}${Math.round(event.amount).toLocaleString()}`, "damage");
+      this.onDecorFloat?.(event);
+    });
+    room.onMessage(DECOR_MESSAGES.act, (event: DecorAct) => {
+      const actions: Record<DecorAct["what"], string> = { drink: "Cheers!", meal: "Dinner time", water: "Watered", read: "Reading", train: "Training" };
+      this.recordDecorEvent(event.itemId, actions[event.what], "action");
+      this.onDecorAct?.(event);
+    });
     // Thirty plots at most: reading them a few times a second is cheaper than wiring callbacks.
     this.timer = setInterval(() => this.poll(), 200);
     this.poll();
@@ -87,6 +122,13 @@ export class HouseClient {
     this.room = null;
     this.plots.clear();
     this.inside = "";
+    this.onDecorPose?.(null);
+    this.decor = null;
+    this.liveDecorEvents = [];
+    this.decorPreview = null;
+    this.focusedDecor = null;
+    this.spot = null;
+    this.snapshot = "";
     this.bump();
   }
 
@@ -100,11 +142,25 @@ export class HouseClient {
     const key = this.selfKey();
     const inside = (key && st.legends?.get(key)?.inside) || "";
     const snap = JSON.stringify([...next]) + inside;
-    if (snap === this.snapshot) return;
+    if (snap === this.snapshot) {
+      if (this.decorPreview && Date.now() - this.previewTick > 650) {
+        this.previewTick = Date.now();
+        this.bump();
+      }
+      return;
+    }
     this.snapshot = snap;
+    const entered = inside && inside !== this.inside;
     this.plots = next;
     this.inside = inside;
+    if (this.decor && this.decor.plotId !== inside) {
+      this.decor = null;
+      this.decorPreview = null;
+      this.focusedDecor = null;
+      this.liveDecorEvents = [];
+    }
     this.bump();
+    if (entered && !this.decor) void this.refreshDecor();
   }
 
   private bump() {
@@ -114,7 +170,24 @@ export class HouseClient {
 
   /** Where a Legend can walk here (houses are solid; their insides walkable), on top of the zone's own rule. */
   walkable(x: number, z: number, radius: number, base: (x: number, z: number) => boolean): boolean {
-    return housingWalkable(this.plotList, (id) => this.plots.get(id)?.type, x, z, radius, base);
+    return housingWalkable(this.plotList, (id) => this.plots.get(id)?.type, x, z, radius, base, (id) => {
+      const v = this.decor;
+      return v && v.plotId === id ? decorSolids(interiorLayout(v.type), { items: v.items, doors: v.doors }) : null;
+    });
+  }
+
+  /** Server-reported player positions make the ghost red instead of placing a chair inside someone's body. */
+  bodiesInside(): Array<{ x: number; z: number }> {
+    const plot = this.inside ? this.plot(this.inside) : undefined;
+    if (!plot || !this.room) return [];
+    const origin = interiorOrigin(plot);
+    const roomState = this.room.state as unknown as { legends?: ReadMap<{ inside?: string; x: number; z: number; pose?: string }> };
+    const bodies: Array<{ x: number; z: number }> = [];
+    roomState.legends?.forEach((player) => {
+      if (player.inside === this.inside && !player.pose)
+        bodies.push({ x: player.x - origin.x, z: player.z - origin.z });
+    });
+    return bodies;
   }
 
   plot(id: string): Plot | undefined {
@@ -126,6 +199,56 @@ export class HouseClient {
     for (const [id, p] of this.plots) if (p.owner === name) return id;
     return null;
   }
+
+  private recordDecorEvent(itemId: string, text: string, kind: "damage" | "action") {
+    if (!this.inside) return;
+    const key = ++this.decorEventSeq;
+    this.liveDecorEvents = [...this.liveDecorEvents, { key, itemId, text, kind }].slice(-10);
+    this.bump();
+    setTimeout(() => {
+      if (!this.liveDecorEvents.some((event) => event.key === key)) return;
+      this.liveDecorEvents = this.liveDecorEvents.filter((event) => event.key !== key);
+      this.bump();
+    }, 1800);
+  }
+
+  setDecorPreview(preview: HouseClient["decorPreview"]) {
+    const previous = this.decorPreview;
+    if (JSON.stringify(previous) === JSON.stringify(preview)) return;
+    this.decorPreview = preview;
+    this.bump();
+  }
+
+  focusDecor(id: string) {
+    if (!this.decor?.items.some((item) => item.id === id)) return;
+    this.focusedDecor = id;
+    this.onDecorFocus?.(id);
+    this.bump();
+  }
+
+  private applyDecor(view: DecorView) {
+    // A late message from a house we already left must never replace the current view.
+    if (view.plotId !== this.inside) return;
+    if (this.decor?.plotId === view.plotId && view.rev < this.decor.rev) return;
+    this.decor = view;
+    this.bump();
+  }
+
+  /** Server validates reach, permissions, collisions and currency for every operation. */
+  async decorOp(op: DecorRequest): Promise<DecorResponse> {
+    const res = await this.ask<DecorResponse>(DECOR_MESSAGES.op, op);
+    if (res.ok && res.view) this.applyDecor(res.view);
+    if (res.ok && res.pose) this.onDecorPose?.(res.pose);
+    if (res.ok && op.op === "stand") this.onDecorPose?.(null);
+    if (res.ok && res.approach) {
+      this.spot = { x: res.approach.x, z: res.approach.z };
+      this.onMoved?.(res.approach);
+      this.bump();
+    }
+    return res;
+  }
+
+  refreshDecor() { return this.decorOp({ op: "view" }); }
 
   /* ---------- Requests ---------- */
 
@@ -144,9 +267,16 @@ export class HouseClient {
     const res = await this.ask<HouseMoveResponse>(type, payload);
     if (res.ok) {
       this.inside = (res as Extract<HouseMoveResponse, { ok: true }>).inside;
+      if (!this.inside) this.onDecorPose?.(null);
+      if (this.decor && this.decor.plotId !== this.inside) {
+        this.decor = null;
+        this.decorPreview = null;
+        this.focusedDecor = null;
+      }
       this.spot = { x: res.x, z: res.z };
       this.onMoved?.(res as Extract<HouseMoveResponse, { ok: true }>);
       this.bump();
+      if (this.inside && !this.decor) void this.refreshDecor();
     }
     return res;
   }

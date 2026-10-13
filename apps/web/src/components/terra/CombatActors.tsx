@@ -399,8 +399,10 @@ function PartyLegend({
     g.position.x += (l.x - g.position.x) * k;
     g.position.z += (l.z - g.position.z) * k;
     g.rotation.y = lerpAngle(g.rotation.y, l.rotY, k);
-    if (l.air && lift.current === 0 && vy.current === 0) vy.current = JUMP_VELOCITY;
-    if (l.air || lift.current > 0) {
+    const housePose = (l as { pose?: string }).pose ?? "";
+    if (housePose) { lift.current = Math.max(0, l.y); vy.current = 0; }
+    if (!housePose && l.air && lift.current === 0 && vy.current === 0) vy.current = JUMP_VELOCITY;
+    if (!housePose && (l.air || lift.current > 0)) {
       vy.current -= GRAVITY * dt;
       lift.current = Math.max(0, lift.current + vy.current * dt);
       if (lift.current === 0) vy.current = 0;
@@ -411,7 +413,10 @@ function PartyLegend({
       const move = isEmoteId(l.emote) ? EMOTE_MOVE[l.emote] : undefined;
       if (move) setOneShot((o) => ({ name: move, key: (o?.key ?? 0) + 1 }));
     }
-    const posture = isEmoteId(l.emote) ? EMOTES[l.emote].posture : undefined;
+    const posture = housePose === "sit" ? "sitChair"
+      : housePose === "floor" ? "sitFloor"
+      : housePose === "lie" || housePose === "sleep" ? "lie"
+      : isEmoteId(l.emote) ? EMOTES[l.emote].posture : undefined;
     const a: AnimationName = !l.alive
       ? "dead"
       : posture

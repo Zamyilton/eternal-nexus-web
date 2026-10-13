@@ -127,6 +127,10 @@ function Wilds({
   }, [scorch]);
   const body = useRef<THREE.Group>(null);
   const teleport = useRef<Teleport | null>(null);
+  useEffect(() => {
+    conn.houses.onDecorPose = (pose) => { controls.furniturePose = pose ?? null; };
+    return () => { conn.houses.onDecorPose = null; controls.furniturePose = null; };
+  }, [conn, controls]);
   const shake = useRef(0);
   const fx = useMemo(() => new FxRegistry(), []);
   const swing = useRef<SwingFx | null>(null);
@@ -284,6 +288,7 @@ function Wilds({
         groundRadius={Math.max(layout.halfW, layout.halfD) * 1.2}
         controls={controls}
         onMove={(m) => conn.sendMove(m)}
+        onFurnitureStand={() => { void conn.houses.decorOp({ op: "stand" }); }}
         teleportRef={teleport}
         onGroundClick={(p) => {
           input.clickAim = { x: p.x, z: p.z, at: performance.now() };

@@ -516,116 +516,179 @@ function safeJson(s: string): unknown {
 
 /* ---------- Projectiles ---------- */
 
+// Recognizable silhouettes per discipline. These are purely visual: projectile
+// positions, damage, hits and timings still come exclusively from Terra's server.
 const SHOT_COLORS: Record<string, string> = {
-  "staff-bolt": "#C9B6FF",
-  "mana-bolt": "#A98BFF",
-  "crossbow-bolt": "#E8C46A",
-  "lucky-shot": "#FF8A3D",
-  fireball: "#FF8A3D",
-  "frost-bolt": "#8FD8FF",
-  "lightning-bolt": "#FFE27A",
-  "turret-bolt": "#E8C46A",
-  orb: "#E5484D",
-  ring: "#B07CFF",
-  spiral: "#FF5FA2",
-  bolt: "#FFD27A",
-  pulse: "#C9B8FF",
-  quake: "#C8A070",
+  "staff-bolt": "#C9B6FF", "mana-bolt": "#A98BFF", "crossbow-bolt": "#E8C46A",
+  "lucky-shot": "#FF8A3D", fireball: "#FF8A3D", "frost-bolt": "#8FD8FF",
+  "lightning-bolt": "#FFE27A", "turret-bolt": "#E8C46A",
+  "water-bolt": "#3FA9F5", "wind-blade": "#9FE8C8",
+  "light-lance": "#FFF1B0", "dusk-bolt": "#7A4FD6",
+  orb: "#E5484D", ring: "#B07CFF", spiral: "#FF5FA2", bolt: "#FFD27A",
+  pulse: "#C9B8FF", quake: "#C8A070",
 };
+type ShotShape = "generic" | "flame" | "ice" | "lightning" | "earth" | "water" | "wind" | "light" | "dark";
 const MAX_SHOTS = 240;
+function shotShape(kind: string): ShotShape {
+  const id = kind.toLowerCase();
+  if (/dark|dusk|shadow|gloom/.test(id)) return "dark";
+  if (/lightning|thunder|chain/.test(id)) return "lightning";
+  if (/fire|flame|ember|inferno/.test(id)) return "flame";
+  if (/frost|ice|blizzard|snow/.test(id)) return "ice";
+  if (/earth|stone|rock|geo/.test(id)) return "earth";
+  if (/water|tide|surge/.test(id)) return "water";
+  if (/wind|gale|air/.test(id)) return "wind";
+  if (/light|dawn|radiant|sun/.test(id)) return "light";
+  return "generic";
+}
+function shotTint(kind: string, hostile: boolean): string {
+  const explicit = SHOT_COLORS[kind];
+  if (explicit) return explicit;
+  const family = shotShape(kind);
+  return ({
+    flame: "#FF8A3D", ice: "#8FD8FF", lightning: "#FFE27A", earth: "#C8A070",
+    water: "#3FA9F5", wind: "#9FE8C8", light: "#FFF1B0", dark: "#7A4FD6",
+    generic: hostile ? "#E5484D" : "#E8C46A",
+  } satisfies Record<ShotShape, string>)[family];
+}
 
+/** Instanced elemental projectiles: no mesh or geometry allocations per shot. */
 export function Shots({ conn, fxApi }: { conn: TerraConnection; fxApi: RefObject<FxApi | null> }) {
-  const core = useRef<THREE.InstancedMesh>(null);
+  const generic = useRef<THREE.InstancedMesh>(null);
+  const flame = useRef<THREE.InstancedMesh>(null);
+  const ice = useRef<THREE.InstancedMesh>(null);
+  const lightning = useRef<THREE.InstancedMesh>(null);
+  const earth = useRef<THREE.InstancedMesh>(null);
+  const water = useRef<THREE.InstancedMesh>(null);
+  const wind = useRef<THREE.InstancedMesh>(null);
+  const light = useRef<THREE.InstancedMesh>(null);
+  const dark = useRef<THREE.InstancedMesh>(null);
   const halo = useRef<THREE.InstancedMesh>(null);
+  const refs: Record<ShotShape, RefObject<THREE.InstancedMesh | null>> = { generic, flame, ice, lightning, earth, water, wind, light, dark };
   const shown = useRef(new Map<string, { x: number; z: number; owed: number }>());
-  const m4 = useMemo(() => new THREE.Matrix4(), []);
-  const q = useMemo(() => new THREE.Quaternion(), []);
-  const scl = useMemo(() => new THREE.Vector3(), []);
-  const pos = useMemo(() => new THREE.Vector3(), []);
+  const matrix = useMemo(() => new THREE.Matrix4(), []);
+  const quaternion = useMemo(() => new THREE.Quaternion(), []);
+  const scales = useMemo(() => new THREE.Vector3(), []);
+  const position = useMemo(() => new THREE.Vector3(), []);
+  const direction = useMemo(() => new THREE.Vector3(), []);
+  const axisY = useMemo(() => new THREE.Vector3(0, 1, 0), []);
+  const axisZ = useMemo(() => new THREE.Vector3(0, 0, 1), []);
   const color = useMemo(() => new THREE.Color(), []);
-  const Y = useMemo(() => new THREE.Vector3(0, 1, 0), []);
   useFrame(({ clock }, rawDt) => {
     const dt = Math.min(rawDt, 0.1);
-    const shots = conn.state?.shots;
-    const c = core.current;
+    const active = conn.state?.shots;
     const h = halo.current;
-    if (!c || !h) return;
+    if (!h) return;
+    const counts: Record<ShotShape, number> = { generic: 0, flame: 0, ice: 0, lightning: 0, earth: 0, water: 0, wind: 0, light: 0, dark: 0 };
+    let haloCount = 0;
+    const seen = new Set<string>();
     const fx = fxApi.current;
     const rate = quality().trailRate;
-    let i = 0;
-    const seen = new Set<string>();
-    shots?.forEach((s, id) => {
-      if (i >= MAX_SHOTS) return;
+    active?.forEach((shot, id) => {
+      if (haloCount >= MAX_SHOTS) return;
       seen.add(id);
       let p = shown.current.get(id);
       if (!p) {
-        p = { x: s.x, z: s.z, owed: 0 };
+        p = { x: shot.x, z: shot.z, owed: 0 };
         shown.current.set(id, p);
       } else {
-        // Carry on along its path between updates, then ease onto the server's position.
-        p.x += s.vx * dt;
-        p.z += s.vz * dt;
-        p.x += (s.x - p.x) * Math.min(1, dt * 6);
-        p.z += (s.z - p.z) * Math.min(1, dt * 6);
+        p.x += shot.vx * dt;
+        p.z += shot.vz * dt;
+        p.x += (shot.x - p.x) * Math.min(1, dt * 6);
+        p.z += (shot.z - p.z) * Math.min(1, dt * 6);
       }
-      const r = Math.max(0.12, s.radius);
-      const y = s.hostile ? 0.75 : 1.0;
-      const speed = Math.hypot(s.vx, s.vz);
-      const hex = SHOT_COLORS[s.kind] ?? (s.hostile ? "#E5484D" : "#E8C46A");
-      // The core pulses; the glow stretches back along the flight like a comet.
-      const pulse = 1 + Math.sin(clock.elapsedTime * 18 + i) * 0.12;
-      m4.makeScale(r * pulse, r * pulse, r * pulse).setPosition(p.x, y, p.z);
-      c.setMatrixAt(i, m4);
-      q.setFromAxisAngle(Y, Math.atan2(s.vx, s.vz));
-      const stretch = 1 + Math.min(0.9, speed * 0.06);
-      pos.set(
-        p.x - (s.vx / Math.max(speed, 1e-3)) * r * (stretch - 1) * 0.9,
-        y,
-        p.z - (s.vz / Math.max(speed, 1e-3)) * r * (stretch - 1) * 0.9,
-      );
-      m4.compose(pos, q, scl.set(r * 1.6, r * 1.6, r * 1.6 * stretch));
-      h.setMatrixAt(i, m4);
-      color.set(hex);
-      c.setColorAt(i, color);
-      h.setColorAt(i, color);
-      // Trail: motes left behind, drifting up and fading.
+      const type = shotShape(shot.kind);
+      const mesh = refs[type].current;
+      if (!mesh) return;
+      const radius = Math.max(0.12, shot.radius);
+      const y = shot.hostile ? 0.75 : 1;
+      const speed = Math.max(0.001, Math.hypot(shot.vx, shot.vz));
+      const pulse = 1 + Math.sin(clock.elapsedTime * 18 + haloCount) * 0.12;
+      const tint = shotTint(shot.kind, shot.hostile);
+      color.set(tint);
+      direction.set(shot.vx / speed, 0, shot.vz / speed);
+      // Ice spears, jagged lightning, stone shards, wind rings and radiant
+      // diamonds travel nose first. Fire and shadow tumble independently.
+      const orientAlong = type === "wind" ? axisZ : axisY;
+      quaternion.setFromUnitVectors(orientAlong, direction);
+      if (type === "flame" || type === "dark") quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(axisY, clock.elapsedTime * 4 + haloCount));
+      const wobble = type === "lightning" ? Math.sin(clock.elapsedTime * 34 + haloCount * 3) * radius * 0.22 : 0;
+      position.set(p.x + wobble * direction.z, y + (type === "wind" ? Math.sin(clock.elapsedTime * 6 + haloCount) * 0.06 : 0), p.z - wobble * direction.x);
+      const length = type === "ice" || type === "light" || type === "lightning" ? 2.2 : type === "wind" ? 1.4 : 1.2;
+      matrix.compose(position, quaternion, scales.set(radius * pulse, radius * length * pulse, radius * pulse));
+      const n = counts[type]++;
+      mesh.setMatrixAt(n, matrix);
+      mesh.setColorAt(n, color);
+      const stretch = 1 + Math.min(1.25, speed * 0.07);
+      quaternion.setFromUnitVectors(axisZ, direction);
+      position.set(p.x - direction.x * radius * stretch * 0.4, y, p.z - direction.z * radius * stretch * 0.4);
+      matrix.compose(position, quaternion, scales.set(radius * 1.6, radius * 1.6, radius * 2.1 * stretch));
+      h.setMatrixAt(haloCount, matrix);
+      h.setColorAt(haloCount, color);
       if (fx) {
         p.owed += rate * dt;
         while (p.owed >= 1) {
           p.owed -= 1;
-          const back = Math.random() * 0.3;
+          const back = Math.random() * radius * 1.5;
           fx.mote(
-            p.x - (s.vx / Math.max(speed, 1e-3)) * back + (Math.random() - 0.5) * r,
-            y + (Math.random() - 0.5) * r,
-            p.z - (s.vz / Math.max(speed, 1e-3)) * back + (Math.random() - 0.5) * r,
-            hex,
-            r * (0.9 + Math.random() * 0.8),
-            0.25 + Math.random() * 0.25,
-            (Math.random() - 0.5) * 0.6,
-            0.3 + Math.random() * 0.5,
-            (Math.random() - 0.5) * 0.6,
+            p.x - direction.x * back + (Math.random() - 0.5) * radius * 0.8,
+            y + (Math.random() - 0.5) * radius,
+            p.z - direction.z * back + (Math.random() - 0.5) * radius * 0.8,
+            tint, radius * (0.65 + Math.random() * 0.6),
+            0.23 + Math.random() * 0.3, (Math.random() - 0.5) * 0.8,
+            type === "flame" ? 1.25 : type === "ice" ? -0.4 : 0.25,
+            (Math.random() - 0.5) * 0.8,
           );
+          if (type === "lightning" && quality().trailRate > 12)
+            fx.mote(p.x + (Math.random() - 0.5) * 0.45, y, p.z + (Math.random() - 0.5) * 0.45, "#FFFFFF", 0.07, 0.18, 0, 0, 0);
         }
       }
-      i++;
+      haloCount++;
     });
     for (const id of shown.current.keys()) if (!seen.has(id)) shown.current.delete(id);
-    c.count = i;
-    h.count = i;
-    c.instanceMatrix.needsUpdate = true;
+    for (const kind of Object.keys(refs) as ShotShape[]) {
+      const mesh = refs[kind].current;
+      if (!mesh) continue;
+      mesh.count = counts[kind];
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+    h.count = haloCount;
     h.instanceMatrix.needsUpdate = true;
-    if (c.instanceColor) c.instanceColor.needsUpdate = true;
     if (h.instanceColor) h.instanceColor.needsUpdate = true;
   });
   return (
     <>
-      <instancedMesh ref={core} args={[undefined, undefined, MAX_SHOTS]} frustumCulled={false}>
-        <sphereGeometry args={[1, 10, 8]} />
-        <meshBasicMaterial color="#FFFFFF" toneMapped={false} />
+      <instancedMesh ref={generic} args={[undefined, undefined, MAX_SHOTS]} frustumCulled={false}>
+        <sphereGeometry args={[1, 10, 8]} /><meshBasicMaterial color="#FFFFFF" toneMapped={false} />
+      </instancedMesh>
+      <instancedMesh ref={flame} args={[undefined, undefined, MAX_SHOTS]} frustumCulled={false}>
+        <icosahedronGeometry args={[1, 0]} /><meshBasicMaterial color="#FFFFFF" toneMapped={false} />
+      </instancedMesh>
+      <instancedMesh ref={ice} args={[undefined, undefined, MAX_SHOTS]} frustumCulled={false}>
+        <coneGeometry args={[0.55, 2, 5]} /><meshBasicMaterial color="#FFFFFF" toneMapped={false} />
+      </instancedMesh>
+      <instancedMesh ref={lightning} args={[undefined, undefined, MAX_SHOTS]} frustumCulled={false}>
+        <coneGeometry args={[0.38, 2.5, 3]} /><meshBasicMaterial color="#FFFFFF" toneMapped={false} />
+      </instancedMesh>
+      <instancedMesh ref={earth} args={[undefined, undefined, MAX_SHOTS]} frustumCulled={false}>
+        <dodecahedronGeometry args={[1, 0]} /><meshBasicMaterial color="#FFFFFF" toneMapped={false} />
+      </instancedMesh>
+      <instancedMesh ref={water} args={[undefined, undefined, MAX_SHOTS]} frustumCulled={false}>
+        <sphereGeometry args={[0.85, 12, 8]} /><meshBasicMaterial color="#FFFFFF" toneMapped={false} />
+      </instancedMesh>
+      <instancedMesh ref={wind} args={[undefined, undefined, MAX_SHOTS]} frustumCulled={false}>
+        <torusGeometry args={[0.7, 0.16, 5, 12]} /><meshBasicMaterial color="#FFFFFF" toneMapped={false} side={THREE.DoubleSide} />
+      </instancedMesh>
+      <instancedMesh ref={light} args={[undefined, undefined, MAX_SHOTS]} frustumCulled={false}>
+        <octahedronGeometry args={[1, 0]} /><meshBasicMaterial color="#FFFFFF" toneMapped={false} />
+      </instancedMesh>
+      <instancedMesh ref={dark} args={[undefined, undefined, MAX_SHOTS]} frustumCulled={false}>
+        <icosahedronGeometry args={[1, 1]} /><meshBasicMaterial color="#FFFFFF" toneMapped={false} />
       </instancedMesh>
       <instancedMesh ref={halo} args={[undefined, undefined, MAX_SHOTS]} frustumCulled={false}>
         <sphereGeometry args={[1, 10, 8]} />
-        <meshBasicMaterial color="#FFFFFF" transparent opacity={0.3} depthWrite={false} blending={THREE.AdditiveBlending} />
+        <meshBasicMaterial color="#FFFFFF" transparent opacity={0.22} depthWrite={false} blending={THREE.AdditiveBlending} />
       </instancedMesh>
     </>
   );

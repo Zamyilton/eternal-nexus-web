@@ -221,6 +221,40 @@ function firestoreStore(): LegendStore {
       });
     },
 
+    async sendDecorGift(gift, rule) {
+      // Separate from Nexium transfers: decor gifts never create spendable currency or editable transfer ledgers.
+      const marker = db.collection("decorGiftTransactions").doc(gift.id);
+      const progressRef = (uid: string) => db.collection(COLLECTIONS.progress).doc(uid);
+      return db.runTransaction(async (tx) => {
+        const [done, sender, recipient, senderAccount, recipientAccount] = await Promise.all([
+          tx.get(marker),
+          tx.get(progressRef(gift.from)),
+          tx.get(progressRef(gift.to)),
+          tx.get(db.collection(COLLECTIONS.legends).doc(gift.from)),
+          tx.get(db.collection(COLLECTIONS.legends).doc(gift.to)),
+        ]);
+        if (gift.from === gift.to) return { ok: false as const, error: "You cannot gift yourself furniture." };
+        if (done.exists) {
+          const previous = done.data();
+          if (previous?.from !== gift.from || previous?.to !== gift.to || previous?.kind !== gift.kind)
+            return { ok: false as const, error: "That gift request was already used for a different item." };
+          return {
+            ok: true as const, duplicate: true,
+            from: normalizeProgress(sender.data()), to: normalizeProgress(recipient.data()),
+          };
+        }
+        if (!senderAccount.exists || !recipientAccount.exists)
+          return { ok: false as const, error: "One of these accounts has closed." };
+        const outcome = rule(normalizeProgress(sender.data()), normalizeProgress(recipient.data()));
+        if (!outcome.ok) return outcome;
+        const at = FieldValue.serverTimestamp();
+        tx.set(progressRef(gift.from), { ...outcome.from, updatedAt: at });
+        tx.set(progressRef(gift.to), { ...outcome.to, updatedAt: at });
+        tx.create(marker, { ...gift, at });
+        return { ok: true as const, duplicate: false, from: outcome.from, to: outcome.to };
+      });
+    },
+
     async reverseTransfer(id, by, rule) {
       const master = db.collection(COLLECTIONS.transfers).doc(id);
       const progress = (uid: string) => db.collection(COLLECTIONS.progress).doc(uid);

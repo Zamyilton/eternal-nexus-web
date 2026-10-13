@@ -96,6 +96,8 @@ export interface InteriorLayout {
   doorways: Doorway[];
   walls: WallSegment[];
   furniture: Furnishing[];
+  /** All the furniture a house comes with, before any near doorways is left out (decor seeding moves it somewhere free). */
+  starter: Furnishing[];
   /** Solid furniture (circles). */
   blockers: Array<{ x: number; z: number; r: number }>;
   /** Where Legends arrive, just inside the front door, facing in. */
@@ -169,6 +171,7 @@ function furnish(kind: RoomKind, cx: number, cz: number, size: number, out: Furn
       put("barrel_large", -0.75, -0.75, 0, 0.6);
       put("keg", 0.75, -0.75, 0, 0.55);
       put("shelf_small", 0, -0.97, 0, 0, { y: 1.5 });
+      put("plate_food_A", 0, -0.1, 0, 0, { y: 0.7 });
       break;
     case "living":
       put("couch_pillows", 0, -0.6, 0, 1.1);
@@ -191,6 +194,7 @@ function furnish(kind: RoomKind, cx: number, cz: number, size: number, out: Furn
       put("chair", -0.5, -0.15, Math.PI / 2, 0.3);
       put("chair", 0.5, -0.15, -Math.PI / 2, 0.3);
       put("candle_triple", 0.85, -0.85, 0, 0.2);
+      put("barrel_small", -0.85, 0.6, 0, 0.35);
       put("banner_patternA_red", 0, -0.97, 0, 0, { y: 0 });
       break;
     case "guest":
@@ -354,6 +358,7 @@ export function interiorLayout(type: HouseTypeId): InteriorLayout {
     doorways,
     walls,
     furniture: kept,
+    starter: furniture,
     blockers: solid,
     entry: { x: 0, z: entry.z1 - 1.6, rotY: Math.PI },
     door: { x: 0, z: entry.z1 },

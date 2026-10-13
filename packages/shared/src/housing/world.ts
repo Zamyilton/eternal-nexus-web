@@ -4,6 +4,7 @@
 
 import { HOUSES, type HouseTypeId } from "./catalogue";
 import { interiorIndexAt, interiorLayout, interiorOrigin, interiorWalkable, isIndoors } from "./interiors";
+import { decorWalkable, type DecorSolids } from "./decor";
 import { plotFrame, type Plot } from "./plots";
 
 /** One model of a house, placed in the zone (scale is times TOWN_SCALE). */
@@ -30,7 +31,9 @@ export function housePlacements(plot: Plot, type: HouseTypeId): HousePlacement[]
 /**
  * Can a body of `radius` stand at (x, z)? Inside a house: on its floors (if
  * it's standing). Outside: wherever the zone allows (`base`), and not inside
- * a standing house's walls. `typeAt` says which house stands on a plot.
+ * a standing house's walls. `typeAt` says which house stands on a plot;
+ * `solidsAt` what its furniture and shut doors block (housing/decor.ts;
+ * without it, the furniture a house comes with).
  */
 export function housingWalkable(
   plots: readonly Plot[],
@@ -39,13 +42,15 @@ export function housingWalkable(
   z: number,
   radius: number,
   base: (x: number, z: number) => boolean,
+  solidsAt?: (plotId: string) => DecorSolids | null | undefined,
 ): boolean {
   if (isIndoors(x, z)) {
     const plot = plots.find((p) => p.index === interiorIndexAt(x, z));
     const type = plot && typeAt(plot.id);
     if (!plot || !type) return false;
     const o = interiorOrigin(plot);
-    return interiorWalkable(interiorLayout(type), x - o.x, z - o.z, radius);
+    const solids = solidsAt?.(plot.id);
+    return solids ? decorWalkable(interiorLayout(type), solids, x - o.x, z - o.z, radius) : interiorWalkable(interiorLayout(type), x - o.x, z - o.z, radius);
   }
   if (!base(x, z)) return false;
   for (const p of plots) {

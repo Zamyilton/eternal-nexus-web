@@ -39,6 +39,13 @@ class Copies {
       .sort((a, b) => b.freePlots - a.freePlots || a.label.localeCompare(b.label));
   }
 
+  /** Hosts where this Legend's house stands (one at most). */
+  loadedFor(uid: string): HouseHost[] {
+    const out: HouseHost[] = [];
+    for (const set of this.byZone.values()) for (const h of set) if (h.hasLoaded(uid)) out.push(h);
+    return out;
+  }
+
   /** Takes this Legend's house down wherever it stands (it's about to stand somewhere else). */
   async unloadEverywhere(uid: string) {
     for (const set of this.byZone.values()) for (const h of set) if (h.hasLoaded(uid)) await h.unloadOwner(uid, null);

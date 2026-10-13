@@ -148,7 +148,7 @@ export function HousePanel({
 
       {/* The rooms of the house they're in. */}
       {insideHere && here && <Rooms client={client} type={here.type} />}
-      {insideHere && here && <HouseDecorUi client={client} nexium={progress.nexium} />}
+      {insideHere && here && <HouseDecorUi client={client} progress={progress} />}
 
       {/* A free plot: buy a house, or load or upgrade theirs. */}
       {!here && !owned && (

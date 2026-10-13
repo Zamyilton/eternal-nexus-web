@@ -799,7 +799,7 @@ export function TerraView() {
               <>
                 <div className="kicker">FLOOR {floor} · CHECKPOINT</div>
                 <h2>The end of the way down</h2>
-                <p>Nothing stirs here. Walk up the hall to the door, or return to Aetheria.</p>
+                <p>The Nexus Arbiter has fallen. Claim the guardian chest and approach the Architect&apos;s sealed door, or return to Aetheria to bank your hard-won rewards.</p>
               </>
             ) : isBossFloor(floor) ? (
               <>

@@ -54,6 +54,7 @@ import {
   nexiumGainOf,
   rarityLuckOf,
   rollLoot,
+  rollGear,
   trapReductionOf,
   type AppearanceRecipe,
   type Build,
@@ -2808,6 +2809,22 @@ export class DungeonSim {
     // The party's highest Luck helps everyone present (growth/loot.ts BOSS_LUCK).
     const luck = this.partyBossLuck(this.alivePlayers());
     for (const p of this.alivePlayers()) this.giveLoot(p, "boss", m.x, m.z, this.floor, luck);
+    if (m.kind === "nexus-arbiter" && this.floor === 100) {
+      // Victory rewards are run-bag prizes, NOT instant account credits.
+      // They bank through the existing transactional return path; leaving
+      // mid-fight or falling still forfeits uncollected rewards.
+      for (const p of this.alivePlayers()) {
+        const nexium = 250000;
+        const gear = { ...rollGear(100, p.classId, 1, true, this.rand), rarity: "legendary" as const, plus: 2 };
+        p.uncollected += nexium;
+        p.loot.push({ kind: "gear", item: gear }, { kind: "material", id: "eternium-ingot", count: 4 });
+        this.emit({ t: "loot", id: p.id, amount: nexium, x: m.x, z: m.z });
+        this.emit({ t: "drop", id: p.id, x: m.x, z: m.z, items: [
+          { kind: "gear", name: gearName(gear), count: 1, rarity: "legendary" },
+          { kind: "material", name: MATERIALS["eternium-ingot"]?.name ?? "Eternium Ingot", count: 4 },
+        ] });
+      }
+    }
     const killer = m.lastHitBy ? this.players.get(m.lastHitBy) : undefined;
     if (killer?.alive && !killer.away) {
       const bonus = Math.max(1, Math.round(this.plan.killingBlowBonus * (0.5 + this.rand()) * killer.fx.nexiumGain));
@@ -2827,9 +2844,10 @@ export class DungeonSim {
     this.emit({
       t: "banner",
       title: this.floor === 10 ? "The Warden falls" : `${name} falls`,
-      sub: this.floor === 10 ? "The first gate stands open" : `Floor ${this.floor} · Checkpoint reached · The way down is open`,
+      sub: this.floor === 100 ? "The verdict ends · 250,000 Nexium, 4 Eternium & Legendary +2 gear for every survivor · The sealed door waits"
+        : this.floor === 10 ? "The first gate stands open" : `Floor ${this.floor} · Checkpoint reached · The way down is open`,
     });
-    this.phase = "cleared";
+    this.phase = this.floor === 100 ? "sealed" : "cleared";
     this.exitOpen = true;
     this.addChest(true);
     this.floorDone(true);

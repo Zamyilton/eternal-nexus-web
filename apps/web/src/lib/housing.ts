@@ -162,6 +162,11 @@ export class HouseClient {
   async decorOp(op: DecorRequest): Promise<DecorResponse> {
     const res = await this.ask<DecorResponse>(DECOR_MESSAGES.op, op);
     if (res.ok && res.view) this.applyDecor(res.view);
+    if (res.ok && res.approach) {
+      this.spot = { x: res.approach.x, z: res.approach.z };
+      this.onMoved?.(res.approach);
+      this.bump();
+    }
     return res;
   }
 

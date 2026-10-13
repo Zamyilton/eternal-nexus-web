@@ -354,7 +354,7 @@ export function AetheriaView() {
       if (nearHouse.kind === "sign") setPanel({ kind: "house", plotId: nearHouse.plotId });
       else if (nearHouse.kind === "door") void houses.enter(nearHouse.plotId).then((r) => !r.ok && flash(r.error));
       else if (nearHouse.kind === "furniture") houses.focusDecor(nearHouse.id);
-      else if (nearHouse.atDoor) void houses.exit().then((r) => !r.ok && flash(r.error));
+      else if (nearHouse.kind === "inside" && nearHouse.atDoor) void houses.exit().then((r) => !r.ok && flash(r.error));
       else setPanel({ kind: "house", plotId: nearHouse.plotId });
       return;
     }

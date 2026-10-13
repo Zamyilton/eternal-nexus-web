@@ -353,6 +353,7 @@ export function AetheriaView() {
     if (nearHouse && houses) {
       if (nearHouse.kind === "sign") setPanel({ kind: "house", plotId: nearHouse.plotId });
       else if (nearHouse.kind === "door") void houses.enter(nearHouse.plotId).then((r) => !r.ok && flash(r.error));
+      else if (nearHouse.kind === "furniture") houses.focusDecor(nearHouse.id);
       else if (nearHouse.atDoor) void houses.exit().then((r) => !r.ok && flash(r.error));
       else setPanel({ kind: "house", plotId: nearHouse.plotId });
       return;
@@ -367,6 +368,13 @@ export function AetheriaView() {
       setPanel({ kind: "boards", board: nearBoard.board, title: nearBoard.title });
     } else if (controls.seat || nearSeat) void sitOrStand();
   }, [nearHouse, hub, flash, nearNpc, nearPortal, nearPlace, nearBoard, nearSeat, controls, sitOrStand]);
+
+  useEffect(() => {
+    if (!hub) return;
+    const client = hub.houses;
+    client.onDecorFocus = () => { if (client.inside) setPanel({ kind: "house", plotId: client.inside }); };
+    return () => { client.onDecorFocus = null; };
+  }, [hub]);
 
   // Walking away from a board closes it (the Main Menu's Leaderboards stay open).
   useEffect(() => {

@@ -20,6 +20,7 @@ import {
   type DecorRequest,
   type DecorResponse,
   type DecorView,
+  type Turn,
   type HouseAccess,
   type HouseMoveResponse,
   type HouseNoteResponse,
@@ -59,6 +60,11 @@ export class HouseClient {
   version = 0;
   /** Authoritative snapshot of all placed furniture and interactive house states. */
   decor: DecorView | null = null;
+  /** A client-only placement preview; never trusted as saved furniture. */
+  decorPreview: { kind: string; x: number; z: number; r: Turn; valid: boolean } | null = null;
+  /** Interact with a selected piece using the House panel. */
+  focusedDecor: string | null = null;
+  onDecorFocus: ((itemId: string) => void) | null = null;
   /** Transient events everyone in a house sees. */
   onDecorFloat: ((value: DecorFloat) => void) | null = null;
   onDecorAct: ((value: DecorAct) => void) | null = null;
@@ -106,6 +112,8 @@ export class HouseClient {
     this.inside = "";
     this.onDecorPose?.(null);
     this.decor = null;
+    this.decorPreview = null;
+    this.focusedDecor = null;
     this.spot = null;
     this.snapshot = "";
     this.bump();
@@ -125,7 +133,11 @@ export class HouseClient {
     this.snapshot = snap;
     this.plots = next;
     this.inside = inside;
-    if (this.decor && this.decor.plotId !== inside) this.decor = null;
+    if (this.decor && this.decor.plotId !== inside) {
+      this.decor = null;
+      this.decorPreview = null;
+      this.focusedDecor = null;
+    }
     this.bump();
   }
 
@@ -150,6 +162,20 @@ export class HouseClient {
   ownPlot(name: string): string | null {
     for (const [id, p] of this.plots) if (p.owner === name) return id;
     return null;
+  }
+
+  setDecorPreview(preview: HouseClient["decorPreview"]) {
+    const previous = this.decorPreview;
+    if (JSON.stringify(previous) === JSON.stringify(preview)) return;
+    this.decorPreview = preview;
+    this.bump();
+  }
+
+  focusDecor(id: string) {
+    if (!this.decor?.items.some((item) => item.id === id)) return;
+    this.focusedDecor = id;
+    this.onDecorFocus?.(id);
+    this.bump();
   }
 
   private applyDecor(view: DecorView) {
@@ -194,7 +220,11 @@ export class HouseClient {
     if (res.ok) {
       this.inside = (res as Extract<HouseMoveResponse, { ok: true }>).inside;
       if (!this.inside) this.onDecorPose?.(null);
-      if (this.decor && this.decor.plotId !== this.inside) this.decor = null;
+      if (this.decor && this.decor.plotId !== this.inside) {
+        this.decor = null;
+        this.decorPreview = null;
+        this.focusedDecor = null;
+      }
       this.spot = { x: res.x, z: res.z };
       this.onMoved?.(res as Extract<HouseMoveResponse, { ok: true }>);
       this.bump();

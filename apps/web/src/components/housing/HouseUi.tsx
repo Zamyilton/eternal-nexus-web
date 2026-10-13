@@ -25,6 +25,7 @@ import {
   type ProgressDoc,
 } from "@eternal-nexus/shared";
 import type { HouseClient } from "@/lib/housing";
+import { HouseDecorUi } from "./HouseDecorUi";
 import { Panel } from "../play/HubUi";
 import { useHouses, type HouseSpotNear } from "./Houses3D";
 
@@ -144,6 +145,7 @@ export function HousePanel({
 
       {/* The rooms of the house they're in. */}
       {insideHere && here && <Rooms client={client} type={here.type} />}
+      {insideHere && here && <HouseDecorUi client={client} nexium={progress.nexium} />}
 
       {/* A free plot: buy a house, or load or upgrade theirs. */}
       {!here && !owned && (

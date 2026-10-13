@@ -740,3 +740,39 @@ test("Atomic decor gifts cannot double-deliver, cannot reuse the same request fo
   assert.equal(invalid.ok, false);
   assert.equal(normalizeHouse(standalone.progress.get("gift-atomic-b")!.house)!.gifts?.length, 1);
 });
+
+
+test("House furniture approach is server-authoritative and moves only the requesting Legend to a clear spot", async () => {
+  legend("approach-owner", "Approacher");
+  legend("approach-visitor", "ApproachGuest");
+  const plot = plotById("a-08");
+  const owner = await capital("approach-owner", plot.sign);
+  const visitor = await capital("approach-visitor", plot.sign);
+  await ownHouse(owner, plot.id, "cottage");
+  await goIn(owner, plot, "cottage");
+  await goIn(visitor, plot, "cottage");
+  const target = owner.view!.items.find((i) => !!DECOR[i.kind] && (DECOR[i.kind]!.uses.length > 0))!;
+  const visitorWas = { x: presence(visitor).x, z: presence(visitor).z };
+  const started = await op(owner, { op: "approach", id: target.id });
+  assert.ok(started.ok && started.approach, JSON.stringify(started));
+  if (started.ok && started.approach) {
+    assert.equal(presence(owner).x, started.approach.x);
+    assert.equal(presence(owner).z, started.approach.z);
+    assert.ok(insideSafe(owner, target), "owner ends near the target");
+  }
+  assert.equal(presence(visitor).x, visitorWas.x, "a furniture request must not teleport visitors");
+  assert.equal(presence(visitor).z, visitorWas.z);
+  assert.equal((await op(visitor, { op: "approach", id: "d-does-not-exist" })).ok, false, "invalid item rejected");
+  owner.room.leave();
+  visitor.room.leave();
+  await sleep(250);
+});
+
+function insideSafe(c: Cap, item: PlacedDecor) {
+  const plot = plotById(c.view!.plotId);
+  const origin = interiorOrigin(plot);
+  const def = DECOR[item.kind]!;
+  const r = footprint(def, item);
+  const x = presence(c).x - origin.x, z = presence(c).z - origin.z;
+  return x >= r.x0 - 2.3 && x <= r.x1 + 2.3 && z >= r.z0 - 2.3 && z <= r.z1 + 2.3;
+}

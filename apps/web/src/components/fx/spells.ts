@@ -354,17 +354,6 @@ function skillFx(
     const col = new THREE.Color(look.color);
     return `rgba(${Math.round(col.r * 255)},${Math.round(col.g * 255)},${Math.round(col.b * 255)},${alpha})`;
   };
-  if (skillId === "disintegration") {
-    fx.circle({ style: CIRCLES.dusk, size: 11.5, at: ground, formIn: impact, hold: 0.85, fadeOut: 0.75, turn: -2.8 });
-    fx.circle({ style: CIRCLES.storm, size: 7.5, at: ground, formIn: impact, hold: 0.55, fadeOut: 0.45, turn: 5 });
-    later(impact, () => {
-      fx.ring({ at: ground, color: "#9B52FF", radius: 8, life: 0.7 });
-      fx.burst({ at: h.chest(), color: "#29003A", color2: "#EBC7FF", count: 80, speed: 10, life: 0.8, size: 0.22, gravity: -1, drag: 0.7 });
-      fx.flash({ at: h.chest(), color: "#CB80FF", size: 8, life: 0.35 });
-      if (mine) screenFlash(screen, "rgba(124,39,201,0.85)", 0.65, 450);
-    });
-    return;
-  }
   if (mine) {
     // Player-selected casting gestures, separate from spell damage and server
     // timing. The ordinary circle still appears when using one hand.
@@ -392,6 +381,17 @@ function skillFx(
         color: look.color, color2: look.accent,
         count: 30, speed: 5, life: 0.4, size: 0.12, dir: h.f, spread: 0.9 }));
     }
+  }
+  if (skillId === "disintegration") {
+    fx.circle({ style: CIRCLES.dusk, size: 11.5, at: ground, formIn: impact, hold: 0.85, fadeOut: 0.75, turn: -2.8 });
+    fx.circle({ style: CIRCLES.storm, size: 7.5, at: ground, formIn: impact, hold: 0.55, fadeOut: 0.45, turn: 5 });
+    later(impact, () => {
+      fx.ring({ at: ground, color: "#9B52FF", radius: 8, life: 0.7 });
+      fx.burst({ at: h.chest(), color: "#29003A", color2: "#EBC7FF", count: 80, speed: 10, life: 0.8, size: 0.22, gravity: -1, drag: 0.7 });
+      fx.flash({ at: h.chest(), color: "#CB80FF", size: 8, life: 0.35 });
+      if (mine) screenFlash(screen, "rgba(124,39,201,0.85)", 0.65, 450);
+    });
+    return;
   }
   switch (e.kind) {
     case "attack": {

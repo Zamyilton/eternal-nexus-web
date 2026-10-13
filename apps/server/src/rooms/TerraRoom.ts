@@ -825,6 +825,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   }
 
   override onDrop(client: Client) {
+    this.chants.delete(client.sessionId);
     // A dropped connection gets a short grace period with the same session; the fight goes on meanwhile.
     const wait = this.allowReconnection(client, RECONNECT_SECONDS);
     this.reconnecting.set(client.sessionId, wait);
@@ -847,6 +848,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   }
 
   override onLeave(client: Client, code?: number) {
+    this.chants.delete(client.sessionId);
     const s = this.sessions.get(client.sessionId);
     if (!s) return;
     this.sessions.delete(client.sessionId);

@@ -18,6 +18,7 @@ import {
   PLAYER_COMBAT,
   HEALING_BY_CLASS,
   SKILL_COMBAT,
+  disintegrationManaCost,
   SKILLS,
   STATUS_BOSS_SHARE,
   masteryPerHit,
@@ -1007,7 +1008,7 @@ export class DungeonSim {
     // Disintegration consumes nearly the entire *maximum* Mana pool, so high
     // Stamina, enormous reserves, and potion tricks cannot turn it into spam.
     const cost = skillId === "disintegration"
-      ? Math.max(info.manaCost, Math.ceil(p.maxMana * 0.92))
+      ? disintegrationManaCost(info.manaCost, p.maxMana)
       : free ? 0 : Math.max(1, Math.round(info.manaCost * p.fx.manaCost * (heal?.mana ?? 1)));
     const charging = powerCharge > 1 && (e.kind === "attack" || e.kind === "line" || e.kind === "zone" || e.kind === "chain");
     const totalCost = charging ? Math.ceil(cost * (1 + (powerCharge - 1) * 1.4)) : cost;
@@ -1026,7 +1027,7 @@ export class DungeonSim {
       }
     }
     if (e.kind !== "light" && e.kind !== "heal" && e.kind !== "guard" && e.kind !== "ward" && e.kind !== "buff") p.shieldUntil = 0;
-    this.startCooldown(p, skillId, (def.cooldown * (heal?.cooldown ?? 1)) / this.haste(p));
+    this.startCooldown(p, skillId, skillId === "disintegration" ? 180 : (def.cooldown * (heal?.cooldown ?? 1)) / this.haste(p));
     const reach = (max: number) => Math.max(0, Math.min(max, Number.isFinite(dist) ? (dist as number) : max * 0.6));
     switch (e.kind) {
       case "attack":

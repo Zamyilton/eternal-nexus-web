@@ -4,7 +4,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef, type RefObject } from "react";
 import * as THREE from "three";
 import { momentEnvelope } from "../fx/look";
-import { held, installInput } from "@/lib/input";
+import { actionsFor, held, installInput } from "@/lib/input";
 import { getSettings, noteWheel, wheelMode } from "@/lib/settings";
 import { CAMERA_LIMITS, type Controls } from "./controls";
 
@@ -97,7 +97,7 @@ export function FollowCamera({
     };
 
     const down = (e: PointerEvent) => {
-      const isRight = e.pointerType === "mouse" && e.button === 2;
+      const isRight = e.pointerType === "mouse" && e.button === 2 && !actionsFor("MouseRight").length;
       if (e.pointerType === "mouse" && wantsLocked && !isLocked()) {
         if (e.button === 0) void dom.requestPointerLock?.();
         return;

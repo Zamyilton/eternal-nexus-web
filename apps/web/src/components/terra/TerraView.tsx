@@ -53,7 +53,7 @@ import { SkillBarEditor } from "../play/Magic";
 import { Dungeon2D } from "./Dungeon2D";
 import { EmoteWheel } from "../play/EmoteWheel";
 import { KeyLabel } from "../play/KeyLabel";
-import { addTypingCheck, held, installInput, onPress, onRelease } from "@/lib/input";
+import { actionsFor, addTypingCheck, held, installInput, onPress, onRelease } from "@/lib/input";
 import { RevivalCharm } from "./RevivalCharm";
 import { ActionBar, BossBar, TerraPlate, actionSlots, readSnapshot, type ActionSlot, type TerraSnapshot } from "./TerraHud";
 import { Announcement, MainMenu, NoticeHost, RotatePrompt, type MenuItem } from "../hud/GameHud";
@@ -511,7 +511,7 @@ export function TerraView() {
 
   // Desktop: hold the left mouse button on the scene to keep attacking.
   const onStagePointer = (e: React.PointerEvent, down: boolean) => {
-    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    if (e.pointerType !== "mouse" || e.button !== 0 || actionsFor("MouseLeft").length) return;
     if (down && (e.target as HTMLElement).tagName !== "CANVAS") return;
     input.attackHeld = down;
   };

@@ -127,6 +127,9 @@ export function gearLookOf(p: { gear: GearInstance[]; equipped: Partial<Record<G
   if (w?.kind === "weapon") {
     out.w = p.focusForm === "wand" && w.model.startsWith("staff") ? "wand" : w.model;
     out.r = eq.weapon!.rarity;
+  } else if (p.focusForm === "wand") {
+    // The beginner Mage's implicit starter staff has no gear instance.
+    out.w = "wand";
   }
   const h = look("head");
   if (h?.kind === "head") out.h = h.style;

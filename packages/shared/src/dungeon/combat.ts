@@ -665,3 +665,8 @@ export const DISINTEGRATION_UPGRADES = [
   { tier: 3, level: 80, rank: 8, nexium: 250000 },
   { tier: 4, level: 90, rank: 9, nexium: 400000 },
 ] as const;
+
+/** Fixed, undiscountable cost for the cataclysm spell. */
+export function disintegrationManaCost(base: number, maxMana: number): number {
+  return Math.max(base, Math.ceil(Math.max(0, maxMana) * 0.92));
+}

@@ -641,6 +641,10 @@ export class HubConnection {
     return res;
   }
 
+  upgradeDisintegration() {
+    return this.ask(GROWTH_MESSAGES.disintegrationUpgrade, { requestId: newRequestId() });
+  }
+
   learn(skillId: string) {
     return this.ask(HUB_MESSAGES.learn, { skillId, requestId: newRequestId() } satisfies LearnSkillRequest);
   }

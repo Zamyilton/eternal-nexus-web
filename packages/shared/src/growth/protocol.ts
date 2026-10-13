@@ -22,6 +22,7 @@ export const GROWTH_MESSAGES = {
   sell: "growth:sell",
   /** Upgrade a piece at the Blacksmith. */
   upgrade: "growth:upgrade",
+  disintegrationUpgrade: "growth:disintegrationUpgrade",
   /** Buy more gear bag space (Aetheria, from the Bag; economy.ts BAG_UPGRADE). */
   bag: "growth:bag",
   /** Arrange the skill bar (skillBar.ts SkillBarRequest; Aetheria or Terra). */

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   CLASSES,
+  DISINTEGRATION_UPGRADES,
   DUNGEON_FLOORS,
   ITEMS,
   NPC_LIST,
@@ -314,6 +315,24 @@ export function NpcPanel({
                 onLearn={(id) => run(id, () => hub!.learn(id), `You learned ${SKILLS[id]!.name}.`)}
                 onChoose={(e) => run("affinity", () => hub!.chooseAffinity(e), `${ELEMENTS[e].name} is bound to your mana circuit.`)}
               />
+              {npcId === "thalorin" && classId === "mage" && progress.skills.includes("disintegration") && (
+                <section className="hub-note">
+                  <h3>Disintegration refinement · Tier {progress.disintegrationTier ?? 1}/4</h3>
+                  {(() => {
+                    const next = DISINTEGRATION_UPGRADES.find((upgrade) => upgrade.tier === (progress.disintegrationTier ?? 1) + 1);
+                    return next ? (
+                      <>
+                        <p>Refine the spell circle, increasing its force and radius. Requires level {next.level}, Martial Rank {next.rank} and ◈ {next.nexium.toLocaleString()}.</p>
+                        <button className="btn btn-small btn-gold" type="button"
+                          disabled={offline || busy !== null || progress.level < next.level || progress.martialRank < next.rank || progress.nexium < next.nexium}
+                          onClick={() => run("disintegration-refine", () => hub!.upgradeDisintegration(), "Disintegration refined.")}>
+                          Refine Disintegration
+                        </button>
+                      </>
+                    ) : <p>Maximum spell refinement reached.</p>;
+                  })()}
+                </section>
+              )}
               <Message message={message} />
             </>
           )}

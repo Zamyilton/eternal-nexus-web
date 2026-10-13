@@ -5,7 +5,7 @@
 // mutable fields, read every frame, so input never causes React re-renders.
 // (Which keys do what is the player's bindings: lib/input.ts.)
 
-import type { EmoteId, Seat } from "@eternal-nexus/shared";
+import type { EmoteId, PoseKind, Seat } from "@eternal-nexus/shared";
 
 export interface CameraState {
   /** Angle around the Legend (0 = camera south of them, looking north). */
@@ -35,6 +35,8 @@ export interface Controls {
   emote: { id: EmoteId; seq: number } | null;
   /** The seat they're sitting on. */
   seat: Seat | null;
+  /** Server-authorized place and animation on furniture in a player house. */
+  furniturePose: { kind: PoseKind; x: number; z: number; y: number; rotY: number } | null;
   /** Asked to get up (from a seat or a held emote) without moving: the talk key on a bench, an emote refused. */
   standQueued: boolean;
   /** True while the chat box has focus: movement keys type instead. */
@@ -61,6 +63,7 @@ export function createControls(): Controls {
     push: null,
     emote: null,
     seat: null,
+    furniturePose: null,
     standQueued: false,
     typing: false,
     // First view: from the east-south-east, down the open avenues, so no building blocks it.

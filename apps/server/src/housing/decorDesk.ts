@@ -38,6 +38,7 @@ import {
   isRoomPurpose,
   isTurn,
   itemRoom,
+  normalizeHouse,
   perksOf,
   placementError,
   poseAt,
@@ -72,9 +73,10 @@ import {
   type ClassId,
   type StatBlock,
 } from "@eternal-nexus/shared";
+import { createHash } from "node:crypto";
 import { getServices, type MutationResult } from "../services";
 import { readOnly } from "../economy/rules";
-import { chestPutRule, chestTakeRule, fedRule, giftsLeft, receiveGiftRule, restRule, saveDecorRule, sendGiftRule, writeDecorRule } from "../economy/decor";
+import { chestPutRule, chestTakeRule, fedRule, giftsLeft, restRule, saveDecorRule, writeDecorRule } from "../economy/decor";
 import { socialHub } from "../social/hub";
 import { sky } from "../world/sky";
 import type { HouseSpot } from "./host";
@@ -486,6 +488,7 @@ export class DecorDesk {
     return ok({ note: `${who.name} can no longer decorate.` });
   }
 
+  /** Server-tracked furniture gifts commit both accounts together; no disappearing or duplicated inventory on a failed delivery. */
   private async gift(sessionId: string, h: DecorHouse, id: string, name: unknown, requestId: unknown): Promise<DecorResponse> {
     if (typeof requestId !== "string" || !REQUEST_ID.test(requestId)) return no("Bad request.");
     const typed = typeof name === "string" ? name.trim() : "";
@@ -496,29 +499,54 @@ export class DecorDesk {
     const who = await socialHub().lookup(typed);
     if (!who) return no(`There's no Legend called ${typed}.`);
     if (who.uid === h.ownerUid) return no("You can't send a gift to yourself.");
-    const theirs = await getServices().store.mutate(who.uid, null, readOnly);
-    if (!theirs.ok || !theirs.progress.house) return no(`${who.name} doesn't own a house yet, so there's nowhere to put it.`);
-    const def = DECOR[item.kind]!;
-    const snapshot = structuredClone(h.decor);
-    h.decor.stored = h.decor.stored.filter((x) => x.id !== id);
+    const existing = await getServices().store.mutate(who.uid, null, readOnly);
+    if (!existing.ok || !existing.progress.house) return no(`${who.name} doesn't own a house yet, so there's nowhere to put it.`);
+
+    const nextDecor = structuredClone(h.decor);
+    nextDecor.stored = nextDecor.stored.filter((x) => x.id !== id);
     const day = gameDayOf(sky().time());
-    const out = await this.host.run(sessionId, (uid) => getServices().store.mutate(uid, `decor-${requestId}`, sendGiftRule(() => h.decor, day)));
-    if (!out.ok) {
-      h.decor = snapshot;
-      return fromOut(out);
-    }
-    if (out.duplicate) return fromOut(out);
     const gift: DecorGift = { kind: item.kind, from: h.ownerName, at: Date.now() };
-    const landed = await getServices()
-      .store.mutate(who.uid, null, receiveGiftRule(gift))
-      .catch((e: unknown) => ({ ok: false as const, error: String(e) }));
-    if (!landed.ok) {
-      // Back into storage (the day's count stays: it was tried).
-      h.decor.stored.push(item);
-      this.changed(h);
-      return no(landed.error.includes("storage") || landed.error.includes("house") ? landed.error : "The gift couldn't be delivered. It's back in your storage.");
-    }
+    const transaction = {
+      id: `dg-${createHash("sha256").update(`${h.ownerUid}|${requestId}`).digest("hex").slice(0, 28)}`,
+      from: h.ownerUid,
+      to: who.uid,
+      kind: item.kind,
+    };
+
+    let delivered = false;
+    const out = await this.host.run(sessionId, async (uid) => {
+      const paired = await getServices().store.sendDecorGift(transaction, (from, to) => {
+        const fromHouse = normalizeHouse(from.house);
+        const toHouse = normalizeHouse(to.house);
+        if (!fromHouse || fromHouse.type !== nextDecor.layout) return { ok: false, error: "Your house has changed. Reload it first." };
+        if (!toHouse) return { ok: false, error: `${who.name} no longer owns a house.` };
+        if (toHouse.decor && toHouse.decor.stored.length + (toHouse.gifts?.length ?? 0) >= DECOR_RULES.maxStored)
+          return { ok: false, error: `${who.name}'s house storage is full.` };
+        if (!toHouse.decor && (toHouse.gifts?.length ?? 0) >= DECOR_RULES.maxStored)
+          return { ok: false, error: `${who.name}'s house storage is full.` };
+        const sent = from.decorGifts?.day === day ? from.decorGifts.sent : 0;
+        if (sent >= DECOR_RULES.giftsPerDay) return { ok: false, error: "Today's furniture-gift limit has been reached." };
+        const sender = structuredClone(from), recipient = structuredClone(to);
+        sender.house = { ...fromHouse, decor: structuredClone(nextDecor) };
+        sender.decorGifts = { day, sent: sent + 1 };
+        recipient.house = { ...toHouse, gifts: [...(toHouse.gifts ?? []), gift] };
+        return { ok: true, from: sender, to: recipient };
+      });
+      if (!paired.ok) {
+        const current = await getServices().store.mutate(uid, null, readOnly);
+        return { ok: false, error: paired.error, progress: current.progress };
+      }
+      delivered = !paired.duplicate;
+      return { ok: true, duplicate: paired.duplicate, progress: paired.from };
+    });
+    if (!out.ok) return fromOut(out);
+    if (out.duplicate) return fromOut(out, "This gift was already delivered.");
+    if (!delivered) return no("The gift delivery could not be confirmed.");
+
+    h.decor = nextDecor;
+    h.giftsLeft = giftsLeft(out.progress, day);
     this.changed(h, false);
+    const def = DECOR[item.kind]!;
     socialHub().sendTo(who.uid, HOUSE_MESSAGES.notice, { text: `${h.ownerName} sent you a gift: ${def.name}. It's waiting in your house storage.`, kind: "gift" } satisfies HouseNotice);
     for (const desk of this.host.loadedElsewhere(who.uid)) desk.pullGifts(who.uid);
     return fromOut(out, `${def.name} is on its way to ${who.name}.`);

@@ -5863,3 +5863,14 @@
   margin-top: 6px;
   color: var(--ink);
 }
+
+/* An in-world aura control and sensing panel. */
+.aura-options { display: grid; gap: 8px; margin: 12px 0 18px; }
+.aura-option { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; text-align: left; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--panel-line); background: rgba(15,12,25,.62); color: var(--ink); cursor: pointer; }
+.aura-option:disabled { opacity: .58; cursor: default; }
+.aura-option.is-active { border-color: var(--gold); }
+.aura-option-name { color: var(--gold); font-weight: 700; }
+.aura-option-desc { grid-column: 1 / -1; color: var(--muted); font-size: .82rem; }
+.aura-option-cost { white-space: nowrap; font-size: .85rem; }
+.aura-readings { list-style: none; display: grid; gap: 7px; padding: 0; font-size: .92rem; }
+.aura-readings li { padding: 9px 11px; border-left: 2px solid var(--gold); background: rgba(14,11,26,.55); }

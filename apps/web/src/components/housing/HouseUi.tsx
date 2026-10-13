@@ -3,6 +3,9 @@
 import { useEffect, useState } from "react";
 import {
   ACCESS_LABEL,
+  DECOR,
+  footprint,
+  useOf,
   HOUSES,
   HOUSE_ACCESS,
   HOUSING_RULES,
@@ -512,6 +515,7 @@ export function FloorPlan({
   const vb = `${x0 - pad} ${z0 - pad} ${x1 - x0 + pad * 2} ${z1 - z0 + pad * 2}`;
   const myRoom = me ? roomAt(L, me.x - o.x, me.z - o.z) : -1;
   const inside = others.filter((p) => p.inside === plot.id);
+  const decor = client.decor?.plotId === plot.id ? client.decor : null;
   return (
     <div className="floor-plan" role="region" aria-label={`Inside ${h.owner}'s ${HOUSES[h.type].name}`}>
       <div className="floor-plan-head">
@@ -539,15 +543,34 @@ export function FloorPlan({
           >
             <rect x={r.x0} y={r.z0} width={r.x1 - r.x0} height={r.z1 - r.z0} rx={0.3} />
             <text x={(r.x0 + r.x1) / 2} y={(r.z0 + r.z1) / 2} textAnchor="middle" dominantBaseline="middle" fontSize={Math.min(1.1, (r.x1 - r.x0) / 7)}>
-              {r.name}
+              {decor?.rooms[r.index]?.purpose || r.name}
             </text>
           </g>
         ))}
-        {L.furniture
+        {decor ? decor.items.map((item) => {
+          const def = DECOR[item.kind];
+          if (!def) return null;
+          const box = footprint(def, item);
+          const lit = item.on !== false && useOf(def, "light");
+          return (
+            <g key={item.id} role="button" aria-label={"Approach " + def.name} tabIndex={0}
+              onClick={async (e) => {
+                e.stopPropagation();
+                const result = await client.decorOp({ op: "approach", id: item.id });
+                setError(result.ok ? null : result.error);
+              }}>
+              <rect x={box.x0} y={box.z0} width={box.x1 - box.x0} height={box.z1 - box.z0} fill={def.color} stroke="#EDE6D6" strokeWidth={0.05} />
+              {lit && <circle cx={item.x} cy={item.z} r={0.55} fill="#F9D486" opacity={0.25} />}
+              <title>{def.name} · tap to approach</title>
+            </g>
+          );
+        }) : L.furniture
           .filter((f) => f.y === undefined && !f.model.startsWith("rug"))
-          .map((f, i) => (
-            <circle key={i} cx={f.x} cy={f.z} r={0.28} className="floor-thing" />
-          ))}
+          .map((f, i) => <circle key={i} cx={f.x} cy={f.z} r={0.28} className="floor-thing" />)}
+        {decor?.doors.map((idx) => {
+          const d = L.doorways[idx];
+          return d ? <rect key={"shut-" + idx} x={d.x0} y={d.z0} width={d.x1 - d.x0} height={d.z1 - d.z0} fill="#8D382C" /> : null;
+        })}
         <rect x={L.door.x - 1} y={L.door.z - 0.25} width={2} height={0.5} className="floor-door" />
         {inside.map((p) => (
           <g key={p.name}>
@@ -570,7 +593,7 @@ export function FloorPlan({
         >
           Leave the house
         </button>
-        <span className="muted small">Tap a room to walk there.</span>
+        <span className="muted small">Tap a room to visit it or furniture to approach and use it from House.</span>
       </div>
       {error && <p className="hub-msg hub-msg-err">{error}</p>}
     </div>

@@ -7,6 +7,7 @@ import type { FxApi } from "./FxLayer";
 import type { CircleStyle } from "./MagicCircle";
 import { SKILL_COMBAT, skillElement, type ElementId } from "@eternal-nexus/shared";
 import { playSpell, type SpellSound } from "@/lib/sound";
+import { getCastingStyle } from "@/lib/castingStyles";
 import { screenFlash } from "./screen";
 
 // How each class's attacks and skills look: the move the body plays, the
@@ -363,6 +364,34 @@ function skillFx(
       if (mine) screenFlash(screen, "rgba(124,39,201,0.85)", 0.65, 450);
     });
     return;
+  }
+  if (mine) {
+    // Player-selected casting gestures, separate from spell damage and server
+    // timing. The ordinary circle still appears when using one hand.
+    const gesture = getCastingStyle(skillId);
+    if (gesture === "two-hands") {
+      for (const side of [-1, 1]) {
+        fx.circle({ style: look.style, size: 1.15,
+          at: () => v(c.x + side * 0.55, 1.25, c.z), facing: facingAim(c.aim),
+          formIn: impact, hold: 0.2, fadeOut: 0.27, turn: side * 3 });
+      }
+    } else if (gesture === "hands-raised") {
+      fx.circle({ style: look.style, size: 2.5,
+        at: v(c.x, 2.6, c.z), formIn: impact, hold: 0.3, fadeOut: 0.5, turn: -2 });
+      later(impact, () => fx.burst({ at: v(c.x, 2.6, c.z), color: look.color,
+        color2: look.accent, count: 22, speed: 3, life: 0.55, size: 0.15, gravity: -1.3 }));
+    } else if (gesture === "stomp") {
+      fx.circle({ style: look.style, size: 4.1,
+        at: ground, formIn: impact, hold: 0.35, fadeOut: 0.5, turn: 2 });
+      later(impact, () => fx.ring({ at: ground, color: look.color, radius: 2.9, life: 0.6 }));
+    } else if (gesture === "grimoire-swipe") {
+      fx.circle({ style: look.style, size: 2.6,
+        at: () => v(c.x, 1.4, c.z).addScaledVector(h.f, 0.9),
+        facing: facingAim(c.aim), formIn: impact, hold: 0.25, fadeOut: 0.5, turn: 4 });
+      later(impact, () => fx.burst({ at: h.ahead(1.1, 1.4),
+        color: look.color, color2: look.accent,
+        count: 30, speed: 5, life: 0.4, size: 0.12, dir: h.f, spread: 0.9 }));
+    }
   }
   switch (e.kind) {
     case "attack": {

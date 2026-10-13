@@ -48,6 +48,7 @@ import { TouchControls } from "../play/TouchControls";
 import { Scene3D } from "../three/Scene3D";
 import { createCombatInput } from "./combatInput";
 import { SEALED_DOOR_TRANSLATION } from "./glyphs";
+import { CastingStylesEditor } from "../play/CastingStylesEditor";
 import { SkillBarEditor } from "../play/Magic";
 import { Dungeon2D } from "./Dungeon2D";
 import { EmoteWheel } from "../play/EmoteWheel";
@@ -884,6 +885,7 @@ export function TerraView() {
                 : null
             }
           />
+                  {legend.classId === "mage" && <CastingStylesEditor progress={progress} />}
         </StatsPanel>
       )}
 

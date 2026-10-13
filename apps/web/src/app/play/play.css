@@ -5886,3 +5886,7 @@ body.nexus-aim-locked::after {
  linear-gradient(90deg,#e8c46a,#e8c46a) right center / 5px 1px no-repeat;
  filter:drop-shadow(0 1px 2px #0e0b1a);
 }
+
+.cast-styles { display:grid; gap:8px; margin-top:18px; }
+.cast-style-row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:.9rem; border-bottom:1px solid rgba(232,196,106,.12); padding:6px 0; }
+.cast-style-row select { max-width:58%; padding:7px 9px; border-radius:6px; border:1px solid rgba(232,196,106,.35); background:#14101f; color:#f7ecda; }

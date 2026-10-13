@@ -8,6 +8,7 @@ import { visualTimeScale } from "../fx/look";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { AppearanceRecipe, ClassId, GearLookRecipe, PanelState } from "@eternal-nexus/shared";
 import { LevelUpAura, PathAura, StatsHologram, glowSprite } from "./GrowthFx";
+import { PowerAura, auraColorFor } from "./PowerAura";
 import { blobShadowTexture } from "../three/toon";
 import { useExtraAnims, useLegendAssets, type LegendAssets } from "./legendAssets";
 import {
@@ -256,7 +257,19 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
       item.add(orb);
     }
     const holder = new THREE.Object3D();
-    holder.name = `${g.node}_holder`;
+    holder.name = layout.floatGrimoire && g.node.startsWith("spellbook_") ? "nexus-floating-grimoire" : `${g.node}_holder`;
+    if (holder.name === "nexus-floating-grimoire") {
+      // A KayKit grimoire hovering ahead of the caster rather than glued to a hand.
+      holder.position.set(0.5, 1.6, 0.95);
+      holder.rotation.set(-0.32, -0.3, 0.12);
+      const halo = glowSprite(layout.aura ?? "#A98BFF", 1.45);
+      halo.position.set(0, 0.4, 0);
+      holder.add(halo);
+      glowSprites.push(halo);
+      holder.add(item);
+      root.add(holder);
+      continue;
+    }
     const wanted = new THREE.Quaternion().setFromEuler(new THREE.Euler(...g.pose));
     holder.quaternion.copy(slot.getWorldQuaternion(slotWorld).invert().multiply(wanted));
     item.position.y += g.lift ?? 0;
@@ -387,6 +400,10 @@ export interface LegendAvatarProps {
   levelUpAt?: number;
   /** performance.now() of a rank presented by a trainer: a larger, violet pillar and circle. */
   rankUpAt?: number;
+  /** True stats locally, estimated by level for remote Legends until publicly synced. */
+  auraStrength?: number;
+  auraLevel?: number;
+  auraAffinity?: string;
 }
 
 const WHITE = new THREE.Color("#FFFFFF");
@@ -413,6 +430,9 @@ export function LegendAvatar({
   statsPanel = 0,
   levelUpAt = 0,
   rankUpAt = 0,
+  auraStrength,
+  auraLevel = 1,
+  auraAffinity,
 }: LegendAvatarProps) {
   // Rebuild only when the look actually changes, not when a new recipe object with the same values arrives.
   const lookKey = `${classId}|${unarmed}|${JSON.stringify(recipe)}|${JSON.stringify(gear ?? {})}`;
@@ -684,6 +704,15 @@ export function LegendAvatar({
         }
       }
     }
+    if (shown) {
+      const book = shown.root.getObjectByName("nexus-floating-grimoire");
+      if (book) {
+        const t = performance.now() / 1000;
+        book.position.y = 1.6 + Math.sin(t * 2.1) * 0.085;
+        book.rotation.y = -0.3 + Math.sin(t * 0.7) * 0.15;
+        book.rotation.z = 0.12 + Math.sin(t * 1.5) * 0.055;
+      }
+    }
     if (liftRef && body.current) {
       const y = liftRef.current ?? 0;
       body.current.position.y = y;
@@ -713,6 +742,9 @@ export function LegendAvatar({
       {levelUpAt > 0 && <LevelUpAura at={levelUpAt} />}
       {rankUpAt > 0 && <LevelUpAura at={rankUpAt} rank />}
       {layout.aura && <PathAura color={layout.aura} />}
+      {!layoutOverride && !unarmed && (
+        <PowerAura color={auraColorFor(classId, gear?.br, auraAffinity)} level={auraLevel} strength={auraStrength} />
+      )}
     </group>
   );
 }

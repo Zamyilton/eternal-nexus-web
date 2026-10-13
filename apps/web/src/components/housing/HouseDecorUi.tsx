@@ -63,6 +63,9 @@ export function HouseDecorUi({ client, progress }: { client: HouseClient; progre
   useEffect(() => {
     if (client.inside && !client.decor) void client.refreshDecor();
   }, [client, client.inside]);
+  useEffect(() => {
+    if (client.focusedDecor) setTab("use");
+  }, [client, client.focusedDecor]);
 
   const layout = useMemo(() => view ? interiorLayout(view.type) : null, [view?.type]);
   const existing = view?.items.find((i) => i.id === selected);
@@ -129,6 +132,12 @@ export function HouseDecorUi({ client, progress }: { client: HouseClient; progre
 
   const actions = (item: PlacedDecor) => [...new Set(DECOR[item.kind]?.uses.flatMap((u) => ACTIONS[u.kind] ?? []) ?? [])];
   const editor = view?.you.owner || view?.you.editor;
+  useEffect(() => {
+    client.setDecorPreview(view && tab === "decorate" && canEdit && def && selected
+      ? { kind: def.id, ...pos, valid: !why }
+      : null);
+    return () => client.setDecorPreview(null);
+  }, [client, view?.plotId, tab, canEdit, def?.id, selected, pos.x, pos.z, pos.r, why]);
   if (!view || !layout) return <p className="muted small">Loading your house interior…</p>;
 
   return (
@@ -146,11 +155,11 @@ export function HouseDecorUi({ client, progress }: { client: HouseClient; progre
         <>
           <p className="muted small">Walk to furniture to use it. Anyone inside can interact, but chests are owner-only. Beds save a rest checkpoint after sleeping.</p>
           <ul className="hub-list">
-            {view.items.filter((i) => actions(i).length).map((item) => (
-              <li className="hub-row" key={item.id}>
+            {view.items.filter((i) => actions(i).length).sort((a, b) => Number(b.id === client.focusedDecor) - Number(a.id === client.focusedDecor)).map((item) => (
+              <li className={"hub-row" + (item.id === client.focusedDecor ? " is-focused" : "")} key={item.id} style={item.id === client.focusedDecor ? { outline: "2px solid #A98BFF", borderRadius: 8 } : undefined}>
                 <div className="hub-row-main">
                   <strong>{DECOR[item.kind]?.name ?? item.kind}</strong>
-                  <div className="muted small">{Object.entries(view.taken).filter(([k]) => k.startsWith(item.id + ":")).map(([,who]) => who).join(", ") || "Available"}</div>
+                  <div className="muted small">{Object.entries(view.taken).filter(([k]) => k.startsWith(item.id + ":")).map(([,who]) => who).join(", ") || "Available"}{item.id === client.focusedDecor ? " · Nearby" : ""}</div>
                 </div>
                 <div className="hub-row-buy">
                   {actions(item).map((action) => (

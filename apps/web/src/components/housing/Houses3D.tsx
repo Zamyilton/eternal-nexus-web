@@ -8,6 +8,8 @@ import {
   DOOR_REACH,
   DECOR,
   FURNITURE_SCALE,
+  distToRect,
+  footprint,
   itemY,
   turnRotY,
   useOf,
@@ -221,10 +223,10 @@ export function HouseInterior({ client, body }: { client: HouseClient; body: Ref
   const type = plot ? client.plots.get(plot.id)?.type : undefined;
   if (!plot || !type) return null;
   const decor = client.decor?.plotId === plot.id ? client.decor : null;
-  return <Interior key={`${plot.id}:${type}`} plot={plot} type={type} body={body} decor={decor} />;
+  return <Interior key={`${plot.id}:${type}`} client={client} plot={plot} type={type} body={body} decor={decor} />;
 }
 
-function Interior({ plot, type, body, decor }: { plot: Plot; type: HouseTypeId; body: RefObject<THREE.Group | null>; decor: DecorView | null }) {
+function Interior({ client, plot, type, body, decor }: { client: HouseClient; plot: Plot; type: HouseTypeId; body: RefObject<THREE.Group | null>; decor: DecorView | null }) {
   const gltf = useModels(INTERIORS_URL);
   const layout = interiorLayout(type);
   const origin = interiorOrigin(plot);
@@ -272,14 +274,15 @@ function Interior({ plot, type, body, decor }: { plot: Plot; type: HouseTypeId; 
       <Walls layout={layout} origin={origin} body={body} />
       <FrontDoor layout={layout} />
       {furniture && <primitive object={furniture.group} />}
-      <DecorModels decor={decor} body={body} origin={origin} />
+      <DecorModels client={client} decor={decor} body={body} origin={origin} />
+      <DecorGhost preview={client.decorPreview} />
       <Hearth layout={layout} origin={origin} body={body} decor={decor} />
     </group>
   );
 }
 
 /** Server-synced furniture meshes, a low-poly stand-in for hand-built furnishings, and local light sources. */
-function DecorModels({ decor, body, origin }: { decor: DecorView | null; body: RefObject<THREE.Group | null>; origin: { x: number; z: number } }) {
+function DecorModels({ client, decor, body, origin }: { client: HouseClient; decor: DecorView | null; body: RefObject<THREE.Group | null>; origin: { x: number; z: number } }) {
   if (!decor) return null;
   return (
     <>
@@ -287,8 +290,16 @@ function DecorModels({ decor, body, origin }: { decor: DecorView | null; body: R
         const def = DECOR[item.kind];
         if (!def) return null;
         const y = itemY(decor.items, item);
+        const hit = footprint(def, item);
         return (
           <group key={item.id}>
+            <mesh position={[(hit.x0 + hit.x1) / 2, y + Math.max(0.65, def.h / 2), (hit.z0 + hit.z1) / 2]}
+              onClick={(e) => { if (e.delta > 6 || e.nativeEvent.button !== 0) return; e.stopPropagation(); client.focusDecor(item.id); }}
+              onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = "pointer"; }}
+              onPointerOut={() => { document.body.style.cursor = ""; }}>
+              <boxGeometry args={[Math.max(0.35, hit.x1 - hit.x0), Math.max(1.3, def.h), Math.max(0.35, hit.z1 - hit.z0)]} />
+              <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+            </mesh>
             {def.proc && (
               <mesh position={[item.x, y + (def.mount ?? 0) + def.h / 2, item.z]} rotation={[0, turnRotY(item.r), 0]} castShadow receiveShadow>
                 <boxGeometry args={[def.w, def.h, def.d]} />
@@ -311,6 +322,30 @@ function DecorModels({ decor, body, origin }: { decor: DecorView | null; body: R
         );
       })}
     </>
+  );
+}
+
+/** Placement ghost follows the editor's snapped map position; only the server can commit it. */
+function DecorGhost({ preview }: { preview: HouseClient["decorPreview"] }) {
+  if (!preview) return null;
+  const def = DECOR[preview.kind];
+  if (!def) return null;
+  const rect = footprint(def, preview);
+  const w = Math.max(0.08, rect.x1 - rect.x0), d = Math.max(0.08, rect.z1 - rect.z0);
+  const cx = (rect.x0 + rect.x1) / 2, cz = (rect.z0 + rect.z1) / 2;
+  const color = preview.valid ? "#35D49A" : "#FF6666";
+  return (
+    <group>
+      <mesh position={[cx, Math.max(0.08, def.h / 2 + (def.mount ?? 0)), cz]} raycast={() => null}>
+        <boxGeometry args={[w, Math.max(0.12, def.h), d]} />
+        <meshBasicMaterial color={color} transparent opacity={0.34} depthWrite={false} />
+      </mesh>
+      <lineSegments position={[cx, 0.05, cz]} raycast={() => null}>
+        <edgesGeometry args={[new THREE.BoxGeometry(w, 0.03, d)]} />
+        <lineBasicMaterial color={color} />
+      </lineSegments>
+      <gridHelper position={[cx, 0.035, cz]} args={[6, 24, "#987AAE", "#554260"]} raycast={() => null} />
+    </group>
   );
 }
 

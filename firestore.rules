@@ -41,7 +41,7 @@ service cloud.firestore {
     }
 
     function validAppearance(a) {
-      let keys = ['v', 'hd', 'fc', 'hs', 'hc', 'sk', 'bd', 'of', 'oc'];
+      let keys = ['v', 'hd', 'fc', 'hs', 'hc', 'sk', 'bd', 'of', 'oc', 'showArmor'];
       return a is map
         && a.keys().hasOnly(keys)
         && a.keys().hasAll(keys)
@@ -53,7 +53,8 @@ service cloud.firestore {
         && inRange(a.sk, 8)
         && inRange(a.bd, 3)
         && inRange(a.of, 15)
-        && inRange(a.oc, 16);
+        && inRange(a.oc, 16)
+        && a.get('showArmor', true) is bool;
     }
 
     function legendPath(uid) {

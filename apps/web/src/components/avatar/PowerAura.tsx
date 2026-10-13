@@ -18,7 +18,8 @@ const BRANCHES: Record<string, string> = {
 export function auraColorFor(cls: ClassId, branch?: string, affinity?: string): string {
   if (cls === "swordsman") return "#F5F5FF";
   if (cls === "merchant") return "#E8C46A";
-  return HUES[affinity ?? BRANCHES[branch ?? ""]] ?? "#B59AFF";
+  const element = affinity ?? BRANCHES[branch ?? ""] ?? "";
+  return HUES[element] ?? "#B59AFF";
 }
 
 export function PowerAura({ color, level, strength }: { color: string; level: number; strength?: number }) {

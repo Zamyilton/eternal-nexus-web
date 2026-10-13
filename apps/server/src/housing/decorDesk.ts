@@ -279,8 +279,10 @@ export class DecorDesk {
         return this.door(sessionId, h, m!.door);
       case "use":
         return this.use(sessionId, h, id, m!.action, m!.spot, m!.skill, owner);
-      case "stand":
-        return this.getUp(sessionId) ? ok() : no("You're not sitting down.");
+      case "stand": {
+        const at = this.getUp(sessionId);
+        return at ? ok({ approach: at }) : no("You're not sitting down.");
+      }
       case "lookSaved":
         await this.host.refreshLook(sessionId);
         return ok({ note: "Looking good." });

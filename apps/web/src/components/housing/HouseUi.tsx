@@ -52,7 +52,7 @@ export function housePrompt(near: HouseSpotNear, client: HouseClient | null, pro
   }
   if (near.kind === "door") return h ? `Enter ${h.owner === me ? "your house" : `${h.owner}'s ${HOUSES[h.type].name}`}` : null;
   if (near.kind === "furniture") return `Use ${DECOR[client.decor?.items.find((item) => item.id === near.id)?.kind ?? ""]?.name ?? "furniture"}`;
-  return near.atDoor ? "Leave the house" : null;
+  return near.kind === "inside" && near.atDoor ? "Leave the house" : null;
 }
 
 /** The short label for the phone's talk button. */
@@ -61,7 +61,7 @@ export function houseTalkLabel(near: HouseSpotNear, client: HouseClient | null, 
   if (near.kind === "sign") return client.plots.has(near.plotId) ? "Plot sign" : normalizeHouse(progress.house) ? "Load House" : "Buy House";
   if (near.kind === "door") return "Enter";
   if (near.kind === "furniture") return "Use";
-  return near.atDoor ? "Leave house" : null;
+  return near.kind === "inside" && near.atDoor ? "Leave house" : null;
 }
 
 type Msg = { ok: boolean; text: string } | null;

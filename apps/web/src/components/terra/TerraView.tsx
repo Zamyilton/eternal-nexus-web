@@ -52,7 +52,7 @@ import { SkillBarEditor } from "../play/Magic";
 import { Dungeon2D } from "./Dungeon2D";
 import { EmoteWheel } from "../play/EmoteWheel";
 import { KeyLabel } from "../play/KeyLabel";
-import { addTypingCheck, held, installInput, onPress } from "@/lib/input";
+import { addTypingCheck, held, installInput, onPress, onRelease } from "@/lib/input";
 import { RevivalCharm } from "./RevivalCharm";
 import { ActionBar, BossBar, TerraPlate, actionSlots, readSnapshot, type ActionSlot, type TerraSnapshot } from "./TerraHud";
 import { Announcement, MainMenu, NoticeHost, RotatePrompt, type MenuItem } from "../hud/GameHud";
@@ -361,8 +361,22 @@ export function TerraView() {
   const onSkillError = useCallback((message: string) => setToast(message), []);
   const onHurt = useCallback(() => setHurtKey((k) => k + 1), []);
 
+  const activeChant = useRef<{ skillId: string; action: string | null; released: boolean; acknowledged: boolean } | null>(null);
+  const releaseChant = useCallback((action: string | null) => {
+    const cast = activeChant.current;
+    if (!cast || cast.action !== action) return;
+    cast.released = true;
+    if (cast.acknowledged && conn) {
+      activeChant.current = null;
+      void conn.releaseChant(cast.skillId, conn.me?.rotY ?? 0).then((r) => {
+        if (!r.ok) setToast(r.error);
+        else setToast("Chant released. The Nexus answers.");
+      });
+    }
+  }, [conn]);
+
   const use = useCallback(
-    async (slot: ActionSlot) => {
+    async (slot: ActionSlot, action: string | null = null) => {
       if (slot.kind === "empty") {
         setToast(`Slot ${slot.key} is empty. Fill it from the stats panel.`);
         return;
@@ -372,6 +386,23 @@ export function TerraView() {
         return;
       }
       if (slot.kind === "skill") {
+        const mage = state.status === "signedIn" && state.legend && state.legend !== "loading" && state.legend.classId === "mage";
+        if (mage && slot.id !== "light-orb") {
+          if (activeChant.current) return;
+          const cast = { skillId: slot.id, action, released: action === null, acknowledged: false };
+          activeChant.current = cast;
+          const response = await conn.beginChant(slot.id, conn.me?.rotY ?? 0);
+          if (activeChant.current !== cast) return;
+          if (!response.ok) {
+            activeChant.current = null;
+            setToast(response.error);
+            return;
+          }
+          cast.acknowledged = true;
+          if (cast.released) releaseChant(action);
+          else setToast(`Chanting ${slot.label}… hold to charge, release to cast.`);
+          return;
+        }
         input.skillQueued = slot.id;
         return;
       }
@@ -380,7 +411,7 @@ export function TerraView() {
       if (res.ok) setInventory(res.inventory);
       else setToast(res.error);
     },
-    [conn, input],
+    [conn, input, state, releaseChant],
   );
 
   const slots =
@@ -408,7 +439,7 @@ export function TerraView() {
       const m = /^slot([1-8])$/.exec(action);
       if (m) {
         const slot = slots.find((s) => s.key === m[1]);
-        if (slot) void use(slot);
+        if (slot) void use(slot, action);
       } else if (action === "controls") {
         // The controls (Settings, scrolled to them).
         setSide(null);
@@ -418,6 +449,9 @@ export function TerraView() {
       } else if (action === "chat") setChatOpen(true);
       else if (action === "emoteWheel") setWheelOpen((o) => !o);
       else if (action === "light") toggleLight();
+    });
+    const offRelease = onRelease((action) => {
+      if (/^slot[1-8]$/.test(action)) releaseChant(action);
     });
     // Attack while its key is held (read here so a click-held attack isn't cancelled by the key's release).
     let raf = 0;
@@ -440,11 +474,12 @@ export function TerraView() {
     window.addEventListener("keydown", onKey);
     return () => {
       off();
+      offRelease();
       offTyping();
       cancelAnimationFrame(raf);
       window.removeEventListener("keydown", onKey);
     };
-  }, [slots, use, input, controls, toggleLight]);
+  }, [slots, use, input, controls, toggleLight, releaseChant]);
 
   /** An emote from the wheel: shown at once and sent to the server (which shares it, or says why not). */
   const [wheelOpen, setWheelOpen] = useState(false);

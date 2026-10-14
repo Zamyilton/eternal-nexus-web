@@ -35,6 +35,7 @@ export const audioAssets = {
   skeleton: base + "skeleton1.mp3",
   zombie: base + "zombie-groan.mp3",
   monster: base + "monster-growl-short.mp3",
+  monsterLong: base + "monster-growl-long.mp3",
   slime: base + "slime-jump.mp3",
 } as const;
 

@@ -1,0 +1,43 @@
+// All apprentice charges and ownership changes are server-side progress mutations.
+// A dead body keeps its death marker; its remaining hire time never yields refunds.
+import {
+  apprenticeActive, apprenticePrice, isApprenticeDays, isApprenticeRank,
+  isApprenticeTrainer, buildOf, type ApprenticeState, type HireApprenticeRequest,
+  type ProgressDoc,
+} from "@eternal-nexus/shared";
+import type { Outcome } from "./rules";
+
+export function hireApprenticeRule(
+  hire: HireApprenticeRequest, now: number, id: string,
+): (current: ProgressDoc) => Outcome & { price?: number } {
+  return (current) => {
+    if (!isApprenticeTrainer(hire.trainer) || !isApprenticeRank(hire.rank) || !isApprenticeDays(hire.days))
+      return { ok: false, error: "Choose an available instructor, rank and hire period." };
+    if (apprenticeActive(current.apprentice, now))
+      return { ok: false, error: "You already have an active apprentice. Only one can accompany you." };
+    const price = apprenticePrice(hire.rank, hire.days, buildOf(current).stats);
+    if (current.nexium < price)
+      return { ok: false, error: `Hiring this apprentice costs ${price.toLocaleString()} Nexium.` };
+    const p = structuredClone(current);
+    p.nexium -= price;
+    const a: ApprenticeState = {
+      id, trainer: hire.trainer, rank: hire.rank, hiredAt: now,
+      expiresAt: now + hire.days * 86_400_000,
+    };
+    p.apprentice = a;
+    return { ok: true, progress: p, changed: true, price,
+      entry: { kind: "apprentice", ref: `${a.trainer}:${a.rank}:${hire.days}`, quantity: 1, nexium: -price, balanceAfter: p.nexium } };
+  };
+}
+
+/** The one permanent death transition; a stale defeated apprentice cannot kill a replacement. */
+export function killApprenticeRule(id: string, now: number): (current: ProgressDoc) => Outcome {
+  return (current) => {
+    const currentHire = current.apprentice;
+    if (!currentHire || currentHire.id !== id || currentHire.diedAt || currentHire.expiresAt <= now)
+      return { ok: true, progress: current, changed: false };
+    const p = structuredClone(current);
+    p.apprentice = { ...currentHire, diedAt: now };
+    return { ok: true, progress: p, changed: true };
+  };
+}

@@ -385,6 +385,7 @@ export class HubConnection {
           remote.rollKind = isDodgeKind(p.rollKind) ? p.rollKind : "forward";
           remote.roll = p.roll ?? 0;
           remote.light = Boolean(p.light);
+          remote.weaponDrawn = Boolean(p.weaponDrawn);
           if ((p.inside ?? "") !== remote.inside) {
             remote.inside = p.inside ?? "";
             this.emit();

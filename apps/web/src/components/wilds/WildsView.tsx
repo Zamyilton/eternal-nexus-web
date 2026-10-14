@@ -58,6 +58,7 @@ import { ActionBar, Bar, BossBar, actionSlots, readSnapshot, type ActionSlot, ty
 import { DangerWarning, ZoneBadge, ZoneTransition, markTravel, takeTravel } from "./ZoneUi";
 import { wildsGround } from "./wilds2d";
 import { HousePanel, housePrompt, houseTalkLabel } from "../housing/HouseUi";
+import { HouseQuickDecor } from "../housing/HouseQuickDecor";
 import { houseSpotAt, houseSpotKey, useHouses, type HouseSpotNear } from "../housing/Houses3D";
 import { MainMenu, MiniBar, NoticeHost, RotatePrompt, StatsPlate, useVitalsAlert, type MenuItem } from "../hud/GameHud";
 import { noticeBanner, noticeFinds, noticeLevelUp } from "../hud/fightNotices";
@@ -352,7 +353,11 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
   useEffect(() => {
     if (!conn) return;
     const client = conn.houses;
-    client.onDecorFocus = () => { if (client.inside) setHousePlot(client.inside); };
+    client.onDecorFocus = () => {
+      if (!client.inside) return;
+      if (client.decor?.you.editor) setHousePlot(null);
+      else setHousePlot(client.inside);
+    };
     return () => { client.onDecorFocus = null; };
   }, [conn]);
   const houseRef = useRef(nearHouse);
@@ -792,6 +797,8 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
           {housePrompt(nearHouse, conn.houses, (progress ?? conn.welcome?.progress)!, legend.name)} <KeyLabel action="talk" />
         </button>
       )}
+      {!housePlot && conn?.houses.inside && <HouseQuickDecor client={conn.houses}
+        onManage={() => setHousePlot(conn.houses.inside)} />}
       {housePlot && conn && (progress ?? conn.welcome?.progress) && (
         <HousePanel
           client={conn.houses}

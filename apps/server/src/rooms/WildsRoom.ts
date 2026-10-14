@@ -24,6 +24,7 @@ import {
   ADMIN_MESSAGES,
   DEATH_DROP,
   DRAGON_TUNING,
+  mageChantMs,
   DUNGEON_MESSAGES,
   FIRE_TUNING,
   GROWTH_MESSAGES,
@@ -340,6 +341,11 @@ export class WildsRoom extends Room<{ state: WildsState }> {
   sim!: WildsSim;
   fire!: FireField;
   private sessions = new Map<string, Session>();
+  private disintegrationChants = new Map<string, {
+    session: string; skillId: "disintegration"; since: number; duration: number;
+    x: number; z: number; aim: number; dist?: number; assist: boolean; released: boolean;
+  }>();
+
   private reconnecting = new Map<string, ReturnType<Room["allowReconnection"]>>();
   /** Combat-logged bodies still in the world (playerId → when they vanish, ms). */
   private lingering = new Map<string, { uid: string; name: string; until: number }>();
@@ -526,9 +532,44 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     });
     this.onMessage(DUNGEON_MESSAGES.skill, (client, m: SkillMessage): SkillResponse => {
       const me = this.player(client);
-      if (!me || typeof m?.skillId !== "string" || typeof m.aim !== "number") return { ok: false, error: "Bad request." };
-      if (isIndoors(me.p.x, me.p.z)) return { ok: false, error: "Not inside a house." };
-      const error = this.sim.skill(me.p.id, m.skillId, m.aim, typeof m.dist === "number" && Number.isFinite(m.dist) ? m.dist : undefined, m.assist === true);
+      if (!me || typeof m?.skillId !== "string" || !Number.isFinite(m.aim)) return { ok: false, error: "Bad request." };
+      if (isIndoors(me.p.x, me.p.z)) return { ok: false, error: "Cannot fight inside a house." };
+      const id = client.sessionId;
+      const dist = typeof m.dist === "number" && Number.isFinite(m.dist) ? m.dist : undefined;
+      if (m.phase === "begin") {
+        if (m.skillId !== "disintegration" || me.s.classId !== "mage" || !me.p.skills.has(m.skillId))
+          return { ok: false, error: "Only Disintegration requires a chant." };
+        if (this.disintegrationChants.has(id)) return { ok: false, error: "Already chanting." };
+        if ((me.p.readyAt.get(m.skillId) ?? -Infinity) > this.sim.time) return { ok: false, error: "Spell still cooling down." };
+        const duration = mageChantMs(m.skillId, me.p.stats.intelligence);
+        this.disintegrationChants.set(id, {
+          session: me.s.playerId, skillId: "disintegration", since: Date.now(), duration,
+          x: me.p.x, z: me.p.z, aim: m.aim, ...(dist === undefined ? {} : { dist }), assist: m.assist === true, released: false,
+        });
+        return { ok: true, chantMs: duration };
+      }
+      if (m.phase === "release") {
+        const ritual = this.disintegrationChants.get(id);
+        if (!ritual || ritual.skillId !== m.skillId || ritual.released)
+          return { ok: false, error: "Begin the Disintegration chant first." };
+        ritual.released = true;
+        const remaining = Math.max(0, ritual.duration - (Date.now() - ritual.since));
+        const finish = () => {
+          if (this.disintegrationChants.get(id) !== ritual) return;
+          this.disintegrationChants.delete(id);
+          const current = this.sessions.get(id);
+          const body = current && this.sim.players.get(current.playerId);
+          if (!current || current.gone || current.playerId !== ritual.session || !body?.alive) return;
+          if (isIndoors(body.x, body.z) || Math.hypot(body.x - ritual.x, body.z - ritual.z) > 0.85) return;
+          this.sim.skill(body.id, ritual.skillId, ritual.aim, ritual.dist, ritual.assist, 1, current.welcome.progress.disintegrationTier ?? 1);
+        };
+        if (remaining) this.clock.setTimeout(finish, remaining);
+        else finish();
+        return { ok: true };
+      }
+      if (m.phase || this.disintegrationChants.has(id)) return { ok: false, error: "Finish the chant first." };
+      if (m.skillId === "disintegration") return { ok: false, error: "Disintegration requires chanting." };
+      const error = this.sim.skill(me.p.id, m.skillId, m.aim, dist, m.assist === true);
       return error ? { ok: false, error } : { ok: true };
     });
     this.onMessage(DUNGEON_MESSAGES.potion, (client, m: PotionRequest) => this.handlePotion(client, m));
@@ -831,6 +872,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
   }
 
   override onLeave(client: Client) {
+    this.disintegrationChants.delete(client.sessionId);
     const s = this.sessions.get(client.sessionId);
     if (!s) return;
     // Out of any house; their own comes down and its plot is free again (leaving the zone frees the plot).

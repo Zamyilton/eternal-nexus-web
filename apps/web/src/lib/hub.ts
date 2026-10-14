@@ -9,6 +9,9 @@ import type { Room } from "@colyseus/sdk";
 import type { User } from "firebase/auth";
 import {
   AETHERIA_ROOM,
+  INVASION_MESSAGES,
+  type InvasionStrikeResponse,
+  type InvasionVisual,
   APPRENTICE_MESSAGES,
   type ApprenticeDays,
   type ApprenticeTrainer,
@@ -153,6 +156,7 @@ export interface RemoteLegend {
   rankUpAt: number;
   /** The house they're in (plot id), or "" out in the capital: only Legends in the same place are drawn. */
   inside: string;
+  weaponDrawn: boolean;
 }
 
 interface PresenceState {
@@ -174,6 +178,7 @@ interface PresenceState {
   emoteSeq?: number;
   seat?: string;
   pose?: string;
+  weaponDrawn?: boolean;
   crouch?: boolean;
   roll?: number;
   rollKind?: string;
@@ -189,8 +194,10 @@ interface PresenceState {
 interface PresenceCallbacks {
   onAdd(property: "legends", handler: (p: PresenceState, sessionId: string) => void): () => void;
   onAdd(property: "bubbles", handler: (b: Omit<DuelBubbleView, "id">, id: string) => void): () => void;
+  onAdd(property: "invaders" | "guards", handler: (value: unknown, id: string) => void): () => void;
   onRemove(property: "legends", handler: (p: PresenceState, sessionId: string) => void): () => void;
   onRemove(property: "bubbles", handler: (b: unknown, id: string) => void): () => void;
+  onRemove(property: "invaders" | "guards", handler: (value: unknown, id: string) => void): () => void;
   onChange(instance: PresenceState, handler: () => void): () => void;
 }
 
@@ -237,6 +244,9 @@ export class HubConnection {
   /** Moving to another copy of the capital (to claim a plot there): the next join goes to it. */
   private nextJoin: { roomId: string; plot?: string } | null = null;
 
+  /** The server's streamed capital invaders and guards. */
+  invasionFx: ((event: InvasionVisual) => void) | null = null;
+  invasionAlert: ((message: string) => void) | null = null;
   private room: Room | null = null;
   private listeners = new Set<Listener>();
   private closed = false;
@@ -355,6 +365,7 @@ export class HubConnection {
           path: p.path ?? "",
           rankUpAt: 0,
           inside: p.inside ?? "",
+          weaponDrawn: Boolean(p.weaponDrawn),
         };
         this.others.set(sessionId, remote);
         let gearJson = p.gear;
@@ -422,6 +433,12 @@ export class HubConnection {
         if (this.others.delete(sessionId)) this.emit();
       });
 
+      callbacks.onAdd("invaders", () => this.emit());
+      callbacks.onRemove("invaders", () => this.emit());
+      callbacks.onAdd("guards", () => this.emit());
+      callbacks.onRemove("guards", () => this.emit());
+      room.onMessage(INVASION_MESSAGES.fx, (event: InvasionVisual) => this.invasionFx?.(event));
+      room.onMessage(INVASION_MESSAGES.alert, (message: string) => this.invasionAlert?.(message));
       callbacks.onAdd("bubbles", (b, id) => {
         this.duelBubbles.set(id, { id, x: b.x, z: b.z, r: b.r, a: b.a, b: b.b });
         this.emit();
@@ -714,6 +731,29 @@ export class HubConnection {
   /** Chooses a subclass, or a branch of it (permanent). */
   choosePath(choice: { subclass: string } | { branch: string }) {
     return this.ask(RANK_MESSAGES.choose, { requestId: newRequestId(), ...choice } satisfies ChoosePathRequest);
+  }
+
+  /** Read-only capital raid snapshot, observed by 3D and 2D clients. */
+  invasionView(): { endsAt: number; invaders: Array<{ id: string; x: number; z: number; hp: number; maxHp: number; rank: number; anim: string }>; guards: Array<{ id: string; x: number; z: number; hp: number; maxHp: number; rank: number; owner: string; name: string }> } {
+    type Row<T> = { forEach(cb: (value: T, key: string) => void): void };
+    type Invader = { x: number; z: number; hp: number; maxHp: number; rank: number; anim: string };
+    type Guard = { x: number; z: number; hp: number; maxHp: number; rank: number; owner: string; name: string };
+    const st = this.room?.state as unknown as { invasionEndsAt?: number; invaders?: Row<Invader>; guards?: Row<Guard> } | undefined;
+    const invaders: Array<{ id: string } & Invader> = [];
+    const guards: Array<{ id: string } & Guard> = [];
+    st?.invaders?.forEach((m, id) => invaders.push({ id, x: m.x, z: m.z, hp: m.hp, maxHp: m.maxHp, rank: m.rank, anim: m.anim }));
+    st?.guards?.forEach((g, id) => guards.push({ id, x: g.x, z: g.z, hp: g.hp, maxHp: g.maxHp, rank: g.rank, owner: g.owner, name: g.name }));
+    return { endsAt: st?.invasionEndsAt ?? 0, invaders, guards };
+  }
+
+  isWeaponDrawn(): boolean {
+    const st = this.room?.state as unknown as { legends?: { get(id: string): { weaponDrawn?: boolean } | undefined } } | undefined;
+    return Boolean(this.sessionId && st?.legends?.get(this.sessionId)?.weaponDrawn);
+  }
+
+  /** Only a nearby real invader can be hit. */
+  strikeInvader(id = ""): Promise<InvasionStrikeResponse> {
+    return this.request<InvasionStrikeResponse>(INVASION_MESSAGES.strike, { id });
   }
 
   /** The rank ceremony was seen. */

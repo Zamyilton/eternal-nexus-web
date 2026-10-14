@@ -332,15 +332,20 @@ export class WildsSim extends DungeonSim {
       let focus: SimMonster | SimPlayer | null = null;
       let legend = false;
       if (meta.focus) {
-        const marked = meta.focus.kind === "monster"
-          ? this.monsters.get(meta.focus.id) : this.players.get(meta.focus.id);
-        const active = marked && marked.hp > 0 && (meta.focus.kind === "monster"
-          ? marked.anim !== "dead" && marked.spawnLeft <= 0
-          : marked.alive && !marked.away && marked.id !== owner.id && !isIndoors(marked.x, marked.z));
-        if (active && Math.hypot(marked.x - home.x, marked.z - home.z) < 24 && !isIndoors(owner.x, owner.z)) {
-          focus = marked!;
-          legend = meta.focus.kind === "legend";
-        } else meta.focus = null;
+        if (!isIndoors(owner.x, owner.z) && meta.focus.kind === "monster") {
+          const marked = this.monsters.get(meta.focus.id);
+          if (marked && marked.hp > 0 && marked.anim !== "dead" && marked.spawnLeft <= 0 &&
+              Math.hypot(marked.x - home.x, marked.z - home.z) < 24) focus = marked;
+        } else if (!isIndoors(owner.x, owner.z)) {
+          const marked = this.players.get(meta.focus.id);
+          if (marked && marked.hp > 0 && marked.alive && !marked.away && marked.id !== owner.id &&
+              !isIndoors(marked.x, marked.z) &&
+              Math.hypot(marked.x - home.x, marked.z - home.z) < 24) {
+            focus = marked;
+            legend = true;
+          }
+        }
+        if (!focus) meta.focus = null;
       }
       if (!focus) {
         let nearest = 8;

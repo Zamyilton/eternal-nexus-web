@@ -33,6 +33,7 @@ import { loadGLTF } from "../three/gltf";
 import { NamePlate } from "../three/NamePlate";
 import { buildInstances } from "../town/AetheriaTown";
 import { activeSky } from "../sky/activeSky";
+import { ghostPickBounds, localDragTarget } from "./previewDragMath";
 
 // Player houses in 3D (the capital's Hearthward and the wilds): each plot's
 // sign, an empty lot or the house standing on it (houses.glb, the Medieval
@@ -282,6 +283,7 @@ function Interior({ client, plot, type, body, decor }: { client: HouseClient; pl
       {client.decorDrag && decor && <DraggedFurniture gltf={gltf} view={decor} drag={client.decorDrag} />}
       {client.decorDrag && <WorldDecorDrag client={client} origin={origin} />}
       <DecorEventPopups client={client} decor={decor} />
+      {!client.decorDrag && client.decorPreview && <WorldDecorPreviewDrag client={client} origin={origin} />}
       <DecorGhost preview={client.decorDrag ? {
         kind: client.decorDrag.kind, x: client.decorDrag.x, z: client.decorDrag.z,
         r: client.decorDrag.r, valid: client.decorDrag.valid,
@@ -516,6 +518,102 @@ function WorldDecorDrag({ client, origin }: { client: HouseClient; origin: { x: 
       window.removeEventListener("pointercancel", up, true);
       dom.removeEventListener("contextmenu", context, true);
       if (heldPointer !== null && dom.hasPointerCapture(heldPointer)) dom.releasePointerCapture(heldPointer);
+    };
+  }, [dom, camera, client, origin.x, origin.z]);
+  return null;
+}
+
+/** LMB/touch on the NEW furniture ghost starts a true in-room drag.
+ * The capture listener runs before camera/character handlers, but it only
+ * captures a pointer that actually intersects the ghost's 3D hit volume.
+ * Drag movement uses a floor ray and retains the original grab offset.
+ * The decor editor still owns snapping, collision feedback and the final save.
+ */
+function WorldDecorPreviewDrag({ client, origin }: { client: HouseClient; origin: { x: number; z: number } }) {
+  const dom = useThree((state) => state.gl.domElement);
+  const camera = useThree((state) => state.camera);
+  useEffect(() => {
+    const oldCursor = dom.style.cursor;
+    const oldTouch = dom.style.touchAction;
+    dom.style.cursor = "grab";
+    dom.style.touchAction = "none";
+    const ray = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+    const hit = new THREE.Vector3();
+    const floor = new THREE.Vector3();
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    let held: number | null = null;
+    let offset = { x: 0, z: 0 };
+    let suppressClick = false;
+    let resetClick: ReturnType<typeof setTimeout> | null = null;
+    const aim = (e: PointerEvent) => {
+      const box = dom.getBoundingClientRect();
+      if (!box.width || !box.height) return false;
+      mouse.set(2 * (e.clientX - box.left) / box.width - 1, 1 - 2 * (e.clientY - box.top) / box.height);
+      ray.setFromCamera(mouse, camera);
+      return true;
+    };
+    const down = (e: PointerEvent) => {
+      if (held !== null || client.decorDrag || !client.onDecorPreviewPosition ||
+          (e.pointerType === "mouse" && e.button !== 0) ||
+          (e.pointerType === "touch" && !e.isPrimary)) return;
+      const preview = client.decorPreview;
+      const def = preview && DECOR[preview.kind];
+      if (!preview || !def || !aim(e)) return;
+      if (!ray.ray.intersectBox(ghostPickBounds(footprint(def, preview), origin, def.h, def.mount ?? 0), hit)) return;
+      if (!ray.ray.intersectPlane(plane, floor)) return;
+      offset = {
+        x: preview.x - (floor.x - origin.x),
+        z: preview.z - (floor.z - origin.z),
+      };
+      held = e.pointerId;
+      suppressClick = true;
+      if (resetClick !== null) clearTimeout(resetClick);
+      dom.style.cursor = "grabbing";
+      if (document.pointerLockElement) document.exitPointerLock?.();
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      try { dom.setPointerCapture(held); } catch { /* Safari may reject capture. Window listeners still work. */ }
+    };
+    const move = (e: PointerEvent) => {
+      if (held !== e.pointerId) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!aim(e) || !ray.ray.intersectPlane(plane, floor)) return;
+      const pos = localDragTarget(floor, origin, offset);
+      client.positionDecorPreview(pos.x, pos.z);
+    };
+    const up = (e: PointerEvent) => {
+      if (held !== e.pointerId) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      held = null;
+      dom.style.cursor = "grab";
+      if (dom.hasPointerCapture(e.pointerId)) dom.releasePointerCapture(e.pointerId);
+      // A post-pointerup click mustn't teleport the Legend or open furniture.
+      resetClick = setTimeout(() => { suppressClick = false; resetClick = null; }, 0);
+    };
+    const click = (e: MouseEvent) => {
+      if (!suppressClick) return;
+      suppressClick = false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    dom.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    window.addEventListener("click", click, true);
+    return () => {
+      dom.style.cursor = oldCursor;
+      dom.style.touchAction = oldTouch;
+      dom.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+      window.removeEventListener("click", click, true);
+      if (resetClick !== null) clearTimeout(resetClick);
+      if (held !== null && dom.hasPointerCapture(held)) dom.releasePointerCapture(held);
     };
   }, [dom, camera, client, origin.x, origin.z]);
   return null;

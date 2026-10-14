@@ -255,6 +255,8 @@ export const LegendPresence = schema(
     /** On furniture in a house: "sit", "lie", "sleep" or "floor" (housing/decor.ts PoseKind), or "". `y` is the seat's height. */
     pose: t.string(),
     weaponDrawn: t.boolean(),
+    /** Temporary raid-only health; Safe Zone health outside invasions remains full. */
+    raidHp: t.uint16(),
   },
   "LegendPresence",
 );
@@ -794,6 +796,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     this.contributions.clear();
     this.npcReady.clear();
     this.raidHp.clear();
+    for (const p of this.state.legends.values()) p.raidHp = 100;
     // Spawn in the streets near defenders, never on a loaded house or another Legend.
     const anchors = (["kaelan", "thalorin", "rorik", "lyanna", "seraphina", "tyrian"] as const)
       .map((id) => npcStand(id as NpcId)).filter((n): n is NonNullable<typeof n> => Boolean(n));
@@ -974,6 +977,27 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       this.chat.system(cleared ? "The capital is secure! The invaders have been repelled." : "The invading horde has retreated. Aetheria stands.");
       return;
     }
+    // Invaders advance through actual walkable streets. No house hitbox can be crossed.
+    for (const mob of this.state.invaders.values()) {
+      let goal: { x: number; z: number } | null = null, distance = 24;
+      for (const p of this.state.legends.values()) {
+        if (p.inside) continue;
+        const d = Math.hypot(p.x - mob.x, p.z - mob.z);
+        if (d < distance) { goal = p; distance = d; }
+      }
+      if (!goal) for (const npc of ["kaelan", "thalorin", "rorik", "lyanna"] as const) {
+        const stand = npcStand(npc), d = stand && Math.hypot(stand.x - mob.x, stand.z - mob.z);
+        if (stand && d !== undefined && d < distance) { goal = stand; distance = d; }
+      }
+      if (!goal || distance < 2.3) { mob.anim = "attack"; continue; }
+      const pace = Math.min(distance - 2.1, 0.75); // 1.5 metres per second at 500-ms sim intervals
+      const nx = mob.x + (goal.x - mob.x) / distance * pace;
+      const nz = mob.z + (goal.z - mob.z) / distance * pace;
+      if (this.houses.walkable(nx, nz, 0.65, (x, z) => isWalkable(town, x, z, 0.65))) {
+        mob.x = nx; mob.z = nz; mob.anim = "walk";
+      } else mob.anim = "attack";
+    }
+
     // The six high-ranked Denizens are deliberately much stronger than low-rank recruits.
     for (const [npc, detail] of Object.entries(INVASION_DEFENDERS)) {
       const stand = npcStand(npc as NpcId);
@@ -1011,7 +1035,13 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       const target = [...this.state.legends].find(([, p]) => !p.inside && Math.hypot(p.x - mob.x, p.z - mob.z) < 2.7);
       if (target) {
         this.raidDamageReady.set(id, now + 2200);
-        this.raidHp.set(target[0], Math.max(1, (this.raidHp.get(target[0]) ?? 100) - CAPITAL_INVASION.invaderDamage));
+        target[1].raidHp = Math.max(0, target[1].raidHp - CAPITAL_INVASION.invaderDamage);
+        if (target[1].raidHp === 0) {
+          target[1].raidHp = 100;
+          this.place(target[0], spawnSpot());
+          socialHub().notice(this.sessions.get(target[0])!.uid,
+            "The capital defenders pulled you to safety. No gear, XP or Nexium was lost.");
+        }
         this.armedUntil.set(target[0], now + WEAPON_RULES.sheatheAfterMs);
         target[1].weaponDrawn = true;
         this.broadcast(INVASION_MESSAGES.fx, { kind: "invaderHit", id: target[0], x: target[1].x, z: target[1].z, damage: CAPITAL_INVASION.invaderDamage } satisfies InvasionVisual);
@@ -1132,6 +1162,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     presence.inside = "";
     presence.pose = "";
     presence.weaponDrawn = false;
+    presence.raidHp = 100;
     this.state.legends.set(client.sessionId, presence);
     this.sessions.set(client.sessionId, {
       uid: auth.uid,

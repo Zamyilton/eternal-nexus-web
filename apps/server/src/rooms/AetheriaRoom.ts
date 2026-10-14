@@ -718,7 +718,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     capitalInvasions().listeners.add(this.onCapitalInvasion);
     const ongoing = capitalInvasions().current();
     if (ongoing) this.onCapitalInvasion(ongoing);
-    this.clock.setInterval(() => this.stepCapitalRaid(), 500);
+    this.clock.setInterval(() => this.stepCapitalRaid(), 100);
     worldEvents().listeners.add(this.onWorld);
     worldEvents().announcers.add(this.onAnnounce);
 
@@ -878,7 +878,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   }
 
   /** Called exclusively by real Legends, server-controlled Denizens and hired guards. */
-  private hitInvader(id: string, damage: number, uid: string | null, denizen: boolean, source?: string) {
+  private hitInvader(id: string, damage: number, uid: string | null, denizen: boolean, source?: string, attackerId?: string) {
     const mob = this.state.invaders.get(id), raid = this.raid;
     if (!mob || !raid || !Number.isFinite(damage) || damage <= 0) return;
     mob.hp = Math.max(0, mob.hp - damage);
@@ -888,7 +888,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       list.set(uid, (list.get(uid) ?? 0) + Math.round(damage));
       this.contributions.set(id, list);
     }
-    this.broadcast(INVASION_MESSAGES.fx, { kind: "strike", by: source ?? (denizen ? "Apprentice" : "Legend"), id, x: mob.x, z: mob.z, damage, denizen } satisfies InvasionVisual);
+    this.broadcast(INVASION_MESSAGES.fx, { kind: "strike", by: source ?? (denizen ? "Apprentice" : "Legend"), id, x: mob.x, z: mob.z, damage, denizen, ...(attackerId ? { attackerId } : {}) } satisfies InvasionVisual);
     if (mob.hp > 0) return;
     this.state.invaders.delete(id);
     this.broadcast(INVASION_MESSAGES.fx, { kind: "fall", id, x: mob.x, z: mob.z } satisfies InvasionVisual);
@@ -955,10 +955,18 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       const distance = Math.hypot(g.x - goal.x, g.z - goal.z);
       if (distance > 25) { g.x = goal.x; g.z = goal.z; g.gait = 0; }
       else if (distance > 1.0) {
-        const step = Math.min(distance, 1.7);
-        g.x += (goal.x - g.x) / distance * step;
-        g.z += (goal.z - g.z) / distance * step;
-        g.gait = 1;
+        const step = Math.min(distance - 1.0, apprenticeVitals(g.rank).speed * 0.1);
+        let advanced = false;
+        for (const angle of [0, 0.35, -0.35, 0.8, -0.8, 1.3, -1.3]) {
+          const dx = (goal.x - g.x) / distance, dz = (goal.z - g.z) / distance;
+          const ox = dx * Math.cos(angle) - dz * Math.sin(angle);
+          const oz = dx * Math.sin(angle) + dz * Math.cos(angle);
+          const nx = g.x + ox * step, nz = g.z + oz * step;
+          if (this.houses.walkable(nx, nz, 0.35, (x, z) => isWalkable(town, x, z, 0.35))) {
+            g.x = nx; g.z = nz; advanced = true; break;
+          }
+        }
+        g.gait = advanced ? 1 : 0;
       } else g.gait = 0;
       if (!this.raid || now < (this.guardNext.get(id) ?? 0)) continue;
       let nearest: string | null = null, range: number = 10;
@@ -969,7 +977,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       if (nearest) {
         this.guardNext.set(id, now + 1500);
         const damage = apprenticeVitals(g.rank).damage;
-        this.hitInvader(nearest, damage, s.uid, true);
+        this.hitInvader(nearest, damage, s.uid, true, g.name, id);
         console.info(`[apprentice:invasion] rank=${g.rank} target=${nearest} monsterDamage=${damage} pvpDamage=${Math.round(damage * 0.13)}`);
       }
     }
@@ -996,7 +1004,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         if (stand && d !== undefined && d < distance) { goal = stand; distance = d; }
       }
       if (!goal || distance < 2.3) { mob.anim = "attack"; continue; }
-      const pace = Math.min(distance - 2.1, 0.75); // 1.5 metres per second at 500-ms sim intervals
+      const pace = Math.min(distance - 2.1, 0.15); // 1.5 m/s at 100-ms ticks; no teleporting between poses
       const nx = mob.x + (goal.x - mob.x) / distance * pace;
       const nz = mob.z + (goal.z - mob.z) / distance * pace;
       if (this.houses.walkable(nx, nz, 0.65, (x, z) => isWalkable(town, x, z, 0.65))) {

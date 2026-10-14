@@ -77,6 +77,7 @@ export function Aetheria2D({
   const [feed, setFeed] = useState<FeedLine[]>([]);
   /** Duel bubbles standing in this copy (the 2D view has no map: a line each, like a dome seen from afar). */
   const [duels, setDuels] = useState<string[]>([]);
+  const [drawn, setDrawn] = useState(false);
 
   // Watch the shared input and the room a few times a second (no 3D frame loop here).
   useEffect(() => {
@@ -86,6 +87,10 @@ export function Aetheria2D({
     let key = 0;
     const id = window.setInterval(() => {
       const now = performance.now();
+      setDrawn((current) => {
+        const next = hub?.isWeaponDrawn() ?? false;
+        return current === next ? current : next;
+      });
       const em = controls?.emote;
       if (em && em.seq !== lastSeq) {
         lastSeq = em.seq;
@@ -122,6 +127,7 @@ export function Aetheria2D({
         classId={classId}
         className={`aetheria-2d-legend${emote ? ` emote-2d-${emote.id}` : ""}`}
         gear={gear}
+        weaponDrawn={drawn}
         statsPanel={statsPanel}
         key={emote ? `e${emote.seq}` : "still"}
       />

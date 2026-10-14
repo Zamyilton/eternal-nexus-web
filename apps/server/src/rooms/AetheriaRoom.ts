@@ -275,6 +275,10 @@ export const CapitalGuard = schema({
   rank: t.uint8(), owner: t.string(), name: t.string(), gait: t.uint8(), rotY: t.float32(),
 }, "CapitalGuard");
 
+export const CapitalDefenderState = schema({
+  x: t.float32(), z: t.float32(), rotY: t.float32(), gait: t.uint8(),
+}, "CapitalDefenderState");
+
 export const AetheriaState = schema(
   {
     legends: t.map(LegendPresence),
@@ -284,6 +288,7 @@ export const AetheriaState = schema(
     bubbles: t.map(DuelBubbleState),
     invaders: t.map(CapitalInvader),
     guards: t.map(CapitalGuard),
+    defenders: t.map(CapitalDefenderState),
     invasionEndsAt: t.float64(),
   },
   "AetheriaState",
@@ -796,6 +801,19 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     this.raidSupportReady.clear();
     this.raidDamageReady.clear();
     this.state.invaders.clear();
+    this.state.defenders.clear();
+    // These are real public server-synced combat positions, not cosmetic
+    // client-only hops. Defenders pursue a hostile mob during raids.
+    for (const id of Object.keys(INVASION_DEFENDERS)) {
+      const stand = invasionDefender(id);
+      if (!stand) continue;
+      const actor = new CapitalDefenderState();
+      actor.x = stand.x;
+      actor.z = stand.z;
+      actor.rotY = 0;
+      actor.gait = 0;
+      this.state.defenders.set(id, actor);
+    }
     this.contributions.clear();
     this.npcReady.clear();
     this.raidHp.clear();
@@ -994,6 +1012,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       const cleared = this.state.invaders.size === 0;
       this.raid = null;
       this.state.invaders.clear();
+      this.state.defenders.clear();
       this.state.invasionEndsAt = 0;
       this.contributions.clear();
       this.chat.system(cleared ? "The capital is secure! The invaders have been repelled." : "The invading horde has retreated. Aetheria stands.");
@@ -1007,9 +1026,9 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         const d = Math.hypot(p.x - mob.x, p.z - mob.z);
         if (d < distance) { goal = p; distance = d; }
       }
-      if (!goal) for (const npc of ["kaelan", "thalorin", "rorik", "lyanna"] as const) {
-        const stand = npcStand(npc), d = stand && Math.hypot(stand.x - mob.x, stand.z - mob.z);
-        if (stand && d !== undefined && d < distance) { goal = stand; distance = d; }
+      if (!goal) for (const defender of this.state.defenders.values()) {
+        const d = Math.hypot(defender.x - mob.x, defender.z - mob.z);
+        if (d < distance) { goal = defender; distance = d; }
       }
       if (!goal || distance < 2.3) { mob.anim = "attack"; continue; }
       const pace = Math.min(distance - 2.1, 0.15); // 1.5 m/s at 100-ms ticks; no teleporting between poses
@@ -1020,19 +1039,41 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       } else mob.anim = "attack";
     }
 
-    // The six high-ranked Denizens are deliberately much stronger than low-rank recruits.
+    // Autonomous capital defenders close real distance to the invaders.
+    // Melee swordsmen swing inside 3.2m; mages and Seraphina cast at range.
+    // Walkable paths are checked on the server and sent to all clients for
+    // identical locomotion, aiming and attack animations.
     for (const [npc, detail] of Object.entries(INVASION_DEFENDERS)) {
-      const stand = invasionDefender(npc);
-      if (!stand || now < (this.npcReady.get(npc) ?? 0)) continue;
-      let nearest: string | null = null, range: number = 26;
+      const actor = this.state.defenders.get(npc);
+      if (!actor) continue;
+      let enemyId: string | null = null, distance = 28;
       for (const [id, mob] of this.state.invaders) {
-        const d = Math.hypot(stand.x - mob.x, stand.z - mob.z);
-        if (d < range) { range = d; nearest = id; }
+        const d = Math.hypot(actor.x - mob.x, actor.z - mob.z);
+        if (d < distance) { distance = d; enemyId = id; }
       }
-      if (nearest) {
+      const enemy = enemyId ? this.state.invaders.get(enemyId) : undefined;
+      if (!enemy) { actor.gait = 0; continue; }
+      const dx = enemy.x - actor.x, dz = enemy.z - actor.z;
+      const reach = npc === "seraphina" ? 21 : npc === "thalorin" || npc === "lyanna" ? 11 : 3.1;
+      actor.rotY = Math.atan2(dx, dz);
+      actor.gait = 0;
+      if (distance > reach + 0.15) {
+        const amount = Math.min(distance - reach, (npc === "seraphina" ? 1.2 : 2.1) * 0.1);
+        const vx = dx / distance, vz = dz / distance;
+        for (const turn of [0, 0.35, -0.35, 0.75, -0.75, 1.25, -1.25]) {
+          const ox = vx * Math.cos(turn) - vz * Math.sin(turn);
+          const oz = vx * Math.sin(turn) + vz * Math.cos(turn);
+          const nx = actor.x + ox * amount, nz = actor.z + oz * amount;
+          if (this.houses.walkable(nx, nz, 0.38, (x, z) => isWalkable(town, x, z, 0.38))) {
+            actor.x = nx; actor.z = nz; actor.gait = 1; break;
+          }
+        }
+      }
+      if (Math.hypot(enemy.x - actor.x, enemy.z - actor.z) <= reach + 0.2 &&
+          now >= (this.npcReady.get(npc) ?? 0)) {
         this.npcReady.set(npc, now + CAPITAL_INVASION.npcHitEverySeconds * 1000);
-        this.hitInvader(nearest, detail.damage, null, true, npc);
-        console.info(`[invasion:denizen] npc=${npc} rank=${detail.rank} dmg=${detail.damage}`);
+        this.hitInvader(enemyId!, detail.damage, null, true, npc);
+        console.info(`[invasion:denizen] npc=${npc} rank=${detail.rank} dmg=${detail.damage} range=${reach}`);
       }
     }
     // The invaders hit hirelings and Legends, but never houses or other Legends' assets.

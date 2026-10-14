@@ -126,6 +126,32 @@ export const DEFAULT_BINDINGS: Bindings = {
 export type HoldMode = "hold" | "toggle";
 
 /** A player's controls, saved to their account (prefs/{uid}) and kept in the browser as a fallback. */
+export interface AudioPrefs {
+  muted: boolean;
+  master: number;
+  music: number;
+  effects: number;
+  ambience: number;
+  ui: number;
+}
+
+export const DEFAULT_AUDIO_PREFS: AudioPrefs = {
+  muted: false, master: 0.8, music: 0.48, effects: 0.8, ambience: 0.55, ui: 0.7,
+};
+
+export function normalizeAudioPrefs(value: unknown): AudioPrefs {
+  const input = value && typeof value === "object" ? value as Partial<Record<keyof AudioPrefs, unknown>> : {};
+  const volume = (key: Exclude<keyof AudioPrefs, "muted">): number => {
+    const number = input[key];
+    return typeof number === "number" && Number.isFinite(number)
+      ? Math.max(0, Math.min(1, number)) : DEFAULT_AUDIO_PREFS[key];
+  };
+  return {
+    muted: input.muted === true, master: volume("master"), music: volume("music"),
+    effects: volume("effects"), ambience: volume("ambience"), ui: volume("ui"),
+  };
+}
+
 export interface ControlPrefs {
   v: 1;
   /** Only the actions that differ from the defaults. */
@@ -134,6 +160,8 @@ export interface ControlPrefs {
   sprintMode: HoldMode;
   /** The same choice for crouching. */
   crouchMode: HoldMode;
+  /** Audio mix saved through the same private account settings document. */
+  audio?: AudioPrefs;
   /** When these were changed (the player's clock, ms): the newer copy wins between devices. */
   updatedAt: number;
 }
@@ -253,6 +281,7 @@ export function normalizeControlPrefs(raw: unknown): ControlPrefs {
     bindings: diffFromDefaults(resolved),
     sprintMode: v.sprintMode === "toggle" ? "toggle" : "hold",
     crouchMode: v.crouchMode === "hold" ? "hold" : "toggle",
+    audio: normalizeAudioPrefs(v.audio),
     updatedAt,
   };
 }

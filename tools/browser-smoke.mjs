@@ -58,6 +58,12 @@ try {
     assert.match(await toggle.textContent() ?? "", /Music off/, `${name}: click mutes`);
     await page.reload({ waitUntil: "domcontentloaded" });
     await toggle.waitFor();
+    // SSR initially renders the default button; account/localStorage preference
+    // is restored in a client effect after hydration, especially on phones.
+    await page.waitForFunction(
+      () => document.querySelector(".site-sound-toggle")?.textContent?.includes("Music off"),
+      null, { timeout: 10000 },
+    );
     assert.match(await toggle.textContent() ?? "", /Music off/, `${name}: mute persisted after reload`);
     await toggle.click();
     assert.match(await toggle.textContent() ?? "", /Music on/, `${name}: unmute works`);

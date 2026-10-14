@@ -735,15 +735,15 @@ export class HubConnection {
   }
 
   /** Read-only capital raid snapshot, observed by 3D and 2D clients. */
-  invasionView(): { endsAt: number; invaders: Array<{ id: string; x: number; z: number; hp: number; maxHp: number; rank: number; anim: string }>; guards: Array<{ id: string; x: number; z: number; hp: number; maxHp: number; rank: number; owner: string; name: string }> } {
+  invasionView(): { endsAt: number; invaders: Array<{ id: string; x: number; z: number; hp: number; maxHp: number; rank: number; anim: string }>; guards: Array<{ id: string; x: number; z: number; hp: number; maxHp: number; rank: number; owner: string; name: string; gait: number }> } {
     type Row<T> = { forEach(cb: (value: T, key: string) => void): void };
     type Invader = { x: number; z: number; hp: number; maxHp: number; rank: number; anim: string };
-    type Guard = { x: number; z: number; hp: number; maxHp: number; rank: number; owner: string; name: string };
+    type Guard = { x: number; z: number; hp: number; maxHp: number; rank: number; owner: string; name: string; gait: number };
     const st = this.room?.state as unknown as { invasionEndsAt?: number; invaders?: Row<Invader>; guards?: Row<Guard> } | undefined;
     const invaders: Array<{ id: string } & Invader> = [];
     const guards: Array<{ id: string } & Guard> = [];
     st?.invaders?.forEach((m, id) => invaders.push({ id, x: m.x, z: m.z, hp: m.hp, maxHp: m.maxHp, rank: m.rank, anim: m.anim }));
-    st?.guards?.forEach((g, id) => guards.push({ id, x: g.x, z: g.z, hp: g.hp, maxHp: g.maxHp, rank: g.rank, owner: g.owner, name: g.name }));
+    st?.guards?.forEach((g, id) => guards.push({ id, x: g.x, z: g.z, hp: g.hp, maxHp: g.maxHp, rank: g.rank, owner: g.owner, name: g.name, gait: g.gait }));
     return { endsAt: st?.invasionEndsAt ?? 0, invaders, guards };
   }
 

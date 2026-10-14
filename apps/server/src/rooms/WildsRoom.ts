@@ -200,6 +200,7 @@ export const WildsLegend = schema(
     isApprentice: t.boolean(),
     ownerName: t.string(),
     armedUntil: t.float64(),
+    weaponDrawn: t.boolean(),
     /** The house they're in (its plot id), or "" out in the zone: clients draw only who shares their place. */
     inside: t.string(),
     /** On furniture in a house: "sit", "lie", "sleep" or "floor" (housing/decor.ts PoseKind), or "". `y` is the seat's height. */
@@ -713,6 +714,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     l.isApprentice = false;
     l.ownerName = "";
     l.armedUntil = 0;
+    l.weaponDrawn = false;
     this.state.legends.set(playerId, l);
     socialHub().setBounty(auth.uid, auth.legend.name, progress.bounty);
 
@@ -772,6 +774,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
         follower.isApprentice = true;
         follower.ownerName = auth.legend.name;
         follower.armedUntil = 0;
+        follower.weaponDrawn = false;
         this.state.legends.set(body.id, follower);
       }
     }
@@ -1068,6 +1071,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
       l.light = p.light;
       l.cloaked = sim.time < p.cloakUntil;
       l.buff = sim.time < p.buffUntil ? p.buffLook : "";
+      l.weaponDrawn = p.alive && sim.time < p.status.combatUntil;
       l.fx = legendFx(sim.time, p);
       const duelUid = this.uidOfBody(p.id);
       l.duel = duelUid ? this.duels.foeBody(duelUid) : "";

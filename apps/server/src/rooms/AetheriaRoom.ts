@@ -349,6 +349,20 @@ const npcStand = (id: NpcId) => town.npcs.find((n) => n.id === id);
 /** Seraphina's Archer Lodge is a landmark, not yet a general-purpose dialogue NPC. */
 const invasionDefender = (id: string): { x: number; z: number } | undefined =>
   id === "seraphina" ? town.landmarks.find((l) => l.id === "archers-lodge") : npcStand(id as NpcId);
+// NPC stands are intentionally collision-blockers for Legends. Defenders must
+// not collide with their OWN 0-height stand while walking away to fight.
+// All buildings, props, other NPC stands and player houses stay solid.
+const defenderPaths = new Map<string, typeof town>();
+for (const id of Object.keys(INVASION_DEFENDERS)) {
+  const home = invasionDefender(id);
+  if (!home) continue;
+  defenderPaths.set(id, {
+    ...town,
+    blockers: town.blockers.filter((b) =>
+      b.h !== 0 || Math.hypot(b.x - home.x, b.z - home.z) > 0.025,
+    ),
+  });
+}
 const seatById = new Map(town.seats.map((seat) => [seat.id, seat]));
 /** How often the room looks for positions to save, ms (each Legend's own pace is the zone policy's). */
 const SAVE_SWEEP_MS = 5000;
@@ -1064,7 +1078,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
           const ox = vx * Math.cos(turn) - vz * Math.sin(turn);
           const oz = vx * Math.sin(turn) + vz * Math.cos(turn);
           const nx = actor.x + ox * amount, nz = actor.z + oz * amount;
-          if (this.houses.walkable(nx, nz, 0.38, (x, z) => isWalkable(town, x, z, 0.38))) {
+          if (this.houses.walkable(nx, nz, 0.38, (x, z) => isWalkable(defenderPaths.get(npc) ?? town, x, z, 0.38))) {
             actor.x = nx; actor.z = nz; actor.gait = 1; break;
           }
         }

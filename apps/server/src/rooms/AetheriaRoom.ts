@@ -351,6 +351,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   private chat = new RoomChat(this, HUB_MESSAGES.chatLine);
   private raid: CapitalInvasion | null = null;
   private raidStrikes = new Map<string, number>();
+  private raidSupportReady = new Map<string, number>();
   private contributions = new Map<string, Map<string, number>>();
   private npcReady = new Map<string, number>();
   private raidDamageReady = new Map<string, number>();
@@ -415,6 +416,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     this.onMessage(HOUSE_MESSAGES.moveCopy, (client, m: MoveCopyRequest) => this.handleMoveCopy(client, m));
     sky().listeners.add(this.onSky);
     this.onMessage(INVASION_MESSAGES.strike, (client, m: InvasionStrikeRequest) => this.strikeInvader(client, m));
+    this.onMessage(INVASION_MESSAGES.support, (client) => this.supportCapital(client));
     this.onMessage(HUB_MESSAGES.hello, (client) => {
       const welcome = this.sessions.get(client.sessionId)?.welcome ?? null;
       // The sky (clock and weather) once the client is listening; changes follow as they happen.
@@ -786,6 +788,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     this.raid = raid;
     this.state.invasionEndsAt = raid.endsAt;
     this.raidStrikes.clear();
+    this.raidSupportReady.clear();
     this.raidDamageReady.clear();
     this.state.invaders.clear();
     this.contributions.clear();
@@ -844,6 +847,25 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       (s.classId === "mage" ? fighter.stats.intelligence : s.classId === "merchant" ? fighter.stats.luck : fighter.stats.strength) * 0.6));
     this.hitInvader(id, damage, s.uid, false);
     return { ok: true, damage, hp: Math.max(0, enemy.hp) };
+  }
+
+  /** Accessible fallback: rally the Denizens via a battle signal. This is not a melee hit,
+   * doesn't move the player, has a longer cooldown and never targets other Legends. */
+  private supportCapital(client: Client): InvasionStrikeResponse {
+    const s = this.sessions.get(client.sessionId);
+    const p = this.state.legends.get(client.sessionId);
+    const now = Date.now();
+    if (!s || !p || p.inside || !this.raid || now >= this.raid.endsAt)
+      return { ok: false, error: "You must be outside in the capital during an invasion." };
+    if (now < (this.raidSupportReady.get(client.sessionId) ?? 0))
+      return { ok: false, error: "Your battle signal is still recovering." };
+    const first = this.state.invaders.entries().next().value;
+    if (!first) return { ok: false, error: "The capital is already secure." };
+    this.raidSupportReady.set(client.sessionId, now + CAPITAL_INVASION.supportCooldownMs);
+    const [id, enemy] = first;
+    // Rally damage is a server-controlled assist credited to the sender, not a client skill.
+    this.hitInvader(id, CAPITAL_INVASION.supportDamage, s.uid, true);
+    return { ok: true, damage: CAPITAL_INVASION.supportDamage, hp: Math.max(0, enemy.hp) };
   }
 
   /** Called exclusively by real Legends, server-controlled Denizens and hired guards. */

@@ -731,8 +731,12 @@ export class HubConnection {
   }
 
   /** Recruit a Denizen for real-time days. The server verifies trainer proximity, rank, Charisma and currency. */
-  hireApprentice(trainer: ApprenticeTrainer, rank: MartialRankTier, days: ApprenticeDays) {
-    return this.ask(APPRENTICE_MESSAGES.hire, { trainer, rank, days, requestId: newRequestId() });
+  hireApprentice(trainer: ApprenticeTrainer, rank: MartialRankTier, days: ApprenticeDays, name?: string) {
+    return this.ask(APPRENTICE_MESSAGES.hire, { trainer, rank, days, name, requestId: newRequestId() });
+  }
+
+  renameApprentice(name: string) {
+    return this.ask(APPRENTICE_MESSAGES.rename, { name, requestId: newRequestId() });
   }
 
   /** Registers for the next rank's trial with the class's trainer (pays the fee): a ticket into the ring. */

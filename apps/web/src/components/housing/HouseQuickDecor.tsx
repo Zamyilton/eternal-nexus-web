@@ -29,15 +29,16 @@ export function HouseQuickDecor({ client, onManage }: { client: HouseClient; onM
     if (!drag) return;
     const onKey = (e: KeyboardEvent) => {
       if (["INPUT", "TEXTAREA", "SELECT"].includes((e.target as HTMLElement)?.tagName)) return;
-      if (e.key === "Escape") { e.preventDefault(); client.cancelDecorMove(); }
-      if (e.key.toLowerCase() === "r") { e.preventDefault(); client.rotateDecorDrag(); }
+      if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); client.cancelDecorMove(); }
+      if (e.key.toLowerCase() === "r") { e.preventDefault(); e.stopImmediatePropagation(); client.rotateDecorDrag(); }
       if (e.key === "Enter") {
         e.preventDefault();
+        e.stopImmediatePropagation();
         void client.saveDecorMove().then((result) => setMessage(result.ok ? "Furniture placed." : result.error));
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [client, Boolean(drag)]);
 
   if (!view || !item || !def) return null;

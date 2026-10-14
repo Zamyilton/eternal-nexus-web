@@ -162,6 +162,8 @@ export interface ProgressDoc {
   rankTrial?: RankTrialState;
   /** A rank passed and not yet presented by the trainer (the ceremony plays when the Legend is back in the capital). */
   ceremony?: { tier: MartialRankTier; at: number };
+  /** Invasion-exclusive seals from defending the capital; no spending path yet. */
+  invasionSeals?: number;
   /** Hired Denizen companion, with real-world expiry and permanent death. Server only. */
   apprentice?: import("./apprentices").ApprenticeState;
   /** Their house (housing/protocol.ts), absent until they buy one. Server only. */
@@ -435,6 +437,7 @@ export function normalizeProgress(data: unknown): ProgressDoc {
     ...(ceremony ? { ceremony } : {}),
     ...(house ? { house } : {}),
     ...(importApprentice(d.apprentice) ? { apprentice: importApprentice(d.apprentice) } : {}),
+    ...(nonNegativeInt(d.invasionSeals, 0) ? { invasionSeals: nonNegativeInt(d.invasionSeals, 0) } : {}),
     ...(records ? { records } : {}),
     ...(rest ? { rest } : {}),
     ...(homeBuffs ? { homeBuffs } : {}),

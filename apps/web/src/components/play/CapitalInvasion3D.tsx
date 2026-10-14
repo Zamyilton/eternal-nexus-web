@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
-import { DEFAULT_APPEARANCE, aetheriaTown, type InvasionVisual } from "@eternal-nexus/shared";
+import { DEFAULT_APPEARANCE, aetheriaTown, apprenticeRankName, type InvasionVisual } from "@eternal-nexus/shared";
 import type { HubConnection } from "@/lib/hub";
 import { Creature } from "../wilds/Creature";
 import { LegendAvatar } from "../avatar/LegendAvatar";
@@ -88,7 +88,7 @@ function Invader3D({ hub, id }: { hub: HubConnection; id: string }) {
         <meshBasicMaterial color="#E56D7A" depthTest={false} />
       </mesh>
     </group>
-    <NamePlate title="INVADER" subtitle={`Wave · Rank ${first.rank}`} position={[0, 2.38, 0]} height={0.34} near={[1, 2]} far={[20, 30]} color="#FF868A" />
+    <NamePlate title="INVADER" subtitle={`Wave · ${apprenticeRankName(first.rank)}`} position={[0, 2.38, 0]} height={0.34} near={[1, 2]} far={[20, 30]} color="#FF868A" />
   </group>;
 }
 
@@ -111,7 +111,7 @@ function Guard3D({ hub, id }: { hub: HubConnection; id: string }) {
   return <group ref={body} position={[first.x, 0, first.z]}>
     <LegendAvatar recipe={DEFAULT_APPEARANCE} classId="swordsman" animation={anim}
       weaponDrawn={() => hub.invasionView().endsAt > Date.now()}/>
-    <NamePlate title={first.name} subtitle={`Hired Denizen · Rank ${first.rank}`}
+    <NamePlate title={first.name} subtitle={`Hired Denizen · ${apprenticeRankName(first.rank)}`}
       position={[0, 2.06, 0]} height={0.4} near={[1, 2]} far={[24, 32]} color="#A2C8FF"/>
   </group>;
 }

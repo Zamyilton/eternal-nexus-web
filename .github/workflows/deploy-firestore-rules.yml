@@ -71,3 +71,11 @@ jobs:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firestore-deploy-key.json
           PROJECT_ID: ${{ steps.auth.outputs.project_id }}
         run: ./tools/rules-test/node_modules/.bin/firebase deploy --only firestore:rules --project "$PROJECT_ID" --config firebase.json --non-interactive
+      - name: Explain missing production deployment permissions
+        if: failure()
+        run: |
+          echo "::error::Firestore rules were NOT published. The game can still reject Save Look even if Vercel and CI pass."
+          echo "::error::If Firebase CLI reported HTTP 403 on serviceusage.googleapis.com, grant this deployment service account roles/serviceusage.serviceUsageViewer and roles/firebaserules.admin on its Firebase project."
+          echo "::error::Then rerun this failed job in Actions. Alternatively paste firestore.rules into Firebase Console → Firestore Database → Rules → Publish."
+          echo "See docs/firestore-deploy-recovery.md for safe manual recovery."
+

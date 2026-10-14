@@ -295,6 +295,27 @@ function Denizen({
         swing.current?.show(b.x, b.z, b.yaw, 3, Math.PI * .85, { delay: MOVES.slash.impact });
       }
     }
+    // During an invasion, the server drives real position/facing for all
+    // autonomous defenders. Use the ordinary Denizen's walking/slash/cast
+    // skeleton clips, rather than swinging a sword at an enemy 26m away.
+    const raidFighter = hub?.invasionView().defenders.find((d) => d.id === id);
+    if (raidFighter) {
+      const k = 1 - Math.exp(-dt * 11);
+      if (Math.hypot(raidFighter.x - b.x, raidFighter.z - b.z) > 14) {
+        b.x = raidFighter.x; b.z = raidFighter.z;
+      } else {
+        b.x += (raidFighter.x - b.x) * k;
+        b.z += (raidFighter.z - b.z) * k;
+      }
+      b.yaw = turnToward(b.yaw, raidFighter.rotY, dt * TURN * 1.4);
+      b.act = null; b.queue = [];
+      b.engaged = false;
+      holdStance(null);
+      setAnimation(raidFighter.gait ? "walk" : "idle");
+      g.position.set(b.x, 0, b.z);
+      g.rotation.y = b.yaw;
+      return;
+    }
     const me = player.current?.position;
     const dist = me ? Math.hypot(me.x - b.x, me.z - b.z) : Infinity;
     const talking = npcSpeech.talkingTo === id;

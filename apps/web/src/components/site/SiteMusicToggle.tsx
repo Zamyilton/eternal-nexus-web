@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getWebsiteMute, installAudio, setAudioScene, setWebsiteMute } from "@/lib/audio";
+import { getWebsiteMute, installAudio, prewarmWebsiteTheme, setAudioScene, setWebsiteMute } from "@/lib/audio";
 
 /** Marketing-site score, audible only after a user gesture; one-tap muting. */
 export function SiteMusicToggle() {
@@ -9,8 +9,9 @@ export function SiteMusicToggle() {
   useEffect(() => {
     setMuted(getWebsiteMute());
     setAudioScene({ zone: "site", combat: false, boss: false });
+    const clearPreload = prewarmWebsiteTheme();
     const stop = installAudio();
-    return stop;
+    return () => { stop(); clearPreload(); };
   }, []);
   const toggle = () => {
     const next = !muted;

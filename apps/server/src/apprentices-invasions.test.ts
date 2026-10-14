@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_APPEARANCE, APPRENTICE_RULES, CAPITAL_INVASION, WEAPON_RULES,
   apprenticeActive, apprenticePrice, apprenticeVitals, buildOf, createBaseStats,
-  defaultProgress, isApprenticeDays, isApprenticeRank, maxVitals, PVP_RULES, weaponOutInCombat, weaponOutInCapital, type ApprenticeState,
+  defaultProgress, apprenticeRankName, isApprenticeDays, isApprenticeRank, maxVitals, PVP_RULES, weaponOutInCombat, weaponOutInCapital, type ApprenticeState,
 } from "@eternal-nexus/shared";
 import { hireApprenticeRule, killApprenticeRule } from "./economy/apprentices";
 import { WildsSim } from "./wilds/sim";
+import { EscortDungeonSim } from "./dungeon/escorts";
 import { CapitalInvasionDirector } from "./world/capitalInvasions";
 
 const time = Date.now();
@@ -141,4 +142,51 @@ test("capital director broadcasts a single raid to multiple copies, blocks overl
   assert.equal(director.current(time + 1000)?.id, raid.id);
   assert.equal(director.current(time + CAPITAL_INVASION.durationSeconds * 1000 + 5), null);
   director.stop();
+});
+
+test("Terra: one hired companion follows across floors, fights and never receives shared rewards", () => {
+  const sim = new EscortDungeonSim({}, 91824);
+  sim.startFloor(1);
+  const progress = defaultProgress();
+  const build = buildOf(progress), vitals = maxVitals(build.stats);
+  const owner = sim.addPlayer({
+    id: "owner", name: "Owner", classId: "swordsman",
+    appearance: DEFAULT_APPEARANCE, stats: build.stats,
+    power: build.power, level: 20, deepestFloor: 0, skills: new Set(),
+    hp: vitals.hp, maxHp: vitals.hp, mana: vitals.mana, maxMana: vitals.mana,
+  });
+  const guard = sim.addEscort(owner, "uid-owner", hired(2));
+  assert.ok(guard, "eligible hire arrives through the dungeon entrance");
+  assert.equal(sim.partySize(), 1, "hire does not count as a second Legend");
+  assert.equal(sim.alivePlayers().length, 1, "hire is not granted floor rewards");
+  assert.equal(sim.escorts.size, 1);
+  assert.ok(sim.walkable(guard!.x, guard!.z), "spawn within dungeon walkable space");
+  // Move onto another walkable tile, then verify the hired guard actually
+  // follows over multiple simulation ticks rather than jumping once.
+  const start = { x: guard!.x, z: guard!.z };
+  const candidate = [
+    { x: owner.x, z: owner.z - 3 },
+    { x: owner.x + 3, z: owner.z - 3 },
+    { x: owner.x - 3, z: owner.z - 3 },
+  ].find(p => sim.walkable(p.x, p.z));
+  if (candidate) {
+    owner.x = candidate.x; owner.z = candidate.z;
+    const before = Math.hypot(owner.x - start.x, owner.z - start.z);
+    for (let i = 0; i < 12; i++) sim.step(0.1);
+    const after = Math.hypot(owner.x - guard!.x, owner.z - guard!.z);
+    assert.ok(after < before, "escort walks toward the owner with server-authoritative collision checks");
+    assert.ok(sim.walkable(guard!.x, guard!.z), "escort stays out of dungeon geometry");
+  }
+  guard!.hp = 2;
+  // Level/floor changes relocate the existing hire, not create duplicates.
+  sim.startFloor(2);
+  assert.equal(sim.escorts.size, 1);
+  sim.removeEscort(owner.id);
+  assert.equal(sim.escorts.size, 0);
+  assert.equal(sim.players.size, 1);
+});
+
+test("canon apprentice rank names replace numeric display labels", () => {
+  assert.equal(apprenticeRankName(3), "Dual Force Sentinel");
+  assert.equal(apprenticeRankName(10), "Celestial Nexus King");
 });

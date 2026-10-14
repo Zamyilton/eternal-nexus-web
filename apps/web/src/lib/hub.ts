@@ -194,10 +194,10 @@ interface PresenceState {
 interface PresenceCallbacks {
   onAdd(property: "legends", handler: (p: PresenceState, sessionId: string) => void): () => void;
   onAdd(property: "bubbles", handler: (b: Omit<DuelBubbleView, "id">, id: string) => void): () => void;
-  onAdd(property: "invaders" | "guards", handler: (value: unknown, id: string) => void): () => void;
+  onAdd(property: "invaders" | "guards" | "defenders", handler: (value: unknown, id: string) => void): () => void;
   onRemove(property: "legends", handler: (p: PresenceState, sessionId: string) => void): () => void;
   onRemove(property: "bubbles", handler: (b: unknown, id: string) => void): () => void;
-  onRemove(property: "invaders" | "guards", handler: (value: unknown, id: string) => void): () => void;
+  onRemove(property: "invaders" | "guards" | "defenders", handler: (value: unknown, id: string) => void): () => void;
   onChange(instance: PresenceState, handler: () => void): () => void;
 }
 
@@ -247,6 +247,8 @@ export class HubConnection {
   /** The server's streamed capital invaders and guards. */
   /** Latest confirmed PvE swing per Denizen for remote animation (server events only). */
   readonly npcStrikeAt = new Map<string, number>();
+  readonly guardStrikeAt = new Map<string, number>();
+  onOwnInvasionAttack: (() => void) | null = null;
   invasionFx: ((event: InvasionVisual) => void) | null = null;
   invasionAlert: ((message: string) => void) | null = null;
   private room: Room | null = null;
@@ -440,8 +442,13 @@ export class HubConnection {
       callbacks.onRemove("invaders", () => this.emit());
       callbacks.onAdd("guards", () => this.emit());
       callbacks.onRemove("guards", () => this.emit());
+      callbacks.onAdd("defenders", () => this.emit());
+      callbacks.onRemove("defenders", () => this.emit());
       room.onMessage(INVASION_MESSAGES.fx, (event: InvasionVisual) => {
-        if (event.kind === "strike" && event.denizen) this.npcStrikeAt.set(event.by, performance.now());
+        if (event.kind === "strike" && event.denizen) {
+          if (event.attackerId) this.guardStrikeAt.set(event.attackerId, performance.now());
+          else this.npcStrikeAt.set(event.by, performance.now());
+        }
         this.invasionFx?.(event);
       });
       room.onMessage(INVASION_MESSAGES.alert, (message: string) => this.invasionAlert?.(message));
@@ -740,16 +747,31 @@ export class HubConnection {
   }
 
   /** Read-only capital raid snapshot, observed by 3D and 2D clients. */
-  invasionView(): { endsAt: number; invaders: Array<{ id: string; x: number; z: number; hp: number; maxHp: number; rank: number; anim: string }>; guards: Array<{ id: string; x: number; z: number; hp: number; maxHp: number; rank: number; owner: string; name: string; gait: number }> } {
+  invasionView(): {
+    endsAt: number;
+    invaders: Array<{ id: string; x: number; z: number; hp: number; maxHp: number; rank: number; anim: string }>;
+    guards: Array<{ id: string; x: number; z: number; hp: number; maxHp: number; rank: number; owner: string; name: string; gait: number; rotY: number }>;
+    defenders: Array<{ id: string; x: number; z: number; rotY: number; gait: number }>;
+  } {
     type Row<T> = { forEach(cb: (value: T, key: string) => void): void };
     type Invader = { x: number; z: number; hp: number; maxHp: number; rank: number; anim: string };
-    type Guard = { x: number; z: number; hp: number; maxHp: number; rank: number; owner: string; name: string; gait: number };
-    const st = this.room?.state as unknown as { invasionEndsAt?: number; invaders?: Row<Invader>; guards?: Row<Guard> } | undefined;
+    type Guard = { x: number; z: number; hp: number; maxHp: number; rank: number; owner: string; name: string; gait: number; rotY: number };
+    type Defender = { x: number; z: number; rotY: number; gait: number };
+    const st = this.room?.state as unknown as {
+      invasionEndsAt?: number; invaders?: Row<Invader>; guards?: Row<Guard>; defenders?: Row<Defender>;
+    } | undefined;
     const invaders: Array<{ id: string } & Invader> = [];
     const guards: Array<{ id: string } & Guard> = [];
+    const defenders: Array<{ id: string } & Defender> = [];
     st?.invaders?.forEach((m, id) => invaders.push({ id, x: m.x, z: m.z, hp: m.hp, maxHp: m.maxHp, rank: m.rank, anim: m.anim }));
-    st?.guards?.forEach((g, id) => guards.push({ id, x: g.x, z: g.z, hp: g.hp, maxHp: g.maxHp, rank: g.rank, owner: g.owner, name: g.name, gait: g.gait }));
-    return { endsAt: st?.invasionEndsAt ?? 0, invaders, guards };
+    st?.guards?.forEach((g, id) => guards.push({ id, x: g.x, z: g.z, hp: g.hp, maxHp: g.maxHp, rank: g.rank, owner: g.owner, name: g.name, gait: g.gait, rotY: g.rotY }));
+    st?.defenders?.forEach((d, id) => defenders.push({ id, x: d.x, z: d.z, rotY: d.rotY, gait: d.gait }));
+    return { endsAt: st?.invasionEndsAt ?? 0, invaders, guards, defenders };
+  }
+
+  invasionHealth(): number {
+    const st = this.room?.state as unknown as { legends?: { get(id: string): { raidHp?: number } | undefined } } | undefined;
+    return Math.max(0, Math.min(100, Number((this.sessionId && st?.legends?.get(this.sessionId)?.raidHp) ?? 100)));
   }
 
   isWeaponDrawn(): boolean {
@@ -762,8 +784,10 @@ export class HubConnection {
     return this.request<InvasionStrikeResponse>(INVASION_MESSAGES.support, {});
   }
 
-  strikeInvader(id = ""): Promise<InvasionStrikeResponse> {
-    return this.request<InvasionStrikeResponse>(INVASION_MESSAGES.strike, { id });
+  async strikeInvader(id = ""): Promise<InvasionStrikeResponse> {
+    const result = await this.request<InvasionStrikeResponse>(INVASION_MESSAGES.strike, { id });
+    if (result.ok) this.onOwnInvasionAttack?.();
+    return result;
   }
 
   /** The rank ceremony was seen. */

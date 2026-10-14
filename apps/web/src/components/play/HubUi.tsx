@@ -367,7 +367,7 @@ export function NpcPanel({
                     const next = DISINTEGRATION_UPGRADES.find((upgrade) => upgrade.tier === (progress.disintegrationTier ?? 1) + 1);
                     return next ? (
                       <>
-                        <p>Refine the spell circle, increasing its force and radius. Requires level {next.level}, Martial Rank {next.rank} and ◈ {next.nexium.toLocaleString()}.</p>
+                        <p>Refine the spell circle, increasing its force and radius. Requires level {next.level}, {apprenticeRankName(next.rank)} and ◈ {next.nexium.toLocaleString()}.</p>
                         <button className="btn btn-small btn-gold" type="button"
                           disabled={offline || busy !== null || progress.level < next.level || progress.martialRank < next.rank || progress.nexium < next.nexium}
                           onClick={() => run("disintegration-refine", () => hub!.upgradeDisintegration(), "Disintegration refined.")}>

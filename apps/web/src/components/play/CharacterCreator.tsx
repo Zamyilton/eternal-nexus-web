@@ -25,11 +25,13 @@ import {
   type ColorOption,
   type ElementId,
 } from "@eternal-nexus/shared";
-import { createLegend, isNameAvailable, updateAppearance, watchProgress } from "@/lib/legends";
+import { createLegend, isNameAvailable, watchProgress } from "@/lib/legends";
 import { gearLookOf } from "@eternal-nexus/shared";
 import { Avatar2D } from "../avatar/Avatar2D";
 import { Scene3D } from "../three/Scene3D";
 import { useAuth } from "./AuthProvider";
+import { firebaseAuth } from "@/lib/firebase";
+import { GAME_SERVER_URL } from "@/lib/hub";
 import { ElementCards, setPendingAffinity } from "./Magic";
 import { No3DNotice } from "./No3DNotice";
 import { FirebaseMissing, PlayLoading } from "./PlayStatus";
@@ -107,14 +109,21 @@ export function CharacterCreator({ edit }: { edit: boolean }) {
     setBusy(true);
     setError(null);
     try {
-      await updateAppearance(uid, recipe);
+      const token = await firebaseAuth().currentUser?.getIdToken();
+      if (!token || !GAME_SERVER_URL) throw new Error("Game server unavailable; check your connection.");
+      const response = await fetch(GAME_SERVER_URL.replace(/\/$/, "") + "/legend/appearance", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify({ appearance: recipe }),
+        cache: "no-store",
+      });
+      const result = await response.json() as { ok: boolean; error?: string };
+      if (!response.ok || !result.ok) throw new Error(result.error || "Could not save your look.");
       setLegend({ ...existing, appearance: recipe });
       router.push("/play/aetheria");
     } catch (err) {
       setError(
-        err instanceof FirebaseError && err.code === "permission-denied"
-          ? "Your look couldn't be saved: appearance updates are blocked by the deployed Firestore rules."
-          : "Couldn't save your look. Check your connection and try again.",
+        err instanceof Error ? err.message : "Couldn\u0027t save your look. Check your connection and try again.",
       );
       setBusy(false);
     }

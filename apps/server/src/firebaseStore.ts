@@ -76,6 +76,16 @@ function firestoreStore(): LegendStore {
       return { name: data.name, classId: data.classId, appearance };
     },
 
+    async saveAppearance(uid, appearance) {
+      const validated = parseAppearance(appearance);
+      if (!validated) return false;
+      const ref = db.collection(COLLECTIONS.legends).doc(uid);
+      const snap = await ref.get();
+      if (!snap.exists) return false;
+      await ref.update({ appearance: validated, updatedAt: FieldValue.serverTimestamp() });
+      return true;
+    },
+
     async loadControls(uid) {
       const data = (await db.collection(COLLECTIONS.prefs).doc(uid).get()).data();
       return data?.controls ? normalizeControlPrefs(data.controls) : null;

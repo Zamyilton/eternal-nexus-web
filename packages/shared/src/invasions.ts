@@ -27,7 +27,7 @@ export const INVASION_MESSAGES = {
 export interface InvasionStrikeRequest { id: string }
 export type InvasionStrikeResponse = { ok: true; damage: number; hp: number } | { ok: false; error: string };
 export type InvasionVisual =
-  | { kind: "strike"; by: string; id: string; x: number; z: number; damage: number; denizen: boolean }
+  | { kind: "strike"; by: string; id: string; x: number; z: number; damage: number; denizen: boolean; /** Server-owned strike actor (hired Denizen). */ attackerId?: string }
   | { kind: "fall"; id: string; x: number; z: number }
   | { kind: "invaderHit"; id: string; x: number; z: number; damage: number };
 export const INVASION_DEFENDERS = {

@@ -18,6 +18,7 @@ interface Deck { el: HTMLAudioElement; kind: Bed; src: string; volume: number; g
 const DEFAULT_SCENE: Scene = { zone: "menu", night: false, tier: 1, boss: false, combat: false, rain: 0, fire: 0 };
 let scene: Scene = { ...DEFAULT_SCENE };
 let decks: Deck[] = [];
+let prewarmedTheme: HTMLAudioElement | null = null;
 let unlocked = false;
 let siteMuted = false;
 let siteMuteLoaded = false;
@@ -59,9 +60,12 @@ function deckSource(kind: Bed): string | null {
   return scene.fire > 0.015 ? audioAssets.fire : null;
 }
 function makeDeck(kind: Bed, src: string) {
-  const el = new Audio();
-  el.src = src;
-  el.preload = "none";
+  const el = kind === "music" && src === audioAssets.theme && prewarmedTheme
+    ? prewarmedTheme : new Audio();
+  if (el !== prewarmedTheme) el.src = src;
+  if (el === prewarmedTheme) prewarmedTheme = null;
+  // Browsers can buffer music before the user's gesture, but never autoplay.
+  el.preload = kind === "music" ? "auto" : "none";
   el.loop = true;
   el.volume = 0;
   const deck: Deck = { el, kind, src, volume: 0, goal: 0 };
@@ -106,6 +110,30 @@ function onClick(ev: MouseEvent) {
   const target = ev.target;
   if (target instanceof Element && target.closest("button,a,[role=button],select")) playUiClick();
 }
+/** Buffer the existing 6.4 MiB theme as soon as the landing page mounts.
+ * Reuses the SAME media element on the first gesture to avoid a second download.
+ * Mobile browsers may ignore preload under data-saving policies.
+ */
+export function prewarmWebsiteTheme(): () => void {
+  if (typeof window === "undefined" || websiteMuted()) return () => {};
+  if (!prewarmedTheme && !decks.some(d => d.src === audioAssets.theme)) {
+    const audio = new Audio();
+    audio.preload = "auto";
+    audio.src = audioAssets.theme;
+    audio.loop = true;
+    audio.load();
+    prewarmedTheme = audio;
+  }
+  return () => {
+    // A prewarmed recording may be reused by the active music deck.
+    if (prewarmedTheme) {
+      prewarmedTheme.removeAttribute("src");
+      prewarmedTheme.load();
+      prewarmedTheme = null;
+    }
+  };
+}
+
 /** Ref-counted across route transitions: no leaking music into another page. */
 export function installAudio(): () => void {
   if (typeof window === "undefined") return () => {};

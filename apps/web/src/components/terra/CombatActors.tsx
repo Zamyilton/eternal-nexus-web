@@ -19,6 +19,7 @@ import {
   monsterDef,
   NPCS,
   parseAppearance,
+  apprenticeRankName,
   parseGearLook,
   type PanelState,
   type MonsterLook,
@@ -472,10 +473,10 @@ function PartyLegend({
         auraAffinity={look.auraElement}
       />
       {/* Only the name tag opens their card: clicking a body in a fight is an attack. */}
-      <group {...selectable(first.name, onSelect)}>
+      <group {...(id.startsWith("ap-") ? {} : selectable(first.name, onSelect))}>
         <NamePlate
           title={first.name}
-          subtitle={`${plateLine(look.level, first.classId, look.rank, look.path)}${look.mark && !look.mark.startsWith("bounty:") ? ` · ${look.mark}` : ""}`}
+          subtitle={id.startsWith("ap-") ? `${apprenticeRankName(look.rank)} · Hired Denizen` : `${plateLine(look.level, first.classId, look.rank, look.path)}${look.mark && !look.mark.startsWith("bounty:") ? ` · ${look.mark}` : ""}`}
           position={[0, TAG_Y, 0]}
           height={0.45}
           near={[1.2, 2.5]}

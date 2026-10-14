@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
-import { DEFAULT_APPEARANCE, aetheriaTown, type InvasionVisual } from "@eternal-nexus/shared";
+import { DEFAULT_APPEARANCE, aetheriaTown, apprenticeRankName, type InvasionVisual } from "@eternal-nexus/shared";
 import type { HubConnection } from "@/lib/hub";
 import { Creature } from "../wilds/Creature";
 import { LegendAvatar } from "../avatar/LegendAvatar";
@@ -88,7 +88,7 @@ function Invader3D({ hub, id }: { hub: HubConnection; id: string }) {
         <meshBasicMaterial color="#E56D7A" depthTest={false} />
       </mesh>
     </group>
-    <NamePlate title="INVADER" subtitle={`Wave · Rank ${first.rank}`} position={[0, 2.38, 0]} height={0.34} near={[1, 2]} far={[20, 30]} color="#FF868A" />
+    <NamePlate title="INVADER" subtitle={`Wave · ${apprenticeRankName(first.rank)}`} position={[0, 2.38, 0]} height={0.34} near={[1, 2]} far={[20, 30]} color="#FF868A" />
   </group>;
 }
 
@@ -96,6 +96,8 @@ function Guard3D({ hub, id }: { hub: HubConnection; id: string }) {
   const first = hub.invasionView().guards.find((g) => g.id === id);
   const body = useRef<THREE.Group>(null);
   const [anim, setAnim] = useState<"walk" | "idle">("idle");
+  const [swing, setSwing] = useState<{ name: "slash"; key: number } | null>(null);
+  const lastSwing = useRef(0);
   useFrame((_, dt) => {
     const g = hub.invasionView().guards.find((o) => o.id === id);
     const mesh = body.current;
@@ -104,14 +106,22 @@ function Guard3D({ hub, id }: { hub: HubConnection; id: string }) {
     const dx = g.x - mesh.position.x, dz = g.z - mesh.position.z;
     if (dx * dx + dz * dz > 200) mesh.position.set(g.x, 0, g.z);
     else { mesh.position.x += dx * s; mesh.position.z += dz * s; }
-    const move = g.gait || Math.hypot(dx, dz) > 0.3 ? "walk" : "idle";
+    const struck = hub.guardStrikeAt.get(id) ?? 0;
+    if (struck > lastSwing.current) {
+      lastSwing.current = struck;
+      setSwing(c => ({ name: "slash", key: (c?.key ?? 0) + 1 }));
+    }
+    let rotation = g.rotY - mesh.rotation.y;
+    rotation = Math.atan2(Math.sin(rotation), Math.cos(rotation));
+    mesh.rotation.y += rotation * Math.min(1, dt * 9);
+    const move = g.gait || Math.hypot(dx, dz) > 0.12 ? "walk" : "idle";
     if (move !== anim) setAnim(move);
   });
   if (!first) return null;
-  return <group ref={body} position={[first.x, 0, first.z]}>
+  return <group ref={body} position={[first.x, 0, first.z]} rotation={[0, first.rotY, 0]}>
     <LegendAvatar recipe={DEFAULT_APPEARANCE} classId="swordsman" animation={anim}
-      weaponDrawn={() => hub.invasionView().endsAt > Date.now()}/>
-    <NamePlate title={first.name} subtitle={`Hired Denizen · Rank ${first.rank}`}
+      oneShot={swing} weaponDrawn />
+    <NamePlate title={first.name} subtitle={`Hired Denizen · ${apprenticeRankName(first.rank)}`}
       position={[0, 2.06, 0]} height={0.4} near={[1, 2]} far={[24, 32]} color="#A2C8FF"/>
   </group>;
 }
@@ -121,16 +131,26 @@ function Guard3D({ hub, id }: { hub: HubConnection; id: string }) {
 function Seraphina3D({ hub }: { hub: HubConnection }) {
   const lodge = aetheriaTown().landmarks.find((spot) => spot.id === "archers-lodge");
   const [shot, setShot] = useState<{ name: "cast"; key: number } | null>(null);
+  const [anim, setAnim] = useState<"idle" | "walk">("idle");
+  const group = useRef<THREE.Group>(null);
   const last = useRef(0);
-  useFrame(() => {
+  useFrame((_, dt) => {
     const at = hub.npcStrikeAt.get("seraphina") ?? 0;
     if (at > last.current) { last.current = at; setShot((current) => ({ name: "cast", key: (current?.key ?? 0) + 1 })); }
+    const defender = hub.invasionView().defenders.find(d => d.id === "seraphina");
+    if (!defender || !group.current) return;
+    const k = 1 - Math.exp(-Math.min(dt, .1) * 10);
+    group.current.position.x += (defender.x - group.current.position.x) * k;
+    group.current.position.z += (defender.z - group.current.position.z) * k;
+    const angle = Math.atan2(Math.sin(defender.rotY - group.current.rotation.y), Math.cos(defender.rotY - group.current.rotation.y));
+    group.current.rotation.y += angle * k;
+    setAnim(defender.gait ? "walk" : "idle");
   });
   if (!lodge) return null;
   // Archer bow animation assets aren't available yet: Merchant crossbow is a temporary visual.
-  return <group position={[lodge.x + 1.9, 0, lodge.z + 1.2]}>
+  return <group ref={group} position={[lodge.x + 1.9, 0, lodge.z + 1.2]}>
     <LegendAvatar recipe={DEFAULT_APPEARANCE} classId="merchant" weaponDrawn
-      animation="idle" oneShot={shot} />
+      animation={anim} oneShot={shot} />
     <NamePlate title="Elemental Sovereign Seraphina" subtitle="Archer's Lodge · Capital Defender"
       position={[0, 2.1, 0]} height={0.43} near={[1.2, 2]} far={[30, 40]} color="#E9D5FF"/>
   </group>;

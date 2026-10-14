@@ -37,6 +37,7 @@ import { CapitalInvasionScene } from "./CapitalInvasion3D";
 import { OtherLegends, DuelBubbles } from "./HubPeople";
 import { LightOrbs, type OrbSource } from "../fx/LightOrbs";
 import { WalkingLegend, type Teleport } from "./WalkingLegend";
+import type { OneShotName } from "../avatar/legendParts";
 import { DragonSky } from "../wilds/DragonSky";
 import { HouseInterior, HousePlots, HouseProximity, type HouseSpotNear } from "../housing/Houses3D";
 
@@ -278,6 +279,7 @@ export default function AetheriaWorld({
   statsPanel = 0,
   levelUpAt = 0,
   rankUpAt = 0,
+  raidAttack,
   auraLevel = 1,
   auraStrength,
   auraAffinity,
@@ -300,6 +302,7 @@ export default function AetheriaWorld({
   levelUpAt?: number;
   /** performance.now() when their trainer presented a new rank. */
   rankUpAt?: number;
+  raidAttack?: { name: OneShotName; key: number } | null;
   auraLevel?: number;
   auraStrength?: number;
   auraAffinity?: string;
@@ -363,6 +366,7 @@ export default function AetheriaWorld({
         classId={classId}
         gear={gear}
         weaponDrawn={() => hub?.isWeaponDrawn() ?? false}
+        oneShot={raidAttack}
         statsPanel={statsPanel}
         levelUpAt={levelUpAt}
         rankUpAt={rankUpAt}

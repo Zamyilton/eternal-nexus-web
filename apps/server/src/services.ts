@@ -187,6 +187,8 @@ export interface NpcChatLog {
 export interface LegendStore {
   /** The Legend's name, class and look, or null if they haven't created one. */
   loadLegend(uid: string): Promise<LegendIdentity | null>;
+  /** Validated cosmetic-only appearance update; must never write authoritative progress. */
+  saveAppearance(uid: string, appearance: AppearanceRecipe): Promise<boolean>;
   /**
    * Reads progress, applies `rule` and writes the result, atomically.
    * With an `opId`, the change is recorded in the ledger under that id and a

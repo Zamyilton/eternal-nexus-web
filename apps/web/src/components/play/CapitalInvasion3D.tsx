@@ -96,6 +96,8 @@ function Guard3D({ hub, id }: { hub: HubConnection; id: string }) {
   const first = hub.invasionView().guards.find((g) => g.id === id);
   const body = useRef<THREE.Group>(null);
   const [anim, setAnim] = useState<"walk" | "idle">("idle");
+  const [swing, setSwing] = useState<{ name: "slash"; key: number } | null>(null);
+  const lastSwing = useRef(0);
   useFrame((_, dt) => {
     const g = hub.invasionView().guards.find((o) => o.id === id);
     const mesh = body.current;
@@ -104,13 +106,18 @@ function Guard3D({ hub, id }: { hub: HubConnection; id: string }) {
     const dx = g.x - mesh.position.x, dz = g.z - mesh.position.z;
     if (dx * dx + dz * dz > 200) mesh.position.set(g.x, 0, g.z);
     else { mesh.position.x += dx * s; mesh.position.z += dz * s; }
-    const move = g.gait || Math.hypot(dx, dz) > 0.3 ? "walk" : "idle";
+    const struck = hub.guardStrikeAt.get(id) ?? 0;
+    if (struck > lastSwing.current) {
+      lastSwing.current = struck;
+      setSwing(c => ({ name: "slash", key: (c?.key ?? 0) + 1 }));
+    }
+    const move = g.gait || Math.hypot(dx, dz) > 0.12 ? "walk" : "idle";
     if (move !== anim) setAnim(move);
   });
   if (!first) return null;
   return <group ref={body} position={[first.x, 0, first.z]}>
     <LegendAvatar recipe={DEFAULT_APPEARANCE} classId="swordsman" animation={anim}
-      weaponDrawn={() => hub.invasionView().endsAt > Date.now()}/>
+      oneShot={swing} weaponDrawn />
     <NamePlate title={first.name} subtitle={`Hired Denizen · ${apprenticeRankName(first.rank)}`}
       position={[0, 2.06, 0]} height={0.4} near={[1, 2]} far={[24, 32]} color="#A2C8FF"/>
   </group>;

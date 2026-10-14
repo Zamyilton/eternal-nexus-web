@@ -8,6 +8,8 @@ export const CAPITAL_INVASION = {
   invadersPerCopy: 12,
   strikeReach: 6.5,
   strikeCooldownMs: 850,
+  supportCooldownMs: 6000,
+  supportDamage: 22,
   invaderHp: 450,
   invaderDamage: 8,
   npcHitEverySeconds: 3.4,
@@ -17,6 +19,8 @@ export const CAPITAL_INVASION = {
 } as const;
 export const INVASION_MESSAGES = {
   strike: "invasion:strike",
+  /** Strategically assist defenders from the fallback/postcard capital. */
+  support: "invasion:support",
   fx: "invasion:fx",
   alert: "invasion:alert",
 } as const;

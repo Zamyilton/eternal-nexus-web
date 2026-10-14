@@ -20,6 +20,7 @@ export function HouseQuickDecor({ client, onManage }: { client: HouseClient; onM
   const [confirm, setConfirm] = useState<"sell" | "discard" | null>(null);
   const [message, setMessage] = useState("");
   const canEdit = Boolean(view?.you.editor);
+  const occupied = Boolean(item && Object.keys(view?.taken ?? {}).some((seat) => seat.startsWith(item.id + ":")));
   const owner = Boolean(view?.you.owner);
   const refund = item && !item.starter && !item.gifted && def?.price
     ? Math.floor(def.price * DECOR_RULES.sellBack) : 0;
@@ -84,12 +85,12 @@ export function HouseQuickDecor({ client, onManage }: { client: HouseClient; onM
       ) : (
         <>
           <div className="house-quick-actions">
-            {canEdit && <button type="button" className="btn btn-small btn-gold" disabled={disabled}
-              onClick={() => { setMessage(""); client.startDecorMove(item.id); }}>
+            {canEdit && <button type="button" className="btn btn-small btn-gold" disabled={disabled || occupied}
+              onClick={() => { setMessage(""); if (!client.startDecorMove(item.id)) setMessage("This item cannot be moved right now."); }}>
               <span aria-hidden="true">✥</span> Move object
             </button>}
-            {canEdit && <button type="button" className="btn btn-small" disabled={disabled} onClick={() => void operation("store")}>Store</button>}
-            {owner && <button type="button" className="btn btn-small" disabled={disabled} onClick={() => setConfirm(refund ? "sell" : "discard")}>
+            {canEdit && <button type="button" className="btn btn-small" disabled={disabled || occupied} onClick={() => void operation("store")}>Store</button>}
+            {owner && <button type="button" className="btn btn-small" disabled={disabled || occupied} onClick={() => setConfirm(refund ? "sell" : "discard")}>
               {refund ? `Sell · ◈ ${refund.toLocaleString()}` : "Remove"}
             </button>}
             <button type="button" className="btn btn-small" onClick={onManage} disabled={disabled}>Use / House details</button>
@@ -105,6 +106,7 @@ export function HouseQuickDecor({ client, onManage }: { client: HouseClient; onM
               </div>
             </div>
           )}
+          {occupied && <p className="muted small">Someone is using this furniture. Ask them to get up before moving or storing it.</p>}
           {!canEdit && <p className="muted small">Only the owner and approved decorators can rearrange furniture.</p>}
         </>
       )}

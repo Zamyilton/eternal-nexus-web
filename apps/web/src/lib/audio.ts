@@ -28,6 +28,7 @@ let prefOff: (() => void) | null = null;
 let context: AudioContext | null = null;
 const last = new Map<string, number>();
 const activeEffects = new Set<HTMLAudioElement>();
+let combatStop: ReturnType<typeof setTimeout> | null = null;
 const MAX_EFFECTS = 14;
 
 function prefs(): AudioPrefs {
@@ -131,12 +132,19 @@ export function installAudio(): () => void {
     for (const el of activeEffects) { el.pause(); el.removeAttribute("src"); el.load(); }
     activeEffects.clear();
     unlocked = false;
+    if (combatStop) { clearTimeout(combatStop); combatStop = null; }
     context?.close().catch(() => {}); context = null;
   };
 }
 export function setAudioScene(change: Partial<Scene>) {
   scene = { ...scene, ...change };
   refresh();
+}
+/** Briefly swell the existing score in combat, without requiring a second music file. */
+export function pulseCombatAudio() {
+  setAudioScene({ combat: true });
+  if (combatStop) clearTimeout(combatStop);
+  combatStop = setTimeout(() => { combatStop = null; setAudioScene({ combat: false }); }, 4500);
 }
 export function getWebsiteMute(): boolean { return websiteMuted(); }
 export function setWebsiteMute(next: boolean) {

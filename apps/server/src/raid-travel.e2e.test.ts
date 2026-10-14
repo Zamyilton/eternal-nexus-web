@@ -27,7 +27,7 @@ const hire: ApprenticeState = {
   hiredAt: Date.now(), expiresAt: Date.now() + 5 * 86400_000,
 };
 
-type RoomState = { legends?: { get(id: string): any }; guards?: { get(id: string): any }; invaders?: { forEach(cb: (e: any, id: string) => void): void; size: number } };
+type RoomState = { legends?: { get(id: string): any }; guards?: { get(id: string): any }; defenders?: { get(id: string): any; forEach(cb: (e: any, id: string) => void): void }; invaders?: { forEach(cb: (e: any, id: string) => void): void; size: number } };
 function state(room: Room): RoomState { return room.state as RoomState; }
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 async function waitFor(fn: () => boolean, label: string, timeout = 5500) {
@@ -60,6 +60,14 @@ test("actual network journey: capital raid -> forest -> plains -> Terra retains 
   const started = capitalInvasions().trigger();
   assert.ok(started, "capital invasion director started");
   await waitFor(() => (state(hub).invaders?.size ?? 0) > 0, "capital has live invaders");
+  await waitFor(() => !!state(hub).defenders?.get("kaelan"), "trainer is a replicated physical defender");
+  await waitFor(() => {
+    let walking = false;
+    state(hub).defenders?.forEach(d => { walking ||= d.gait === 1; });
+    return walking;
+  }, "one or more Denizens actually walks into combat without player rally", 4000);
+  const kaelan = state(hub).defenders!.get("kaelan");
+  assert.ok(Number.isFinite(kaelan.x) && Number.isFinite(kaelan.rotY), "defender transforms exist in real network state");
   const invaders = () => {
     const list: Array<{ id: string; hp: number; maxHp: number }> = [];
     state(hub).invaders?.forEach((m, id) => list.push({ id, hp: m.hp, maxHp: m.maxHp }));

@@ -96,10 +96,22 @@ function TownWanderer({ i, name, layout, doors, player, raid, onQuest }: {
     const nearMe = me && dist(g.position, me.position) < 45;
     // On raids civilians run to the closest public shelter, never a player home.
     if (raid && !brain.path.length && !brain.hide) {
-      const shelter = [...doors].sort((a, b) => dist(a, g.position) - dist(b, g.position))[0]!;
-      brain.index = doors.indexOf(shelter);
-      brain.path = civicRoute(layout, g.position, shelter);
-      brain.next = 0;
+      const homes = doors.filter(d => d.id.startsWith("resident-cottage-"));
+      // Each citizen knows one of the existing NPC-only cottages. Never enter
+      // the Hearthward's player-owned house plots.
+      const preferred = homes[i % Math.max(1, homes.length)];
+      const candidates = [
+        ...(preferred ? [preferred] : []),
+        ...[...doors].sort((a, b) => dist(a, g.position) - dist(b, g.position)),
+      ];
+      for (const shelter of candidates) {
+        const route = civicRoute(layout, g.position, shelter);
+        if (!route.length) continue;
+        brain.index = doors.indexOf(shelter);
+        brain.path = route;
+        brain.next = 0;
+        break;
+      }
     }
     if (!raid && brain.path.length === 0 && now >= brain.nextDecision) {
       const candidate = (brain.index + 1 + Math.floor(rand(brain.seed++) * (doors.length - 1))) % doors.length;

@@ -429,7 +429,7 @@ function DraggedFurniture({ gltf, view, drag }: {
           model: p.model,
           x: i.x - item.x + dx * co + dz * si,
           z: i.z - item.z - dx * si + dz * co,
-          y: itemY(view.items, i) + (p.y ?? 0) + (def.mount ?? 0),
+          y: itemY(view.items, i) + (p.y ?? 0) + (def?.mount ?? 0),
           rotY: angle + (p.rotY ?? 0),
           ...(p.scale ? { scale: p.scale } : {}),
         };

@@ -24,7 +24,7 @@ test("civilian routes connect multiple public destinations without clipping buil
       const path = civicRoute(layout, start, end);
       if (!path.length) continue;
       reachable++;
-      let previous = start;
+      let previous: { x: number; z: number } = start;
       for (const next of path) {
         assert.ok(civicSegmentClear(layout, previous, next), `${start.id} -> ${end.id} never crosses a building`);
         previous = next;

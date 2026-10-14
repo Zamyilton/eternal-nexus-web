@@ -32,6 +32,27 @@ export function capitalPublicDoors(layout: TownLayout): CivicDoor[] {
     }
     if (door) result.push(door);
   }
+  // These are existing *background* cottages, not Hearthward/Legend plots.
+  // A civilian can actually return home during a raid instead of merely
+  // sheltering in the inn. Don't include player-owned housing from layout.plots.
+  layout.objects.filter(o => /^building_home_/.test(o.model)).forEach((home, index) => {
+    const blocker = layout.blockers.find(b => distance(b, home) < 0.05 && b.h > 0);
+    if (!blocker) return;
+    const toward = Math.atan2(-home.x, -home.z);
+    for (const radius of [blocker.r + .95, blocker.r + 1.4, blocker.r + 2.1]) {
+      let placed = false;
+      for (const angle of [0, .35, -.35, .7, -.7, 1.4, -1.4, Math.PI]) {
+        const a = toward + angle;
+        const x = home.x + Math.sin(a) * radius;
+        const z = home.z + Math.cos(a) * radius;
+        if (!isWalkable(layout, x, z, CLEARANCE)) continue;
+        result.push({ x, z, id: `resident-cottage-${index}`, title: "Resident's cottage" });
+        placed = true;
+        break;
+      }
+      if (placed) break;
+    }
+  });
   return result;
 }
 

@@ -361,6 +361,7 @@ export default function AetheriaWorld({
         recipe={recipe}
         classId={classId}
         gear={gear}
+        weaponDrawn={() => hub?.isWeaponDrawn() ?? false}
         statsPanel={statsPanel}
         levelUpAt={levelUpAt}
         rankUpAt={rankUpAt}

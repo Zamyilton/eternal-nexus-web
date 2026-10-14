@@ -155,7 +155,7 @@ export class WildsSim extends DungeonSim {
   /** Houses loaded in this copy (set by the room). */
   houses: HouseWalls | null = null;
   private wildsHooks: WildsHooks;
-  readonly apprentices = new Map<string, { owner: string; uid: string; hire: ApprenticeState; nextHit: number; retaliation: Map<string, number> }>();
+  readonly apprentices = new Map<string, { owner: string; uid: string; hire: ApprenticeState; nextHit: number; retaliation: Map<string, number>; focus: { id: string; kind: "monster" | "legend" } | null }>();
 
   constructor(
     readonly zone: WildsZoneId,
@@ -298,7 +298,7 @@ export class WildsSim extends DungeonSim {
     body.x = owner.x + 1;
     body.z = owner.z + 1;
     body.shieldUntil = 0;
-    this.apprentices.set(id, { owner: owner.id, uid, hire, nextHit: 0, retaliation: new Map() });
+    this.apprentices.set(id, { owner: owner.id, uid, hire, nextHit: 0, retaliation: new Map(), focus: null });
     console.info(`[apprentice] spawned ${id} rank=${hire.rank} owner=${uid} hp=${vitals.hp} mobDmg=${vitals.damage} pvpShare=${APPRENTICE_RULES.pvpDamageShare}`);
     return body;
   }
@@ -322,27 +322,51 @@ export class WildsSim extends DungeonSim {
         this.removePlayer(id);
         continue;
       }
-      const anchor = this.wildsHooks.apprenticeAnchor?.(owner) ?? { x: owner.x, z: owner.z };
+      const home = this.wildsHooks.apprenticeAnchor?.(owner) ?? { x: owner.x, z: owner.z };
+      // A hit by the owner tags an explicit focus, and the guard chases it
+      // until it dies or escapes the owner's leash. No client-controlled
+      // damage/target messages and no independent reward instance.
+      let focus: SimMonster | SimPlayer | null = null;
+      let legend = false;
+      if (meta.focus) {
+        const marked = meta.focus.kind === "monster"
+          ? this.monsters.get(meta.focus.id) : this.players.get(meta.focus.id);
+        const active = marked && marked.hp > 0 && (meta.focus.kind === "monster"
+          ? marked.anim !== "dead" && marked.spawnLeft <= 0
+          : marked.alive && !marked.away && marked.id !== owner.id && !isIndoors(marked.x, marked.z));
+        if (active && Math.hypot(marked.x - home.x, marked.z - home.z) < 24 && !isIndoors(owner.x, owner.z)) {
+          focus = marked!;
+          legend = meta.focus.kind === "legend";
+        } else meta.focus = null;
+      }
+      if (!focus) {
+        let nearest = 8;
+        for (const m of this.monsters.values()) {
+          if (m.hp <= 0 || m.anim === "dead" || m.spawnLeft > 0 ||
+              Math.hypot(m.x - home.x, m.z - home.z) > 17) continue;
+          const d = Math.hypot(guard.x - m.x, guard.z - m.z);
+          if (d < nearest) { nearest = d; focus = m; }
+        }
+      }
+      // Monsters nearby are answered automatically; explicit owner hits take
+      // precedence. The apprentice never wanders across the entire zone.
+      const anchor = focus ?? home;
+      const gap = focus ? 2.1 : APPRENTICE_RULES.followDistance;
       const dist = Math.hypot(anchor.x - guard.x, anchor.z - guard.z);
       if (dist > APPRENTICE_RULES.teleportDistance) {
-        // Find a legal ground position close to the owner: no warping into rocks.
-        for (let n = 0; n < 16; n++) {
+        // Teleport only for a separated owner, not to chase a fleeing enemy.
+        const to = Math.hypot(home.x - guard.x, home.z - guard.z) > APPRENTICE_RULES.teleportDistance ? home : null;
+        if (to) for (let n = 0; n < 16; n++) {
           const angle = n * Math.PI / 8, radius = 1.8 + (n % 2) * .6;
-          const nx = anchor.x + Math.sin(angle) * radius;
-          const nz = anchor.z + Math.cos(angle) * radius;
-          if (this.free(nx, nz, 0.35)) {
-            guard.x = nx; guard.z = nz; break;
-          }
+          const nx = to.x + Math.sin(angle) * radius, nz = to.z + Math.cos(angle) * radius;
+          if (this.free(nx, nz, 0.35)) { guard.x = nx; guard.z = nz; break; }
         }
         guard.gait = 0;
-      } else if (dist > APPRENTICE_RULES.followDistance) {
-        const dx = (anchor.x - guard.x) / dist;
-        const dz = (anchor.z - guard.z) / dist;
-        const step = Math.min(dist - APPRENTICE_RULES.followDistance, apprenticeVitals(meta.hire.rank).speed * dt);
+      } else if (dist > gap + 0.06) {
+        const dx = (anchor.x - guard.x) / dist, dz = (anchor.z - guard.z) / dist;
+        const step = Math.min(dist - gap, apprenticeVitals(meta.hire.rank).speed * dt);
         let moved = false;
-        // Use the same solid-ground checks as the owner. Small steering turns
-        // let apprentices go around trees rather than twitch against trunks.
-        for (const turn of [0, 0.35, -0.35, 0.8, -0.8, 1.3, -1.3]) {
+        for (const turn of [0, .35, -.35, .8, -.8, 1.3, -1.3]) {
           const ox = dx * Math.cos(turn) - dz * Math.sin(turn);
           const oz = dx * Math.sin(turn) + dz * Math.cos(turn);
           const nx = guard.x + ox * step, nz = guard.z + oz * step;
@@ -353,37 +377,26 @@ export class WildsSim extends DungeonSim {
         }
         guard.gait = moved ? 1 : 0;
       } else guard.gait = 0;
-      let foe: SimMonster | undefined;
-      let best: number = APPRENTICE_RULES.guardingReach;
-      for (const m of this.monsters.values()) {
-        if (m.anim === "dead" || m.spawnLeft > 0) continue;
-        const d = Math.hypot(guard.x - m.x, guard.z - m.z);
-        if (d < best) { best = d; foe = m; }
-      }
-      if (foe && best < 4.4 && this.time >= meta.nextHit) {
-        meta.nextHit = this.time + APPRENTICE_RULES.hitEverySeconds;
-        guard.rotY = angleTo(guard.x, guard.z, foe.x, foe.z);
-        const power = apprenticeVitals(meta.hire.rank).damage;
-        // Credit the owner, never a second loot-receiving Legend.
-        const by = owner;
-        this.hurtMonster(foe, power, false, by, 0);
-        this.emit({ t: "swing", id, attack: "sword" });
-        console.info(`[apprentice:monster] owner=${meta.uid} rank=${meta.hire.rank} damage=${power} target=${foe.id}`);
-      }
-      if (this.time >= meta.nextHit) {
-        for (const [attackerId, until] of [...meta.retaliation]) {
-          if (until < this.time) { meta.retaliation.delete(attackerId); continue; }
-          const target = this.players.get(attackerId);
-          if (!target || !target.alive || target.away || Math.hypot(target.x - guard.x, target.z - guard.z) > 3.2) continue;
-          meta.nextHit = this.time + APPRENTICE_RULES.hitEverySeconds;
-          guard.rotY = angleTo(guard.x, guard.z, target.x, target.z);
+
+      if (!focus || this.time < meta.nextHit ||
+          Math.hypot(guard.x - focus.x, guard.z - focus.z) > 3.1) continue;
+      meta.nextHit = this.time + APPRENTICE_RULES.hitEverySeconds;
+      guard.rotY = angleTo(guard.x, guard.z, focus.x, focus.z);
+      if (legend) {
+        const target = focus as SimPlayer;
+        // All open-world PvP safety checks still apply: new player protection,
+        // duels/party immunity, spawn shields and much lower damage to Legends.
+        if ((meta.retaliation.get(target.id) ?? 0) >= this.time) {
           const raw = apprenticeVitals(meta.hire.rank).damage * APPRENTICE_RULES.pvpDamageShare;
-          // Protect PvP recipients through the existing wilds PvP rules.
           this.hurtFoe(target, raw, false, guard);
-          console.info(`[apprentice:pvp] owner=${meta.uid} rank=${meta.hire.rank} cappedRaw=${raw.toFixed(2)} target=${target.id}`);
-          break;
+          console.info(`[apprentice:pvp] owner=${meta.uid} cappedRaw=${raw.toFixed(2)} target=${target.id}`);
         }
+      } else {
+        const power = apprenticeVitals(meta.hire.rank).damage;
+        const dealt = this.hurtMonster(focus as SimMonster, power, false, owner, 0);
+        if (dealt > 0) console.info(`[apprentice:monster] owner=${meta.uid} credited=${dealt} target=${focus.id}`);
       }
+      this.emit({ t: "swing", id, attack: "sword" });
     }
   }
 
@@ -499,7 +512,11 @@ export class WildsSim extends DungeonSim {
       meta.angryWith = by.id;
       meta.angryUntil = this.time + 8;
     }
-    return super.hurtMonster(m, raw, crit, by, knockback, element, onHit);
+    const dealt = super.hurtMonster(m, raw, crit, by, knockback, element, onHit);
+    if (dealt > 0) for (const guard of this.apprentices.values()) {
+      if (guard.owner === by.id) guard.focus = { id: m.id, kind: "monster" };
+    }
+    return dealt;
   }
 
   /* ---------- Raids on houses (housing) ---------- */
@@ -626,8 +643,9 @@ export class WildsSim extends DungeonSim {
       return;
     }
     const ally = this.wildsHooks.allies?.(by, q);
+    const guardOwner = byGuard ? this.players.get(byGuard.owner) : null;
     const why: PvpBlock | null =
-      ally ?? pvpBlock({ uid: by.id, level: by.level, protectedUntil: 0 }, { uid: q.id, level: q.level, protectedUntil: q.shieldUntil }, this.time);
+      ally ?? pvpBlock({ uid: guardOwner?.id ?? by.id, level: guardOwner?.level ?? by.level, protectedUntil: 0 }, { uid: q.id, level: q.level, protectedUntil: q.shieldUntil }, this.time);
     if (why) {
       if (why !== "self") {
         this.emit({ t: "nullify", id: q.id, x: q.x, z: q.z });
@@ -638,8 +656,16 @@ export class WildsSim extends DungeonSim {
     // The attacker's path passives and buffs count against Legends too (crits already rolled by the caller).
     const dealt = this.legendBlow(q, byGuard ? Math.min(raw, apprenticeVitals(byGuard.hire.rank).damage * APPRENTICE_RULES.pvpDamageShare) : raw, by, { ...opts, element, crit });
     if (dealt <= 0) return;
-    this.wildsHooks.onPvpHit?.(by, q, dealt);
-    if (!q.alive) this.wildsHooks.onPvpKill?.(by, q);
+    if (!byGuard) for (const guard of this.apprentices.values()) {
+      if (guard.owner === by.id) {
+        guard.focus = { id: q.id, kind: "legend" };
+        // An offensive owner hit counts as a valid PvP engagement. A bodyguard
+        // may aid them at restricted damage while the fight stays active.
+        guard.retaliation.set(q.id, this.time + 30);
+      }
+    }
+    this.wildsHooks.onPvpHit?.(byGuard ? this.players.get(byGuard.owner) ?? by : by, q, dealt);
+    if (!q.alive) this.wildsHooks.onPvpKill?.(byGuard ? this.players.get(byGuard.owner) ?? by : by, q);
   }
 
   protected override sourceName(by: string): string {

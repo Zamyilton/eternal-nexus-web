@@ -4,7 +4,7 @@
 // decoded buffers. Effects use short-lived media nodes and positional panning.
 import { DEFAULT_AUDIO_PREFS, normalizeAudioPrefs, type AudioPrefs } from "@eternal-nexus/shared";
 import { getControlPrefs, subscribeControlPrefs } from "./controlPrefs";
-import { ambienceFor, audioAssets, scoreFor, type AudioZone, type SampleName } from "./audioCatalog";
+import { ambienceFor, audioAssets, scoreFor, scoreSilenceMs, type AudioZone, type SampleName } from "./audioCatalog";
 import { getSettings } from "./settings";
 
 export interface AudioPoint { x: number; z: number }
@@ -31,8 +31,6 @@ const last = new Map<string, number>();
 const activeEffects = new Set<HTMLAudioElement>();
 let combatStop: ReturnType<typeof setTimeout> | null = null;
 const MAX_EFFECTS = 22;
-/** Leave a different, audible breather between each completion of the theme. */
-export const scoreSilenceMs = (random = Math.random()) => 20_000 + Math.max(0, Math.min(1, random)) * 70_000;
 let resumeScoreAt = 0;
 
 function prefs(): AudioPrefs {

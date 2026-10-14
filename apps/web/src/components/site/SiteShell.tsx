@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { AdultsOnly } from "./InfoBits";
+import { SiteMusicToggle } from "./SiteMusicToggle";
 
 // Ported from legacy/eternal-nexus-site.html: starfield, warp drive, entry gate,
 // counters, title scramble, parallax, cursor glow and scroll reveals.
@@ -523,6 +524,7 @@ export function SiteShell({ children }: { children: ReactNode }) {
         </div>
         <div id="glow" ref={glowRef} aria-hidden="true" />
 
+        <SiteMusicToggle />
         <header className={`topbar ${gateState === "open" ? "live" : ""}`}>
           <Link href="/" className="brand" aria-label="Eternal Nexus home">
             <Image src="/images/emblem-640.png" alt="" width={34} height={34} />

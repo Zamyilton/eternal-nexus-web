@@ -49,6 +49,8 @@ import {
   WEAPON_RULES,
   apprenticeActive,
   apprenticeVitals,
+  apprenticeName,
+  type RenameApprenticeRequest,
   houseDoor,
   type InvasionStrikeRequest,
   type InvasionStrikeResponse,
@@ -198,7 +200,7 @@ import { monitorSessions } from "../security/sessions";
 import { ABUSE_ERROR, allowEconomy } from "../security/limits";
 import { RoomChat, registerSocialHandlers } from "../social/rooms";
 import { redeemRule } from "../economy/standing";
-import { hireApprenticeRule } from "../economy/apprentices";
+import { hireApprenticeRule, renameApprenticeRule } from "../economy/apprentices";
 import { dragonTool, worldEvents, type WorldListener } from "../world/events";
 import { issueTicket } from "../world/travel";
 import { beginTrialRule, ceremonySeenRule, choosePathRule } from "../economy/ranks";
@@ -571,6 +573,13 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         if (wanted(s)) return Promise.resolve({ ok: false as const, error: refusal(NPCS[m.trainer].name) });
         if (!this.isNear(client, m.trainer)) return Promise.resolve({ ok: false as const, error: `Stand next to ${NPCS[m.trainer].name} to recruit an apprentice.` });
         return getServices().store.mutate(s.uid, `apprentice-${m.requestId}`, hireApprenticeRule(m, Date.now(), `ap-${randomUUID().replace(/-/g, "")}`));
+      }),
+    );
+
+    this.onMessage(APPRENTICE_MESSAGES.rename, (client, m: RenameApprenticeRequest) =>
+      this.economy(client, s => {
+        if (!validRequestId(m?.requestId)) return Promise.resolve({ ok: false as const, error: "Bad request." });
+        return getServices().store.mutate(s.uid, `apprentice-name-${m.requestId}`, renameApprenticeRule(m.name));
       }),
     );
 
@@ -958,9 +967,11 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const person = [...this.sessions].find(([, s]) => s.uid === uid);
     if (!person) return;
     const presence = this.state.legends.get(person[0]);
-    if (!presence || this.state.guards.has(a.id)) return;
+    if (!presence) return;
+    const current = this.state.guards.get(a.id);
+    if (current) { current.name = apprenticeName(a, person[1].name); return; }
     const guard = new CapitalGuard();
-    guard.name = `Apprentice · ${person[1].name}`;
+    guard.name = apprenticeName(a, person[1].name);
     guard.owner = person[0]; // ephemeral public session id, never expose Firebase account uid
     guard.rank = a.rank;
     guard.maxHp = apprenticeVitals(a.rank).hp;

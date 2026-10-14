@@ -1045,6 +1045,11 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     }
     const sim = this.sim;
     const st = this.state;
+    // A guard can disappear when its owner leaves, dies, or its contract expires.
+    // Colyseus bodies must also be removed or other Legends see orphaned Denizens.
+    for (const [id, l] of [...st.legends]) {
+      if (l.isApprentice && !sim.players.has(id)) st.legends.delete(id);
+    }
     st.night = sky().isNight();
     st.bossId = sim.dragonId ?? "";
     const now = Date.now();
@@ -1386,7 +1391,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     if (!meta) return;
     this.sim.removeApprentice(meta.owner);
     this.state.legends.delete(p.id);
-    this.broadcast(APPRENTICE_MESSAGES.death, { id: p.id, name: p.name, owner: meta.uid });
+    this.broadcast(APPRENTICE_MESSAGES.death, { id: p.id, name: p.name, owner: meta.owner });
     console.info(`[apprentice:death] owner=${meta.uid} rank=${meta.hire.rank} id=${p.id} killer=monster-or-Legend noRefund=true`);
     try {
       const out = await getServices().store.mutate(meta.uid, `apprentice-death-${meta.hire.id}`, killApprenticeRule(meta.hire.id, Date.now()));

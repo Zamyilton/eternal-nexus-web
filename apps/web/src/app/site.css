@@ -407,7 +407,7 @@
 
 /* Website theme toggle: above the warp/gate overlays, reachable on phones. */
 .site-sound-toggle {
-  position: fixed; z-index: 400; right: max(14px, env(safe-area-inset-right));
+  position: fixed; z-index: 400; left: max(14px, env(safe-area-inset-left));
   bottom: max(16px, env(safe-area-inset-bottom)); border: 1px solid rgba(232,196,106,.45);
   border-radius: 50px; background: rgba(14,11,26,.85); color: #EDE6D6;
   font: 600 14px var(--font-text), serif; padding: 10px 16px;

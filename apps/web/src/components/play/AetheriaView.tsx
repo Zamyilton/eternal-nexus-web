@@ -38,6 +38,7 @@ import { playLevelUp } from "@/lib/sound";
 import { watchProgress, type Legend } from "@/lib/legends";
 import { Scene3D } from "../three/Scene3D";
 import { Aetheria2D } from "./Aetheria2D";
+import { CapitalInvasionDock } from "./CapitalInvasionDock";
 import { useAuth } from "./AuthProvider";
 import { ChatPanel, loadMuted, saveMuted } from "./ChatPanel";
 import { FriendsPanel } from "./Friends";
@@ -701,6 +702,7 @@ export function AetheriaView() {
         )}
       </Scene3D>
       <MomentBars />
+      {online && <CapitalInvasionDock hub={hub} />}
 
       {/* The HUD's zones (play.css): the plate and the party on the left, notices at the top, the menu at the right. */}
       <div className="hud-left">

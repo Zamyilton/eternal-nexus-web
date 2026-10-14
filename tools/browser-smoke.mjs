@@ -10,7 +10,8 @@ const executablePath = ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable
   .find(existsSync);
 assert.ok(executablePath, "Browser runner must include Chrome or Chromium");
 const server = spawn("npm", ["run", "start", "-w", "@eternal-nexus/web", "--", "-p", String(PORT)], {
-  stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, NODE_ENV: "production" },
+  stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32",
+  env: { ...process.env, NODE_ENV: "production" },
 });
 let output = "";
 for (const stream of [server.stdout, server.stderr]) stream?.on("data", c => { output += c.toString().slice(0, 800); });
@@ -80,5 +81,9 @@ try {
   }
 } finally {
   await browser?.close();
-  server.kill("SIGTERM");
+  // npm starts a child next-server. Killing npm alone leaves its child and
+  // inherited stdout pipes alive, hanging a successful browser smoke run.
+  if (server.pid && process.platform !== "win32") {
+    try { process.kill(-server.pid, "SIGTERM"); } catch { /* Already closed. */ }
+  } else server.kill("SIGTERM");
 }

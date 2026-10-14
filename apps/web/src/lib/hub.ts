@@ -753,6 +753,10 @@ export class HubConnection {
   }
 
   /** Only a nearby real invader can be hit. */
+  supportCapital(): Promise<InvasionStrikeResponse> {
+    return this.request<InvasionStrikeResponse>(INVASION_MESSAGES.support, {});
+  }
+
   strikeInvader(id = ""): Promise<InvasionStrikeResponse> {
     return this.request<InvasionStrikeResponse>(INVASION_MESSAGES.strike, { id });
   }

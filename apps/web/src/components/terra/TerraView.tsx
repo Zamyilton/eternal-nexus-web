@@ -247,7 +247,8 @@ export function TerraView() {
     const onFx = (events: CombatEvent[]) => {
       const mine = conn.welcome?.playerId;
       for (const e of events) {
-        soundForCombatEvent(e, conn.me ? { x: conn.me.x, z: conn.me.z } : undefined);
+        soundForCombatEvent(e, conn.me ? { x: conn.me.x, z: conn.me.z } : undefined,
+          (id) => { const m = conn.state?.monsters.get(id); return m ? { kind: m.kind, x: m.x, z: m.z } : undefined; });
         if (e.t === "dmg" || e.t === "swing") pulseCombatAudio();
         if (e.t === "banner") noticeBanner(e.title, e.sub);
         else if (e.t === "banked" && e.id === mine) {

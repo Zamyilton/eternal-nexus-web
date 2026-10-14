@@ -247,6 +247,8 @@ export class HubConnection {
   /** The server's streamed capital invaders and guards. */
   /** Latest confirmed PvE swing per Denizen for remote animation (server events only). */
   readonly npcStrikeAt = new Map<string, number>();
+  readonly guardStrikeAt = new Map<string, number>();
+  onOwnInvasionAttack: (() => void) | null = null;
   invasionFx: ((event: InvasionVisual) => void) | null = null;
   invasionAlert: ((message: string) => void) | null = null;
   private room: Room | null = null;
@@ -441,7 +443,10 @@ export class HubConnection {
       callbacks.onAdd("guards", () => this.emit());
       callbacks.onRemove("guards", () => this.emit());
       room.onMessage(INVASION_MESSAGES.fx, (event: InvasionVisual) => {
-        if (event.kind === "strike" && event.denizen) this.npcStrikeAt.set(event.by, performance.now());
+        if (event.kind === "strike" && event.denizen) {
+          if (event.attackerId) this.guardStrikeAt.set(event.attackerId, performance.now());
+          else this.npcStrikeAt.set(event.by, performance.now());
+        }
         this.invasionFx?.(event);
       });
       room.onMessage(INVASION_MESSAGES.alert, (message: string) => this.invasionAlert?.(message));
@@ -762,8 +767,10 @@ export class HubConnection {
     return this.request<InvasionStrikeResponse>(INVASION_MESSAGES.support, {});
   }
 
-  strikeInvader(id = ""): Promise<InvasionStrikeResponse> {
-    return this.request<InvasionStrikeResponse>(INVASION_MESSAGES.strike, { id });
+  async strikeInvader(id = ""): Promise<InvasionStrikeResponse> {
+    const result = await this.request<InvasionStrikeResponse>(INVASION_MESSAGES.strike, { id });
+    if (result.ok) this.onOwnInvasionAttack?.();
+    return result;
   }
 
   /** The rank ceremony was seen. */

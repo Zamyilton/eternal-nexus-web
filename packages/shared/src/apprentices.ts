@@ -14,6 +14,10 @@ export type ApprenticeState = {
   /** Random server-issued identifier; clients cannot write or choose it. */
   id: string;
   rank: MartialRankTier;
+  /** Custom, player-chosen name, safe for every client to display. */
+  name?: string;
+  /** Persistent earned experience (never modifies Martial Arts rank). */
+  xp?: number;
   trainer: ApprenticeTrainer;
   hiredAt: number;
   expiresAt: number;
@@ -24,7 +28,10 @@ export type ApprenticeState = {
 export const APPRENTICE_RULES = {
   maxRank: 10 as MartialRankTier,
   dayMs: 86_400_000,
-  baseDayPrice: 120,
+  baseDayPrice: 60_000,
+  /** Significant long-term investment, rather than a disposable combat boost. */
+  rankPriceExponent: 2.5,
+  ownerXpShare: 0.3,
   daysDiscount: { 1: 1, 5: 0.9, 10: 0.8 } as Record<ApprenticeDays, number>,
   /** PvP cannot become a contest of purchased guards. */
   pvpDamageShare: 0.13,
@@ -34,6 +41,18 @@ export const APPRENTICE_RULES = {
   teleportDistance: 33,
   guardingReach: 22,
 } as const;
+
+export const APPRENTICE_NAME_MAX = 22;
+export const validApprenticeName = (v: unknown): v is string =>
+  typeof v === "string" && v.trim().length >= 2 && v.trim().length <= APPRENTICE_NAME_MAX &&
+  /^[\\p{L}][\\p{L}\\p{N} '-]*$/u.test(v.trim());
+export const apprenticeName = (a: ApprenticeState, owner: string) =>
+  a.name ?? `Apprentice · ${owner}`;
+/** Apprentices are strictly BELOW the owner's rank; Novice Channelers
+ * therefore have no rank available to hire. */
+export const apprenticeRankAllowed = (ownerRank: number, hireRank: number) =>
+  Number.isInteger(ownerRank) && Number.isInteger(hireRank) &&
+  ownerRank >= 2 && hireRank >= 1 && hireRank < ownerRank;
 
 export const apprenticeRankName = (rank: number) => MARTIAL_RANKS[rank - 1]?.name ?? "Unknown";
 export const isApprenticeTrainer = (id: unknown): id is ApprenticeTrainer => APPRENTICE_TRAINERS.includes(id as ApprenticeTrainer);
@@ -50,6 +69,8 @@ export function normalizeApprentice(v: unknown): ApprenticeState | undefined {
     typeof d.expiresAt !== "number" || !Number.isSafeInteger(d.expiresAt) || d.expiresAt <= d.hiredAt) return;
   const diedAt = typeof d.diedAt === "number" && Number.isSafeInteger(d.diedAt) && d.diedAt >= d.hiredAt && d.diedAt <= d.expiresAt ? d.diedAt : undefined;
   return { id: d.id, rank: d.rank, trainer: d.trainer, hiredAt: d.hiredAt, expiresAt: d.expiresAt,
+    ...(validApprenticeName(d.name) ? { name: d.name.trim() } : {}),
+    ...(Number.isSafeInteger(d.xp) && (d.xp as number) >= 0 ? { xp: d.xp as number } : {}),
     ...(diedAt ? { diedAt } : {}) };
 }
 
@@ -60,7 +81,7 @@ export const apprenticeRemains = (a: ApprenticeState | undefined, now = Date.now
 
 /** Charisma is computed from server-derived *effective stats*, including class affinities. */
 export function apprenticePrice(rank: MartialRankTier, days: ApprenticeDays, stats: StatBlock): number {
-  const base = APPRENTICE_RULES.baseDayPrice * rank * rank * days * APPRENTICE_RULES.daysDiscount[days];
+  const base = APPRENTICE_RULES.baseDayPrice * rank ** APPRENTICE_RULES.rankPriceExponent * days * APPRENTICE_RULES.daysDiscount[days];
   return Math.max(1, Math.ceil(base * (1 - priceDiscountOf(stats))));
 }
 
@@ -72,12 +93,14 @@ export function apprenticeVitals(rank: number) {
     speed: 2.6 + rank * 0.13,
   };
 }
-export interface HireApprenticeRequest { trainer: ApprenticeTrainer; rank: MartialRankTier; days: ApprenticeDays; requestId: string }
+export interface HireApprenticeRequest { trainer: ApprenticeTrainer; rank: MartialRankTier; days: ApprenticeDays; name?: string; requestId: string }
+export interface RenameApprenticeRequest { name: string; requestId: string }
 export type HireApprenticeResponse =
   | { ok: true; progress: ProgressDoc; price: number; duplicate?: boolean }
   | { ok: false; error: string };
 export const APPRENTICE_MESSAGES = {
   hire: "apprentice:hire",
+  rename: "apprentice:rename",
   /** Server → room; clients render a real, sync'd body. */
   death: "apprentice:death",
 } as const;

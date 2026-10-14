@@ -40,11 +40,13 @@ interface Avatar2DProps {
   /** Checking stats (others see a small glowing panel held up). */
   statsPanel?: PanelState;
   className?: string;
+  /** Live combat state: swords go onto the hip, gadgets into holsters, staffs vanish. */
+  weaponDrawn?: boolean;
   /** Accessible description; defaults to a summary of the class. */
   title?: string;
 }
 
-export function Avatar2D({ recipe, classId, className, title, gear, statsPanel = 0 }: Avatar2DProps) {
+export function Avatar2D({ recipe, classId, className, title, gear, statsPanel = 0, weaponDrawn = true }: Avatar2DProps) {
   const look = gear ?? {};
   const glowId = `glow-${useId().replace(/:/g, "")}`;
   const layout = layoutFor(recipe, classId, false, look);
@@ -88,7 +90,7 @@ export function Avatar2D({ recipe, classId, className, title, gear, statsPanel =
       {layout.weaponGlow && (
         <circle cx={100 - shoulder - 8} cy="150" r="58" fill={layout.weaponGlow} opacity="0.22" filter={`url(#${glowId})`} />
       )}
-      {weapons.includes("staff") && (
+      {weaponDrawn && weapons.includes("staff") && (
         <Staff x={100 - shoulder - 10} orb={layout.weaponOrb ? (layout.weaponGlow ?? "#A98BFF") : undefined} glow={glowId} />
       )}
 
@@ -117,13 +119,18 @@ export function Avatar2D({ recipe, classId, className, title, gear, statsPanel =
           <circle cy="44" r="11" fill={p.skin} />
         </g>
       ))}
-      {weapons.includes("sword_1handed") && <Sword x={100 - shoulder - 6} />}
-      {weapons.includes("sword_2handed") && <Sword x={100 - shoulder - 6} big />}
-      {weapons.includes("sword_2handed_color") && <Sword x={100 - shoulder - 6} big gilded />}
-      {weapons.includes("crossbow_1handed") && <Crossbow x={100 - shoulder - 4} />}
-      {weapons.includes("crossbow_2handed") && <Crossbow x={100 - shoulder - 4} big />}
+      {!weaponDrawn && classId !== "mage" && <g transform="translate(102 88) rotate(75 100 150) scale(.7)">
+        {(weapons.some((w) => w.startsWith("sword_"))) && <Sword x={100 - shoulder - 6} />}
+        {(weapons.some((w) => w.startsWith("crossbow_"))) && <Crossbow x={100 - shoulder - 6} />}
+        {(weapons.includes("smokebomb")) && <SmokeBomb x={100 + shoulder + 6} />}
+      </g>}
+      {weaponDrawn && weapons.includes("sword_1handed") && <Sword x={100 - shoulder - 6} />}
+      {weaponDrawn && weapons.includes("sword_2handed") && <Sword x={100 - shoulder - 6} big />}
+      {weaponDrawn && weapons.includes("sword_2handed_color") && <Sword x={100 - shoulder - 6} big gilded />}
+      {weaponDrawn && weapons.includes("crossbow_1handed") && <Crossbow x={100 - shoulder - 4} />}
+      {weaponDrawn && weapons.includes("crossbow_2handed") && <Crossbow x={100 - shoulder - 4} big />}
       {weapons.includes("spellbook_open") && <Book x={100} />}
-      {weapons.includes("smokebomb") && <SmokeBomb x={100 + shoulder + 6} />}
+      {weaponDrawn && weapons.includes("smokebomb") && <SmokeBomb x={100 + shoulder + 6} />}
 
       {/* Head */}
       <g transform={`translate(${HEAD_X} ${HEAD_Y}) scale(${hx} ${hy})`}>

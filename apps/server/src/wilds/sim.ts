@@ -336,7 +336,7 @@ export class WildsSim extends DungeonSim {
         guard.gait = 1;
       } else guard.gait = 0;
       let foe: SimMonster | undefined;
-      let best = APPRENTICE_RULES.guardingReach;
+      let best: number = APPRENTICE_RULES.guardingReach;
       for (const m of this.monsters.values()) {
         if (m.anim === "dead" || m.spawnLeft > 0) continue;
         const d = Math.hypot(guard.x - m.x, guard.z - m.z);

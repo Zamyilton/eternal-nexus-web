@@ -58,3 +58,16 @@ export function renameApprenticeRule(name: string, now = Date.now()): (current: 
     return { ok: true, changed: true, progress: next };
   };
 }
+
+/** Persist training awarded for a confirmed monster killing blow. A killed,
+ * expired or replaced hire can never collect XP from a delayed room event. */
+export function awardApprenticeXpRule(id: string, amount: number, now = Date.now()): (p: ProgressDoc) => Outcome {
+  return current => {
+    if (!apprenticeActive(current.apprentice, now) || current.apprentice.id !== id ||
+        !Number.isSafeInteger(amount) || amount < 1 || amount > 1_000_000)
+      return { ok: true, changed: false, progress: current };
+    const next = structuredClone(current);
+    next.apprentice = { ...current.apprentice, xp: Math.min(100_000_000, (current.apprentice.xp ?? 0) + amount) };
+    return { ok: true, changed: true, progress: next };
+  };
+}

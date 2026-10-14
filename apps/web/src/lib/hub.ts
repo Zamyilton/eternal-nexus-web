@@ -245,6 +245,8 @@ export class HubConnection {
   private nextJoin: { roomId: string; plot?: string } | null = null;
 
   /** The server's streamed capital invaders and guards. */
+  /** Latest confirmed PvE swing per Denizen for remote animation (server events only). */
+  readonly npcStrikeAt = new Map<string, number>();
   invasionFx: ((event: InvasionVisual) => void) | null = null;
   invasionAlert: ((message: string) => void) | null = null;
   private room: Room | null = null;
@@ -438,7 +440,10 @@ export class HubConnection {
       callbacks.onRemove("invaders", () => this.emit());
       callbacks.onAdd("guards", () => this.emit());
       callbacks.onRemove("guards", () => this.emit());
-      room.onMessage(INVASION_MESSAGES.fx, (event: InvasionVisual) => this.invasionFx?.(event));
+      room.onMessage(INVASION_MESSAGES.fx, (event: InvasionVisual) => {
+        if (event.kind === "strike" && event.denizen) this.npcStrikeAt.set(event.by, performance.now());
+        this.invasionFx?.(event);
+      });
       room.onMessage(INVASION_MESSAGES.alert, (message: string) => this.invasionAlert?.(message));
       callbacks.onAdd("bubbles", (b, id) => {
         this.duelBubbles.set(id, { id, x: b.x, z: b.z, r: b.r, a: b.a, b: b.b });

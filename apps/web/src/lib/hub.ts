@@ -442,6 +442,8 @@ export class HubConnection {
       callbacks.onRemove("invaders", () => this.emit());
       callbacks.onAdd("guards", () => this.emit());
       callbacks.onRemove("guards", () => this.emit());
+      callbacks.onAdd("defenders", () => this.emit());
+      callbacks.onRemove("defenders", () => this.emit());
       room.onMessage(INVASION_MESSAGES.fx, (event: InvasionVisual) => {
         if (event.kind === "strike" && event.denizen) {
           if (event.attackerId) this.guardStrikeAt.set(event.attackerId, performance.now());
@@ -745,21 +747,26 @@ export class HubConnection {
   }
 
   /** Read-only capital raid snapshot, observed by 3D and 2D clients. */
-  invasionView(): { endsAt: number; invaders: Array<{ id: string; x: number; z: number; hp: number; maxHp: number; rank: number; anim: string }>; guards: Array<{ id: string; x: number; z: number; hp: number; maxHp: number; rank: number; owner: string; name: string; gait: number; rotY: number }> } {
+  invasionView(): {
+    endsAt: number;
+    invaders: Array<{ id: string; x: number; z: number; hp: number; maxHp: number; rank: number; anim: string }>;
+    guards: Array<{ id: string; x: number; z: number; hp: number; maxHp: number; rank: number; owner: string; name: string; gait: number; rotY: number }>;
+    defenders: Array<{ id: string; x: number; z: number; rotY: number; gait: number }>;
+  } {
     type Row<T> = { forEach(cb: (value: T, key: string) => void): void };
     type Invader = { x: number; z: number; hp: number; maxHp: number; rank: number; anim: string };
     type Guard = { x: number; z: number; hp: number; maxHp: number; rank: number; owner: string; name: string; gait: number; rotY: number };
-    const st = this.room?.state as unknown as { invasionEndsAt?: number; invaders?: Row<Invader>; guards?: Row<Guard> } | undefined;
+    type Defender = { x: number; z: number; rotY: number; gait: number };
+    const st = this.room?.state as unknown as {
+      invasionEndsAt?: number; invaders?: Row<Invader>; guards?: Row<Guard>; defenders?: Row<Defender>;
+    } | undefined;
     const invaders: Array<{ id: string } & Invader> = [];
     const guards: Array<{ id: string } & Guard> = [];
+    const defenders: Array<{ id: string } & Defender> = [];
     st?.invaders?.forEach((m, id) => invaders.push({ id, x: m.x, z: m.z, hp: m.hp, maxHp: m.maxHp, rank: m.rank, anim: m.anim }));
     st?.guards?.forEach((g, id) => guards.push({ id, x: g.x, z: g.z, hp: g.hp, maxHp: g.maxHp, rank: g.rank, owner: g.owner, name: g.name, gait: g.gait, rotY: g.rotY }));
-    return { endsAt: st?.invasionEndsAt ?? 0, invaders, guards };
-  }
-
-  invasionHealth(): number {
-    const st = this.room?.state as unknown as { legends?: { get(id: string): { raidHp?: number } | undefined } } | undefined;
-    return Math.max(0, Math.min(100, Number((this.sessionId && st?.legends?.get(this.sessionId)?.raidHp) ?? 100)));
+    st?.defenders?.forEach((d, id) => defenders.push({ id, x: d.x, z: d.z, rotY: d.rotY, gait: d.gait }));
+    return { endsAt: st?.invasionEndsAt ?? 0, invaders, guards, defenders };
   }
 
   isWeaponDrawn(): boolean {

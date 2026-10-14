@@ -43,6 +43,15 @@ import { randomUUID } from "node:crypto";
 import { schema, t, type SchemaType } from "@colyseus/schema";
 import {
   ADMIN_MESSAGES,
+  CAPITAL_INVASION,
+  INVASION_MESSAGES,
+  INVASION_DEFENDERS,
+  WEAPON_RULES,
+  apprenticeActive,
+  apprenticeVitals,
+  type InvasionStrikeRequest,
+  type InvasionStrikeResponse,
+  type InvasionVisual,
   APPRENTICE_MESSAGES,
   isApprenticeTrainer,
   isApprenticeRank,
@@ -172,6 +181,9 @@ import {
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin, testKit } from "../admin/tools";
 import { trackMissions } from "../missions";
 import { buyItem, chooseAffinity, grantStartingNexium, learnSkill, markControlsSeen, readOnly, setSkillBar } from "../economy/rules";
+import { applyXp } from "../economy/growth";
+import { killApprenticeRule } from "../economy/apprentices";
+import { capitalInvasions, type CapitalInvasion } from "../world/capitalInvasions";
 import { allocatePoints, buyBagSlots, buyGear, equipGear, grantLevels, reallocatePoints, sellToMarket, upgradeGear } from "../economy/growth";
 import { classChangeListeners, progressListeners, type ClassChangeListener, type ProgressListener } from "./live";
 import { allowBurst, checkMove, MOVE_BUDGET_CAP, resetMoveTracker } from "../movement";
@@ -241,6 +253,7 @@ export const LegendPresence = schema(
     inside: t.string(),
     /** On furniture in a house: "sit", "lie", "sleep" or "floor" (housing/decor.ts PoseKind), or "". `y` is the seat's height. */
     pose: t.string(),
+    weaponDrawn: t.boolean(),
   },
   "LegendPresence",
 );
@@ -250,6 +263,15 @@ export type LegendPresence = SchemaType<typeof LegendPresence>;
 export const DuelBubbleState = schema({ x: t.float32(), z: t.float32(), r: t.float32(), a: t.string(), b: t.string() }, "DuelBubbleState");
 export type DuelBubbleState = SchemaType<typeof DuelBubbleState>;
 
+export const CapitalInvader = schema({
+  x: t.float32(), z: t.float32(), hp: t.float32(), maxHp: t.float32(),
+  rank: t.uint8(), anim: t.string(),
+}, "CapitalInvader");
+export const CapitalGuard = schema({
+  x: t.float32(), z: t.float32(), hp: t.float32(), maxHp: t.float32(),
+  rank: t.uint8(), owner: t.string(), name: t.string(), gait: t.uint8(),
+}, "CapitalGuard");
+
 export const AetheriaState = schema(
   {
     legends: t.map(LegendPresence),
@@ -257,6 +279,9 @@ export const AetheriaState = schema(
     plots: t.map(HousePlot),
     /** Duels under way in this copy (their bubbles). */
     bubbles: t.map(DuelBubbleState),
+    invaders: t.map(CapitalInvader),
+    guards: t.map(CapitalGuard),
+    invasionEndsAt: t.float64(),
   },
   "AetheriaState",
 );
@@ -323,6 +348,14 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   override state = new AetheriaState();
   private sessions = new Map<string, Session>();
   private chat = new RoomChat(this, HUB_MESSAGES.chatLine);
+  private raid: CapitalInvasion | null = null;
+  private raidStrikes = new Map<string, number>();
+  private contributions = new Map<string, Map<string, number>>();
+  private npcReady = new Map<string, number>();
+  private raidDamageReady = new Map<string, number>();
+  private raidHp = new Map<string, number>();
+  private armedUntil = new Map<string, number>();
+  private guardNext = new Map<string, number>();
   /** Duel challenges in this copy; an accepted one opens a bubble (pvp/duels.ts, pvp/bubbles.ts). */
   private duels!: Duels;
   /** Who sits where: seat id → session id. */
@@ -380,6 +413,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     );
     this.onMessage(HOUSE_MESSAGES.moveCopy, (client, m: MoveCopyRequest) => this.handleMoveCopy(client, m));
     sky().listeners.add(this.onSky);
+    this.onMessage(INVASION_MESSAGES.strike, (client, m: InvasionStrikeRequest) => this.strikeInvader(client, m));
     this.onMessage(HUB_MESSAGES.hello, (client) => {
       const welcome = this.sessions.get(client.sessionId)?.welcome ?? null;
       // The sky (clock and weather) once the client is listening; changes follow as they happen.
@@ -672,6 +706,11 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     this.clock.setInterval(() => this.patrol(), 5000);
     // The dragon crosses this sky too; world news reaches this chat.
     worldEvents().start();
+    capitalInvasions().start();
+    capitalInvasions().listeners.add(this.onCapitalInvasion);
+    const ongoing = capitalInvasions().current();
+    if (ongoing) this.onCapitalInvasion(ongoing);
+    this.clock.setInterval(() => this.stepCapitalRaid(), 500);
     worldEvents().listeners.add(this.onWorld);
     worldEvents().announcers.add(this.onAnnounce);
 
@@ -699,6 +738,12 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     );
     this.onMessage(ADMIN_MESSAGES.refill, (client) =>
       runAdmin(this.actor(client), "refill", {}, "aetheria", () => ({ ok: true, note: "HP and mana are always full in Aetheria." })),
+    );
+    this.onMessage(ADMIN_MESSAGES.capitalInvasion, (client) =>
+      runAdmin(this.actor(client), "capitalInvasion", { location: "aetheria" }, "aetheria", () => {
+        const raid = capitalInvasions().trigger();
+        return raid ? { ok: true, note: "Capital invasion triggered. PvP remains disabled." } : { ok: false, error: "An invasion is already active." };
+      }),
     );
     this.onMessage(ADMIN_MESSAGES.dragon, (client, m: AdminDragonRequest) =>
       runAdmin(this.actor(client), "dragon", { kind: String(m?.kind) }, "aetheria", () => dragonTool(m)),
@@ -741,6 +786,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   override onDispose() {
     this.houses.dispose();
     sky().listeners.delete(this.onSky);
+    capitalInvasions().listeners.delete(this.onCapitalInvasion);
     worldEvents().listeners.delete(this.onWorld);
     worldEvents().announcers.delete(this.onAnnounce);
     classChangeListeners.delete(this.onClassChange);
@@ -765,6 +811,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       }
       if (!wanted(s)) s.wantedSince = null;
     }
+    this.syncCapitalGuard(uid, progress);
     this.houses.progressSeen(uid, progress);
     socialHub().update(uid, hubStatus(progress));
   }
@@ -845,6 +892,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     presence.path = pathTitle(auth.legend.classId, auth.progress);
     presence.inside = "";
     presence.pose = "";
+    presence.weaponDrawn = false;
     this.state.legends.set(client.sessionId, presence);
     this.sessions.set(client.sessionId, {
       uid: auth.uid,
@@ -991,6 +1039,9 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     // Out of any house; their own comes down and its plot is free again.
     void this.houses.leave(client.sessionId);
     this.state.legends.delete(client.sessionId);
+    this.armedUntil.delete(client.sessionId);
+    this.raidHp.delete(client.sessionId);
+    if (s?.progress.apprentice) this.state.guards.delete(s.progress.apprentice.id);
     this.sessions.delete(client.sessionId);
     this.chat.leave(client.sessionId);
     if (s) {

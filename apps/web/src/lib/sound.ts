@@ -5,11 +5,13 @@
 // Settings, and until the browser allows audio (after the first tap or key).
 
 import { settings } from "./settings";
+import { getControlPrefs } from "./controlPrefs";
+import { playSample, setAudioScene } from "./audio";
 
 let ctx: AudioContext | null = null;
 
 function audio(): AudioContext | null {
-  if (!settings.sound || typeof window === "undefined") return null;
+  if (!settings.sound || getControlPrefs().audio?.muted || typeof window === "undefined") return null;
   try {
     ctx ??= new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
     if (ctx.state === "suspended") void ctx.resume();
@@ -41,6 +43,7 @@ function bell(a: AudioContext, freq: number, at: number, length: number, volume:
 
 /** The level-up moment: a rising major arpeggio that rings out. */
 export function playLevelUp() {
+  if (playSample("levelUp", { volume: 0.8 })) return;
   const a = audio();
   if (!a) return;
   const t = a.currentTime + 0.02;
@@ -51,6 +54,7 @@ export function playLevelUp() {
 
 /** A short sparkle when a Rare or better piece drops (higher for rarer). */
 export function playRareFind(tier: 1 | 2 | 3) {
+  if (playSample("sparkle", { volume: 0.5 + tier * 0.1 })) return;
   const a = audio();
   if (!a) return;
   const t = a.currentTime + 0.01;
@@ -83,6 +87,7 @@ function noise(a: AudioContext): AudioBuffer {
  * bolt, the longer the wait and the softer the roll), a crack then a long rumble.
  */
 export function playThunder(delay: number, loudness: number) {
+  if (typeof window !== "undefined") { window.setTimeout(() => playSample(loudness > 0.65 ? "thunder" : "thunderLong", { volume: loudness }), Math.max(0, delay) * 1000); return; }
   const a = audio();
   if (!a) return;
   const t = a.currentTime + delay;
@@ -111,6 +116,9 @@ let rain: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
 
 /** The hiss of rain, 0 (silent) to 1 (a downpour). Called every second or so; fades smoothly. */
 export function setRainSound(level: number) {
+  setAudioScene({ rain: Math.max(0, Math.min(1, level)) });
+  return;
+  // Legacy synthesized fallback replaced by an on-demand streaming rain recording.
   if (level <= 0.01 && !rain) return;
   const a = audio();
   if (!a) {
@@ -174,6 +182,13 @@ export function playSpell(kind: SpellSound, volume = 1) {
   lastSpell.set(kind, now);
   const t = a.currentTime + 0.01;
   const v = Math.max(0, Math.min(1, volume));
+  const file = {
+    fire: "fireSpell", ice: "iceSpell", lightning: "lightningSpell",
+    earth: "earthSpell", water: "magic", wind: "magic",
+    dark: "magic", holy: "holySpell", light: "sparkle",
+    steel: "impact", gadget: "magic",
+  } as const;
+  if (playSample(file[kind], { volume: v })) return;
   switch (kind) {
     case "fire":
       noiseHit(a, t, "lowpass", 2400, 300, 0.45, 0.35 * v);
@@ -219,6 +234,7 @@ export function playSpell(kind: SpellSound, volume = 1) {
 
 /** A blow landing: a short thud, heavier for bigger blows (hit-stop's sound). */
 export function playImpact(heavy: boolean) {
+  if (heavy && playSample("impact", { volume: 0.55 })) return;
   const a = audio();
   if (!a) return;
   const now = performance.now();
@@ -233,6 +249,7 @@ let lastImpact = 0;
 
 /** The dragon's roar as it passes (`loudness` 0–1: further off, softer and duller). */
 export function playDragonRoar(loudness = 1) {
+  if (playSample("dragonRoarLong", { volume: loudness })) return;
   const a = audio();
   if (!a) return;
   const t = a.currentTime + 0.02;
@@ -265,6 +282,7 @@ export function playDragonRoar(loudness = 1) {
 
 /** One beat of its wings (a heavy whump). */
 export function playWingbeat(loudness = 1) {
+  if (playSample("dragonWing", { volume: loudness })) return;
   const a = audio();
   if (!a) return;
   noiseHit(a, a.currentTime + 0.01, "lowpass", 420, 70, 0.5, 0.4 * Math.max(0, Math.min(1, loudness)));
@@ -272,6 +290,7 @@ export function playWingbeat(loudness = 1) {
 
 /** Its fire: a long roaring whoosh. */
 export function playDragonFire(loudness = 1) {
+  if (playSample("dragonFire", { volume: loudness })) return;
   const a = audio();
   if (!a) return;
   const t = a.currentTime + 0.01;
@@ -284,6 +303,9 @@ let crackle: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
 
 /** Burning ground nearby: a crackling hiss, 0 (none) to 1 (standing in it). Called every second or so. */
 export function setFireSound(level: number) {
+  setAudioScene({ fire: Math.max(0, Math.min(1, level)) });
+  return;
+  // Legacy synthetic hiss replaced by streamed fire recording.
   if (level <= 0.01 && !crackle) return;
   const a = audio();
   if (!a) {

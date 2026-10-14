@@ -660,6 +660,8 @@ export function LegendAvatar({
   const shadow = useRef<THREE.Mesh>(null);
   const flashing = useRef(false);
   const lastDrawn = useRef<boolean | null>(null);
+  const sheathClipCleanup = useRef<(() => void) | null>(null);
+  useEffect(() => () => sheathClipCleanup.current?.(), []);
   const [staffGlint, setStaffGlint] = useState(0);
   // Checking stats wins over idle habits, but not over fighting stances.
   const stanceRef = useRef(stance);
@@ -741,8 +743,14 @@ export function LegendAvatar({
       if (shown.weaponHand) shown.weaponHand.visible = drawn;
       if (shown.weaponHolster) shown.weaponHolster.visible = !drawn;
       // Drawing a staff conjures it from mana; dismissing it leaves a tiny magic glyph.
-      if (classId === "mage" && lastDrawn.current !== null && lastDrawn.current !== drawn) {
-        setStaffGlint(performance.now());
+      if (lastDrawn.current !== null && lastDrawn.current !== drawn) {
+        if (classId === "mage") {
+          setStaffGlint(performance.now());
+        } else if (animationRef.current === "idle" && !move.current && shown.actions.interact) {
+          // Reach to the hip/back on stow or draw. An actual combat move takes priority.
+          sheathClipCleanup.current?.();
+          sheathClipCleanup.current = playOver(shown.actions.interact, 1.65, 0.12);
+        }
       }
       lastDrawn.current = drawn;
       const book = shown.root.getObjectByName("nexus-floating-grimoire");

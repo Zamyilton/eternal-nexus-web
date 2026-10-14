@@ -311,7 +311,10 @@ export class WildsSim extends DungeonSim {
   /** Once an aggressor actually hurts the owner, the guard may answer, at restricted PvP damage. */
   markAggressor(victimId: string, attackerId: string) {
     for (const meta of this.apprentices.values())
-      if (meta.owner === victimId) meta.retaliation.set(attackerId, this.time + 10);
+      if (meta.owner === victimId) {
+        meta.retaliation.set(attackerId, this.time + 10);
+        meta.focus = { id: attackerId, kind: "legend" };
+      }
   }
 
   private stepApprentices(dt: number) {
@@ -631,7 +634,7 @@ export class WildsSim extends DungeonSim {
     // No bonus PvP from a hired rank. Suppress when the guard has not witnessed aggression.
     const byGuard = this.apprentices.get(by.id);
     if (byGuard && (byGuard.owner === q.id || (byGuard.retaliation.get(q.id) ?? 0) < this.time)) return;
-    const c = this.consent(by, q);
+    const c = this.consent(byGuard ? this.players.get(byGuard.owner) ?? by : by, q);
     if (c === "bubble") {
       this.emit({ t: "nullify", id: q.id, x: q.x, z: q.z });
       this.wildsHooks.onPvpBlocked?.(by, q, "duel");
@@ -642,8 +645,8 @@ export class WildsSim extends DungeonSim {
       this.legendBlow(q, raw, by, { ...opts, element, crit });
       return;
     }
-    const ally = this.wildsHooks.allies?.(by, q);
     const guardOwner = byGuard ? this.players.get(byGuard.owner) : null;
+    const ally = this.wildsHooks.allies?.(guardOwner ?? by, q);
     const why: PvpBlock | null =
       ally ?? pvpBlock({ uid: guardOwner?.id ?? by.id, level: guardOwner?.level ?? by.level, protectedUntil: 0 }, { uid: q.id, level: q.level, protectedUntil: q.shieldUntil }, this.time);
     if (why) {

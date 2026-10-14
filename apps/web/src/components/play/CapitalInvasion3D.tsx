@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
-import { DEFAULT_APPEARANCE, type InvasionVisual } from "@eternal-nexus/shared";
+import { DEFAULT_APPEARANCE, aetheriaTown, type InvasionVisual } from "@eternal-nexus/shared";
 import type { HubConnection } from "@/lib/hub";
 import { Creature } from "../wilds/Creature";
 import { LegendAvatar } from "../avatar/LegendAvatar";
@@ -15,6 +15,7 @@ import { NamePlate } from "../three/NamePlate";
 
 export function CapitalInvasionScene({ hub }: { hub: HubConnection }) {
   const [mobIds, setMobIds] = useState<string[]>([]);
+  const [raidActive, setRaidActive] = useState(false);
   const [guardIds, setGuardIds] = useState<string[]>([]);
   const [hits, setHits] = useState<Array<InvasionVisual & { at: number; key: number }>>([]);
   const next = useRef(0);
@@ -27,6 +28,8 @@ export function CapitalInvasionScene({ hub }: { hub: HubConnection }) {
   }, [hub]);
   useFrame(() => {
     const view = hub.invasionView();
+    const active = view.endsAt > Date.now() && view.invaders.length > 0;
+    setRaidActive((was) => was === active ? was : active);
     const mobs = view.invaders.map((m) => m.id).join("|");
     const guards = view.guards.map((g) => g.id).join("|");
     if (mobs !== prev.current.mobs) { prev.current.mobs = mobs; setMobIds(view.invaders.map((m) => m.id)); }
@@ -36,6 +39,7 @@ export function CapitalInvasionScene({ hub }: { hub: HubConnection }) {
   return <>
     {mobIds.map((id) => <Invader3D key={id} hub={hub} id={id} />)}
     {guardIds.map((id) => <Guard3D key={id} hub={hub} id={id} />)}
+    {raidActive && <Seraphina3D hub={hub} />}
     {hits.map((h) => <InvasionImpact key={h.key} event={h} />)}
   </>;
 }
@@ -109,6 +113,26 @@ function Guard3D({ hub, id }: { hub: HubConnection; id: string }) {
       weaponDrawn={() => hub.invasionView().endsAt > Date.now()}/>
     <NamePlate title={first.name} subtitle={`Hired Denizen · Rank ${first.rank}`}
       position={[0, 2.06, 0]} height={0.4} near={[1, 2]} far={[24, 32]} color="#A2C8FF"/>
+  </group>;
+}
+
+/** Seraphina fights from the Archer's Lodge; the common NPC roster has no
+ * selectable Archer Lodge dialogue actor yet. Her shots are confirmed by the server. */
+function Seraphina3D({ hub }: { hub: HubConnection }) {
+  const lodge = aetheriaTown().landmarks.find((spot) => spot.id === "archers-lodge");
+  const [shot, setShot] = useState<{ name: "cast"; key: number } | null>(null);
+  const last = useRef(0);
+  useFrame(() => {
+    const at = hub.npcStrikeAt.get("seraphina") ?? 0;
+    if (at > last.current) { last.current = at; setShot((current) => ({ name: "cast", key: (current?.key ?? 0) + 1 })); }
+  });
+  if (!lodge) return null;
+  // Archer bow animation assets aren't available yet: Merchant crossbow is a temporary visual.
+  return <group position={[lodge.x + 1.9, 0, lodge.z + 1.2]}>
+    <LegendAvatar recipe={DEFAULT_APPEARANCE} classId="merchant" weaponDrawn
+      animation="idle" oneShot={shot} />
+    <NamePlate title="Elemental Sovereign Seraphina" subtitle="Archer's Lodge · Capital Defender"
+      position={[0, 2.1, 0]} height={0.43} near={[1.2, 2]} far={[30, 40]} color="#E9D5FF"/>
   </group>;
 }
 

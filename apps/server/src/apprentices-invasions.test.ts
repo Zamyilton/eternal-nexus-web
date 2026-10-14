@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_APPEARANCE, APPRENTICE_RULES, CAPITAL_INVASION, WEAPON_RULES,
   apprenticeActive, apprenticePrice, apprenticeVitals, buildOf, createBaseStats,
-  defaultProgress, apprenticeRankName, isApprenticeDays, isApprenticeRank, maxVitals, PVP_RULES, weaponOutInCombat, weaponOutInCapital, type ApprenticeState,
+  defaultProgress, apprenticeRankName, isApprenticeDays, isApprenticeRank, maxVitals, PVP_RULES, weaponOutInCombat, weaponOutInCapital, poseAt, type ApprenticeState,
 } from "@eternal-nexus/shared";
 import { hireApprenticeRule, killApprenticeRule } from "./economy/apprentices";
 import { WildsSim } from "./wilds/sim";
@@ -184,6 +184,70 @@ test("Terra: one hired companion follows across floors, fights and never receive
   sim.removeEscort(owner.id);
   assert.equal(sim.escorts.size, 0);
   assert.equal(sim.players.size, 1);
+});
+
+
+
+test("Terra apprentice pursues the monster its owner struck and credits damage to the owner", () => {
+  const sim = new EscortDungeonSim({}, 45621);
+  sim.startFloor(1);
+  const progress = defaultProgress();
+  const build = buildOf(progress), vitals = maxVitals(build.stats);
+  const owner = sim.addPlayer({
+    id: "owner-focus", name: "Owner", classId: "swordsman", appearance: DEFAULT_APPEARANCE,
+    stats: build.stats, power: build.power, level: 25, deepestFloor: 0, skills: new Set(),
+    hp: vitals.hp, maxHp: vitals.hp, mana: vitals.mana, maxMana: vitals.mana,
+  });
+  const guard = sim.addEscort(owner, "uid-focus", hired(3))!;
+  assert.equal(sim.partySize(), 1);
+  const candidate = [
+    { x: owner.x + 5, z: owner.z },
+    { x: owner.x - 5, z: owner.z },
+    { x: owner.x, z: owner.z - 5 },
+    { x: owner.x, z: owner.z + 5 },
+  ].find(p => sim.walkable(p.x, p.z));
+  assert.ok(candidate, "dungeon entrance has an open nearby combat lane");
+  const monster = sim.spawn("moss-slime", candidate!.x, candidate!.z, 0, { hp: 15, damage: 0.02 });
+  monster.anim = "idle";
+  monster.hp = monster.maxHp = 2000;
+  sim.phase = "fight";
+  const damage = sim as unknown as { hurtMonster: (m: typeof monster, dmg: number, crit: boolean, by: typeof owner, knockback: number) => number };
+  assert.ok(damage.hurtMonster(monster, 2, false, owner, 0) > 0, "a real owner hit tags the target");
+  const first = owner.damage;
+  for (let i = 0; i < 75 && monster.hp > 0 && owner.alive; i++) sim.step(0.1);
+  assert.ok(owner.damage > first, "an apprentice runs into range and the owner's damage total increases");
+  assert.equal(guard.damage, 0, "escort never receives a separate scoreboard contribution");
+  assert.equal(monster.lastHitBy, owner.id, "killing-blow attribution remains with owner");
+  assert.equal(sim.alivePlayers().length, 1, "escort isn't an extra player in the room's reward pool");
+});
+
+test("wilds apprentice chases tagged monsters rather than only striking within idle follower radius", () => {
+  const sim = new WildsSim("forest", {}, 787);
+  const at = sim.layout.gates[0]!.stand;
+  const owner = makeLegend(sim, "owner-chase", at.x, at.z);
+  const guard = sim.addApprentice(owner, "uid-chase", hired(3))!;
+  const directions = [[5.5, 0], [-5.5, 0], [0, 5.5], [0, -5.5]] as const;
+  const away = directions.map(([dx, dz]) => ({ x: owner.x + dx, z: owner.z + dz }))
+    .find(p => sim.walkable(p.x, p.z));
+  assert.ok(away, "a wilds gate has a clear chase lane");
+  const target = sim.spawnWild("moss-slime", away!.x, away!.z, 1, null, 0);
+  target.hp = target.maxHp = 2000;
+  target.spawnLeft = 0;
+  target.anim = "idle";
+  const damage = sim as unknown as { hurtMonster: (m: typeof target, dmg: number, crit: boolean, by: typeof owner, knockback: number) => number };
+  assert.ok(damage.hurtMonster(target, 3, false, owner, 0) > 0, "owner hit is accepted");
+  const initial = owner.damage;
+  for (let i = 0; i < 85 && owner.alive && target.hp > 0; i++) sim.step(0.1);
+  assert.ok(owner.damage > initial, "escort closes distance and contributes real damage to owner");
+  assert.equal(guard.damage, 0, "no separate apprentice damage entry");
+});
+
+test("couch sit sockets are aligned with the cushion, not the sofa back or floor", () => {
+  for (const kind of ["couch", "couch_pillows"] as const) {
+    const seat = poseAt({ id: "seat-1", kind, x: 0, z: 0, r: 0 }, 1, "sit");
+    assert.ok(seat && seat.y > 0.32 && seat.y < 0.45);
+    assert.ok(seat && seat.z < 0, "seat is slightly toward the cushioned back");
+  }
 });
 
 test("canon apprentice rank names replace numeric display labels", () => {

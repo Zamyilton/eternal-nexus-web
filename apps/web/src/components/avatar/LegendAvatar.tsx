@@ -377,7 +377,7 @@ function addExtraClips(built: BuiltLegend, clips: THREE.AnimationClip[]) {
 /** Without the extra clips (still loading), a posture borrows a core clip that looks close enough. */
 const POSTURE_STANDIN: Record<PostureName, ClipName> = {
   sitFloor: "crouch",
-  sitChair: "crouch",
+  sitChair: "idle",
   lie: "deadB",
   pushUps: "crouch",
   sitUps: "crouch",
@@ -722,6 +722,20 @@ export function LegendAvatar({
         }
       }
       if (st.name && st.w > 0) addPose(pose, STANCES[st.name], st.w * (1 - moveEnv));
+      // On some devices the extra sitting GLB loads after the user taps Sit
+      // (or Safari fails to fetch it). Crouching as a stand-in leaves a Legend
+      // upright ON the couch. Give the shared skeleton a real seated profile
+      // until Sit_Chair_Idle arrives, with thighs forward and knees bent.
+      if (animationRef.current === "sitChair" && !shown.actions.sitChair) {
+        pose.bones.set("upperleg.l", [-1.42, 0, 0]);
+        pose.bones.set("upperleg.r", [-1.42, 0, 0]);
+        pose.bones.set("lowerleg.l", [1.60, 0, 0]);
+        pose.bones.set("lowerleg.r", [1.60, 0, 0]);
+        pose.bones.set("spine", [0.09, 0, 0]);
+        pose.bones.set("upperarm.l", [0.19, 0, 0.12]);
+        pose.bones.set("upperarm.r", [0.19, 0, -0.12]);
+        pose.lift -= 0.30;
+      }
       applyPose(shown, pose, scratch);
       poseGroup.current?.position.set(0, pose.lift, pose.lunge);
       if (poseGroup.current) poseGroup.current.rotation.y = pose.turn;

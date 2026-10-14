@@ -100,14 +100,16 @@ export function readSnapshot(conn: TerraConnection | null): TerraSnapshot | null
 
 function damageByName(st: NonNullable<TerraConnection["state"]>): Map<string, number> {
   const out = new Map<string, number>();
-  st.legends.forEach((l) => out.set(l.name, l.damage ?? 0));
+  // Apprentices are combat actors in their owner's room, not a second
+  // Legend on the damage board. Confirmed hits credit their owner.
+  st.legends.forEach((l, id) => { if (!id.startsWith("ap-")) out.set(l.name, l.damage ?? 0); });
   return out;
 }
 
 function standing(st: NonNullable<TerraConnection["state"]>, mine: string | undefined): string[] {
   const out: string[] = [];
   st.legends.forEach((l, id) => {
-    if (id !== mine && l.alive && !l.away) out.push(l.name);
+    if (id !== mine && !id.startsWith("ap-") && l.alive && !l.away) out.push(l.name);
   });
   return out;
 }

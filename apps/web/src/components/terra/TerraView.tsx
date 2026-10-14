@@ -706,7 +706,9 @@ export function TerraView() {
           },
         ]
       : []),
-    ...(!canLeave && !fell ? [{ key: "abandon", label: "Abandon run", tone: "danger" as const, onSelect: () => setConfirmAbandon(true) }] : []),
+    ...(!fell ? [canLeave
+      ? { key: "return-capital", label: "Back to Aetheria", tone: "gold" as const, onSelect: () => void leave() }
+      : { key: "abandon", label: "Abandon run", tone: "danger" as const, onSelect: () => setConfirmAbandon(true) }] : []),
   ];
 
   return (

@@ -254,8 +254,8 @@ const ROWS: Row[] = [
 
   /* Sofas and benches */
   ["bench", "Oak Bench", "sofas", 140, 3, procShape("bench", "floor", true, 1.6, 0.45, 0.45), [seats([-0.4, 0.4], 0.4, 0)], "#8A6A48", "A long bench for two."],
-  ["couch", "Couch", "sofas", 650, 14, floor("couch", [-1.5, 1.5, -0.75, 0.85], 1.22), [seats([-0.62, 0, 0.62])], "#8F7AB5", "Seats three Legends side by side."],
-  ["couch_pillows", "Cushioned Couch", "sofas", 760, 17, floor("couch_pillows", [-1.5, 1.5, -0.75, 0.85], 1.22), [seats([-0.62, 0, 0.62])], "#B58FB5", "A couch buried in cushions."],
+  ["couch", "Couch", "sofas", 650, 14, floor("couch", [-1.5, 1.5, -0.75, 0.85], 1.22), [seats([-0.62, 0, 0.62], 0.37, -0.09)], "#8F7AB5", "Seats three Legends side by side."],
+  ["couch_pillows", "Cushioned Couch", "sofas", 760, 17, floor("couch_pillows", [-1.5, 1.5, -0.75, 0.85], 1.22), [seats([-0.62, 0, 0.62], 0.38, -0.09)], "#B58FB5", "A couch buried in cushions."],
 
   /* Tables */
   ["table_small", "Side Table", "tables", 90, 2, floor("table_small", [-0.5, 0.5, -0.5, 0.5], 1), [surface(0.7)], "#9A7A55", "Small enough for a lamp and a book."],

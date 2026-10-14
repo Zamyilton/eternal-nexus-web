@@ -757,6 +757,11 @@ export class HubConnection {
     return { endsAt: st?.invasionEndsAt ?? 0, invaders, guards };
   }
 
+  invasionHealth(): number {
+    const st = this.room?.state as unknown as { legends?: { get(id: string): { raidHp?: number } | undefined } } | undefined;
+    return Math.max(0, Math.min(100, Number((this.sessionId && st?.legends?.get(this.sessionId)?.raidHp) ?? 100)));
+  }
+
   isWeaponDrawn(): boolean {
     const st = this.room?.state as unknown as { legends?: { get(id: string): { weaponDrawn?: boolean } | undefined } } | undefined;
     return Boolean(this.sessionId && st?.legends?.get(this.sessionId)?.weaponDrawn);

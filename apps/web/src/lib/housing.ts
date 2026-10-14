@@ -10,10 +10,14 @@ import type { Room } from "@colyseus/sdk";
 import {
   HOUSE_MESSAGES,
   DECOR_MESSAGES,
+  DECOR,
   housingWalkable,
   decorSolids,
   interiorLayout,
   interiorOrigin,
+  carriedBy,
+  placementError,
+  snapPlacement,
   isHouseTypeId,
   type CopiesResponse,
   type DecorAct,
@@ -63,6 +67,9 @@ export class HouseClient {
   decor: DecorView | null = null;
   /** A client-only placement preview; never trusted as saved furniture. */
   decorPreview: { kind: string; x: number; z: number; r: Turn; valid: boolean } | null = null;
+  /** In-world direct move session. The actual layout changes only after the server approves Save. */
+  decorDrag: { id: string; kind: string; x: number; z: number; r: Turn; valid: boolean; reason: string | null } | null = null;
+  decorDragBusy = false;
   /** Interact with a selected piece using the House panel. */
   focusedDecor: string | null = null;
   onDecorFocus: ((itemId: string) => void) | null = null;
@@ -126,6 +133,7 @@ export class HouseClient {
     this.decor = null;
     this.liveDecorEvents = [];
     this.decorPreview = null;
+    this.decorDrag = null;
     this.focusedDecor = null;
     this.spot = null;
     this.snapshot = "";
@@ -156,6 +164,7 @@ export class HouseClient {
     if (this.decor && this.decor.plotId !== inside) {
       this.decor = null;
       this.decorPreview = null;
+      this.decorDrag = null;
       this.focusedDecor = null;
       this.liveDecorEvents = [];
     }
@@ -212,6 +221,69 @@ export class HouseClient {
     }, 1800);
   }
 
+  /** Clicking Move starts direct editing without sending a new position to the server. */
+  startDecorMove(id: string): boolean {
+    const v = this.decor;
+    const item = v?.items.find((i) => i.id === id);
+    if (!v?.you.editor || !item || !this.inside || this.decorDragBusy || Object.keys(v.taken).some((seat) => seat.startsWith(id + ":"))) return false;
+    this.focusedDecor = id;
+    this.decorPreview = null;
+    this.decorDrag = { id, kind: item.kind, x: item.x, z: item.z, r: item.r, valid: true, reason: null };
+    if (typeof document !== "undefined" && document.pointerLockElement) document.exitPointerLock?.();
+    this.bump();
+    return true;
+  }
+
+  /** Shared mouse/touch/2D drag. Uses exactly the same snapping/collision rule as the server. */
+  positionDecorDrag(x: number, z: number, turn?: Turn) {
+    const d = this.decorDrag, v = this.decor;
+    if (!d || !v || this.decorDragBusy || !Number.isFinite(x) || !Number.isFinite(z)) return;
+    const def = DECOR[d.kind];
+    if (!def) return;
+    const layout = interiorLayout(v.type);
+    const at = snapPlacement(layout, def, x, z, turn ?? d.r);
+    const ignore = new Set([d.id, ...carriedBy(v.items, d.id).map((i) => i.id)]);
+    const reason = placementError(layout, { items: v.items }, d.kind, at, { ignore, bodies: this.bodiesInside() });
+    if (at.x === d.x && at.z === d.z && at.r === d.r && reason === d.reason) return;
+    this.decorDrag = { ...d, ...at, valid: reason === null, reason };
+    this.bump();
+  }
+
+  rotateDecorDrag() {
+    const d = this.decorDrag;
+    if (d) this.positionDecorDrag(d.x, d.z, ((d.r + 1) % 4) as Turn);
+  }
+
+  cancelDecorMove() {
+    if (this.decorDragBusy) return;
+    this.decorDrag = null;
+    this.bump();
+  }
+
+  async saveDecorMove(): Promise<DecorResponse> {
+    const d = this.decorDrag, v = this.decor;
+    if (!d || !v) return { ok: false, error: "Select furniture to move first." };
+    if (!d.valid) return { ok: false, error: d.reason ?? "That position is blocked." };
+    if (this.decorDragBusy) return { ok: false, error: "The last move is still being saved." };
+    this.decorDragBusy = true;
+    this.bump();
+    try {
+      const result = await this.decorOp({ op: "move", id: d.id, x: d.x, z: d.z, r: d.r });
+      if (result.ok) this.decorDrag = null;
+      return result;
+    } finally {
+      this.decorDragBusy = false;
+      this.bump();
+    }
+  }
+
+  clearDecorFocus() {
+    if (this.decorDragBusy) return;
+    this.decorDrag = null;
+    this.focusedDecor = null;
+    this.bump();
+  }
+
   setDecorPreview(preview: HouseClient["decorPreview"]) {
     const previous = this.decorPreview;
     if (JSON.stringify(previous) === JSON.stringify(preview)) return;
@@ -231,6 +303,10 @@ export class HouseClient {
     if (view.plotId !== this.inside) return;
     if (this.decor?.plotId === view.plotId && view.rev < this.decor.rev) return;
     this.decor = view;
+    if (this.focusedDecor && !view.items.some((i) => i.id === this.focusedDecor)) {
+      this.focusedDecor = null;
+      this.decorDrag = null;
+    }
     this.bump();
   }
 
@@ -271,6 +347,7 @@ export class HouseClient {
       if (this.decor && this.decor.plotId !== this.inside) {
         this.decor = null;
         this.decorPreview = null;
+        this.decorDrag = null;
         this.focusedDecor = null;
       }
       this.spot = { x: res.x, z: res.z };

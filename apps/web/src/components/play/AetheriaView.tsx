@@ -25,6 +25,7 @@ import {
 } from "@eternal-nexus/shared";
 import { BureauPanel, ForestGatePanel } from "../wilds/CapitalPanels";
 import { FloorPlan, HousePanel, PlotsPanel, housePrompt, houseTalkLabel } from "../housing/HouseUi";
+import { HouseQuickDecor } from "../housing/HouseQuickDecor";
 import { useHouses, type HouseSpotNear } from "../housing/Houses3D";
 import { MainMenu, NoticeHost, RotatePrompt, type MenuItem } from "../hud/GameHud";
 import { clearNotices, notify, type NoticeWeight } from "@/lib/notices";
@@ -373,7 +374,11 @@ export function AetheriaView() {
   useEffect(() => {
     if (!hub) return;
     const client = hub.houses;
-    client.onDecorFocus = () => { if (client.inside) setPanel({ kind: "house", plotId: client.inside }); };
+    client.onDecorFocus = () => {
+      if (!client.inside) return;
+      if (client.decor?.you.editor) setPanel(null);
+      else setPanel({ kind: "house", plotId: client.inside });
+    };
     return () => { client.onDecorFocus = null; };
   }, [hub]);
 
@@ -857,6 +862,8 @@ export function AetheriaView() {
       )}
       {panel?.kind === "bureau" && <BureauPanel hub={hub} online={online} progress={progress} onClose={() => setPanel(null)} />}
       {(leaving || arriving) && <ZoneTransition to={leaving ? "forest" : "aetheria"} instant={arriving && !leaving} />}
+      {!panel && hub?.houses.inside && <HouseQuickDecor client={hub.houses}
+        onManage={() => setPanel({ kind: "house", plotId: hub.houses.inside })} />}
       {panel?.kind === "house" && hub && (
         <HousePanel
           client={hub.houses}

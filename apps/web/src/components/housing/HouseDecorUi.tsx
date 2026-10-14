@@ -202,10 +202,7 @@ export function HouseDecorUi({ client, progress }: { client: HouseClient; progre
                   </button>
                 ))}
               </div>
-              <p className="muted small">Or move furniture already in this house:</p>
-              <div className="admin-sky-buttons">
-                {view.items.map((i) => <button key={i.id} type="button" className={"btn btn-small" + (selected === i.id ? " btn-gold" : "")} onClick={() => select(i.id, i)}>{DECOR[i.kind]?.name} ({i.id})</button>)}
-              </div>
+              <p className="muted small">Moving furniture is now easier: close the House panel, click any object in the room, then tap <strong>Move object</strong>. Drag directly in 3D or on the mobile floor plan. This catalogue is for buying new pieces.</p>
               {selected && def && bounds && (
                 <>
                   <svg viewBox={[bounds.x0, bounds.z0, bounds.x1 - bounds.x0, bounds.z1 - bounds.z0].join(" ")} preserveAspectRatio="none"

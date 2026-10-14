@@ -1,12 +1,13 @@
 "use client";
 
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
   DOOR_REACH,
   DECOR,
+  carriedBy,
   DECOR_RULES,
   FURNITURE_SCALE,
   distToRect,
@@ -231,12 +232,13 @@ function Interior({ client, plot, type, body, decor }: { client: HouseClient; pl
   const gltf = useModels(INTERIORS_URL);
   const layout = interiorLayout(type);
   const origin = interiorOrigin(plot);
+  const excluded = client.decorDrag && decor ? new Set([client.decorDrag.id, ...carriedBy(decor.items, client.decorDrag.id).map((i) => i.id)]) : null;
   const furniture = useMemo(() => {
     if (!gltf) return null;
     const mats = materialsFor(gltf);
     const group = buildInstances(
       gltf,
-      decor ? decor.items.flatMap((i) => {
+      decor ? decor.items.filter((i) => !excluded?.has(i.id)).flatMap((i) => {
         const def = DECOR[i.kind];
         if (!def) return [];
         const r = turnRotY(i.r);
@@ -256,7 +258,8 @@ function Interior({ client, plot, type, body, decor }: { client: HouseClient; pl
       if (m.isInstancedMesh) m.castShadow = m.receiveShadow = true;
     });
     return { group, mats };
-  }, [gltf, layout, decor]);
+  // Excluded IDs only change when movement starts or ends, not on each drag update.
+  }, [gltf, layout, decor, client.decorDrag?.id]);
   useEffect(
     () => () => {
       furniture?.mats.all().forEach((m) => m.dispose());
@@ -276,8 +279,13 @@ function Interior({ client, plot, type, body, decor }: { client: HouseClient; pl
       <FrontDoor layout={layout} />
       {furniture && <primitive object={furniture.group} />}
       <DecorModels client={client} decor={decor} body={body} origin={origin} />
+      {client.decorDrag && decor && <DraggedFurniture gltf={gltf} view={decor} drag={client.decorDrag} />}
+      {client.decorDrag && <WorldDecorDrag client={client} origin={origin} />}
       <DecorEventPopups client={client} decor={decor} />
-      <DecorGhost preview={client.decorPreview} />
+      <DecorGhost preview={client.decorDrag ? {
+        kind: client.decorDrag.kind, x: client.decorDrag.x, z: client.decorDrag.z,
+        r: client.decorDrag.r, valid: client.decorDrag.valid,
+      } : client.decorPreview} />
       <Hearth layout={layout} origin={origin} body={body} decor={decor} />
     </group>
   );
@@ -288,7 +296,7 @@ function DecorModels({ client, decor, body, origin }: { client: HouseClient; dec
   if (!decor) return null;
   return (
     <>
-      {decor.items.map((item) => {
+      {decor.items.filter((i) => !client.decorDrag || (i.id !== client.decorDrag.id && !carriedBy(decor.items, client.decorDrag.id).some((p) => p.id === i.id))).map((item) => {
         const def = DECOR[item.kind];
         if (!def) return null;
         const y = itemY(decor.items, item);
@@ -296,17 +304,23 @@ function DecorModels({ client, decor, body, origin }: { client: HouseClient; dec
         return (
           <group key={item.id}>
             <mesh position={[(hit.x0 + hit.x1) / 2, y + Math.max(0.65, def.h / 2), (hit.z0 + hit.z1) / 2]}
-              onClick={(e) => { if (e.delta > 6 || e.nativeEvent.button !== 0) return; e.stopPropagation(); client.focusDecor(item.id); }}
+              onClick={(e) => { if (client.decorDrag || e.delta > 6 || e.nativeEvent.button !== 0) return; e.stopPropagation(); client.focusDecor(item.id); }}
               onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = "pointer"; }}
               onPointerOut={() => { document.body.style.cursor = ""; }}>
               <boxGeometry args={[Math.max(0.35, hit.x1 - hit.x0), Math.max(1.3, def.h), Math.max(0.35, hit.z1 - hit.z0)]} />
               <meshBasicMaterial transparent opacity={0} depthWrite={false} />
             </mesh>
             {def.proc && <DecorShape proc={def.proc} item={item} color={def.color} w={def.w} d={def.d} h={def.h} y={y + (def.mount ?? 0)} />}
+            {client.focusedDecor === item.id && (
+              <mesh position={[(hit.x0 + hit.x1) / 2, 0.09, (hit.z0 + hit.z1) / 2]} raycast={() => null}>
+                <boxGeometry args={[hit.x1 - hit.x0 + 0.1, 0.07, hit.z1 - hit.z0 + 0.1]} />
+                <meshBasicMaterial wireframe color="#D6B5FF" depthWrite={false} />
+              </mesh>
+            )}
           </group>
         );
       })}
-      <FurnitureLights decor={decor} body={body} origin={origin} />
+      <FurnitureLights decor={decor} body={body} origin={origin} drag={client.decorDrag} />
       {decor.doors.map((idx) => {
         const d = interiorLayout(decor.type).doorways[idx];
         if (!d) return null;
@@ -393,6 +407,120 @@ function DecorEventPopups({ client, decor }: { client: HouseClient; decor: Decor
   </>;
 }
 
+/** The real furniture follows the ghost instead of staying behind while it is dragged.
+ * Build the item's packed meshes once, then only translate/rotate its group on pointer updates. */
+function DraggedFurniture({ gltf, view, drag }: {
+  gltf: GLTF | null;
+  view: DecorView;
+  drag: NonNullable<HouseClient["decorDrag"]>;
+}) {
+  const item = view.items.find((i) => i.id === drag.id);
+  const pieces = item ? [item, ...carriedBy(view.items, drag.id)] : [];
+  // Build original relative positions. The whole collection pivots with the parent,
+  // so candles on a moving table travel and rotate together with it.
+  const built = useMemo(() => {
+    if (!gltf || !item) return null;
+    const parts = [item, ...carriedBy(view.items, drag.id)].flatMap((i) => {
+      const def = DECOR[i.kind];
+      const angle = turnRotY(i.r), co = Math.cos(angle), si = Math.sin(angle);
+      return (def?.parts ?? []).map((p) => {
+        const dx = p.x ?? 0, dz = p.z ?? 0;
+        return {
+          model: p.model,
+          x: i.x - item.x + dx * co + dz * si,
+          z: i.z - item.z - dx * si + dz * co,
+          y: itemY(view.items, i) + (p.y ?? 0) + (def?.mount ?? 0),
+          rotY: angle + (p.rotY ?? 0),
+          ...(p.scale ? { scale: p.scale } : {}),
+        };
+      });
+    });
+    if (!parts.length) return null;
+    const mats = materialsFor(gltf);
+    const group = buildInstances(gltf, parts, mats.byModel, FURNITURE_SCALE);
+    return { group, mats };
+  }, [gltf, view, drag.id]);
+  useEffect(() => () => {
+    built?.mats.all().forEach((m) => m.dispose());
+    built?.group.traverse((o) => (o as THREE.InstancedMesh).isInstancedMesh && (o as THREE.InstancedMesh).dispose());
+  }, [built]);
+  if (!item) return null;
+  return <group position={[drag.x, 0, drag.z]} rotation={[0, turnRotY(drag.r) - turnRotY(item.r), 0]}>
+    {built && <primitive object={built.group} />}
+    {pieces.map((i) => {
+      const def = DECOR[i.kind];
+      return def?.proc ? <DecorShape key={i.id} proc={def.proc}
+        item={{ ...i, x: i.x - item.x, z: i.z - item.z }}
+        color={def.color} w={def.w} d={def.d} h={def.h}
+        y={itemY(view.items, i) + (def.mount ?? 0)} /> : null;
+    })}
+  </group>;
+}
+
+/** Canvas-level capture prevents the normal camera orbit, attack, or pointer-lock
+ * handlers from taking over while someone drags furniture. Supports touch and RMB.
+ * Ray/ground-plane intersection follows the finger even when over another mesh. */
+function WorldDecorDrag({ client, origin }: { client: HouseClient; origin: { x: number; z: number } }) {
+  const dom = useThree((s) => s.gl.domElement);
+  const camera = useThree((s) => s.camera);
+  useEffect(() => {
+    const priorCursor = dom.style.cursor;
+    const priorTouchAction = dom.style.touchAction;
+    dom.style.cursor = "move";
+    dom.style.touchAction = "none";
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const point = new THREE.Vector3();
+    const pointer = new THREE.Vector2();
+    const ray = new THREE.Raycaster();
+    let heldPointer: number | null = null;
+    const position = (e: PointerEvent) => {
+      const box = dom.getBoundingClientRect();
+      if (!box.width || !box.height) return;
+      pointer.set((e.clientX - box.left) / box.width * 2 - 1, 1 - (e.clientY - box.top) / box.height * 2);
+      ray.setFromCamera(pointer, camera);
+      if (ray.ray.intersectPlane(plane, point)) client.positionDecorDrag(point.x - origin.x, point.z - origin.z);
+    };
+    const down = (e: PointerEvent) => {
+      if (!client.decorDrag || heldPointer !== null || (e.pointerType === "mouse" && ![0, 2].includes(e.button))) return;
+      heldPointer = e.pointerId;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      try { dom.setPointerCapture(e.pointerId); } catch { /* Pointer capture is unavailable on some mobile browsers. */ }
+      position(e);
+    };
+    const move = (e: PointerEvent) => {
+      if (heldPointer !== e.pointerId) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      position(e);
+    };
+    const up = (e: PointerEvent) => {
+      if (heldPointer !== e.pointerId) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      heldPointer = null;
+      if (dom.hasPointerCapture(e.pointerId)) dom.releasePointerCapture(e.pointerId);
+    };
+    const context = (e: MouseEvent) => { e.preventDefault(); e.stopImmediatePropagation(); };
+    dom.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    dom.addEventListener("contextmenu", context, true);
+    return () => {
+      dom.style.cursor = priorCursor;
+      dom.style.touchAction = priorTouchAction;
+      dom.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+      dom.removeEventListener("contextmenu", context, true);
+      if (heldPointer !== null && dom.hasPointerCapture(heldPointer)) dom.releasePointerCapture(heldPointer);
+    };
+  }, [dom, camera, client, origin.x, origin.z]);
+  return null;
+}
+
 /** Placement ghost follows the editor's snapped map position; only the server can commit it. */
 function DecorGhost({ preview }: { preview: HouseClient["decorPreview"] }) {
   if (!preview) return null;
@@ -408,23 +536,45 @@ function DecorGhost({ preview }: { preview: HouseClient["decorPreview"] }) {
         <boxGeometry args={[w, Math.max(0.12, def.h), d]} />
         <meshBasicMaterial color={color} transparent opacity={0.34} depthWrite={false} />
       </mesh>
-      <lineSegments position={[cx, 0.05, cz]} raycast={() => null}>
-        <edgesGeometry args={[new THREE.BoxGeometry(w, 0.03, d)]} />
-        <lineBasicMaterial color={color} />
-      </lineSegments>
+      <mesh position={[cx, 0.05, cz]} raycast={() => null}>
+        <boxGeometry args={[w, 0.03, d]} />
+        <meshBasicMaterial color={color} wireframe depthWrite={false} />
+      </mesh>
       <gridHelper position={[cx, 0.035, cz]} args={[6, 24, "#987AAE", "#554260"]} raycast={() => null} />
     </group>
   );
 }
 
 /** Limit dynamic lights to the four nearest lit fixtures; dozens of individual lights hurt phone GPUs. */
-function FurnitureLights({ decor, body, origin }: { decor: DecorView; body: RefObject<THREE.Group | null>; origin: { x: number; z: number } }) {
-  const sources = useMemo(() => decor.items.flatMap((item) => {
-    const def = DECOR[item.kind];
-    if (!def || item.on === false) return [];
-    const light = useOf(def, "light");
-    return light ? [{ x: item.x, z: item.z, y: itemY(decor.items, item) + light.y, radius: light.radius, color: light.color, intensity: light.intensity }] : [];
-  }), [decor]);
+function FurnitureLights({ decor, body, origin, drag }: {
+  decor: DecorView;
+  body: RefObject<THREE.Group | null>;
+  origin: { x: number; z: number };
+  drag: HouseClient["decorDrag"];
+}) {
+  const sources = useMemo(() => {
+    const base = drag && decor.items.find((i) => i.id === drag.id);
+    const carried = base ? new Set(carriedBy(decor.items, base.id).map((i) => i.id)) : new Set<string>();
+    const angle = base && drag ? turnRotY(drag.r) - turnRotY(base.r) : 0;
+    const co = Math.cos(angle), si = Math.sin(angle);
+    return decor.items.flatMap((item) => {
+      const def = DECOR[item.kind];
+      if (!def || item.on === false) return [];
+      const light = useOf(def, "light");
+      if (!light) return [];
+      let x = item.x, z = item.z;
+      if (drag && base) {
+        if (item.id === base.id) { x = drag.x; z = drag.z; }
+        else if (carried.has(item.id)) {
+          const dx = item.x - base.x, dz = item.z - base.z;
+          x = drag.x + dx * co + dz * si;
+          z = drag.z - dx * si + dz * co;
+        }
+      }
+      return [{ x, z, y: itemY(decor.items, item) + light.y,
+        radius: light.radius, color: light.color, intensity: light.intensity }];
+    });
+  }, [decor, drag?.id, drag?.x, drag?.z, drag?.r]);
   const lamps = useRef<Array<THREE.PointLight | null>>([]);
   useFrame(() => {
     const px = (body.current?.position.x ?? origin.x) - origin.x;

@@ -520,6 +520,20 @@ export function FloorPlan({
   const myRoom = me ? roomAt(L, me.x - o.x, me.z - o.z) : -1;
   const inside = others.filter((p) => p.inside === plot.id);
   const decor = client.decor?.plotId === plot.id ? client.decor : null;
+  const dragging = client.decorDrag;
+  const dragDef = dragging ? DECOR[dragging.kind] : undefined;
+  const dragBox = dragging && dragDef ? footprint(dragDef, dragging) : null;
+  const movePointer = (evt: React.PointerEvent<SVGSVGElement>) => {
+    if (!client.decorDrag) return;
+    const svg = evt.currentTarget;
+    const point = svg.createSVGPoint();
+    point.x = evt.clientX;
+    point.y = evt.clientY;
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return;
+    const at = point.matrixTransform(ctm.inverse());
+    client.positionDecorDrag(at.x, at.y);
+  };
   return (
     <div className="floor-plan" role="region" aria-label={`Inside ${h.owner}'s ${HOUSES[h.type].name}`}>
       <div className="floor-plan-head">
@@ -533,12 +547,22 @@ export function FloorPlan({
           House
         </button>
       </div>
-      <svg viewBox={vb} className="floor-plan-svg" aria-hidden="false">
+      <svg viewBox={vb} className="floor-plan-svg" aria-hidden="false"
+        style={dragging ? { touchAction: "none", cursor: "move" } : undefined}
+        onPointerDown={(e) => {
+          if (!client.decorDrag) return;
+          e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          movePointer(e);
+        }}
+        onPointerMove={(e) => { if (client.decorDrag && e.buttons) movePointer(e); }}
+        onPointerUp={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }}>
         {L.rooms.map((r) => (
           <g
             key={r.index}
             className={`floor-room${r.index === myRoom ? " is-here" : ""}`}
             onClick={async () => {
+              if (client.decorDrag) return;
               const res = await client.walkTo(r.index);
               setError(res.ok ? null : res.error);
             }}
@@ -551,15 +575,17 @@ export function FloorPlan({
             </text>
           </g>
         ))}
-        {decor ? decor.items.map((item) => {
+        {decor ? decor.items.filter((i) => i.id !== dragging?.id).map((item) => {
           const def = DECOR[item.kind];
           if (!def) return null;
           const box = footprint(def, item);
           const lit = item.on !== false && useOf(def, "light");
           return (
-            <g key={item.id} role="button" aria-label={"Approach " + def.name} tabIndex={0}
+            <g key={item.id} role="button" aria-label={"Select " + def.name} tabIndex={0}
               onClick={async (e) => {
                 e.stopPropagation();
+                if (client.decorDrag) return;
+                if (decor.you.editor) { client.focusDecor(item.id); return; }
                 const result = await client.decorOp({ op: "approach", id: item.id });
                 setError(result.ok ? null : result.error);
               }}>
@@ -571,6 +597,10 @@ export function FloorPlan({
         }) : L.furniture
           .filter((f) => f.y === undefined && !f.model.startsWith("rug"))
           .map((f, i) => <circle key={i} cx={f.x} cy={f.z} r={0.28} className="floor-thing" />)}
+        {dragBox && <rect x={dragBox.x0} y={dragBox.z0}
+          width={dragBox.x1 - dragBox.x0} height={dragBox.z1 - dragBox.z0}
+          fill={dragging?.valid ? "#2CCD8C" : "#E34C59"} fillOpacity={0.72}
+          stroke="#FFFFFF" strokeWidth={0.14} pointerEvents="none" />}
         {decor?.doors.map((idx) => {
           const d = L.doorways[idx];
           return d ? <rect key={"shut-" + idx} x={d.x0} y={d.z0} width={d.x1 - d.x0} height={d.z1 - d.z0} fill="#8D382C" /> : null;
@@ -598,7 +628,7 @@ export function FloorPlan({
         >
           Leave the house
         </button>
-        <span className="muted small">Tap a room to visit it or furniture to approach and use it from House.</span>
+        <span className="muted small">{dragging ? "Drag furniture here, then tap Save position." : "Tap furniture to select it. Tap rooms to walk there."}</span>
       </div>
       {error && <p className="hub-msg hub-msg-err">{error}</p>}
     </div>

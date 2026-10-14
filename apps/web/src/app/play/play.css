@@ -4641,6 +4641,77 @@
   cursor: pointer;
 }
 
+
+/* In-world furniture menu: selected object → Move → drag → Save.
+   Floats above the room, rather than replacing it with a giant House panel. */
+.house-quick-decor {
+  position: absolute;
+  z-index: 24;
+  left: 50%;
+  bottom: calc(86px + var(--safe-b, 0px));
+  transform: translateX(-50%);
+  width: min(510px, calc(100% - 24px));
+  max-height: min(38dvh, 260px);
+  overflow-y: auto;
+  padding: 12px 14px;
+  background: rgba(17, 13, 26, 0.95);
+  border: 1px solid rgba(169, 139, 255, 0.65);
+  border-radius: 14px;
+  color: #F2ECF8;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+.house-quick-decor.is-moving {
+  border-color: #D8BD74;
+  box-shadow: 0 12px 35px rgba(0, 0, 0, 0.6);
+}
+.house-quick-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.house-quick-head > div { min-width: 0; }
+.house-quick-head strong { font-size: 1.15rem; line-height: 1.15; color: #F3DC9A; }
+.house-quick-head .muted { margin-top: 2px; }
+.house-quick-head > .btn { flex: none; }
+.house-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.house-quick-actions .btn { min-height: 39px; }
+.house-quick-status { margin: 5px 0 12px; font-weight: 650; }
+.house-quick-status.is-valid { color: #6AE9B4; }
+.house-quick-status.is-invalid { color: #FF8891; }
+.house-quick-key { opacity: 0.72; margin-left: 4px; font-size: 0.8em; }
+.house-quick-confirm {
+  margin-top: 10px;
+  border-top: 1px solid rgba(255,255,255,0.14);
+  padding-top: 10px;
+}
+.house-quick-confirm .house-quick-actions { margin-top: 8px; }
+.house-quick-message { margin: 8px 0 0; color: #FFB2AF; font-size: 0.92rem; }
+@media (hover: none) {
+  .house-quick-decor .btn { min-height: 44px; }
+  .house-quick-key { display: none; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .house-quick-decor {
+    top: calc(54px + var(--safe-t, 0px));
+    bottom: auto;
+    left: 50%;
+    width: min(470px, calc(100vw - 115px));
+    max-height: calc(100dvh - 64px - var(--safe-t, 0px) - var(--safe-b, 0px));
+    padding: 9px 12px;
+  }
+  .house-quick-actions { gap: 5px; }
+  .house-quick-actions .btn { min-height: 38px; padding-inline: 10px; }
+}
+
 /* Home editor: compact responsive catalogue and a thumb-friendly floor grid. */
 .house-decor-ui {
   min-width: 0;

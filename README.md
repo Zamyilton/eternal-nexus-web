@@ -252,3 +252,23 @@ npm run build
 ```
 
 **Before production:** run a desktop + real phone landscape smoke test of object selection, touch/RMB dragging, camera isolation, placement collision, save/cancel, storage, selling and multiplayer visibility. Automated typecheck/build and existing multiplayer housing regression tests also run in GitHub Actions. Nothing in this PR requires changing Firestore security rules. Atomic decor gifting automatically creates an Admin-SDK-only `decorGiftTransactions` collection; there are no new environment variables or manual Firebase setup steps. House data is written by the game server to the existing progress document. Consult `docs/decisions.md` for placeholders and known deviations from canon.
+
+## Apprentices, capital invasions and weapons
+
+At **Kaelan**, **Thalorin** or **Commander Rorik**, open the NPC panel's **Apprentices** tab, choose any of the **10 Martial Arts ranks** and a **1-, 5- or 10-real-day** contract. Only one apprentice can be active. The fee shown is reduced by your effective Charisma, then charged and saved on the game server. Apprentices follow their Legend into the **Old Forest / Open Plains**, fight monsters, and guard their owner's **loaded** house. An apprentice killed by monsters or another Legend is lost, with no refund. The timer keeps running while offline.
+
+**Capital Invasion Events** occur on the game-server schedule (currently every 65–100 minutes, 240 seconds per event). Join other Legends to battle invaders; Kaelan, Thalorin, Commander Rorik, Lyanna and Seraphina fight for the city. Attack intruders by clicking them in 3D. The persistent **Rally the Denizens** button lets mobile and no-WebGL players assist via a six-second, server-limited battle signal. Defenders receive XP, Nexium and Invasion Seals; the seals currently have **no shop or spending mechanic**. Capital PvP remains disabled, and raids cannot damage houses.
+
+Combat weapons are kept away outside battle: swords on the hip/back, Merchant devices in a holster, and Mage staffs conjured only when drawn. Server-authoritative flags synchronize the animations to nearby players and 2D. A fight automatically draws your weapon; after the combat timer elapses, it is put away again.
+
+For **admins testing a raid**, visit the capital and open **Admin → Trigger capital invasion**. The server checks admin permissions, broadcasts the event to active capital rooms, and refuses a new trigger while one is running.
+
+Validation:
+
+```bash
+npx tsx --test --test-force-exit --test-timeout=180000 apps/server/src/apprentices-invasions.test.ts
+npm run typecheck
+npm run build
+```
+
+**Deployment:** merge the PR, let **Render** deploy the game server and **Vercel** deploy the web client (according to your existing connection settings), then verify two or more Legends and one real mobile phone in a deployed preview. **No new secrets, Firestore rule changes, custom collections, manual schema migrations, or console setup is required.** Server documents are already the home for progress, apprentice state and Invasion Seals. In multi-process server deployments, replace the currently process-local event clock with a shared scheduler. All numerical and narrative gaps are logged in `docs/decisions.md`.

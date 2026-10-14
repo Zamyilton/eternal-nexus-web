@@ -13,6 +13,7 @@
 import { Room, type AuthContext, type Client } from "@colyseus/core";
 import {
   DODGE,
+  mageChantMs,
   DUNGEON_MESSAGES,
   ITEMS,
   PLAYER_COMBAT,
@@ -107,6 +108,11 @@ export class DuelRoom extends Room<{ state: TerraState }> {
   private sim!: DuelSim;
   private duels!: Duels;
   private sessions = new Map<string, Session>();
+  private disintegrationChants = new Map<string, {
+    session: string; skillId: "disintegration"; since: number; duration: number;
+    x: number; z: number; aim: number; dist?: number; assist: boolean; released: boolean;
+  }>();
+
   /** Accounts who have been in (a rejoin keeps their body). */
   private bodies = new Map<string, string>();
   private begun = false;
@@ -177,8 +183,44 @@ export class DuelRoom extends Room<{ state: TerraState }> {
     });
     this.onMessage(DUNGEON_MESSAGES.skill, (client, m: SkillMessage): SkillResponse => {
       const s = this.live(client);
-      if (!s || typeof m?.skillId !== "string" || typeof m.aim !== "number") return { ok: false, error: "Not now." };
-      const error = this.sim.skill(s.playerId, m.skillId, m.aim, typeof m.dist === "number" && Number.isFinite(m.dist) ? m.dist : undefined, m.assist === true);
+      if (!s || typeof m?.skillId !== "string" || !Number.isFinite(m.aim)) return { ok: false, error: "Not now." };
+      const p = this.sim.players.get(s.playerId)!;
+      const dist = typeof m.dist === "number" && Number.isFinite(m.dist) ? m.dist : undefined;
+      const id = client.sessionId;
+      if (m.phase === "begin") {
+        if (m.skillId !== "disintegration" || p.classId !== "mage" || !p.skills.has(m.skillId))
+          return { ok: false, error: "Only Disintegration requires a chant." };
+        if (this.disintegrationChants.has(id)) return { ok: false, error: "Already chanting." };
+        if ((p.readyAt.get(m.skillId) ?? -Infinity) > this.sim.time) return { ok: false, error: "Spell still cooling down." };
+        const duration = mageChantMs(m.skillId, p.stats.intelligence);
+        this.disintegrationChants.set(id, {
+          session: s.playerId, skillId: "disintegration", since: Date.now(), duration,
+          x: p.x, z: p.z, aim: m.aim, ...(dist === undefined ? {} : { dist }), assist: m.assist === true, released: false,
+        });
+        return { ok: true, chantMs: duration };
+      }
+      if (m.phase === "release") {
+        const ritual = this.disintegrationChants.get(id);
+        if (!ritual || ritual.skillId !== m.skillId || ritual.released)
+          return { ok: false, error: "Begin the Disintegration chant first." };
+        ritual.released = true;
+        const remaining = Math.max(0, ritual.duration - (Date.now() - ritual.since));
+        const finish = () => {
+          if (this.disintegrationChants.get(id) !== ritual) return;
+          this.disintegrationChants.delete(id);
+          const current = this.sessions.get(id);
+          const body = current && this.sim.players.get(current.playerId);
+          if (!current || !this.live(client) || current.playerId !== ritual.session || !body?.alive) return;
+          if (Math.hypot(body.x - ritual.x, body.z - ritual.z) > 0.85) return;
+          this.sim.skill(body.id, ritual.skillId, ritual.aim, ritual.dist, ritual.assist, 1, current.welcome.progress.disintegrationTier ?? 1);
+        };
+        if (remaining) this.clock.setTimeout(finish, remaining);
+        else finish();
+        return { ok: true };
+      }
+      if (m.phase || this.disintegrationChants.has(id)) return { ok: false, error: "Finish the chant first." };
+      if (m.skillId === "disintegration") return { ok: false, error: "Disintegration requires chanting." };
+      const error = this.sim.skill(s.playerId, m.skillId, m.aim, dist, m.assist === true);
       return error ? { ok: false, error } : { ok: true };
     });
     this.onMessage(DUNGEON_MESSAGES.dodge, (client, m: DodgeMessage) => {
@@ -298,6 +340,7 @@ export class DuelRoom extends Room<{ state: TerraState }> {
   }
 
   override onLeave(client: Client) {
+    this.disintegrationChants.delete(client.sessionId);
     const s = this.sessions.get(client.sessionId);
     if (!s) return;
     this.sessions.delete(client.sessionId);

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_APPEARANCE, APPRENTICE_RULES, CAPITAL_INVASION, WEAPON_RULES,
   apprenticeActive, apprenticePrice, apprenticeVitals, buildOf, createBaseStats,
-  defaultProgress, isApprenticeDays, isApprenticeRank, maxVitals, type ApprenticeState,
+  defaultProgress, isApprenticeDays, isApprenticeRank, maxVitals, PVP_RULES, weaponOutInCombat, weaponOutInCapital, type ApprenticeState,
 } from "@eternal-nexus/shared";
 import { hireApprenticeRule, killApprenticeRule } from "./economy/apprentices";
 import { WildsSim } from "./wilds/sim";
@@ -90,6 +90,32 @@ test("wilds: one server-synced guard follows a Legend, hits a monster and leaves
   sim.removeApprentice(owner.id);
   assert.equal(sim.apprentices.size, 0);
   assert.equal(sim.players.size, 2);
+});
+
+test("wilds PvP: another player may slay a novice guard, with the proper fallen callback", () => {
+  let fallen = "";
+  const sim = new WildsSim("forest", { onFell: (p) => { fallen = p.id; } }, 787);
+  const at = sim.layout.gates[0]!.stand;
+  const owner = makeLegend(sim, "owner", at.x, at.z);
+  const attacker = makeLegend(sim, "attacker", at.x + 2, at.z + 1);
+  const guard = sim.addApprentice(owner, "uid-owner", hired(1))!;
+  assert.ok(guard.level >= PVP_RULES.minLevel, "even low-ranked paid guards lack newcomer immunity");
+  guard.shieldUntil = 0;
+  const before = guard.hp;
+  // Expose the actual server PvP resolution path for the test, not a client combat promise.
+  const wildPvp = sim as unknown as { hurtFoe: (q: typeof guard, raw: number, crit: boolean, by: typeof attacker) => void };
+  wildPvp.hurtFoe(guard, 2000, false, attacker);
+  assert.ok(guard.hp < before || fallen === guard.id, "a hostile Legend can damage a hired guard");
+  assert.equal(fallen, guard.id, "lethal PvP reaches the same death handler as monster strikes");
+});
+
+test("sheathing is driven by a server combat timer and does not stay drawn on death", () => {
+  assert.equal(weaponOutInCombat(15, 21, true), true);
+  assert.equal(weaponOutInCombat(21, 21, true), false);
+  assert.equal(weaponOutInCombat(19, 25, false), false);
+  assert.equal(weaponOutInCapital(400, 6900), true);
+  assert.equal(weaponOutInCapital(6900, 6900), false);
+  assert.equal(weaponOutInCapital(7000, 6900), false);
 });
 
 test("apprentice damage disparity is deliberate and measured", () => {

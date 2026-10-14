@@ -39,12 +39,20 @@ export class EscortDungeonSim extends DungeonSim {
       power: hire.rank * 6, deepestFloor: 0,
       skills: new Set(), hp: vitals.hp, maxHp: vitals.hp, mana: 10, maxMana: 10,
     });
+    // Choose the first legal offset from the owner's spawn, even on dungeon
+    // floors whose narrow entrance makes fixed offsets clip into the wall.
     guard.x = owner.x; guard.z = owner.z;
-    for (let i = 0; i < 24; i++) {
-      const theta = i * Math.PI / 12, radius = i < 12 ? 1.6 : .8;
-      const x = owner.x + Math.sin(theta) * radius;
-      const z = owner.z + Math.cos(theta) * radius;
-      if (this.walkable(x, z, 0.35)) { guard.x = x; guard.z = z; break; }
+    let found = false;
+    for (const radius of [1.2, 2, 3, 4, 5, 6, 0]) {
+      for (let i = 0; i < 24; i++) {
+        const theta = i * Math.PI / 12;
+        const x = owner.x + Math.sin(theta) * radius;
+        const z = owner.z + Math.cos(theta) * radius;
+        if (this.walkable(x, z)) {
+          guard.x = x; guard.z = z; found = true; break;
+        }
+      }
+      if (found) break;
     }
     this.escorts.set(hire.id, { ownerId: owner.id, uid, hire, nextStrike: 0 });
     return guard;

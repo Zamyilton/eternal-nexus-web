@@ -1087,6 +1087,37 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     }
     const sim = this.sim;
     const st = this.state;
+    // Recover companions from the authoritative simulation even when the
+    // owner's streamed welcome raced with a zone join or a reconnect. Earlier
+    // we only made the schema row once in onJoin; a missing row meant an
+    // invisible apprentice while the server still simulated its combat.
+    for (const [id, escort] of sim.apprentices) {
+      if (st.legends.has(id)) continue;
+      const actor = sim.players.get(id);
+      const owner = sim.players.get(escort.owner);
+      if (!actor || !owner || !actor.alive) continue;
+      const follower = new WildsLegend();
+      follower.name = actor.name;
+      follower.classId = actor.classId;
+      follower.appearance = JSON.stringify(actor.appearance);
+      follower.level = actor.level;
+      follower.gear = "";
+      follower.rank = escort.hire.rank;
+      follower.path = "Hired Denizen";
+      follower.emote = "";
+      follower.standing = "neutral";
+      follower.bounty = 0;
+      follower.inside = "";
+      follower.pose = "";
+      follower.isApprentice = true;
+      follower.ownerName = owner.name;
+      follower.weaponDrawn = true;
+      follower.x = actor.x;
+      follower.z = actor.z;
+      follower.rotY = actor.rotY;
+      st.legends.set(id, follower);
+      console.info(`[apprentice:replicate] visible actor ${id} restored in ${this.zone}`);
+    }
     // A guard can disappear when its owner leaves, dies, or its contract expires.
     // Colyseus bodies must also be removed or other Legends see orphaned Denizens.
     for (const [id, l] of [...st.legends]) {

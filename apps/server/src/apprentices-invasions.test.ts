@@ -208,7 +208,7 @@ test("Terra apprentice pursues the monster its owner struck and credits damage t
   ].find(p => sim.walkable(p.x, p.z));
   assert.ok(candidate, "dungeon entrance has an open nearby combat lane");
   const monster = sim.spawn("moss-slime", candidate!.x, candidate!.z, 0, { hp: 15, damage: 0.02 });
-  monster.anim = "move";
+  monster.anim = "idle";
   monster.hp = monster.maxHp = 2000;
   sim.phase = "fight";
   const damage = sim as unknown as { hurtMonster: (m: typeof monster, dmg: number, crit: boolean, by: typeof owner, knockback: number) => number };
@@ -233,7 +233,7 @@ test("wilds apprentice chases tagged monsters rather than only striking within i
   const target = sim.spawnWild("moss-slime", away!.x, away!.z, 1, null, 0);
   target.hp = target.maxHp = 2000;
   target.spawnLeft = 0;
-  target.anim = "move";
+  target.anim = "idle";
   const damage = sim as unknown as { hurtMonster: (m: typeof target, dmg: number, crit: boolean, by: typeof owner, knockback: number) => number };
   assert.ok(damage.hurtMonster(target, 3, false, owner, 0) > 0, "owner hit is accepted");
   const initial = owner.damage;

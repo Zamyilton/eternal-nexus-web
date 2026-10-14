@@ -835,6 +835,7 @@ export function Dungeon2D({
         ctx.beginPath();
         ctx.arc(X(l.x), Y(l.z), (l.crouch ? 0.34 : 0.45) * ppm, 0, Math.PI * 2);
         ctx.fill();
+        if (l.alive) drawCombatWeapon2D(ctx, X(l.x), Y(l.z), l.rotY, Boolean(l.weaponDrawn), l.classId, ppm);
         if (l.buff && l.alive) drawBuff(ctx, X(l.x), Y(l.z), ppm, l.buff, now);
         if (l.alive) drawConditions(ctx, X(l.x), Y(l.z), 0.45 * ppm, l.fx ?? 0, now);
         const look = parseGearLook(l.gear);
@@ -896,6 +897,7 @@ export function Dungeon2D({
       ctx.beginPath();
       ctx.arc(X(pos.x), Y(pos.z), (crouchedNow ? 0.34 : 0.45) * ppm, 0, Math.PI * 2);
       ctx.fill();
+      if (me.alive) drawCombatWeapon2D(ctx, X(pos.x), Y(pos.z), pos.rotY, Boolean(me.weaponDrawn), classId, ppm);
       if (me.buff && me.alive) drawBuff(ctx, X(pos.x), Y(pos.z), ppm, me.buff, now);
       if (me.alive) drawConditions(ctx, X(pos.x), Y(pos.z), 0.45 * ppm, me.fx ?? 0, now);
       if (myEmote) {
@@ -1100,4 +1102,35 @@ export function drawDuelBubble(ctx: CanvasRenderingContext2D, x: number, y: numb
   ctx.lineDashOffset = -now / 60;
   ctx.stroke();
   ctx.setLineDash([]);
+}
+
+// The top-down fallback has no rigged bones; this marks the actual state
+// replicated by the server: unsheathed in front, holstered at the hip/back,
+// and a Mage staff that appears only during combat.
+function drawCombatWeapon2D(
+  ctx: CanvasRenderingContext2D, x: number, y: number, rot: number, drawn: boolean, classId: string, ppm: number,
+) {
+  if (!drawn && classId === "mage") return;
+  ctx.save();
+  const angle = drawn ? rot : rot + Math.PI * 0.5;
+  const reach = drawn ? 0.98 * ppm : 0.5 * ppm;
+  const start = drawn ? 0.26 * ppm : 0.15 * ppm;
+  const sx = x + Math.sin(angle) * start;
+  const sy = y + Math.cos(angle) * start;
+  ctx.strokeStyle = classId === "mage" ? "#C8A2FF" : drawn ? "#FFF2B0" : "#A8A5AA";
+  ctx.lineWidth = drawn ? 3.7 : 2.8;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(sx, sy);
+  ctx.lineTo(sx + Math.sin(angle) * reach, sy + Math.cos(angle) * reach);
+  ctx.stroke();
+  if (drawn && classId === "mage") {
+    ctx.shadowBlur = 9;
+    ctx.shadowColor = "#A98BFF";
+    ctx.beginPath();
+    ctx.arc(sx + Math.sin(angle) * reach, sy + Math.cos(angle) * reach, 4, 0, Math.PI * 2);
+    ctx.fillStyle = "#E0CDFF";
+    ctx.fill();
+  }
+  ctx.restore();
 }

@@ -7,7 +7,7 @@ import { CAPITAL_INVASION } from "@eternal-nexus/shared";
 import type { HubConnection } from "@/lib/hub";
 
 export function CapitalInvasionDock({ hub }: { hub: HubConnection | null }) {
-  const [view, setView] = useState<ReturnType<HubConnection["invasionView"]>> | null>(null);
+  const [view, setView] = useState<ReturnType<HubConnection["invasionView"]> | null>(null);
   const [seconds, setSeconds] = useState(0);
   const [supportAt, setSupportAt] = useState(0);
   const [inFlight, setInFlight] = useState(false);

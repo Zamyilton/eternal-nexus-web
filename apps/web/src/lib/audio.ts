@@ -200,6 +200,33 @@ export function playSample(name: SampleName, options: SoundPosition = {}): boole
   void el.play().catch(release);
   return true;
 }
+/** Procedural footsteps until the missing Kenney surface pack is added. */
+export function playFootstep(surface: "stone" | "grass" | "dirt" | "wood" = "stone") {
+  if (typeof window === "undefined" || !isActive()) return;
+  try {
+    context ??= new AudioContext();
+    if (context.state === "suspended") void context.resume();
+    const now = context.currentTime;
+    const duration = surface === "grass" ? 0.085 : 0.065;
+    const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * duration), context.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) {
+      const k = 1 - i / data.length;
+      data[i] = (Math.random() * 2 - 1) * k * k;
+    }
+    const node = context.createBufferSource();
+    node.buffer = buffer;
+    const filter = context.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = surface === "stone" ? 1800 : surface === "grass" ? 700 : surface === "wood" ? 1250 : 950;
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0.08 * prefs().effects * prefs().master, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    node.connect(filter).connect(gain).connect(context.destination);
+    node.start(now);
+  } catch { /* Audio disabled in browser */ }
+}
+
 /** Lightweight UI fallback while dedicated button assets are not supplied. */
 export function playUiClick() {
   if (typeof window === "undefined" || !isActive() || scene.zone === "site") return;

@@ -112,42 +112,9 @@ export function playThunder(delay: number, loudness: number) {
   src.stop(t + 3.8);
 }
 
-let rain: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
-
-/** The hiss of rain, 0 (silent) to 1 (a downpour). Called every second or so; fades smoothly. */
+/** Weather streaming bed replaces the old synthetic noise. */
 export function setRainSound(level: number) {
   setAudioScene({ rain: Math.max(0, Math.min(1, level)) });
-  return;
-  // Legacy synthesized fallback replaced by an on-demand streaming rain recording.
-  if (level <= 0.01 && !rain) return;
-  const a = audio();
-  if (!a) {
-    if (rain) {
-      rain.src.stop();
-      rain = null;
-    }
-    return;
-  }
-  if (!rain) {
-    const src = a.createBufferSource();
-    src.buffer = noise(a);
-    src.loop = true;
-    src.playbackRate.value = 2.4;
-    const band = a.createBiquadFilter();
-    band.type = "highpass";
-    band.frequency.value = 900;
-    const gain = a.createGain();
-    gain.gain.value = 0;
-    src.connect(band).connect(gain).connect(a.destination);
-    src.start();
-    rain = { src, gain };
-  }
-  rain.gain.gain.setTargetAtTime(0.12 * level, a.currentTime, 1.2);
-  if (level <= 0.01) {
-    const r = rain;
-    rain = null;
-    setTimeout(() => r.src.stop(), 4000);
-  }
 }
 
 /* ---------- Spells: a short sound for each element, the Church and the Legend's tricks ---------- */
@@ -299,42 +266,7 @@ export function playDragonFire(loudness = 1) {
   noiseHit(a, t + 0.15, "bandpass", 900, 300, 1.4, 0.2 * v);
 }
 
-let crackle: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
-
-/** Burning ground nearby: a crackling hiss, 0 (none) to 1 (standing in it). Called every second or so. */
+/** Proximity to burning ground fades in the licensed fire recording. */
 export function setFireSound(level: number) {
   setAudioScene({ fire: Math.max(0, Math.min(1, level)) });
-  return;
-  // Legacy synthetic hiss replaced by streamed fire recording.
-  if (level <= 0.01 && !crackle) return;
-  const a = audio();
-  if (!a) {
-    if (crackle) {
-      crackle.src.stop();
-      crackle = null;
-    }
-    return;
-  }
-  if (!crackle) {
-    const src = a.createBufferSource();
-    src.buffer = noise(a);
-    src.loop = true;
-    src.playbackRate.value = 1.3;
-    const band = a.createBiquadFilter();
-    band.type = "bandpass";
-    band.frequency.value = 1400;
-    band.Q.value = 0.7;
-    const gain = a.createGain();
-    gain.gain.value = 0;
-    src.connect(band).connect(gain).connect(a.destination);
-    src.start();
-    crackle = { src, gain };
-  }
-  // Crackle: the level wobbles a little each call.
-  crackle.gain.gain.setTargetAtTime(0.16 * level * (0.8 + Math.random() * 0.4), a.currentTime, 0.4);
-  if (level <= 0.01) {
-    const c = crackle;
-    crackle = null;
-    setTimeout(() => c.src.stop(), 3000);
-  }
 }

@@ -836,6 +836,9 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     if (now < (this.raidStrikes.get(client.sessionId) ?? 0)) return { ok: false, error: "Recover before attacking again." };
     let id = typeof m?.id === "string" ? m.id : "";
     let enemy = this.state.invaders.get(id);
+    // Explicit targets must be real, live invaders. A Legend's session ID,
+    // a guessed monster ID, or a stale/dead mob must never become a valid hit.
+    if (id && !enemy) return { ok: false, error: "That invader is no longer there." };
     if (!enemy) {
       let nearest: number = CAPITAL_INVASION.strikeReach;
       for (const [key, invader] of this.state.invaders) {

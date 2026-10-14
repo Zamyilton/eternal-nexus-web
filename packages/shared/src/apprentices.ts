@@ -54,6 +54,17 @@ export const apprenticeRankAllowed = (ownerRank: number, hireRank: number) =>
   Number.isInteger(ownerRank) && Number.isInteger(hireRank) &&
   ownerRank >= 2 && hireRank >= 1 && hireRank < ownerRank;
 
+/** Earned experience never increases Martial Arts rank, only training level. */
+export function apprenticeLevel(rank: number, xp = 0): number {
+  const earned = Number.isFinite(xp) ? Math.max(0, xp) : 0;
+  return Math.max(1, rank * 8) + Math.min(60, Math.floor(Math.sqrt(earned / (120 * Math.max(1, rank)))));
+}
+export function apprenticeXpSplit(killXp: number): { owner: number; apprentice: number } {
+  const earned = Math.max(0, Math.floor(Number.isFinite(killXp) ? killXp : 0));
+  const owner = Math.floor(earned * APPRENTICE_RULES.ownerXpShare);
+  return { owner, apprentice: earned - owner };
+}
+
 export const apprenticeRankName = (rank: number) => MARTIAL_RANKS[rank - 1]?.name ?? "Unknown";
 export const isApprenticeTrainer = (id: unknown): id is ApprenticeTrainer => APPRENTICE_TRAINERS.includes(id as ApprenticeTrainer);
 export const isApprenticeDays = (v: unknown): v is ApprenticeDays => APPRENTICE_DAYS.includes(v as ApprenticeDays);
@@ -86,10 +97,11 @@ export function apprenticePrice(rank: MartialRankTier, days: ApprenticeDays, sta
 }
 
 /** Flat scaling: high ranks can fight wild monsters, low ranks die quickly. */
-export function apprenticeVitals(rank: number) {
+export function apprenticeVitals(rank: number, xp = 0) {
+  const training = Math.max(0, apprenticeLevel(rank, xp) - Math.max(1, rank * 8));
   return {
-    hp: Math.round(30 + 22 * rank * rank),
-    damage: Math.round(APPRENTICE_RULES.monsterDamage * (0.4 + rank * rank * 0.22)),
+    hp: Math.round(30 + 22 * rank * rank + training * 12),
+    damage: Math.round(APPRENTICE_RULES.monsterDamage * (0.4 + rank * rank * 0.22) * (1 + training * .016)),
     speed: 2.6 + rank * 0.13,
   };
 }

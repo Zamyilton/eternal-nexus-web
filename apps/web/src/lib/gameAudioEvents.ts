@@ -1,7 +1,7 @@
 "use client";
 
 import type { CombatEvent } from "@eternal-nexus/shared";
-import { playSample, setAudioScene, type AudioPoint } from "./audio";
+import { playNexium, playSample, setAudioScene, type AudioPoint } from "./audio";
 import type { SampleName } from "./audioCatalog";
 
 const elementHit: Record<string, SampleName> = {
@@ -25,7 +25,7 @@ export function soundForCombatEvent(e: CombatEvent, listener?: AudioPoint) {
   else if (e.t === "death") playSample("monster", where);
   else if (e.t === "heal") playSample("holySpell", { volume: 0.35 });
   else if (e.t === "drop") playSample("sparkle", where);
-  else if (e.t === "loot") playSample("sparkle", where);
+  else if (e.t === "loot" || e.t === "banked") playNexium();
   else if (e.t === "levelup") playSample("levelUp", { volume: 0.65 });
   else if (e.t === "breath") {
     setAudioScene({ combat: true });

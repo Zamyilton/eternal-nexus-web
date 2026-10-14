@@ -320,7 +320,7 @@ function DecorModels({ client, decor, body, origin }: { client: HouseClient; dec
           </group>
         );
       })}
-      <FurnitureLights decor={decor} body={body} origin={origin} />
+      <FurnitureLights decor={decor} body={body} origin={origin} drag={client.decorDrag} />
       {decor.doors.map((idx) => {
         const d = interiorLayout(decor.type).doorways[idx];
         if (!d) return null;
@@ -540,13 +540,35 @@ function DecorGhost({ preview }: { preview: HouseClient["decorPreview"] }) {
 }
 
 /** Limit dynamic lights to the four nearest lit fixtures; dozens of individual lights hurt phone GPUs. */
-function FurnitureLights({ decor, body, origin }: { decor: DecorView; body: RefObject<THREE.Group | null>; origin: { x: number; z: number } }) {
-  const sources = useMemo(() => decor.items.flatMap((item) => {
-    const def = DECOR[item.kind];
-    if (!def || item.on === false) return [];
-    const light = useOf(def, "light");
-    return light ? [{ x: item.x, z: item.z, y: itemY(decor.items, item) + light.y, radius: light.radius, color: light.color, intensity: light.intensity }] : [];
-  }), [decor]);
+function FurnitureLights({ decor, body, origin, drag }: {
+  decor: DecorView;
+  body: RefObject<THREE.Group | null>;
+  origin: { x: number; z: number };
+  drag: HouseClient["decorDrag"];
+}) {
+  const sources = useMemo(() => {
+    const base = drag && decor.items.find((i) => i.id === drag.id);
+    const carried = base ? new Set(carriedBy(decor.items, base.id).map((i) => i.id)) : new Set<string>();
+    const angle = base && drag ? turnRotY(drag.r) - turnRotY(base.r) : 0;
+    const co = Math.cos(angle), si = Math.sin(angle);
+    return decor.items.flatMap((item) => {
+      const def = DECOR[item.kind];
+      if (!def || item.on === false) return [];
+      const light = useOf(def, "light");
+      if (!light) return [];
+      let x = item.x, z = item.z;
+      if (drag && base) {
+        if (item.id === base.id) { x = drag.x; z = drag.z; }
+        else if (carried.has(item.id)) {
+          const dx = item.x - base.x, dz = item.z - base.z;
+          x = drag.x + dx * co + dz * si;
+          z = drag.z - dx * si + dz * co;
+        }
+      }
+      return [{ x, z, y: itemY(decor.items, item) + light.y,
+        radius: light.radius, color: light.color, intensity: light.intensity }];
+    });
+  }, [decor, drag?.id, drag?.x, drag?.z, drag?.r]);
   const lamps = useRef<Array<THREE.PointLight | null>>([]);
   useFrame(() => {
     const px = (body.current?.position.x ?? origin.x) - origin.x;

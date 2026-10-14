@@ -488,7 +488,7 @@ function PartyLegend({
       <group {...(id.startsWith("ap-") ? {} : selectable(first.name, onSelect))}>
         <NamePlate
           title={first.name}
-          subtitle={id.startsWith("ap-") ? `${apprenticeRankName(look.rank)} · Hired Denizen` : `${plateLine(look.level, first.classId, look.rank, look.path)}${look.mark && !look.mark.startsWith("bounty:") ? ` · ${look.mark}` : ""}`}
+          subtitle={id.startsWith("ap-") ? `${apprenticeRankName(look.rank)} · Hired Denizen` : `${plateLine(look.level, isClassId(first.classId) ? first.classId : "swordsman", look.rank, look.path)}${look.mark && !look.mark.startsWith("bounty:") ? ` · ${look.mark}` : ""}`}
           position={[0, TAG_Y, 0]}
           height={0.45}
           near={[1.2, 2.5]}

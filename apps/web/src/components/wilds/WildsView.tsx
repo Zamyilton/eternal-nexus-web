@@ -239,7 +239,8 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
     const onFx = (events: CombatEvent[]) => {
       const mine = conn.welcome?.playerId;
       for (const e of events) {
-        soundForCombatEvent(e, conn.me ? { x: conn.me.x, z: conn.me.z } : undefined);
+        soundForCombatEvent(e, conn.me ? { x: conn.me.x, z: conn.me.z } : undefined,
+          (id) => { const m = conn.state?.monsters.get(id); return m ? { kind: m.kind, x: m.x, z: m.z } : undefined; });
         if (e.t === "dmg" || e.t === "swing" || e.t === "breath") pulseCombatAudio();
         if (e.t === "banner") noticeBanner(e.title, e.sub);
         else if (e.t === "drop" && e.id === mine) {

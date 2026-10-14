@@ -21,6 +21,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx tsx --test apps/web/src/components/avatar/legendParts.test.ts packages/shared/src/aura.test.ts apps/server/src/aura.test.ts apps/server/src/mage-overhaul.test.ts apps/server/src/final-floor.test.ts apps/server/src/grimoire.test.ts apps/server/src/grimoire-admin.test.ts
+      - run: npx tsx --test apps/web/src/components/housing/previewDragMath.test.ts
       - run: npx tsx --test --test-force-exit --test-timeout=180000 apps/server/src/decor.test.ts apps/server/src/apprentices-invasions.test.ts
       - run: npx tsx --test --test-force-exit --test-timeout=90000 apps/server/src/appearance.test.ts
       - run: npx tsx --test --test-force-exit --test-timeout=90000 apps/server/src/raid-travel.e2e.test.ts

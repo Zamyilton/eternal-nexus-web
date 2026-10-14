@@ -132,12 +132,34 @@ export function HouseDecorUi({ client, progress }: { client: HouseClient; progre
 
   const actions = (item: PlacedDecor) => [...new Set(DECOR[item.kind]?.uses.flatMap((u) => ACTIONS[u.kind] ?? []) ?? [])];
   const editor = view?.you.owner || view?.you.editor;
+  // The 3D ghost and the 2D floor plan share ONE position state, and every
+  // update still goes through the server-equivalent snap/placement checks.
+  useEffect(() => {
+    if (!view || tab !== "decorate" || !canEdit || !def || !selected || !layout) return;
+    const move = (x: number, z: number) => {
+      setPos((prev) => {
+        const next = snapPlacement(layout, def, x, z, prev.r);
+        return next.x === prev.x && next.z === prev.z && next.r === prev.r ? prev : next;
+      });
+    };
+    client.onDecorPreviewPosition = move;
+    return () => {
+      if (client.onDecorPreviewPosition === move) client.onDecorPreviewPosition = null;
+    };
+  }, [client, view?.plotId, tab, canEdit, layout, def?.id, selected]);
+
   useEffect(() => {
     client.setDecorPreview(view && tab === "decorate" && canEdit && def && selected
       ? { kind: def.id, ...pos, valid: !why }
       : null);
-    return () => client.setDecorPreview(null);
   }, [client, view?.plotId, tab, canEdit, def?.id, selected, pos.x, pos.z, pos.r, why]);
+
+  // Do not clear the preview on EVERY position change: that unmounts the 3D
+  // pointer controller in the middle of the drag and drops pointer capture.
+  useEffect(() => () => {
+    client.onDecorPreviewPosition = null;
+    client.setDecorPreview(null);
+  }, [client]);
   if (!view || !layout) return <p className="muted small">Loading your house interior…</p>;
 
   return (
@@ -189,7 +211,7 @@ export function HouseDecorUi({ client, progress }: { client: HouseClient; progre
         <>
           {!canEdit ? <p className="muted small">Ask the owner for decorating permission.</p> : (
             <>
-              <p className="muted small">Select an item, tap the map to choose its snapped position, rotate, then place. Green means valid; red means blocked. The game server checks again before saving.</p>
+              <p className="muted small">Select an item, then hold LMB on the glowing ghost in the 3D room and drag to position it. You can also use the floor map. Green means valid; red means blocked. Rotate or nudge before saving; the server checks placement again.</p>
               <label className="picker-label">Furniture category
                 <select className="gear-select" value={category} onChange={(e) => setCategory(e.target.value)}>
                   {DECOR_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}

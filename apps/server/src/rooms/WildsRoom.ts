@@ -816,7 +816,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
         follower.isApprentice = true;
         follower.ownerName = auth.legend.name;
         follower.armedUntil = 0;
-        follower.weaponDrawn = false;
+        follower.weaponDrawn = true;
         this.state.legends.set(body.id, follower);
       }
     }
@@ -1119,7 +1119,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
       l.light = p.light;
       l.cloaked = sim.time < p.cloakUntil;
       l.buff = sim.time < p.buffUntil ? p.buffLook : "";
-      l.weaponDrawn = weaponOutInCombat(sim.time, p.status.combatUntil, p.alive);
+      l.weaponDrawn = (l.isApprentice && p.alive) || weaponOutInCombat(sim.time, p.status.combatUntil, p.alive);
       l.fx = legendFx(sim.time, p);
       const duelUid = this.uidOfBody(p.id);
       l.duel = duelUid ? this.duels.foeBody(duelUid) : "";

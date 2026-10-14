@@ -793,7 +793,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     this.raidHp.clear();
     // Spawn in the streets near defenders, never on a loaded house or another Legend.
     const anchors = (["kaelan", "thalorin", "rorik", "lyanna", "seraphina", "tyrian"] as const)
-      .map((id) => npcStand(id)).filter((n): n is NonNullable<typeof n> => Boolean(n));
+      .map((id) => npcStand(id as NpcId)).filter((n): n is NonNullable<typeof n> => Boolean(n));
     if (!anchors.length) return;
     for (let i = 0; i < CAPITAL_INVASION.invadersPerCopy; i++) {
       const anchor = anchors[i % anchors.length]!;
@@ -828,7 +828,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     let id = typeof m?.id === "string" ? m.id : "";
     let enemy = this.state.invaders.get(id);
     if (!enemy) {
-      let nearest = CAPITAL_INVASION.strikeReach;
+      let nearest: number = CAPITAL_INVASION.strikeReach;
       for (const [key, invader] of this.state.invaders) {
         const distance = Math.hypot(invader.x - p.x, invader.z - p.z);
         if (distance < nearest) { nearest = distance; id = key; enemy = invader; }
@@ -919,7 +919,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       const presence = [...this.state.legends].find(([sid]) => this.sessions.get(sid)?.uid === g.owner)?.[1];
       if (!s || !presence || !apprenticeActive(s.progress.apprentice)) { this.state.guards.delete(id); continue; }
       const loaded = this.houses.houses().find((h) => h.ownerUid === s.uid);
-      const door = presence.inside && loaded ? houseDoor(loaded.plot, loaded.house.type) : null;
+      const door = presence.inside && loaded ? houseDoor(loaded.plot, loaded.type) : null;
       const goal = door ?? { x: presence.x + 1.8, z: presence.z + 1.8 };
       const distance = Math.hypot(g.x - goal.x, g.z - goal.z);
       if (distance > 25) { g.x = goal.x; g.z = goal.z; g.gait = 0; }
@@ -930,7 +930,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         g.gait = 1;
       } else g.gait = 0;
       if (!this.raid || now < (this.guardNext.get(id) ?? 0)) continue;
-      let nearest: string | null = null, range = 10;
+      let nearest: string | null = null, range: number = 10;
       for (const [key, m] of this.state.invaders) {
         const d = Math.hypot(m.x - g.x, m.z - g.z);
         if (d < range) { range = d; nearest = key; }
@@ -956,7 +956,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     for (const [npc, detail] of Object.entries(INVASION_DEFENDERS)) {
       const stand = npcStand(npc as NpcId);
       if (!stand || now < (this.npcReady.get(npc) ?? 0)) continue;
-      let nearest: string | null = null, range = 26;
+      let nearest: string | null = null, range: number = 26;
       for (const [id, mob] of this.state.invaders) {
         const d = Math.hypot(stand.x - mob.x, stand.z - mob.z);
         if (d < range) { range = d; nearest = id; }

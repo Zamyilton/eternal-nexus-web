@@ -677,6 +677,7 @@ export function AetheriaView() {
           controls={controls}
           muted={muted}
           onNearNpc={setNearNpc}
+          onCivilianQuest={() => setPanel({ kind: "missions" })}
           onNearPortal={setNearPortal}
           onNearPlace={setNearPlace}
           onNearBoard={setNearBoard}

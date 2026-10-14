@@ -87,7 +87,16 @@ function noise(a: AudioContext): AudioBuffer {
  * bolt, the longer the wait and the softer the roll), a crack then a long rumble.
  */
 export function playThunder(delay: number, loudness: number) {
-  if (typeof window !== "undefined") { window.setTimeout(() => playSample(loudness > 0.65 ? "thunder" : "thunderLong", { volume: loudness }), Math.max(0, delay) * 1000); return; }
+  if (typeof window !== "undefined") {
+    // Light travels first, thunder follows. Keep a strong body under the
+    // recording so the rain bed doesn't bury it on small phone speakers.
+    window.setTimeout(() => {
+      const loud = Math.max(0.68, Math.min(1, loudness));
+      const played = playSample(loudness > 0.65 ? "thunder" : "thunderLong", { volume: loud });
+      if (!played) playSample("lightning", { volume: loud * 0.8 });
+    }, Math.max(0, delay) * 1000);
+    return;
+  }
   const a = audio();
   if (!a) return;
   const t = a.currentTime + delay;

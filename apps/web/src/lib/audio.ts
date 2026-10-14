@@ -4,11 +4,11 @@
 // decoded buffers. Effects use short-lived media nodes and positional panning.
 import { DEFAULT_AUDIO_PREFS, normalizeAudioPrefs, type AudioPrefs } from "@eternal-nexus/shared";
 import { getControlPrefs, subscribeControlPrefs } from "./controlPrefs";
-import { ambienceFor, audioAssets, scoreFor, type AudioZone, type SampleName } from "./audioCatalog";
+import { ambienceFor, audioAssets, scoreFor, scoreSilenceMs, type AudioZone, type SampleName } from "./audioCatalog";
 import { getSettings } from "./settings";
 
 export interface AudioPoint { x: number; z: number }
-export interface SoundPosition { source?: AudioPoint; listener?: AudioPoint; volume?: number }
+export interface SoundPosition { source?: AudioPoint; listener?: AudioPoint; volume?: number; /** Sound-specific audible range in metres (dragon is much larger than footsteps). */ reach?: number }
 
 type MixChannel = "music" | "ambience" | "effects" | "ui";
 type Bed = "music" | "ambience" | "rain" | "fire";
@@ -30,7 +30,8 @@ let context: AudioContext | null = null;
 const last = new Map<string, number>();
 const activeEffects = new Set<HTMLAudioElement>();
 let combatStop: ReturnType<typeof setTimeout> | null = null;
-const MAX_EFFECTS = 14;
+const MAX_EFFECTS = 22;
+let resumeScoreAt = 0;
 
 function prefs(): AudioPrefs {
   return normalizeAudioPrefs(getControlPrefs().audio ?? DEFAULT_AUDIO_PREFS);
@@ -66,7 +67,12 @@ function makeDeck(kind: Bed, src: string) {
   if (el === prewarmedTheme) prewarmedTheme = null;
   // Browsers can buffer music before the user's gesture, but never autoplay.
   el.preload = kind === "music" ? "auto" : "none";
-  el.loop = true;
+  el.loop = kind !== "music";
+  if (kind === "music") {
+    // Music is a non-looping score, not a continuous ambience. The delay is
+    // scheduled only when a recording naturally finishes, not on mute/seek.
+    el.addEventListener("ended", () => { resumeScoreAt = performance.now() + scoreSilenceMs(); });
+  }
   el.volume = 0;
   const deck: Deck = { el, kind, src, volume: 0, goal: 0 };
   decks.push(deck);
@@ -89,7 +95,11 @@ function tick() {
     const delta = deck.goal - deck.volume;
     deck.volume += Math.sign(delta) * Math.min(Math.abs(delta), 0.027); // ~1.5–3 seconds, depending on level
     deck.el.volume = Math.min(1, Math.max(0, deck.volume));
-    if (deck.goal > 0 && deck.el.paused && isActive()) void deck.el.play().catch(() => {});
+    if (deck.goal > 0 && deck.el.paused && isActive() &&
+        (deck.kind !== "music" || performance.now() >= resumeScoreAt)) {
+      if (deck.kind === "music" && deck.el.ended) deck.el.currentTime = 0;
+      void deck.el.play().catch(() => {});
+    }
     if (deck.goal === 0 && deck.volume < 0.002) {
       deck.el.pause();
       deck.el.removeAttribute("src");
@@ -120,7 +130,7 @@ export function prewarmWebsiteTheme(): () => void {
     const audio = new Audio();
     audio.preload = "auto";
     audio.src = audioAssets.theme;
-    audio.loop = true;
+    audio.loop = false;
     audio.load();
     prewarmedTheme = audio;
   }
@@ -160,6 +170,7 @@ export function installAudio(): () => void {
     for (const el of activeEffects) { el.pause(); el.removeAttribute("src"); el.load(); }
     activeEffects.clear();
     unlocked = false;
+    resumeScoreAt = 0;
     if (combatStop) { clearTimeout(combatStop); combatStop = null; }
     context?.close().catch(() => {}); context = null;
   };
@@ -199,7 +210,7 @@ export function playSample(name: SampleName, options: SoundPosition = {}): boole
     const dx = options.source.x - options.listener.x;
     const dz = options.source.z - options.listener.z;
     const distance = Math.hypot(dx, dz);
-    loud *= 1 / (1 + (distance / 12) ** 2);
+    loud *= 1 / (1 + (distance / (options.reach ?? 12)) ** 2);
     pan = Math.max(-1, Math.min(1, dx / Math.max(6, distance)));
     if (loud < 0.002) return false;
   }

@@ -5,7 +5,7 @@ import { useMemo, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
 import { LANDING_AT, dragonBreaths, dragonPose, type EventZone } from "@eternal-nexus/shared";
 import { activeFlight } from "@/lib/world";
-import { playDragonFire, playDragonRoar, playWingbeat } from "@/lib/sound";
+import { playSample } from "@/lib/audio";
 import { activeSky } from "../sky/activeSky";
 import { Creature } from "./Creature";
 import type { FireApi } from "./Fire";
@@ -36,7 +36,7 @@ export function DragonSky({
   const shadowMat = useRef<THREE.MeshBasicMaterial>(null);
   const [flying, setFlying] = useState(false);
   const flightId = useRef("");
-  const roared = useRef(false);
+  const roarAt = useRef(-Infinity);
   const beatAt = useRef(0);
   const breathed = useRef(new Set<number>());
   const mouth = useMemo(() => new THREE.Vector3(), []);
@@ -49,7 +49,7 @@ export function DragonSky({
       const { flight, t } = now;
       if (flight.id !== flightId.current) {
         flightId.current = flight.id;
-        roared.current = false;
+        roarAt.current = -Infinity;
         breathed.current.clear();
       }
       const pose = dragonPose(zone, flight, t);
@@ -64,14 +64,17 @@ export function DragonSky({
         lastYaw.current = pose.yaw;
         g.rotation.set(0, pose.yaw, THREE.MathUtils.clamp(-turn * 30, -0.4, 0.4) + Math.sin(clock.elapsedTime * 0.9) * 0.08);
         const d = camera.position.distanceTo(g.position);
-        const loud = THREE.MathUtils.clamp(1 - d / 160, 0.15, 1);
-        if (!roared.current && pose.k > 0.05) {
-          roared.current = true;
-          playDragonRoar(loud);
+        // Use dragon-scale attenuation, not the normal 12m effects radius.
+        // A roar is audible on approach long before the shadow crosses a player;
+        // wingbeats gain presence as the dragon closes in.
+        const pos = { source: { x: pose.x, z: pose.z },
+          listener: { x: camera.position.x, z: camera.position.z }, reach: 205 };
+        if (pose.k > 0.05 && clock.elapsedTime - roarAt.current > 15) {
+          if (playSample("dragonRoarLong", { ...pos, volume: 1 })) roarAt.current = clock.elapsedTime;
         }
-        if (clock.elapsedTime - beatAt.current > 0.95) {
+        if (clock.elapsedTime - beatAt.current > 1.18 && d < 260) {
           beatAt.current = clock.elapsedTime;
-          if (d < 140) playWingbeat(loud * 0.9);
+          playSample("dragonWing", { ...pos, reach: 170, volume: 0.85 });
         }
         // The camera shakes as it sweeps low overhead.
         const ground = Math.hypot(pose.x - camera.position.x, pose.z - camera.position.z);
@@ -83,8 +86,8 @@ export function DragonSky({
             breathed.current.add(i);
             mouth.set(0, -1, 6).applyEuler(g.rotation).multiplyScalar(1).add(g.position);
             fire.current?.breath(mouth, { x: b.x, z: b.z }, 1.6, 7);
-            playDragonFire(loud);
-            if (shake) shake.current = Math.min(18, (shake.current ?? 0) + 6 * loud);
+            playSample("dragonFire", { ...pos, reach: 180, volume: 0.95 });
+            if (shake) shake.current = Math.min(18, (shake.current ?? 0) + 6 * THREE.MathUtils.clamp(1 - d / 220, 0.1, 1));
           });
         }
       }

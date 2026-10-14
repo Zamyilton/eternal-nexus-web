@@ -10,14 +10,16 @@ import { WildsSim } from "./wilds/sim";
 import { CapitalInvasionDirector } from "./world/capitalInvasions";
 
 const time = Date.now();
-const hired = (rank: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 = 2, since = time): ApprenticeState => ({
+const hired = (rank: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 = 2, since = time): ApprenticeState => ({
   id: "ap-0123456789abcdef", trainer: "kaelan", rank, hiredAt: since, expiresAt: since + 86_400_000,
 });
 
 test("canonical ladder restricts apprentice ranks and durations", () => {
   assert.equal(isApprenticeRank(1), true);
   assert.equal(isApprenticeRank(8), true);
-  assert.equal(isApprenticeRank(9), false);
+  assert.equal(isApprenticeRank(9), true);
+  assert.equal(isApprenticeRank(10), true);
+  assert.equal(isApprenticeRank(11), false);
   assert.equal(isApprenticeDays(5), true);
   assert.equal(isApprenticeDays(3), false);
   assert.equal(APPRENTICE_RULES.pvpDamageShare < .2, true);

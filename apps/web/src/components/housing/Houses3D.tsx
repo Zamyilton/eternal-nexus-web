@@ -308,6 +308,12 @@ function DecorModels({ client, decor, body, origin }: { client: HouseClient; dec
               <meshBasicMaterial transparent opacity={0} depthWrite={false} />
             </mesh>
             {def.proc && <DecorShape proc={def.proc} item={item} color={def.color} w={def.w} d={def.d} h={def.h} y={y + (def.mount ?? 0)} />}
+            {client.focusedDecor === item.id && (
+              <mesh position={[(hit.x0 + hit.x1) / 2, 0.09, (hit.z0 + hit.z1) / 2]} raycast={() => null}>
+                <boxGeometry args={[hit.x1 - hit.x0 + 0.1, 0.07, hit.z1 - hit.z0 + 0.1]} />
+                <meshBasicMaterial wireframe color="#D6B5FF" depthWrite={false} />
+              </mesh>
+            )}
           </group>
         );
       })}
@@ -503,10 +509,10 @@ function DecorGhost({ preview }: { preview: HouseClient["decorPreview"] }) {
         <boxGeometry args={[w, Math.max(0.12, def.h), d]} />
         <meshBasicMaterial color={color} transparent opacity={0.34} depthWrite={false} />
       </mesh>
-      <lineSegments position={[cx, 0.05, cz]} raycast={() => null}>
-        <edgesGeometry args={[new THREE.BoxGeometry(w, 0.03, d)]} />
-        <lineBasicMaterial color={color} />
-      </lineSegments>
+      <mesh position={[cx, 0.05, cz]} raycast={() => null}>
+        <boxGeometry args={[w, 0.03, d]} />
+        <meshBasicMaterial color={color} wireframe depthWrite={false} />
+      </mesh>
       <gridHelper position={[cx, 0.035, cz]} args={[6, 24, "#987AAE", "#554260"]} raycast={() => null} />
     </group>
   );

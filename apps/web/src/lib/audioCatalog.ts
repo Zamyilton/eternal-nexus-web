@@ -39,6 +39,10 @@ export const audioAssets = {
   slime: base + "slime-jump.mp3",
 } as const;
 
+/** Pause the main score between each full play, keeping ambience uninterrupted. */
+export const scoreSilenceMs = (random = Math.random()) =>
+  20_000 + Math.max(0, Math.min(1, random)) * 70_000;
+
 export type SampleName = keyof typeof audioAssets;
 export type AudioZone = "site" | "menu" | "creator" | "capital" | "forest" | "plains" | "dungeon" | "duel";
 

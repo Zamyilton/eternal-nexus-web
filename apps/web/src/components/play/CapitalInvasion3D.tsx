@@ -12,8 +12,6 @@ import { Creature } from "../wilds/Creature";
 import { LegendAvatar } from "../avatar/LegendAvatar";
 import { NamePlate } from "../three/NamePlate";
 
-type Mob = ReturnType<HubConnection["invasionView"]>["invaders"][number];
-type Guard = ReturnType<HubConnection["invasionView"]>["guards"][number];
 
 export function CapitalInvasionScene({ hub }: { hub: HubConnection }) {
   const [mobIds, setMobIds] = useState<string[]>([]);
@@ -126,9 +124,9 @@ function InvasionImpact({ event }: { event: InvasionVisual & { at: number } }) {
     <mesh>
       <sphereGeometry args={[0.38, 10, 9]} />
       <meshBasicMaterial transparent opacity={event.kind === "fall" ? 0.55 : 0.4}
-        color={event.denizen ? "#B6C8FF" : event.kind === "invaderHit" ? "#DD5C60" : "#FFD693"}
+        color={("denizen" in event && event.denizen) ? "#B6C8FF" : event.kind === "invaderHit" ? "#DD5C60" : "#FFD693"}
         depthWrite={false}/>
     </mesh>
-    {event.denizen && <pointLight color="#C2A5FF" distance={3} intensity={0.55}/>}
+    {"denizen" in event && event.denizen && <pointLight color="#C2A5FF" distance={3} intensity={0.55}/>}
   </group>;
 }

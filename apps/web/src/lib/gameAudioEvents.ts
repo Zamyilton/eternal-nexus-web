@@ -2,18 +2,10 @@
 
 import type { CombatEvent } from "@eternal-nexus/shared";
 import { playNexium, playSample, setAudioScene, type AudioPoint } from "./audio";
-import type { SampleName } from "./audioCatalog";
+import { creatureVoice, type SampleName } from "./audioCatalog";
 
 /** Creature family chooses its own actual recording rather than one generic
  * 25%-volume growl for wolves, skeletons, slimes and undead alike. */
-export function creatureVoice(kind: string): SampleName {
-  if (/dragon|emberwing/.test(kind)) return "dragonRoar";
-  if (/wolf|dire|hound|fox/.test(kind)) return "wolfClose";
-  if (/skeleton|bone|wraith|shade/.test(kind)) return "skeleton";
-  if (/zombie|undead|rott|ghoul/.test(kind)) return "zombie";
-  if (/slime|blob|moss|spore/.test(kind)) return "slime";
-  return "monsterLong";
-}
 const lastVoice = new Map<string, number>();
 const elementHit: Record<string, SampleName> = {
   fire: "fireSpell", ice: "iceSpell", lightning: "lightningSpell",

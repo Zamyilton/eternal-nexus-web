@@ -111,11 +111,14 @@ function Guard3D({ hub, id }: { hub: HubConnection; id: string }) {
       lastSwing.current = struck;
       setSwing(c => ({ name: "slash", key: (c?.key ?? 0) + 1 }));
     }
+    let rotation = g.rotY - mesh.rotation.y;
+    rotation = Math.atan2(Math.sin(rotation), Math.cos(rotation));
+    mesh.rotation.y += rotation * Math.min(1, dt * 9);
     const move = g.gait || Math.hypot(dx, dz) > 0.12 ? "walk" : "idle";
     if (move !== anim) setAnim(move);
   });
   if (!first) return null;
-  return <group ref={body} position={[first.x, 0, first.z]}>
+  return <group ref={body} position={[first.x, 0, first.z]} rotation={[0, first.rotY, 0]}>
     <LegendAvatar recipe={DEFAULT_APPEARANCE} classId="swordsman" animation={anim}
       oneShot={swing} weaponDrawn />
     <NamePlate title={first.name} subtitle={`Hired Denizen · ${apprenticeRankName(first.rank)}`}

@@ -33,6 +33,7 @@ import { MomentBars } from "../fx/MomentBars";
 import { playLevelUp, playRareFind } from "@/lib/sound";
 import { pulseCombatAudio, setAudioScene, playSample } from "@/lib/audio";
 import { soundForCombatEvent } from "@/lib/gameAudioEvents";
+import { playChatNotification } from "@/lib/audio";
 import { StatsPanel } from "../play/Growth";
 import { TerraConnection, type TerraStatus } from "@/lib/terra";
 import { cardLineOf } from "@/lib/rankText";
@@ -202,6 +203,12 @@ export function TerraView() {
   }, [chatOpen, chatVersion]);
   const latestLine = social?.lines.at(-1);
   const chatUnread = !chatOpen && chatVersion > seenChat && latestLine?.kind === "say" && latestLine.name !== ownName;
+  const lastChatSound = useRef("");
+  useEffect(() => {
+    if (!chatUnread || !latestLine?.id || lastChatSound.current === latestLine.id) return;
+    lastChatSound.current = latestLine.id;
+    playChatNotification();
+  }, [chatUnread, chatVersion, latestLine?.id]);
   const toggleMute = useCallback((name: string) => {
     setMuted((prev) => {
       const next = new Set(prev);

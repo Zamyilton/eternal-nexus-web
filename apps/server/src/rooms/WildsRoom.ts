@@ -1019,7 +1019,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
         this.pouches.delete(pouch.id);
         continue;
       }
-      const taker = this.sim.alivePlayers().find((p) => Math.hypot(p.x - pouch.x, p.z - pouch.z) < DEATH_DROP.pickupReach);
+      const taker = this.sim.alivePlayers().find((p) => !this.sim.apprentices.has(p.id) && Math.hypot(p.x - pouch.x, p.z - pouch.z) < DEATH_DROP.pickupReach);
       if (!taker) continue;
       this.pouches.delete(pouch.id);
       taker.uncollected += pouch.nexium;

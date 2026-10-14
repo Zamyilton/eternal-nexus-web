@@ -910,7 +910,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
 
   /** Mirrors the server's one live hire, including in the protected capital. */
   private syncCapitalGuard(uid: string, progress: ProgressDoc) {
-    for (const [id, guard] of [...this.state.guards]) if (guard.owner === uid &&
+    for (const [id, guard] of [...this.state.guards]) if (this.sessions.get(guard.owner)?.uid === uid &&
       (!apprenticeActive(progress.apprentice) || id !== progress.apprentice?.id)) this.state.guards.delete(id);
     const a = progress.apprentice;
     if (!apprenticeActive(a)) return;
@@ -920,7 +920,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     if (!presence || this.state.guards.has(a.id)) return;
     const guard = new CapitalGuard();
     guard.name = `Apprentice · ${person[1].name}`;
-    guard.owner = uid;
+    guard.owner = person[0]; // ephemeral public session id, never expose Firebase account uid
     guard.rank = a.rank;
     guard.maxHp = apprenticeVitals(a.rank).hp;
     guard.hp = guard.maxHp;
@@ -937,8 +937,8 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
 
     // Hired guards follow outside, or protect their owner's loaded house door.
     for (const [id, g] of [...this.state.guards]) {
-      const s = [...this.sessions.values()].find((x) => x.uid === g.owner);
-      const presence = [...this.state.legends].find(([sid]) => this.sessions.get(sid)?.uid === g.owner)?.[1];
+      const s = this.sessions.get(g.owner);
+      const presence = this.state.legends.get(g.owner);
       if (!s || !presence || !apprenticeActive(s.progress.apprentice)) { this.state.guards.delete(id); continue; }
       const loaded = this.houses.houses().find((h) => h.ownerUid === s.uid);
       const door = presence.inside && loaded ? houseDoor(loaded.plot, loaded.type) : null;
@@ -960,7 +960,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       if (nearest) {
         this.guardNext.set(id, now + 1500);
         const damage = apprenticeVitals(g.rank).damage;
-        this.hitInvader(nearest, damage, g.owner, true);
+        this.hitInvader(nearest, damage, s.uid, true);
         console.info(`[apprentice:invasion] rank=${g.rank} target=${nearest} monsterDamage=${damage} pvpDamage=${Math.round(damage * 0.13)}`);
       }
     }
@@ -998,8 +998,9 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         guard[1].hp = Math.max(0, guard[1].hp - CAPITAL_INVASION.invaderDamage);
         this.broadcast(INVASION_MESSAGES.fx, { kind: "invaderHit", id: guard[0], x: guard[1].x, z: guard[1].z, damage: CAPITAL_INVASION.invaderDamage } satisfies InvasionVisual);
         if (guard[1].hp === 0) {
-          const ownerUid = guard[1].owner, hiredId = guard[0];
+          const ownerUid = this.sessions.get(guard[1].owner)?.uid, hiredId = guard[0];
           this.state.guards.delete(hiredId);
+          if (!ownerUid) continue;
           void getServices().store.mutate(ownerUid, `apprentice-death-${hiredId}`, killApprenticeRule(hiredId, now))
             .then((r) => { if (r.ok) this.applyProgress(ownerUid, r.progress); })
             .catch((e: unknown) => console.error("capital guard death couldn't be saved", e));

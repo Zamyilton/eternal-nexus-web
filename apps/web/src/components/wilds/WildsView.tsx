@@ -29,6 +29,8 @@ import {
 import { WildsConnection } from "@/lib/wilds";
 import type { TerraStatus } from "@/lib/terra";
 import { playLevelUp, playRareFind } from "@/lib/sound";
+import { playSample, pulseCombatAudio, setAudioScene } from "@/lib/audio";
+import { soundForCombatEvent } from "@/lib/gameAudioEvents";
 import { addTypingCheck, held, installInput, onPress } from "@/lib/input";
 import { cinematicMoment } from "../fx/look";
 import { MomentBars } from "../fx/MomentBars";
@@ -220,12 +222,18 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
     };
   }, [conn]);
 
+  useEffect(() => {
+    if (zone) setAudioScene({ zone: zone === "plains" ? "plains" : "forest", boss: !!snap?.boss });
+  }, [zone, Boolean(snap?.boss)]);
+
   // Banners and finds from the fight; Legends' blows nullified; karma and bounties; falling.
   useEffect(() => {
     if (!conn) return;
     const onFx = (events: CombatEvent[]) => {
       const mine = conn.welcome?.playerId;
       for (const e of events) {
+        soundForCombatEvent(e, conn.me ? { x: conn.me.x, z: conn.me.z } : undefined);
+        if (e.t === "dmg" || e.t === "swing" || e.t === "breath") pulseCombatAudio();
         if (e.t === "banner") noticeBanner(e.title, e.sub);
         else if (e.t === "drop" && e.id === mine) {
           noticeFinds(e.items);
@@ -379,6 +387,7 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
         return;
       }
       markTravel(res.to);
+      playSample("warp");
       conn.close();
       router.push(res.to === "aetheria" ? `/play/aetheria?from=wilds&banked=${res.banked ?? 0}` : `/play/wilds?zone=${res.to}&ticket=${encodeURIComponent(res.ticket)}`);
     },

@@ -23,6 +23,7 @@ import type { MartialRankTier } from "./ranks";
 import type { RaceId } from "./races";
 import type { StatBlock } from "./stats";
 import { createBaseStats, STAT_IDS } from "./stats";
+import { normalizeApprentice } from "./apprentices";
 import { normalizeDaily, type DailyMissions } from "./missions";
 import { normalizeMagic, type MagicProgress } from "./magic";
 import { normalizeSkillBar } from "./skillBar";
@@ -161,6 +162,8 @@ export interface ProgressDoc {
   rankTrial?: RankTrialState;
   /** A rank passed and not yet presented by the trainer (the ceremony plays when the Legend is back in the capital). */
   ceremony?: { tier: MartialRankTier; at: number };
+  /** Hired Denizen companion, with real-world expiry and permanent death. Server only. */
+  apprentice?: import("./apprentices").ApprenticeState;
   /** Their house (housing/protocol.ts), absent until they buy one. Server only. */
   house?: OwnedHouse;
   /** What the leaderboards count and when milestones were reached (leaderboards.ts). Server only. */
@@ -266,7 +269,9 @@ export interface LedgerEntry {
     /** A house bought, upgraded, registered in the capital or repaired. */
     | "house"
     /** Furniture bought from the decor catalogue, or sold back. */
-    | "decor";
+    | "decor"
+    | "apprentice"
+    | "invasion";
   /** Grant name, skill id, item id, portal route or run id. */
   ref: string;
   quantity: number;
@@ -308,6 +313,7 @@ const normalizeAuraDoc = (raw: unknown): import("./aura").AuraVeil | undefined =
 };
 
 const nonNegativeInt = (v: unknown, fallback: number) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : fallback);
+const importApprentice = (v: unknown) => normalizeApprentice(v);
 
 /**
  * Reads a progress document defensively: missing or malformed fields fall back
@@ -428,6 +434,7 @@ export function normalizeProgress(data: unknown): ProgressDoc {
     ...(rankTrial ? { rankTrial } : {}),
     ...(ceremony ? { ceremony } : {}),
     ...(house ? { house } : {}),
+    ...(importApprentice(d.apprentice) ? { apprentice: importApprentice(d.apprentice) } : {}),
     ...(records ? { records } : {}),
     ...(rest ? { rest } : {}),
     ...(homeBuffs ? { homeBuffs } : {}),

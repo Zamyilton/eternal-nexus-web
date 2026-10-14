@@ -785,6 +785,8 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   private onCapitalInvasion = (raid: CapitalInvasion) => {
     this.raid = raid;
     this.state.invasionEndsAt = raid.endsAt;
+    this.raidStrikes.clear();
+    this.raidDamageReady.clear();
     this.state.invaders.clear();
     this.contributions.clear();
     this.npcReady.clear();
@@ -1141,6 +1143,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       .catch((e: unknown) => console.error("saving whereabouts failed", e));
     this.chat.join(client.sessionId, auth.uid, auth.legend.name);
     this.houses.join(client.sessionId, auth.uid, auth.legend.name);
+    this.syncCapitalGuard(auth.uid, auth.progress);
     socialHub().attach({
       uid: auth.uid,
       name: auth.legend.name,

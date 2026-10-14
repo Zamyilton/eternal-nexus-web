@@ -131,16 +131,26 @@ function Guard3D({ hub, id }: { hub: HubConnection; id: string }) {
 function Seraphina3D({ hub }: { hub: HubConnection }) {
   const lodge = aetheriaTown().landmarks.find((spot) => spot.id === "archers-lodge");
   const [shot, setShot] = useState<{ name: "cast"; key: number } | null>(null);
+  const [anim, setAnim] = useState<"idle" | "walk">("idle");
+  const group = useRef<THREE.Group>(null);
   const last = useRef(0);
-  useFrame(() => {
+  useFrame((_, dt) => {
     const at = hub.npcStrikeAt.get("seraphina") ?? 0;
     if (at > last.current) { last.current = at; setShot((current) => ({ name: "cast", key: (current?.key ?? 0) + 1 })); }
+    const defender = hub.invasionView().defenders.find(d => d.id === "seraphina");
+    if (!defender || !group.current) return;
+    const k = 1 - Math.exp(-Math.min(dt, .1) * 10);
+    group.current.position.x += (defender.x - group.current.position.x) * k;
+    group.current.position.z += (defender.z - group.current.position.z) * k;
+    const angle = Math.atan2(Math.sin(defender.rotY - group.current.rotation.y), Math.cos(defender.rotY - group.current.rotation.y));
+    group.current.rotation.y += angle * k;
+    setAnim(defender.gait ? "walk" : "idle");
   });
   if (!lodge) return null;
   // Archer bow animation assets aren't available yet: Merchant crossbow is a temporary visual.
-  return <group position={[lodge.x + 1.9, 0, lodge.z + 1.2]}>
+  return <group ref={group} position={[lodge.x + 1.9, 0, lodge.z + 1.2]}>
     <LegendAvatar recipe={DEFAULT_APPEARANCE} classId="merchant" weaponDrawn
-      animation="idle" oneShot={shot} />
+      animation={anim} oneShot={shot} />
     <NamePlate title="Elemental Sovereign Seraphina" subtitle="Archer's Lodge · Capital Defender"
       position={[0, 2.1, 0]} height={0.43} near={[1.2, 2]} far={[30, 40]} color="#E9D5FF"/>
   </group>;

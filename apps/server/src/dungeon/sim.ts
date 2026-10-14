@@ -19,6 +19,7 @@ import {
   HEALING_BY_CLASS,
   SKILL_COMBAT,
   disintegrationManaCost,
+  disintegrationManaPower,
   SKILLS,
   STATUS_BOSS_SHARE,
   masteryPerHit,
@@ -1100,7 +1101,7 @@ export class DungeonSim {
           seconds: e.seconds,
           tick: e.tick,
           nextTick: 0.15,
-          damage: e.damage * (skillId === "disintegration" ? 1 + (Math.min(4,Math.max(1,disintegrationTier)) - 1) * 0.2 : powerCharge),
+          damage: e.damage * (skillId === "disintegration" ? disintegrationManaPower(p.maxMana) * (1 + (Math.min(4,Math.max(1,disintegrationTier)) - 1) * 0.2) : powerCharge),
           mode: e.mode,
           ...(e.onHit ? { onHit: e.onHit } : {}),
           ...(e.pull ? { pull: e.pull } : {}),
@@ -1294,7 +1295,7 @@ export class DungeonSim {
   }
 
   /** Who a heal reaches: the Legend; the most wounded ally in reach (or the Legend, if no ally is hurt); or everyone in reach. Only the wounded. */
-  private healTargets(p: SimPlayer, target: "self" | "ally" | "area", radius: number): SimPlayer[] {
+  protected healTargets(p: SimPlayer, target: "self" | "ally" | "area", radius: number): SimPlayer[] {
     const hurt = (q: SimPlayer) => q.alive && !q.away && q.hp < q.maxHp;
     if (target === "self") return hurt(p) ? [p] : [];
     const near = this.alivePlayers().filter((q) => hurt(q) && Math.hypot(q.x - p.x, q.z - p.z) <= radius);

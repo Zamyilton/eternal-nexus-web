@@ -3,6 +3,7 @@
 import { defineRoom, defineServer, matchMaker } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { registerAccountRoutes } from "./account/age";
+import { registerAppearanceRoutes } from "./account/appearance";
 import { isFirebaseConfigured } from "./firebaseAdmin";
 import { AetheriaRoom } from "./rooms/AetheriaRoom";
 import { storeOpen } from "./store/paystack";
@@ -64,6 +65,7 @@ export function makeServer() {
       });
       // 18+ age check (sign-up, first Google sign-in, existing accounts once).
       registerAccountRoutes(app, (origin) => originAllowed(origin));
+      registerAppearanceRoutes(app, (origin) => originAllowed(origin));
       // Nexium store: checkout, purchase status and the Paystack webhook (store/routes.ts).
       registerStoreRoutes(app, (origin) => originAllowed(origin));
       // The leaderboards, public (leaderboards.ts); ranking starts with the server.

@@ -140,15 +140,20 @@ export class EscortDungeonSim extends DungeonSim {
       let target: SimMonster | SimPlayer | null = null;
       let enemyIsLegend = false;
       if (escort.focus) {
-        const marked = escort.focus.kind === "monster"
-          ? this.monsters.get(escort.focus.id) : this.players.get(escort.focus.id);
-        const live = marked && marked.hp > 0 && (escort.focus.kind !== "monster"
-          ? marked.alive && !marked.away && (this.consent(owner, marked) === "fight" || this.consent(owner, marked) === "spar")
-          : marked.anim !== "dead" && marked.spawnLeft <= 0);
-        if (live && Math.hypot(marked.x - owner.x, marked.z - owner.z) < 23) {
-          target = marked!;
-          enemyIsLegend = escort.focus.kind === "legend";
-        } else escort.focus = null;
+        if (escort.focus.kind === "monster") {
+          const marked = this.monsters.get(escort.focus.id);
+          if (marked && marked.hp > 0 && marked.anim !== "dead" && marked.spawnLeft <= 0
+              && Math.hypot(marked.x - owner.x, marked.z - owner.z) < 23) target = marked;
+        } else {
+          const marked = this.players.get(escort.focus.id);
+          if (marked && marked.hp > 0 && marked.alive && !marked.away &&
+              (this.consent(owner, marked) === "fight" || this.consent(owner, marked) === "spar") &&
+              Math.hypot(marked.x - owner.x, marked.z - owner.z) < 23) {
+            target = marked;
+            enemyIsLegend = true;
+          }
+        }
+        if (!target) escort.focus = null;
       }
       if (!target && this.phase === "fight") {
         let nearest = 8;

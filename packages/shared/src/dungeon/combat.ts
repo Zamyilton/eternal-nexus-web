@@ -644,19 +644,17 @@ export function damageTakenMultiplier(stats: StatBlock): number {
 export const CHANTLESS_INTELLIGENCE = 280;
 export const MAX_CHARGE_MS = 3500;
 export const MAX_CHARGE_MULTIPLIER = 1.45;
+/** Only Disintegration has a spoken/held casting phase; ordinary Mage skills are immediate. */
 export function mageChantMs(skillId: string, intelligence: number): number {
-  if (skillId === "light-orb") return 0;
-  const complexity = SKILL_COMBAT[skillId]?.effect.kind;
-  const spell = SKILL_COMBAT[skillId];
-  const higherTechnique = spell ? Math.max(0, spell.cooldown - 8) * 55 : 0;
-  const baseline = skillId === "disintegration" ? 20000 :
-    complexity === "zone" || complexity === "chain" || complexity === "line" ? 2400 :
-    complexity === "buff" || complexity === "ward" ? 1400 : 850;
-  return Math.round((baseline + higherTechnique) * Math.max(0, 1 - Math.max(0, intelligence) / CHANTLESS_INTELLIGENCE));
+  if (skillId !== "disintegration") return 0;
+  const baseline = 20000;
+  // A practiced Mage shortens the chant, but can never bypass Disintegration's ritual.
+  return Math.max(3000, Math.round(baseline * Math.max(0.15, 1 - Math.max(0, intelligence) / CHANTLESS_INTELLIGENCE)));
 }
-export function chargedSpellMultiplier(skillId: string, heldBeyondChantMs: number): number {
-  if (skillId === "disintegration") return 1;
-  return 1 + Math.min(MAX_CHARGE_MULTIPLIER - 1, Math.max(0, heldBeyondChantMs) / MAX_CHARGE_MS * (MAX_CHARGE_MULTIPLIER - 1));
+
+/** No overcharge for normal instant spells; Disintegration scales via its rank upgrades. */
+export function chargedSpellMultiplier(_skillId: string, _heldBeyondChantMs: number): number {
+  return 1;
 }
 
 /** Rank-gated, increasingly expensive Disintegration upgrades at the Mage Tower. */

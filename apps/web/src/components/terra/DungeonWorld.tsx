@@ -276,6 +276,7 @@ function Floor({
       <WalkingLegend
         recipe={recipe}
         classId={classId}
+        weaponDrawn={() => Boolean(conn.me?.weaponDrawn)}
         bodyRef={body}
         walkable={walkable}
         spawn={arena.start}

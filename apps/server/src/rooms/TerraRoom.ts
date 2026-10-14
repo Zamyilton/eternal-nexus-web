@@ -98,6 +98,9 @@ import {
   type EmoteResponse,
   type LeftBy,
   homeMods,
+  apprenticeActive,
+  APPRENTICE_MESSAGES,
+  apprenticeRankName,
 } from "@eternal-nexus/shared";
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin } from "../admin/tools";
 import { trackMissions } from "../missions";
@@ -108,6 +111,8 @@ import { allowBurst, checkMove, newMoveTracker, resetMoveTracker, type MoveTrack
 import { loadControls, registerControlsHandlers } from "../prefs";
 import { getServices, type LegendIdentity } from "../services";
 import { DungeonSim, legendFx, monsterFx, type FloorXpAward, type SimPlayer } from "../dungeon/sim";
+import { EscortDungeonSim } from "../dungeon/escorts";
+import { killApprenticeRule } from "../economy/apprentices";
 import { sky, type SkyListener } from "../world/sky";
 import { socialHub, type RunTicket } from "../social/hub";
 import { RoomChat, registerSocialHandlers } from "../social/rooms";
@@ -358,7 +363,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   private away = new Map<string, Away>();
   /** Dropped connections the SDK may still bring back (cancelled if the Legend rejoins from a new one). */
   private reconnecting = new Map<string, ReturnType<Room["allowReconnection"]>>();
-  private sim!: DungeonSim;
+  private sim!: EscortDungeonSim;
   private runId = "";
   private chat = new RoomChat(this);
   private firstReadyAt = 0;
@@ -396,10 +401,10 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       // only members get in anyway (onAuth).
       this.maxClients = this.party.members.length * 2;
     }
-    this.sim = new DungeonSim(
+    this.sim = new EscortDungeonSim(
       {
         onCheckpoint: (floor) => void this.checkpoint(floor),
-        onFell: (p) => this.offerRevival(p),
+        onFell: (p) => this.sim.escorts.has(p.id) ? this.escortDied(p.id) : this.offerRevival(p),
         onCooldown: (playerId, id, seconds) => this.sendTo(playerId, DUNGEON_MESSAGES.cooldown, { id, seconds } satisfies CooldownMessage),
         // A dash moved them: their client goes there too, and the movement check starts afresh.
         onMoved: (p) => {
@@ -437,7 +442,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
         },
         onFloorCleared: (boss, standing) => {
           for (const x of this.sessions.values()) void this.flushMastery(x.playerId, x.uid);
-          const party = this.sim.players.size > 1;
+          const party = this.sim.partySize() > 1;
           for (const p of standing) {
             this.missionEvent(p.id, { kind: "floorCleared", party });
             if (boss) this.missionEvent(p.id, { kind: "bossDefeated" });
@@ -823,6 +828,25 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       floor: this.sim.floor,
       checkpoint: welcome.progress.checkpointFloor,
     });
+    // A persistent hire crosses the Portal Gate with its owner. It is a
+    // real monster-targetable actor but receives no dungeon loot or XP.
+    const hire = welcome.progress.apprentice;
+    if (p && apprenticeActive(hire)) {
+      const escort = this.sim.addEscort(p, auth.uid, hire);
+      if (escort && !this.state.legends.has(escort.id)) {
+        const follower = new DungeonLegend();
+        follower.name = escort.name;
+        follower.classId = escort.classId;
+        follower.appearance = JSON.stringify(escort.appearance);
+        follower.level = escort.level;
+        follower.rank = hire.rank;
+        follower.path = apprenticeRankName(hire.rank);
+        follower.gear = "";
+        follower.emote = "";
+        follower.weaponDrawn = true;
+        this.state.legends.set(escort.id, follower);
+      }
+    }
     this.updatePartyRun();
     // Today's missions, for the missions panel.
     void trackMissions(auth.uid, []);
@@ -883,6 +907,25 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     this.removePlayer(s.playerId, s.uid);
   }
 
+  /** An apprentice's death is permanent and non-refundable, even mid-run. */
+  private escortDied(id: string) {
+    const meta = this.sim.escorts.get(id);
+    if (!meta) return;
+    this.sim.removeEscort(meta.ownerId);
+    this.state.legends.delete(id);
+    void getServices().store.mutate(meta.uid, `apprentice-death-${id}`, killApprenticeRule(id, Date.now()))
+      .then(result => {
+        if (result.ok) this.syncProgressForOwner(meta.uid, result.progress);
+      }).catch(error => console.error("Terra escort death persist failed", error));
+    socialHub().notice(meta.uid, "Your apprentice fell in Terra. The contract has ended; there is no refund.");
+    console.info(`[apprentice:terra-death] owner=${meta.uid} rank=${apprenticeRankName(meta.hire.rank)} id=${id}`);
+  }
+
+  private syncProgressForOwner(uid: string, progress: ProgressDoc) {
+    for (const session of this.sessions.values())
+      if (session.uid === uid) this.syncProgress(session, progress);
+  }
+
   /** A party member whose connection dropped: out of the fight (not hurt, not counted) until back. */
   private setAway(sessionId: string, away: boolean) {
     const s = this.sessions.get(sessionId);
@@ -902,6 +945,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   }
 
   private removePlayer(playerId: string, uid: string) {
+    this.sim.removeEscort(playerId);
     // Mastery earned is never lost: it's saved as they go.
     void this.flushMastery(playerId, uid);
     this.sim.removePlayer(playerId);
@@ -952,6 +996,12 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     if (this.state.gathering !== gathering) this.state.gathering = gathering;
     if (gathering > 0 && Date.now() - this.firstReadyAt < GATHER_MS && this.sim.time === 0) return;
     this.sim.step(dt);
+    // Expiry uses real time, not simulated seconds. Cleaning here also
+    // removes the actor from combat targeting and public replication.
+    for (const [id, escort] of [...this.sim.escorts]) if (!apprenticeActive(escort.hire)) {
+      this.sim.removeEscort(escort.ownerId);
+      this.state.legends.delete(id);
+    }
     this.duels.step();
     const events = this.sim.drainEvents();
     if (events.length) this.broadcast(DUNGEON_MESSAGES.fx, events satisfies CombatEvent[]);
@@ -1023,6 +1073,9 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     st.bossId = sim.bossId ?? "";
     st.leaderId = this.runLeader();
 
+    for (const [id] of [...st.legends]) {
+      if (id.startsWith("ap-") && !sim.escorts.has(id)) st.legends.delete(id);
+    }
     for (const p of sim.players.values()) {
       const l = st.legends.get(p.id);
       if (!l) continue;
@@ -1047,7 +1100,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       l.light = p.light;
       l.cloaked = sim.time < p.cloakUntil;
       l.buff = sim.time < p.buffUntil ? p.buffLook : "";
-      l.weaponDrawn = weaponOutInCombat(sim.time, p.status.combatUntil, p.alive);
+      l.weaponDrawn = sim.escorts.has(p.id) || weaponOutInCombat(sim.time, p.status.combatUntil, p.alive);
       l.fx = legendFx(sim.time, p);
       const duelUid = this.uidOfPlayer.get(p.id);
       l.duel = duelUid ? this.duels.foeBody(duelUid) : "";

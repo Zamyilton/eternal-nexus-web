@@ -145,6 +145,8 @@ export const DungeonLegend = schema(
     auraElement: t.string(),
     /** Stats panel: 0 closed, 1 open (private), 2 open and shared. Others see the gesture. */
     panel: t.uint8(),
+    /** Whether the game server says this Legend is in combat. */
+    weaponDrawn: t.boolean(),
     /** Equipped gear's look (growth/protocol.ts GearLookRecipe), JSON-encoded. */
     gear: t.string(),
     /** Pieces of loot found this run, not yet banked. */
@@ -1044,6 +1046,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       l.light = p.light;
       l.cloaked = sim.time < p.cloakUntil;
       l.buff = sim.time < p.buffUntil ? p.buffLook : "";
+      l.weaponDrawn = p.alive && sim.time < p.status.combatUntil;
       l.fx = legendFx(sim.time, p);
       const duelUid = this.uidOfPlayer.get(p.id);
       l.duel = duelUid ? this.duels.foeBody(duelUid) : "";

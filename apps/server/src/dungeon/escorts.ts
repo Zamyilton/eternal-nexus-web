@@ -2,11 +2,12 @@
 // members. They may absorb monster damage and fight back, but never receive
 // loot, XP, boss prizes, checkpoint rewards or party-size scaling.
 import {
-  APPRENTICE_RULES, DEFAULT_APPEARANCE, apprenticeActive, apprenticeVitals,
+  APPRENTICE_RULES, DEFAULT_APPEARANCE, apprenticeActive, apprenticeVitals, apprenticeLevel, apprenticeName, apprenticeXpSplit,
   type ApprenticeState, type ElementId,
 } from "@eternal-nexus/shared";
 import { createBaseStats } from "@eternal-nexus/shared";
 import { DungeonSim, type SimHooks, type SimPlayer, type SimMonster } from "./sim";
+import { killXp, killShare } from "@eternal-nexus/shared";
 
 interface Escort {
   ownerId: string;
@@ -19,24 +20,27 @@ interface Escort {
 
 export class EscortDungeonSim extends DungeonSim {
   readonly escorts = new Map<string, Escort>();
+  private readonly escortHooks: SimHooks & { onApprenticeXp?: (uid: string, id: string, amount: number, killId: string) => void };
+  private strikingEscort: Escort | null = null;
 
-  constructor(hooks: SimHooks = {}, seed = Date.now()) {
+  constructor(hooks: SimHooks & { onApprenticeXp?: (uid: string, id: string, amount: number, killId: string) => void } = {}, seed = Date.now()) {
     super(hooks, seed);
+    this.escortHooks = hooks;
   }
 
   addEscort(owner: SimPlayer, uid: string, hire: ApprenticeState): SimPlayer | null {
     if (!apprenticeActive(hire)) return null;
     if (this.escorts.has(hire.id)) return this.players.get(hire.id) ?? null;
     this.removeEscort(owner.id);
-    const vitals = apprenticeVitals(hire.rank);
+    const vitals = apprenticeVitals(hire.rank, hire.xp);
     const stats = createBaseStats();
     stats.hp = vitals.hp;
     stats.strength += hire.rank * 3;
     stats.defense += hire.rank * 2;
     const guard = this.addPlayer({
-      id: hire.id, name: `Apprentice · ${owner.name}`,
+      id: hire.id, name: apprenticeName(hire, owner.name),
       classId: "swordsman", appearance: DEFAULT_APPEARANCE,
-      stats, level: Math.max(1, hire.rank * 8),
+      stats, level: apprenticeLevel(hire.rank, hire.xp),
       power: hire.rank * 6, deepestFloor: 0,
       skills: new Set(), hp: vitals.hp, maxHp: vitals.hp, mana: 10, maxMana: 10,
     });
@@ -64,6 +68,43 @@ export class EscortDungeonSim extends DungeonSim {
       this.escorts.delete(id);
       this.removePlayer(id);
     }
+  }
+
+  protected override healTargets(p: SimPlayer, target: "self" | "ally" | "area", radius: number): SimPlayer[] {
+    const found = super.healTargets(p, target, radius);
+    if (target === "self") return found;
+    const guards = [...this.escorts].flatMap(([id, meta]) => {
+      const q = this.players.get(id);
+      return q && q.alive && !q.away && q.hp < q.maxHp &&
+        Math.hypot(q.x - p.x, q.z - p.z) <= radius &&
+        // Only heal guards whose owner is allied to the healer.
+        (meta.ownerId === p.id || this.players.has(meta.ownerId)) ? [q] : [];
+    });
+    return target === "area" ? [...found, ...guards] :
+      [...found, ...guards].sort((a,b) => a.hp/a.maxHp-b.hp/b.maxHp).slice(0,1);
+  }
+
+  protected override rewardKill(m: SimMonster, def: Parameters<DungeonSim["rewardKill"]>[1]) {
+    const credited = this.strikingEscort;
+    const owner = credited ? this.players.get(credited.ownerId) : null;
+    const before = owner?.xpPending ?? 0;
+    super.rewardKill(m, def);
+    if (!credited || !owner || m.summoned || def.ai === "boss") return;
+    const earned = Math.max(0, owner.xpPending - before);
+    const split = apprenticeXpSplit(Math.round(earned));
+    owner.xpPending = before + split.owner;
+    this.trainEscort(credited, split.apprentice, m.id);
+  }
+
+  private trainEscort(escort: Escort, xp: number, killId: string) {
+    const guard = this.players.get(escort.hire.id);
+    if (!guard || !xp) return;
+    escort.hire = { ...escort.hire, xp: (escort.hire.xp ?? 0) + xp };
+    const vitals = apprenticeVitals(escort.hire.rank, escort.hire.xp);
+    guard.level = apprenticeLevel(escort.hire.rank, escort.hire.xp);
+    guard.maxHp = vitals.hp;
+    guard.hp = vitals.hp; // the owner's guard is restored by training
+    this.escortHooks.onApprenticeXp?.(escort.uid, escort.hire.id, xp, killId);
   }
 
   override alivePlayers() {
@@ -199,12 +240,14 @@ export class EscortDungeonSim extends DungeonSim {
         // PvP uses the owner's existing duel/sparring consent and a fraction of
         // monster damage, so a hired bodyguard cannot dominate Legend fights.
         this.hurtFoe(target as SimPlayer,
-          apprenticeVitals(escort.hire.rank).damage * APPRENTICE_RULES.pvpDamageShare,
+          apprenticeVitals(escort.hire.rank, escort.hire.xp).damage * APPRENTICE_RULES.pvpDamageShare,
           false, owner);
       } else {
+        this.strikingEscort = escort;
         const dealt = this.hurtMonster(target as SimMonster,
-          apprenticeVitals(escort.hire.rank).damage, false, owner, 0.15,
+          apprenticeVitals(escort.hire.rank, escort.hire.xp).damage, false, owner, 0.15,
           undefined, undefined, 1, { x: guard.x, z: guard.z });
+        this.strikingEscort = null;
         if (dealt > 0) console.info(`[escort:hit] owner=${escort.uid} target=${target.id} credited=${dealt} hp=${target.hp}`);
       }
       this.emit({ t: "swing", id, attack: "sword" });

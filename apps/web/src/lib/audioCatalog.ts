@@ -44,6 +44,15 @@ export const scoreSilenceMs = (random = Math.random()) =>
   20_000 + Math.max(0, Math.min(1, random)) * 70_000;
 
 export type SampleName = keyof typeof audioAssets;
+
+export function creatureVoice(kind: string): SampleName {
+  if (/dragon|emberwing/.test(kind)) return "dragonRoar";
+  if (/wolf|dire|hound|fox/.test(kind)) return "wolfClose";
+  if (/skeleton|bone|wraith|shade/.test(kind)) return "skeleton";
+  if (/zombie|undead|rott|ghoul/.test(kind)) return "zombie";
+  if (/slime|blob|moss|spore/.test(kind)) return "slime";
+  return "monsterLong";
+}
 export type AudioZone = "site" | "menu" | "creator" | "capital" | "forest" | "plains" | "dungeon" | "duel";
 
 // Only ONE music recording is available. Each missing score uses the

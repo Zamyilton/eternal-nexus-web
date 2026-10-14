@@ -99,6 +99,7 @@ export function WalkingLegend({
   bubble,
   onGroundClick,
   oneShot,
+  weaponDrawn = false,
   dead = false,
   flashAt,
   stance,
@@ -148,6 +149,8 @@ export function WalkingLegend({
   bubble?: () => ChatLine | undefined;
   /** Replaces click-to-walk (the dungeon uses a click to attack toward that point). */
   onGroundClick?: (point: THREE.Vector3) => void;
+  /** Server-owned weapon draw state; read live every frame. */
+  weaponDrawn?: boolean | (() => boolean);
   /** Combat: a move to play once (attack, cast, hit). */
   oneShot?: { name: OneShotName; key: number } | null;
   /** Combat: fallen. No more moving; plays the fall. */
@@ -473,6 +476,7 @@ export function WalkingLegend({
         <LegendAvatar
           recipe={recipe}
           classId={classId}
+          weaponDrawn={weaponDrawn}
           animation={animation}
           liftRef={lift}
           oneShot={shot}

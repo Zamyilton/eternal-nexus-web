@@ -86,6 +86,8 @@ interface BuiltLegend {
   root: THREE.Object3D;
   mixer: THREE.AnimationMixer;
   actions: Partial<Record<ClipName, THREE.AnimationAction>>;
+  weaponHand: THREE.Object3D | null;
+  weaponHolster: THREE.Object3D | null;
   /** The bones moves can turn, by name. */
   poseBones: Map<BoneName, THREE.Object3D>;
   /** This Legend's own materials (tints and hit flashes change them). */
@@ -122,7 +124,7 @@ function tintGroups(role: PartRole, part: MeshPart, layout: LegendLayout): TintG
   }
 }
 
-function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
+function buildLegend(assets: LegendAssets, layout: LegendLayout, classId: ClassId): BuiltLegend {
   const root = cloneSkeleton(assets.anims.scene);
   const bones = new Map<string, THREE.Object3D>();
   root.traverse((o) => bones.set(o.name, o));
@@ -218,6 +220,8 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
   root.updateMatrixWorld(true);
   const slotWorld = new THREE.Quaternion();
   const glowSprites: THREE.Sprite[] = [];
+  let weaponHand: THREE.Object3D | null = null;
+  let weaponHolster: THREE.Object3D | null = null;
   for (const [index, g] of layout.gear.entries()) {
     const src = assets.bundles[g.bundle]?.scene.getObjectByName(bone(g.node));
     const slot = bones.get(bone(g.slot));
@@ -277,6 +281,22 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
     item.position.y += g.lift ?? 0;
     holder.add(item);
     slot.add(holder);
+    if (index === 0) {
+      weaponHand = holder;
+      // This is a real second copy of the same model, using its existing materials.
+      // Sword on hip/back; Merchant gadgets in a holster. Mage staffs disappear.
+      if (classId !== "mage") {
+        const sheath = new THREE.Group();
+        sheath.name = "holstered-weapon";
+        const back = classId === "swordsman" && /great|large|twohand/i.test(g.node);
+        sheath.position.set(back ? -0.28 : 0.53, back ? 1.08 : 0.77, back ? -0.40 : -0.15);
+        sheath.rotation.set(back ? -0.20 : 0.20, 0, back ? 0.75 : -0.72);
+        const prop = item.clone(true);
+        sheath.add(prop);
+        root.add(sheath);
+        weaponHolster = sheath;
+      }
+    }
   }
   actions.idle?.stop();
 
@@ -290,6 +310,8 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout): BuiltLegend {
     root,
     mixer,
     actions,
+    weaponHand,
+    weaponHolster,
     poseBones,
     materials,
     dispose: () => {
@@ -384,6 +406,8 @@ export interface LegendAvatarProps {
   stance?: StanceName | null;
   /** No weapon in hand. */
   unarmed?: boolean;
+  /** Server-owned combat draw flag. A callback reads live network state without a React re-render. */
+  weaponDrawn?: boolean | (() => boolean);
   /** Which fall to play when dead (monsters vary; C is the skeletons' collapse). */
   deathStyle?: "A" | "B" | "C";
   /** Idle variations now and then while standing still (on by default). */
@@ -427,6 +451,7 @@ export function LegendAvatar({
   flashAt,
   stance = null,
   unarmed = false,
+  weaponDrawn = true,
   deathStyle = "A",
   fidget = true,
   handRef,
@@ -450,7 +475,7 @@ export function LegendAvatar({
 
   // Keep showing the previous Legend while new parts download.
   const lastBuilt = useRef<BuiltLegend | null>(null);
-  const built = useMemo(() => (ready ? buildLegend(assets, layout) : null), [ready, assets, layout]);
+  const built = useMemo(() => (ready ? buildLegend(assets, layout, classId) : null), [ready, assets, layout, classId]);
   const shown = built ?? lastBuilt.current;
   // The extra clips (emotes, sitting, lying down, working) join once they've downloaded.
   const extra = useExtraAnims();
@@ -634,6 +659,8 @@ export function LegendAvatar({
   const flipPivot = useRef<THREE.Group>(null);
   const shadow = useRef<THREE.Mesh>(null);
   const flashing = useRef(false);
+  const lastDrawn = useRef<boolean | null>(null);
+  const [staffGlint, setStaffGlint] = useState(0);
   // Checking stats wins over idle habits, but not over fighting stances.
   const stanceRef = useRef(stance);
   stanceRef.current = stance ?? (statsPanel ? "presentStats" : null);
@@ -710,6 +737,14 @@ export function LegendAvatar({
       }
     }
     if (shown) {
+      const drawn = typeof weaponDrawn === "function" ? weaponDrawn() : weaponDrawn;
+      if (shown.weaponHand) shown.weaponHand.visible = drawn;
+      if (shown.weaponHolster) shown.weaponHolster.visible = !drawn;
+      // Drawing a staff conjures it from mana; dismissing it leaves a tiny magic glyph.
+      if (classId === "mage" && lastDrawn.current !== null && lastDrawn.current !== drawn) {
+        setStaffGlint(performance.now());
+      }
+      lastDrawn.current = drawn;
       const book = shown.root.getObjectByName("nexus-floating-grimoire");
       if (book) {
         const t = performance.now() / 1000;
@@ -746,12 +781,31 @@ export function LegendAvatar({
       </group>
       {levelUpAt > 0 && <LevelUpAura at={levelUpAt} />}
       {rankUpAt > 0 && <LevelUpAura at={rankUpAt} rank />}
+      {classId === "mage" && staffGlint > 0 && <StaffSheathGlint at={staffGlint} />}
       {layout.aura && auraOutput > 0 && <PathAura color={layout.aura} output={auraOutput} />}
       {!layoutOverride && !unarmed && (
         <PowerAura color={auraColorFor(classId, gear?.br, auraAffinity)} level={auraLevel} strength={auraStrength} output={auraOutput} />
       )}
     </group>
   );
+}
+
+/** A brief violet flash when the Mage summons or dismisses a staff. */
+function StaffSheathGlint({ at }: { at: number }) {
+  const glow = useRef<THREE.Group>(null);
+  useFrame(() => {
+    if (!glow.current) return;
+    const left = Math.max(0, 1 - (performance.now() - at) / 420);
+    glow.current.visible = left > 0;
+    glow.current.scale.setScalar(0.2 + (1 - left) * 0.6);
+  });
+  return <group ref={glow} position={[0.32, 1.0, 0.24]}>
+    <mesh rotation={[-Math.PI/2, 0, 0]}>
+      <torusGeometry args={[0.38, 0.035, 6, 22]} />
+      <meshBasicMaterial color="#AB83FF" transparent opacity={0.75} depthWrite={false} />
+    </mesh>
+    <pointLight color="#B29AFF" intensity={1} distance={2} />
+  </group>;
 }
 
 /* ---------- Moves over the clips ---------- */

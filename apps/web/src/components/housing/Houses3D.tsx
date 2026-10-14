@@ -464,6 +464,10 @@ function WorldDecorDrag({ client, origin }: { client: HouseClient; origin: { x: 
   const dom = useThree((s) => s.gl.domElement);
   const camera = useThree((s) => s.camera);
   useEffect(() => {
+    const priorCursor = dom.style.cursor;
+    const priorTouchAction = dom.style.touchAction;
+    dom.style.cursor = "move";
+    dom.style.touchAction = "none";
     const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const point = new THREE.Vector3();
     const pointer = new THREE.Vector2();
@@ -504,6 +508,8 @@ function WorldDecorDrag({ client, origin }: { client: HouseClient; origin: { x: 
     window.addEventListener("pointercancel", up, true);
     dom.addEventListener("contextmenu", context, true);
     return () => {
+      dom.style.cursor = priorCursor;
+      dom.style.touchAction = priorTouchAction;
       dom.removeEventListener("pointerdown", down, true);
       window.removeEventListener("pointermove", move, true);
       window.removeEventListener("pointerup", up, true);

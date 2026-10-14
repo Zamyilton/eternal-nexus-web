@@ -6029,3 +6029,50 @@ body.nexus-aim-locked::after {
  background:rgba(15,6,32,.92); border-radius:10px; color:#e9d6ff; box-shadow:0 0 28px rgba(116,61,209,.25); }
 .nexus-chant-track { height:5px; border-radius:5px; background:rgba(255,255,255,.12); overflow:hidden; }
 .nexus-chant-track i { height:100%; display:block; background:linear-gradient(90deg,#8848eb,#f3dbff); transition:width 70ms linear; }
+
+
+/* Capital Invasion Events: responsive and visible on the static 2D fallback. */
+.capital-raid-dock {
+  position: absolute;
+  bottom: max(86px, calc(env(safe-area-inset-bottom) + 68px));
+  left: max(14px, env(safe-area-inset-left));
+  z-index: 28;
+  width: min(340px, calc(100vw - 28px));
+  padding: 12px 14px;
+  border: 1px solid rgba(249, 107, 120, 0.6);
+  border-radius: 10px;
+  background: rgba(18, 14, 24, 0.92);
+  box-shadow: 0 8px 35px rgba(0, 0, 0, 0.45);
+  color: #f9e8ed;
+  pointer-events: auto;
+}
+.capital-raid-dock-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+.capital-raid-dock p {
+  margin: 6px 0 10px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.capital-raid-dock .btn { min-height: 42px; width: 100%; touch-action: manipulation; }
+@media (max-width: 650px) {
+  .capital-raid-dock {
+    bottom: calc(env(safe-area-inset-bottom) + 124px);
+    width: min(265px, calc(100vw - 32px));
+    padding: 10px;
+  }
+  .capital-raid-dock p { font-size: 11px; }
+}
+@media (max-width: 650px) and (orientation: landscape) {
+  .capital-raid-dock {
+    left: max(8px, env(safe-area-inset-left));
+    bottom: calc(env(safe-area-inset-bottom) + 10px);
+    width: min(280px, 29vw);
+    max-height: 70vh;
+    overflow: auto;
+  }
+}

@@ -8,7 +8,7 @@ import { ambienceFor, audioAssets, scoreFor, type AudioZone, type SampleName } f
 import { getSettings } from "./settings";
 
 export interface AudioPoint { x: number; z: number }
-export interface SoundPosition { source?: AudioPoint; listener?: AudioPoint; volume?: number }
+export interface SoundPosition { source?: AudioPoint; listener?: AudioPoint; volume?: number; /** Sound-specific audible range in metres (dragon is much larger than footsteps). */ reach?: number }
 
 type MixChannel = "music" | "ambience" | "effects" | "ui";
 type Bed = "music" | "ambience" | "rain" | "fire";
@@ -212,7 +212,7 @@ export function playSample(name: SampleName, options: SoundPosition = {}): boole
     const dx = options.source.x - options.listener.x;
     const dz = options.source.z - options.listener.z;
     const distance = Math.hypot(dx, dz);
-    loud *= 1 / (1 + (distance / 12) ** 2);
+    loud *= 1 / (1 + (distance / (options.reach ?? 12)) ** 2);
     pan = Math.max(-1, Math.min(1, dx / Math.max(6, distance)));
     if (loud < 0.002) return false;
   }

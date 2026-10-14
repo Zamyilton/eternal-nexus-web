@@ -377,7 +377,7 @@ function addExtraClips(built: BuiltLegend, clips: THREE.AnimationClip[]) {
 /** Without the extra clips (still loading), a posture borrows a core clip that looks close enough. */
 const POSTURE_STANDIN: Record<PostureName, ClipName> = {
   sitFloor: "crouch",
-  sitChair: "crouch",
+  sitChair: "idle",
   lie: "deadB",
   pushUps: "crouch",
   sitUps: "crouch",

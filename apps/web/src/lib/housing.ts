@@ -225,7 +225,7 @@ export class HouseClient {
   startDecorMove(id: string): boolean {
     const v = this.decor;
     const item = v?.items.find((i) => i.id === id);
-    if (!v?.you.editor || !item || !this.inside || this.decorDragBusy) return false;
+    if (!v?.you.editor || !item || !this.inside || this.decorDragBusy || Object.keys(v.taken).some((seat) => seat.startsWith(id + ":"))) return false;
     this.focusedDecor = id;
     this.decorPreview = null;
     this.decorDrag = { id, kind: item.kind, x: item.x, z: item.z, r: item.r, valid: true, reason: null };

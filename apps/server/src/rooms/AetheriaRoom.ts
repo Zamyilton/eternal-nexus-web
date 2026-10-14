@@ -341,6 +341,9 @@ const TRAVEL_COOLDOWN_MS = 2000;
 
 const town = aetheriaTown();
 const npcStand = (id: NpcId) => town.npcs.find((n) => n.id === id);
+/** Seraphina's Archer Lodge is a landmark, not yet a general-purpose dialogue NPC. */
+const invasionDefender = (id: string): { x: number; z: number } | undefined =>
+  id === "seraphina" ? town.landmarks.find((l) => l.id === "archers-lodge") : npcStand(id as NpcId);
 const seatById = new Map(town.seats.map((seat) => [seat.id, seat]));
 /** How often the room looks for positions to save, ms (each Legend's own pace is the zone policy's). */
 const SAVE_SWEEP_MS = 5000;
@@ -798,8 +801,8 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     this.raidHp.clear();
     for (const p of this.state.legends.values()) p.raidHp = 100;
     // Spawn in the streets near defenders, never on a loaded house or another Legend.
-    const anchors = (["kaelan", "thalorin", "rorik", "lyanna", "seraphina", "tyrian"] as const)
-      .map((id) => npcStand(id as NpcId)).filter((n): n is NonNullable<typeof n> => Boolean(n));
+    const anchors = (["kaelan", "thalorin", "rorik", "lyanna", "seraphina"] as const)
+      .map((id) => invasionDefender(id)).filter((n): n is NonNullable<typeof n> => Boolean(n));
     if (!anchors.length) return;
     for (let i = 0; i < CAPITAL_INVASION.invadersPerCopy; i++) {
       const anchor = anchors[i % anchors.length]!;
@@ -1000,7 +1003,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
 
     // The six high-ranked Denizens are deliberately much stronger than low-rank recruits.
     for (const [npc, detail] of Object.entries(INVASION_DEFENDERS)) {
-      const stand = npcStand(npc as NpcId);
+      const stand = invasionDefender(npc);
       if (!stand || now < (this.npcReady.get(npc) ?? 0)) continue;
       let nearest: string | null = null, range: number = 26;
       for (const [id, mob] of this.state.invaders) {

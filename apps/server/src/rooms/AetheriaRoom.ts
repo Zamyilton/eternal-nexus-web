@@ -39,9 +39,15 @@
 import { upgradeDisintegration } from "../economy/rules";
 
 import { CloseCode, Room, matchMaker, type AuthContext, type Client } from "@colyseus/core";
+import { randomUUID } from "node:crypto";
 import { schema, t, type SchemaType } from "@colyseus/schema";
 import {
   ADMIN_MESSAGES,
+  APPRENTICE_MESSAGES,
+  isApprenticeTrainer,
+  isApprenticeRank,
+  isApprenticeDays,
+  type HireApprenticeRequest,
   AURA_MESSAGES,
   AURA_SENSE_COOLDOWN_MS,
   auraElement,
@@ -179,6 +185,7 @@ import { monitorSessions } from "../security/sessions";
 import { ABUSE_ERROR, allowEconomy } from "../security/limits";
 import { RoomChat, registerSocialHandlers } from "../social/rooms";
 import { redeemRule } from "../economy/standing";
+import { hireApprenticeRule } from "../economy/apprentices";
 import { dragonTool, worldEvents, type WorldListener } from "../world/events";
 import { issueTicket } from "../world/travel";
 import { beginTrialRule, ceremonySeenRule, choosePathRule } from "../economy/ranks";
@@ -492,6 +499,17 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         const out = await getServices().store.mutate(s.uid, `skill-${message.requestId}`, (p) => learnSkill(p, s.classId, skill.id));
         if (out.ok && !out.duplicate) void trackMissions(s.uid, [{ kind: "purchase" }]);
         return out;
+      }),
+    );
+
+    // Apprentices are recruited only in person at real instructors, charged in one idempotent transaction.
+    this.onMessage(APPRENTICE_MESSAGES.hire, (client, m: HireApprenticeRequest) =>
+      this.economy(client, (s) => {
+        if (!m || !isApprenticeTrainer(m.trainer) || !isApprenticeRank(m.rank) || !isApprenticeDays(m.days) || !validRequestId(m.requestId))
+          return Promise.resolve({ ok: false as const, error: "Choose a valid apprentice rank and hire period." });
+        if (wanted(s)) return Promise.resolve({ ok: false as const, error: refusal(NPCS[m.trainer].name) });
+        if (!this.isNear(client, m.trainer)) return Promise.resolve({ ok: false as const, error: `Stand next to ${NPCS[m.trainer].name} to recruit an apprentice.` });
+        return getServices().store.mutate(s.uid, `apprentice-${m.requestId}`, hireApprenticeRule(m, Date.now(), `ap-${randomUUID().replace(/-/g, "")}`));
       }),
     );
 

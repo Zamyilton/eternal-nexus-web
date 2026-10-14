@@ -952,11 +952,21 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       if (!s || !presence || !apprenticeActive(s.progress.apprentice)) { this.state.guards.delete(id); continue; }
       const loaded = this.houses.houses().find((h) => h.ownerUid === s.uid);
       const door = presence.inside && loaded ? houseDoor(loaded.plot, loaded.type) : null;
-      const goal = door ?? { x: presence.x + 1.8, z: presence.z + 1.8 };
+      // Melee guards must approach an invader before swinging. Before this,
+      // they could deal sword damage from ten metres away while standing idle.
+      let foeId: string | null = null;
+      let closest = 10;
+      if (this.raid) for (const [key, mob] of this.state.invaders) {
+        const d = Math.hypot(mob.x - g.x, mob.z - g.z);
+        if (d < closest) { closest = d; foeId = key; }
+      }
+      const enemy = foeId ? this.state.invaders.get(foeId) : null;
+      const goal = enemy && !presence.inside ? { x: enemy.x, z: enemy.z } : door ?? { x: presence.x + 1.8, z: presence.z + 1.8 };
+      const stop = enemy && !presence.inside ? 2.4 : 1.0;
       const distance = Math.hypot(g.x - goal.x, g.z - goal.z);
-      if (distance > 25) { g.x = goal.x; g.z = goal.z; g.gait = 0; }
-      else if (distance > 1.0) {
-        const step = Math.min(distance - 1.0, apprenticeVitals(g.rank).speed * 0.1);
+      if (distance > 25 && !enemy) { g.x = goal.x; g.z = goal.z; g.gait = 0; }
+      else if (distance > stop) {
+        const step = Math.min(distance - stop, apprenticeVitals(g.rank).speed * 0.1);
         let advanced = false;
         for (const angle of [0, 0.35, -0.35, 0.8, -0.8, 1.3, -1.3]) {
           const dx = (goal.x - g.x) / distance, dz = (goal.z - g.z) / distance;
@@ -970,18 +980,13 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         g.gait = advanced ? 1 : 0;
       } else g.gait = 0;
       if (!this.raid || now < (this.guardNext.get(id) ?? 0)) continue;
-      let nearest: string | null = null, range: number = 10;
-      for (const [key, m] of this.state.invaders) {
-        const d = Math.hypot(m.x - g.x, m.z - g.z);
-        if (d < range) { range = d; nearest = key; }
-      }
-      if (nearest) {
+      const nearest = foeId && this.state.invaders.get(foeId);
+      if (nearest && Math.hypot(nearest.x - g.x, nearest.z - g.z) <= 3.1) {
         this.guardNext.set(id, now + 1500);
-        const foe = this.state.invaders.get(nearest);
-        if (foe) g.rotY = Math.atan2(foe.x - g.x, foe.z - g.z);
+        g.rotY = Math.atan2(nearest.x - g.x, nearest.z - g.z);
         const damage = apprenticeVitals(g.rank).damage;
-        this.hitInvader(nearest, damage, s.uid, true, g.name, id);
-        console.info(`[apprentice:invasion] rank=${g.rank} target=${nearest} monsterDamage=${damage} pvpDamage=${Math.round(damage * 0.13)}`);
+        this.hitInvader(foeId!, damage, s.uid, true, g.name, id);
+        console.info(`[apprentice:invasion] rank=${g.rank} target=${foeId} monsterDamage=${damage} pvpDamage=${Math.round(damage * 0.13)}`);
       }
     }
     if (!this.raid) return;

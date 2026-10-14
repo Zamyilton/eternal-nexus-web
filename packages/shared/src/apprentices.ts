@@ -22,7 +22,7 @@ export type ApprenticeState = {
 };
 
 export const APPRENTICE_RULES = {
-  maxRank: 8 as MartialRankTier,
+  maxRank: 10 as MartialRankTier,
   dayMs: 86_400_000,
   baseDayPrice: 120,
   daysDiscount: { 1: 1, 5: 0.9, 10: 0.8 } as Record<ApprenticeDays, number>,

@@ -21,6 +21,12 @@ import {
   KILLING_BLOW_BONUS,
   MONSTERS,
   PLAYER_COMBAT,
+  APPRENTICE_RULES,
+  apprenticeVitals,
+  apprenticeActive,
+  createBaseStats,
+  DEFAULT_APPEARANCE,
+  type ApprenticeState,
   PVP_RULES,
   WILDS_TUNING,
   floorPlan,
@@ -73,6 +79,8 @@ export interface WildsHooks extends SimHooks {
   onDragonSlain?(killer: SimPlayer | null, present: SimPlayer[]): void;
   /** A raider struck a house (housing: the room takes condition off it). */
   onHouseHit?(plotId: string, monster: SimMonster): void;
+  /** House owners are protected even when inside: guards stand by the door and fight raiders. */
+  apprenticeAnchor?(owner: SimPlayer): { x: number; z: number } | null;
 }
 
 /** Player houses standing in this copy (housing/host.ts): solid outside, walkable inside. */
@@ -147,6 +155,7 @@ export class WildsSim extends DungeonSim {
   /** Houses loaded in this copy (set by the room). */
   houses: HouseWalls | null = null;
   private wildsHooks: WildsHooks;
+  readonly apprentices = new Map<string, { owner: string; uid: string; hire: ApprenticeState; nextHit: number; retaliation: Map<string, number> }>();
 
   constructor(
     readonly zone: WildsZoneId,
@@ -195,6 +204,7 @@ export class WildsSim extends DungeonSim {
   }
 
   override step(dt: number) {
+    this.stepApprentices(dt);
     super.step(dt);
     for (const slot of this.slots) {
       const m = slot.monsterId ? this.monsters.get(slot.monsterId) : null;
@@ -266,6 +276,101 @@ export class WildsSim extends DungeonSim {
 
   protected override floorOf(m: SimMonster): number {
     return this.meta.get(m.id)?.floor ?? 1;
+  }
+
+  /** An apprentice is a real, damageable simulation body, not a client-driven cosmetic pet. */
+  addApprentice(owner: SimPlayer, uid: string, hire: ApprenticeState): SimPlayer | null {
+    if (!apprenticeActive(hire)) return null;
+    this.removeApprentice(owner.id);
+    const vitals = apprenticeVitals(hire.rank);
+    const stats = createBaseStats();
+    stats.hp = vitals.hp;
+    stats.defense += hire.rank * 2;
+    stats.strength += hire.rank * 3;
+    stats.agility += hire.rank;
+    const id = hire.id;
+    const body = this.addPlayer({
+      id, name: `Apprentice · ${owner.name}`,
+      appearance: DEFAULT_APPEARANCE, classId: "swordsman", stats, power: hire.rank * 6,
+      level: Math.max(PVP_RULES.minLevel, hire.rank * 8), deepestFloor: 0,
+      skills: new Set(), hp: vitals.hp, maxHp: vitals.hp, mana: 10, maxMana: 10,
+    });
+    body.x = owner.x + 1;
+    body.z = owner.z + 1;
+    body.shieldUntil = 0;
+    this.apprentices.set(id, { owner: owner.id, uid, hire, nextHit: 0, retaliation: new Map() });
+    console.info(`[apprentice] spawned ${id} rank=${hire.rank} owner=${uid} hp=${vitals.hp} mobDmg=${vitals.damage} pvpShare=${APPRENTICE_RULES.pvpDamageShare}`);
+    return body;
+  }
+
+  removeApprentice(ownerId: string) {
+    for (const [id, meta] of [...this.apprentices])
+      if (meta.owner === ownerId) { this.apprentices.delete(id); this.removePlayer(id); }
+  }
+
+  /** Once an aggressor actually hurts the owner, the guard may answer, at restricted PvP damage. */
+  markAggressor(victimId: string, attackerId: string) {
+    for (const meta of this.apprentices.values())
+      if (meta.owner === victimId) meta.retaliation.set(attackerId, this.time + 10);
+  }
+
+  private stepApprentices(dt: number) {
+    for (const [id, meta] of [...this.apprentices]) {
+      const guard = this.players.get(id), owner = this.players.get(meta.owner);
+      if (!guard || !owner || !owner.alive || owner.away || !apprenticeActive(meta.hire)) {
+        this.apprentices.delete(id);
+        this.removePlayer(id);
+        continue;
+      }
+      const anchor = this.wildsHooks.apprenticeAnchor?.(owner) ?? { x: owner.x, z: owner.z };
+      const dist = Math.hypot(anchor.x - guard.x, anchor.z - guard.z);
+      if (dist > APPRENTICE_RULES.teleportDistance) {
+        guard.x = anchor.x + 1; guard.z = anchor.z + 1;
+      } else if (dist > APPRENTICE_RULES.followDistance) {
+        const angle = angleTo(guard.x, guard.z, anchor.x, anchor.z);
+        const speed = apprenticeVitals(meta.hire.rank).speed;
+        const nx = guard.x + Math.sin(angle) * speed * dt;
+        const nz = guard.z + Math.cos(angle) * speed * dt;
+        if (this.free(nx, nz, 0.35)) { guard.x = nx; guard.z = nz; }
+        guard.rotY = angle;
+        guard.gait = 1;
+      } else guard.gait = 0;
+      let foe: SimMonster | undefined;
+      let best: number = APPRENTICE_RULES.guardingReach;
+      for (const m of this.monsters.values()) {
+        if (m.anim === "dead" || m.spawnLeft > 0) continue;
+        const d = Math.hypot(guard.x - m.x, guard.z - m.z);
+        if (d < best) { best = d; foe = m; }
+      }
+      if (foe && best < 4.4 && this.time >= meta.nextHit) {
+        meta.nextHit = this.time + APPRENTICE_RULES.hitEverySeconds;
+        guard.rotY = angleTo(guard.x, guard.z, foe.x, foe.z);
+        const power = apprenticeVitals(meta.hire.rank).damage;
+        // Credit the owner, never a second loot-receiving Legend.
+        const by = owner;
+        this.hurtMonster(foe, power, false, by, 0);
+        this.emit({ t: "swing", id, attack: "sword" });
+        console.info(`[apprentice:monster] owner=${meta.uid} rank=${meta.hire.rank} damage=${power} target=${foe.id}`);
+      }
+      if (this.time >= meta.nextHit) {
+        for (const [attackerId, until] of [...meta.retaliation]) {
+          if (until < this.time) { meta.retaliation.delete(attackerId); continue; }
+          const target = this.players.get(attackerId);
+          if (!target || !target.alive || target.away || Math.hypot(target.x - guard.x, target.z - guard.z) > 3.2) continue;
+          meta.nextHit = this.time + APPRENTICE_RULES.hitEverySeconds;
+          guard.rotY = angleTo(guard.x, guard.z, target.x, target.z);
+          const raw = apprenticeVitals(meta.hire.rank).damage * APPRENTICE_RULES.pvpDamageShare;
+          // Protect PvP recipients through the existing wilds PvP rules.
+          this.hurtFoe(target, raw, false, guard);
+          console.info(`[apprentice:pvp] owner=${meta.uid} rank=${meta.hire.rank} cappedRaw=${raw.toFixed(2)} target=${target.id}`);
+          break;
+        }
+      }
+    }
+  }
+
+  override partySize() {
+    return Math.max(1, super.partySize() - this.apprentices.size);
   }
 
   /* ---------- Monsters: noticing Legends, leashes, wandering ---------- */
@@ -471,8 +576,12 @@ export class WildsSim extends DungeonSim {
     const out: SimPlayer[] = [];
     // No fighting inside a house.
     if (isIndoors(p.x, p.z)) return out;
+    const guard = this.apprentices.get(p.id);
     for (const q of this.players.values()) {
       if (q === p || !q.alive || q.away || isIndoors(q.x, q.z)) continue;
+      if (guard && (q.id === guard.owner || (guard.retaliation.get(q.id) ?? 0) < this.time)) continue;
+      const qGuard = this.apprentices.get(q.id);
+      if (qGuard && (qGuard.owner === p.id || guard?.owner === qGuard.owner)) continue;
       if (Math.abs(q.x - p.x) > FOE_REACH || Math.abs(q.z - p.z) > FOE_REACH) continue;
       // A duel or sparring (hooks.pvp) decides first; otherwise allies are left alone.
       const c = this.consent(p, q);
@@ -484,6 +593,9 @@ export class WildsSim extends DungeonSim {
 
   protected override hurtFoe(q: SimPlayer, raw: number, crit: boolean, by: SimPlayer, element?: ElementId, opts: Omit<LegendBlow, "element" | "crit"> = {}) {
     if (!q.alive || q.away || !by.alive || isIndoors(q.x, q.z) || isIndoors(by.x, by.z)) return;
+    // No bonus PvP from a hired rank. Suppress when the guard has not witnessed aggression.
+    const byGuard = this.apprentices.get(by.id);
+    if (byGuard && (byGuard.owner === q.id || (byGuard.retaliation.get(q.id) ?? 0) < this.time)) return;
     const c = this.consent(by, q);
     if (c === "bubble") {
       this.emit({ t: "nullify", id: q.id, x: q.x, z: q.z });
@@ -506,7 +618,7 @@ export class WildsSim extends DungeonSim {
       return;
     }
     // The attacker's path passives and buffs count against Legends too (crits already rolled by the caller).
-    const dealt = this.legendBlow(q, raw, by, { ...opts, element, crit });
+    const dealt = this.legendBlow(q, byGuard ? Math.min(raw, apprenticeVitals(byGuard.hire.rank).damage * APPRENTICE_RULES.pvpDamageShare) : raw, by, { ...opts, element, crit });
     if (dealt <= 0) return;
     this.wildsHooks.onPvpHit?.(by, q, dealt);
     if (!q.alive) this.wildsHooks.onPvpKill?.(by, q);

@@ -129,6 +129,7 @@ function Denizen({
   const [anim, setAnim] = useState<AnimationName>("idle");
   const [stance, setStance] = useState<StanceName | null>(null);
   const [oneShot, setOneShot] = useState<{ name: OneShotName; key: number } | null>(null);
+  const lastRaidStrike = useRef(0);
   const animRef = useRef<AnimationName>("idle");
   const stanceRef = useRef<StanceName | null>(null);
   const brain = useRef<Brain>({
@@ -284,6 +285,16 @@ function Denizen({
     const dt = Math.min(rawDt, 0.1);
     const b = brain.current;
     const now = performance.now();
+    const serverStrike = hub?.npcStrikeAt.get(id) ?? 0;
+    if (serverStrike > lastRaidStrike.current) {
+      lastRaidStrike.current = serverStrike;
+      play(id === "thalorin" || id === "lyanna" ? "cast" : "slash");
+      if (id === "thalorin" || id === "lyanna") {
+        fxApi.current?.burst({ at: { x: b.x, y: 1.5, z: b.z }, color: "#C8A2FF", count: 24, speed: 2.5, life: 0.9, size: 0.1 });
+      } else {
+        swing.current?.show(b.x, b.z, b.yaw, 3, Math.PI * .85, { delay: MOVES.slash.impact });
+      }
+    }
     const me = player.current?.position;
     const dist = me ? Math.hypot(me.x - b.x, me.z - b.z) : Infinity;
     const talking = npcSpeech.talkingTo === id;

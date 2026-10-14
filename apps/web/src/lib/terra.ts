@@ -83,6 +83,8 @@ export interface LegendState {
   level: number;
   auraSignal: number;
   auraElement: string;
+  /** Server-owned drawn/holstered state. */
+  weaponDrawn?: boolean;
   /** Stats panel: 0 closed, 1 open, 2 open and shared. */
   panel: number;
   /** Equipped gear's look, JSON (growth/protocol.ts GearLookRecipe). */

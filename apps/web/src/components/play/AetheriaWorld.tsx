@@ -33,6 +33,7 @@ import { MagicCircle } from "../fx/MagicCircle";
 import { useQuality } from "../fx/quality";
 import { SwingArcs, type SwingFx } from "../terra/CombatActors";
 import { Denizens } from "./Denizens";
+import { CapitalInvasionScene } from "./CapitalInvasion3D";
 import { OtherLegends, DuelBubbles } from "./HubPeople";
 import { LightOrbs, type OrbSource } from "../fx/LightOrbs";
 import { WalkingLegend, type Teleport } from "./WalkingLegend";
@@ -361,6 +362,7 @@ export default function AetheriaWorld({
         recipe={recipe}
         classId={classId}
         gear={gear}
+        weaponDrawn={() => hub?.isWeaponDrawn() ?? false}
         statsPanel={statsPanel}
         levelUpAt={levelUpAt}
         rankUpAt={rankUpAt}
@@ -381,6 +383,7 @@ export default function AetheriaWorld({
         bubble={hub ? () => (hub.sessionId ? hub.bubbles.get(hub.sessionId) : undefined) : undefined}
       />
       <Denizens layout={layout} player={body} fxApi={fxApi} swing={swing} hub={hub} />
+      {hub && <CapitalInvasionScene hub={hub} />}
       {hub && <OtherLegends hub={hub} muted={muted} onSelect={onSelectLegend} />}
       {hub && <DuelBubbles hub={hub} />}
       {hub && <ServerPlacement hub={hub} teleport={teleport} controls={controls} />}

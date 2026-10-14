@@ -33,6 +33,11 @@ import {
   MONSTERS,
   MONSTER_FX,
   PLAYER_COMBAT,
+  APPRENTICE_MESSAGES,
+  WEAPON_RULES,
+  weaponOutInCombat,
+  apprenticeActive,
+  houseDoor,
   PVP_BLOCK_TEXT,
   PVP_RULES,
   RECONNECT_SECONDS,
@@ -118,6 +123,7 @@ import { HousePlot, registerHouseHandlers, showPlot } from "../housing/rooms";
 import { copies } from "../housing/registry";
 import { HouseRaids } from "../wilds/raids";
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin } from "../admin/tools";
+import { killApprenticeRule } from "../economy/apprentices";
 import { trackMissions } from "../missions";
 import { consumePotion, masteryRule, setSkillBar } from "../economy/rules";
 import { allocatePoints, awardXp, grantLevels } from "../economy/growth";
@@ -192,6 +198,10 @@ export const WildsLegend = schema(
     newcomer: t.boolean(),
     /** Disconnected mid-fight: still here, defenceless, for a few seconds. */
     defenceless: t.boolean(),
+    isApprentice: t.boolean(),
+    ownerName: t.string(),
+    armedUntil: t.float64(),
+    weaponDrawn: t.boolean(),
     /** The house they're in (its plot id), or "" out in the zone: clients draw only who shares their place. */
     inside: t.string(),
     /** On furniture in a house: "sit", "lie", "sleep" or "floor" (housing/decor.ts PoseKind), or "". `y` is the seat's height. */
@@ -372,7 +382,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
             this.clients.getById(sessionId)?.send(DUNGEON_MESSAGES.snap, { x: p.x, z: p.z } satisfies SnapMessage);
           }
         },
-        onFell: (p) => this.fell(p),
+        onFell: (p) => { if (this.sim.apprentices.has(p.id)) void this.apprenticeFell(p); else this.fell(p); },
         onScorch: (x, z, r) => this.fire.ignite(x, z, r),
         allies: (a, b) => this.allies(a, b),
         sameParty: (a, b) => this.sameParty(a, b),
@@ -391,7 +401,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
             }
           }
         },
-        onPvpHit: (a, v) => this.pvpHit(a, v),
+        onPvpHit: (a, v) => { this.sim.markAggressor(v.id, a.id); this.pvpHit(a, v); },
         onPvpKill: (a, v) => void this.pvpKill(a, v),
         onPvpBlocked: (a, _v, why) => this.pvpBlocked(a, why),
         onDragonSlain: (killer, present) => this.dragonSlain(killer, present),
@@ -415,6 +425,13 @@ export class WildsRoom extends Room<{ state: WildsState }> {
           return Boolean(uv && ua && this.duels.spare(uv, ua));
         },
         onHouseHit: (plotId) => this.houses.damage(plotId, HOUSE_RAIDS.damagePerHit),
+        apprenticeAnchor: (owner) => {
+          const s = this.sessionOf(owner.id);
+          const h = s && this.houses.houses().find((x) => x.ownerUid === s.uid);
+          if (!h || !isIndoors(owner.x, owner.z)) return null;
+          const door = houseDoor(h.plot, h.type);
+          return { x: door.x + 1.5, z: door.z + 1.5 };
+        },
       },
       Math.floor(Math.random() * 2 ** 31),
     );
@@ -695,6 +712,10 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     l.bounty = bountyNow(progress.bounty, Date.now());
     l.inside = "";
     l.pose = "";
+    l.isApprentice = false;
+    l.ownerName = "";
+    l.armedUntil = 0;
+    l.weaponDrawn = false;
     this.state.legends.set(playerId, l);
     socialHub().setBounty(auth.uid, auth.legend.name, progress.bounty);
 
@@ -735,6 +756,29 @@ export class WildsRoom extends Room<{ state: WildsState }> {
       lastBlockedAt: 0,
     });
     this.sessions.get(client.sessionId)!.move.speedMult = p.fx.moveSpeed;
+    if (apprenticeActive(progress.apprentice)) {
+      const body = this.sim.addApprentice(p, auth.uid, progress.apprentice);
+      if (body) {
+        const follower = new WildsLegend();
+        follower.name = body.name;
+        follower.classId = body.classId;
+        follower.appearance = JSON.stringify(body.appearance);
+        follower.level = body.level;
+        follower.gear = "";
+        follower.rank = progress.apprentice.rank;
+        follower.path = "Hired Denizen";
+        follower.emote = "";
+        follower.standing = "neutral";
+        follower.bounty = 0;
+        follower.inside = "";
+        follower.pose = "";
+        follower.isApprentice = true;
+        follower.ownerName = auth.legend.name;
+        follower.armedUntil = 0;
+        follower.weaponDrawn = false;
+        this.state.legends.set(body.id, follower);
+      }
+    }
     this.chat.join(client.sessionId, auth.uid, auth.legend.name);
     this.houses.join(client.sessionId, auth.uid, auth.legend.name);
     socialHub().attach({
@@ -820,6 +864,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
   }
 
   private removeBody(playerId: string) {
+    this.sim.removeApprentice(playerId);
     void this.flushMastery(playerId);
     this.sim.removePlayer(playerId);
     this.state.legends.delete(playerId);
@@ -975,7 +1020,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
         this.pouches.delete(pouch.id);
         continue;
       }
-      const taker = this.sim.alivePlayers().find((p) => Math.hypot(p.x - pouch.x, p.z - pouch.z) < DEATH_DROP.pickupReach);
+      const taker = this.sim.alivePlayers().find((p) => !this.sim.apprentices.has(p.id) && Math.hypot(p.x - pouch.x, p.z - pouch.z) < DEATH_DROP.pickupReach);
       if (!taker) continue;
       this.pouches.delete(pouch.id);
       taker.uncollected += pouch.nexium;
@@ -993,8 +1038,18 @@ export class WildsRoom extends Room<{ state: WildsState }> {
   }
 
   private mirror() {
+    // Expired contracts disappear in real time, even without client messages.
+    for (const [id, meta] of [...this.sim.apprentices]) if (!apprenticeActive(meta.hire)) {
+      this.sim.removeApprentice(meta.owner);
+      this.state.legends.delete(id);
+    }
     const sim = this.sim;
     const st = this.state;
+    // A guard can disappear when its owner leaves, dies, or its contract expires.
+    // Colyseus bodies must also be removed or other Legends see orphaned Denizens.
+    for (const [id, l] of [...st.legends]) {
+      if (l.isApprentice && !sim.players.has(id)) st.legends.delete(id);
+    }
     st.night = sky().isNight();
     st.bossId = sim.dragonId ?? "";
     const now = Date.now();
@@ -1022,6 +1077,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
       l.light = p.light;
       l.cloaked = sim.time < p.cloakUntil;
       l.buff = sim.time < p.buffUntil ? p.buffLook : "";
+      l.weaponDrawn = weaponOutInCombat(sim.time, p.status.combatUntil, p.alive);
       l.fx = legendFx(sim.time, p);
       const duelUid = this.uidOfBody(p.id);
       l.duel = duelUid ? this.duels.foeBody(duelUid) : "";
@@ -1329,6 +1385,22 @@ export class WildsRoom extends Room<{ state: WildsState }> {
   }
 
   /* ---------- Falling ---------- */
+
+  private async apprenticeFell(p: SimPlayer) {
+    const meta = this.sim.apprentices.get(p.id);
+    if (!meta) return;
+    this.sim.removeApprentice(meta.owner);
+    this.state.legends.delete(p.id);
+    this.broadcast(APPRENTICE_MESSAGES.death, { id: p.id, name: p.name, owner: meta.owner });
+    console.info(`[apprentice:death] owner=${meta.uid} rank=${meta.hire.rank} id=${p.id} killer=monster-or-Legend noRefund=true`);
+    try {
+      const out = await getServices().store.mutate(meta.uid, `apprentice-death-${meta.hire.id}`, killApprenticeRule(meta.hire.id, Date.now()));
+      if (out.ok) {
+        this.onProgress(meta.uid, out.progress);
+        socialHub().notice(meta.uid, "Your apprentice was slain. The remaining contract has ended with no refund.");
+      }
+    } catch (err) { console.error("saving apprentice death failed", err); }
+  }
 
   private fell(p: SimPlayer) {
     const s = this.sessionOf(p.id);

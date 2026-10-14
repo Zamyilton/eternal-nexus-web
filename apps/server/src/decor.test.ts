@@ -24,6 +24,8 @@ import {
   DEFAULT_APPEARANCE,
   HOUSE_IDS,
   HOUSE_MESSAGES,
+  INVASION_MESSAGES,
+  CAPITAL_INVASION,
   HUB_MESSAGES,
   ROOM_PURPOSE_IDS,
   aetheriaTown,
@@ -67,6 +69,7 @@ import { makeServer } from "./server";
 import { setServices } from "./services";
 import { sky } from "./world/sky";
 import { WorldEvents, resetWorldEvents, worldEvents } from "./world/events";
+import { capitalInvasions } from "./world/capitalInvasions";
 import { resetMoveTracker } from "./movement";
 import { awardXp } from "./economy/growth";
 import { masteryRule } from "./economy/rules";
@@ -776,3 +779,57 @@ function insideSafe(c: Cap, item: PlacedDecor) {
   const x = presence(c).x - origin.x, z = presence(c).z - origin.z;
   return x >= r.x0 - 2.3 && x <= r.x1 + 2.3 && z >= r.z0 - 2.3 && z <= r.z1 + 2.3;
 }
+
+
+test("Three WebSocket Legends defend one capital invasion; contributions credit each, houses stay safe and PvP remains off", async () => {
+  const ids = ["raid-live-1", "raid-live-2", "raid-live-3"] as const;
+  ids.forEach((id, i) => legend(id, ["RaiderOne", "RaiderTwo", "RaiderThree"][i]!, 80_000));
+  const hireAt = Date.now();
+  progressOf(ids[0]).apprentice = {
+    id: "ap-raidtest12345", trainer: "kaelan", rank: 6, hiredAt: hireAt,
+    expiresAt: hireAt + 86_400_000,
+  };
+  const players: Cap[] = [];
+  try {
+    for (const id of ids) players.push(await capital(id, town.spawn));
+    const room = capRoom(players[0]!);
+    assert.ok(room.state.guards.has("ap-raidtest12345"), "hired capital guard is visible to all clients");
+    const plot = plotById("a-08");
+    await ownHouse(players[0]!, plot.id, "hut");
+    const beforeCondition = progressOf(ids[0]).house!.condition;
+    const started = capitalInvasions().trigger(Date.now());
+    assert.ok(started, "admin / server schedule starts a capital raid");
+    await waitFor(() => room.state.invaders.size === CAPITAL_INVASION.invadersPerCopy, 5000, "invasion spawn");
+    assert.equal(room.state.invasionEndsAt > Date.now(), true, "event timer synchronized across clients");
+    const invaderId = [...room.state.invaders.keys()][0]!;
+    const before = ids.map((id) => ({ xp: progressOf(id).xp, nexium: progressOf(id).nexium, seals: progressOf(id).invasionSeals ?? 0 }));
+    // 2D/mobile support requests are actual client messages and cannot carry damage, currency or PvP targets.
+    for (const player of players) {
+      const response = await req<{ ok: boolean; damage?: number }>(player, INVASION_MESSAGES.support, { damage: 999_999, victimId: players[0]!.room.sessionId });
+      assert.equal(response.ok, true, "all three clients contribute using server-owned strength");
+      assert.equal(response.damage, CAPITAL_INVASION.supportDamage, "client-supplied power ignored");
+    }
+    const firstEnemy = room.state.invaders.get(invaderId);
+    assert.ok(firstEnemy && firstEnemy.hp < firstEnemy.maxHp, "all three attacks reached same invader");
+    // A server-side Denizen deals the killing blow. It must not steal each Legend's reward.
+    (room as unknown as { hitInvader(id: string, damage: number, uid: null, denizen: boolean): void })
+      .hitInvader(invaderId, 50_000, null, true);
+    await waitFor(() => ids.every((id, i) =>
+      (progressOf(id).invasionSeals ?? 0) === before[i]!.seals + CAPITAL_INVASION.playerSealsPerKill), 6000, "all participant rewards");
+    ids.forEach((id, i) => {
+      const after = progressOf(id);
+      assert.ok(after.xp > before[i]!.xp, id + " earns XP");
+      assert.equal(after.nexium, before[i]!.nexium + CAPITAL_INVASION.playerNexiumPerKill, id + " earns Nexium once");
+      assert.equal(after.invasionSeals, before[i]!.seals + CAPITAL_INVASION.playerSealsPerKill, id + " earns reward token once");
+    });
+    assert.equal(progressOf(ids[0]).house!.condition, beforeCondition, "capital house is never damaged");
+    // No player-to-player target is accepted in the capital invasion strike protocol.
+    const reply = await req<{ ok: boolean }>(players[0]!, INVASION_MESSAGES.strike, { id: players[1]!.room.sessionId });
+    assert.equal(reply.ok, false, "an actual Legend cannot be targeted as a capital invader");
+    assert.equal(room.state.legends.get(players[1]!.room.sessionId)!.raidHp, 100, "other Legend remains untouched");
+  } finally {
+    for (const player of players) player.room.leave();
+    capitalInvasions().stop();
+    await sleep(200);
+  }
+});

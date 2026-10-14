@@ -872,7 +872,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   }
 
   /** Called exclusively by real Legends, server-controlled Denizens and hired guards. */
-  private hitInvader(id: string, damage: number, uid: string | null, denizen: boolean) {
+  private hitInvader(id: string, damage: number, uid: string | null, denizen: boolean, source?: string) {
     const mob = this.state.invaders.get(id), raid = this.raid;
     if (!mob || !raid || !Number.isFinite(damage) || damage <= 0) return;
     mob.hp = Math.max(0, mob.hp - damage);
@@ -882,7 +882,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       list.set(uid, (list.get(uid) ?? 0) + Math.round(damage));
       this.contributions.set(id, list);
     }
-    this.broadcast(INVASION_MESSAGES.fx, { kind: "strike", by: uid ?? "Denizen", id, x: mob.x, z: mob.z, damage, denizen } satisfies InvasionVisual);
+    this.broadcast(INVASION_MESSAGES.fx, { kind: "strike", by: source ?? (denizen ? "Apprentice" : "Legend"), id, x: mob.x, z: mob.z, damage, denizen } satisfies InvasionVisual);
     if (mob.hp > 0) return;
     this.state.invaders.delete(id);
     this.broadcast(INVASION_MESSAGES.fx, { kind: "fall", id, x: mob.x, z: mob.z } satisfies InvasionVisual);
@@ -1009,7 +1009,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       }
       if (nearest) {
         this.npcReady.set(npc, now + CAPITAL_INVASION.npcHitEverySeconds * 1000);
-        this.hitInvader(nearest, detail.damage, null, true);
+        this.hitInvader(nearest, detail.damage, null, true, npc);
         console.info(`[invasion:denizen] npc=${npc} rank=${detail.rank} dmg=${detail.damage}`);
       }
     }

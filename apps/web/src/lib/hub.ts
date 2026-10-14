@@ -9,6 +9,10 @@ import type { Room } from "@colyseus/sdk";
 import type { User } from "firebase/auth";
 import {
   AETHERIA_ROOM,
+  APPRENTICE_MESSAGES,
+  type ApprenticeDays,
+  type ApprenticeTrainer,
+  type MartialRankTier,
   AURA_MESSAGES,
   type AuraMode,
   type AuraSenseResponse,
@@ -694,6 +698,11 @@ export class HubConnection {
 
   reallocate() {
     return this.ask(GROWTH_MESSAGES.reallocate, { requestId: newRequestId() });
+  }
+
+  /** Recruit a Denizen for real-time days. The server verifies trainer proximity, rank, Charisma and currency. */
+  hireApprentice(trainer: ApprenticeTrainer, rank: MartialRankTier, days: ApprenticeDays) {
+    return this.ask(APPRENTICE_MESSAGES.hire, { trainer, rank, days, requestId: newRequestId() });
   }
 
   /** Registers for the next rank's trial with the class's trainer (pays the fee): a ticket into the ring. */

@@ -47,6 +47,7 @@ import { PartyPanel, PlayerCard, SocialToasts, useSocial, type CardTarget } from
 import { TouchControls } from "../play/TouchControls";
 import { Scene3D } from "../three/Scene3D";
 import { createCombatInput } from "./combatInput";
+import { CastingStylesEditor } from "../play/CastingStylesEditor";
 import { SEALED_DOOR_TRANSLATION } from "./glyphs";
 
 import { SkillBarEditor } from "../play/Magic";

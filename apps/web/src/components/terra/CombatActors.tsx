@@ -347,7 +347,14 @@ function PartyLegend({
   inParty: boolean;
 }) {
   const first = conn.state?.legends.get(id) as LegendState | undefined;
-  const recipe = useMemo(() => (first ? parseAppearance(safeJson(first.appearance)) : null), [first]);
+  // Map entries can be observed before their nested Colyseus fields hydrate.
+  // A captured null recipe used to keep a paid apprentice permanently
+  // invisible because the renderer returned null and never rendered again.
+  const [appearanceJson, setAppearanceJson] = useState(first?.appearance ?? "");
+  const recipe = useMemo(
+    () => parseAppearance(safeJson(appearanceJson)) ?? DEFAULT_APPEARANCE,
+    [appearanceJson],
+  );
   const group = useRef<THREE.Group>(null);
   const lift = useRef(0);
   const vy = useRef(0);
@@ -391,6 +398,7 @@ function PartyLegend({
   useFrame((_, rawDt) => {
     const l = conn.state?.legends.get(id);
     const g = group.current;
+    if (l && l.appearance !== appearanceJson) setAppearanceJson(l.appearance);
     if (!l || !g) return;
     // Dropped out (party runs keep their place for a while): hidden until they're back.
     g.visible = !l.away;
@@ -452,12 +460,12 @@ function PartyLegend({
       setLook({ gear: l.gear ?? "", panel: panelOf(l.panel), level: l.level ?? 1, mark, rank: l.rank ?? 1, path: l.path ?? "", auraSignal: l.auraSignal ?? 0, auraElement: l.auraElement ?? "" });
   });
 
-  if (!first || !recipe || !isClassId(first.classId)) return null;
+  if (!first || (!isClassId(first.classId) && !id.startsWith("ap-"))) return null;
   return (
     <group ref={group} position={[first.x, 0, first.z]}>
       <LegendAvatar
         recipe={recipe}
-        classId={first.classId}
+        classId={isClassId(first.classId) ? first.classId : "swordsman"}
         weaponDrawn={() => Boolean(conn.state?.legends.get(id)?.weaponDrawn)}
         animation={anim}
         liftRef={lift}
@@ -472,6 +480,10 @@ function PartyLegend({
         auraOutput={look.auraSignal / 100}
         auraAffinity={look.auraElement}
       />
+      {id.startsWith("ap-") && <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.045, 0]}>
+        <ringGeometry args={[0.68, 0.83, 24]} />
+        <meshBasicMaterial color="#E8C46A" transparent opacity={0.63} depthWrite={false} />
+      </mesh>}
       {/* Only the name tag opens their card: clicking a body in a fight is an attack. */}
       <group {...(id.startsWith("ap-") ? {} : selectable(first.name, onSelect))}>
         <NamePlate

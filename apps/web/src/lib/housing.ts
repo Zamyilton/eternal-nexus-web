@@ -67,6 +67,8 @@ export class HouseClient {
   decor: DecorView | null = null;
   /** A client-only placement preview; never trusted as saved furniture. */
   decorPreview: { kind: string; x: number; z: number; r: Turn; valid: boolean } | null = null;
+  /** Registered by the active decor editor: 3D ghost drags update its map and save coordinates. */
+  onDecorPreviewPosition: ((x: number, z: number) => void) | null = null;
   /** In-world direct move session. The actual layout changes only after the server approves Save. */
   decorDrag: { id: string; kind: string; x: number; z: number; r: Turn; valid: boolean; reason: string | null } | null = null;
   decorDragBusy = false;
@@ -282,6 +284,13 @@ export class HouseClient {
     this.decorDrag = null;
     this.focusedDecor = null;
     this.bump();
+  }
+
+  /** Live 3D placement uses the same editor state and validation as the 2D map. */
+  positionDecorPreview(x: number, z: number) {
+    if (!this.inside || !this.decorPreview || !this.decor?.you.editor ||
+        !Number.isFinite(x) || !Number.isFinite(z)) return;
+    this.onDecorPreviewPosition?.(x, z);
   }
 
   setDecorPreview(preview: HouseClient["decorPreview"]) {

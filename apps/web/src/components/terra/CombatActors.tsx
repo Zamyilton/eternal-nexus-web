@@ -457,6 +457,7 @@ function PartyLegend({
       <LegendAvatar
         recipe={recipe}
         classId={first.classId}
+        weaponDrawn={() => Boolean(conn.state?.legends.get(id)?.weaponDrawn)}
         animation={anim}
         liftRef={lift}
         oneShot={oneShot}

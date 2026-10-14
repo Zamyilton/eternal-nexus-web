@@ -36,5 +36,4 @@ export const INVASION_DEFENDERS = {
   rorik: { rank: 6, damage: 125 },
   lyanna: { rank: 7, damage: 145 },
   seraphina: { rank: 6, damage: 130 },
-  tyrian: { rank: 7, damage: 160 },
 } as const;

@@ -94,6 +94,12 @@ export function memoryServices(): MemoryServices {
     ledger.set(uid, done);
   };
   const store: LegendStore = {
+    async saveAppearance(uid, appearance) {
+      const legend = legends.get(uid);
+      if (!legend) return false;
+      legends.set(uid, { ...legend, appearance: structuredClone(appearance) });
+      return true;
+    },
     async saveTransfer(t, rule) {
       if (transfers.has(t.id)) {
         if (!sameTransfer(transfers.get(t.id)!, t)) return { ok: false, error: "That request was already used for a different transfer." };

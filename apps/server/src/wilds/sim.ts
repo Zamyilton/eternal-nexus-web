@@ -292,7 +292,7 @@ export class WildsSim extends DungeonSim {
     const body = this.addPlayer({
       id, name: `Apprentice · ${owner.name}`,
       appearance: DEFAULT_APPEARANCE, classId: "swordsman", stats, power: hire.rank * 6,
-      level: Math.max(5, hire.rank * 8), deepestFloor: 0,
+      level: Math.max(PVP_RULES.minLevel, hire.rank * 8), deepestFloor: 0,
       skills: new Set(), hp: vitals.hp, maxHp: vitals.hp, mana: 10, maxMana: 10,
     });
     body.x = owner.x + 1;

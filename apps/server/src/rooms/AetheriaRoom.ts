@@ -49,6 +49,7 @@ import {
   WEAPON_RULES,
   apprenticeActive,
   apprenticeVitals,
+  houseDoor,
   type InvasionStrikeRequest,
   type InvasionStrikeResponse,
   type InvasionVisual,
@@ -779,6 +780,219 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   private onSky: SkyListener = (zone, state) => {
     if (zone === "aetheria") this.broadcast(SKY_MESSAGES.state, state);
   };
+
+  /** A copy joins the server-controlled invasion; PvP routes remain deliberately untouched. */
+  private onCapitalInvasion = (raid: CapitalInvasion) => {
+    this.raid = raid;
+    this.state.invasionEndsAt = raid.endsAt;
+    this.state.invaders.clear();
+    this.contributions.clear();
+    this.npcReady.clear();
+    this.raidHp.clear();
+    // Spawn in the streets near defenders, never on a loaded house or another Legend.
+    const anchors = (["kaelan", "thalorin", "rorik", "lyanna", "seraphina", "tyrian"] as const)
+      .map((id) => npcStand(id)).filter((n): n is NonNullable<typeof n> => Boolean(n));
+    if (!anchors.length) return;
+    for (let i = 0; i < CAPITAL_INVASION.invadersPerCopy; i++) {
+      const anchor = anchors[i % anchors.length]!;
+      let x = anchor.x, z = anchor.z;
+      for (let k = 0; k < 30; k++) {
+        const angle = (i * 1.71 + k * 1.37) % (Math.PI * 2);
+        const radius = 4 + (k % 7);
+        const nx = anchor.x + Math.sin(angle) * radius;
+        const nz = anchor.z + Math.cos(angle) * radius;
+        if (this.houses.walkable(nx, nz, 0.8, (bx, bz) => isWalkable(town, bx, bz, 0.8))) {
+          x = nx; z = nz; break;
+        }
+      }
+      const mob = new CapitalInvader();
+      mob.x = x; mob.z = z;
+      mob.maxHp = CAPITAL_INVASION.invaderHp * (1 + (i % 3) * 0.38);
+      mob.hp = mob.maxHp;
+      mob.rank = (i % 3) + 1;
+      mob.anim = "walk";
+      this.state.invaders.set(`${raid.id}-${i}`, mob);
+    }
+    this.chat.system("Aetheria is under attack! Strike invaders in the streets. The capital remains a PvP Safe Zone and homes are protected.");
+  };
+
+  /** Attack requests contain no damage, position, NPC target or currency. */
+  private strikeInvader(client: Client, m: InvasionStrikeRequest): InvasionStrikeResponse {
+    const s = this.sessions.get(client.sessionId), p = this.state.legends.get(client.sessionId);
+    if (!s || !p || p.inside || !this.raid || Date.now() >= this.raid.endsAt)
+      return { ok: false, error: "No invaders in reach." };
+    const now = Date.now();
+    if (now < (this.raidStrikes.get(client.sessionId) ?? 0)) return { ok: false, error: "Recover before attacking again." };
+    let id = typeof m?.id === "string" ? m.id : "";
+    let enemy = this.state.invaders.get(id);
+    if (!enemy) {
+      let nearest = CAPITAL_INVASION.strikeReach;
+      for (const [key, invader] of this.state.invaders) {
+        const distance = Math.hypot(invader.x - p.x, invader.z - p.z);
+        if (distance < nearest) { nearest = distance; id = key; enemy = invader; }
+      }
+    }
+    if (!enemy || Math.hypot(enemy.x - p.x, enemy.z - p.z) > CAPITAL_INVASION.strikeReach)
+      return { ok: false, error: "Walk toward an invader to attack." };
+    this.raidStrikes.set(client.sessionId, now + CAPITAL_INVASION.strikeCooldownMs);
+    this.armedUntil.set(client.sessionId, now + WEAPON_RULES.sheatheAfterMs);
+    p.weaponDrawn = true;
+    const fighter = buildOf(s.progress);
+    const damage = Math.max(4, Math.floor(8 + s.progress.level * 0.8 + fighter.power * 0.2 +
+      (s.classId === "mage" ? fighter.stats.intelligence : s.classId === "merchant" ? fighter.stats.luck : fighter.stats.strength) * 0.6));
+    this.hitInvader(id, damage, s.uid, false);
+    return { ok: true, damage, hp: Math.max(0, enemy.hp) };
+  }
+
+  /** Called exclusively by real Legends, server-controlled Denizens and hired guards. */
+  private hitInvader(id: string, damage: number, uid: string | null, denizen: boolean) {
+    const mob = this.state.invaders.get(id), raid = this.raid;
+    if (!mob || !raid || !Number.isFinite(damage) || damage <= 0) return;
+    mob.hp = Math.max(0, mob.hp - damage);
+    mob.anim = "hit";
+    if (uid) {
+      const list = this.contributions.get(id) ?? new Map<string, number>();
+      list.set(uid, (list.get(uid) ?? 0) + Math.round(damage));
+      this.contributions.set(id, list);
+    }
+    this.broadcast(INVASION_MESSAGES.fx, { kind: "strike", by: uid ?? "Denizen", id, x: mob.x, z: mob.z, damage, denizen } satisfies InvasionVisual);
+    if (mob.hp > 0) return;
+    this.state.invaders.delete(id);
+    this.broadcast(INVASION_MESSAGES.fx, { kind: "fall", id, x: mob.x, z: mob.z } satisfies InvasionVisual);
+    const winners = this.contributions.get(id) ?? new Map<string, number>();
+    this.contributions.delete(id);
+    for (const [winner, dealt] of winners) if (dealt > 0) void this.rewardInvader(winner, raid.id, id, dealt);
+    console.info(`[invasion:kill] raid=${raid.id} mob=${id} helpers=${winners.size} damage=${damage}`);
+  }
+
+  private async rewardInvader(uid: string, eventId: string, id: string, dealt: number) {
+    const { playerXpPerKill: xp, playerNexiumPerKill: nexium, playerSealsPerKill: seals } = CAPITAL_INVASION;
+    try {
+      const out = await getServices().store.mutate(uid, `invasion-${id}`, (current) => {
+        const p = structuredClone(current);
+        applyXp(p, xp);
+        p.nexium += nexium;
+        p.invasionSeals = (p.invasionSeals ?? 0) + seals;
+        return { ok: true as const, progress: p, changed: true,
+          entry: { kind: "invasion" as const, ref: id, quantity: seals, nexium, balanceAfter: p.nexium } };
+      });
+      if (out.ok && !out.duplicate) {
+        this.applyProgress(uid, out.progress);
+        socialHub().notice(uid, `Capital defended: +${xp} XP, +${nexium} Nexium, +${seals} Invasion Seal.`);
+        console.info(`[invasion:reward] event=${eventId} uid=${uid} damage=${dealt} xp=${xp} nexium=${nexium} seals=${seals}`);
+      }
+    } catch (error) { console.error("crediting capital invasion reward failed", error); }
+  }
+
+  /** Mirrors the server's one live hire, including in the protected capital. */
+  private syncCapitalGuard(uid: string, progress: ProgressDoc) {
+    for (const [id, guard] of [...this.state.guards]) if (guard.owner === uid &&
+      (!apprenticeActive(progress.apprentice) || id !== progress.apprentice?.id)) this.state.guards.delete(id);
+    const a = progress.apprentice;
+    if (!apprenticeActive(a)) return;
+    const person = [...this.sessions].find(([, s]) => s.uid === uid);
+    if (!person) return;
+    const presence = this.state.legends.get(person[0]);
+    if (!presence || this.state.guards.has(a.id)) return;
+    const guard = new CapitalGuard();
+    guard.name = `Apprentice · ${person[1].name}`;
+    guard.owner = uid;
+    guard.rank = a.rank;
+    guard.maxHp = apprenticeVitals(a.rank).hp;
+    guard.hp = guard.maxHp;
+    guard.x = presence.x + 1.3;
+    guard.z = presence.z + 1.3;
+    guard.gait = 0;
+    this.state.guards.set(a.id, guard);
+  }
+
+  private stepCapitalRaid() {
+    const now = Date.now();
+    for (const [sid, until] of [...this.armedUntil])
+      if (now >= until) { this.armedUntil.delete(sid); const p = this.state.legends.get(sid); if (p) p.weaponDrawn = false; }
+
+    // Hired guards follow outside, or protect their owner's loaded house door.
+    for (const [id, g] of [...this.state.guards]) {
+      const s = [...this.sessions.values()].find((x) => x.uid === g.owner);
+      const presence = [...this.state.legends].find(([sid]) => this.sessions.get(sid)?.uid === g.owner)?.[1];
+      if (!s || !presence || !apprenticeActive(s.progress.apprentice)) { this.state.guards.delete(id); continue; }
+      const loaded = this.houses.houses().find((h) => h.ownerUid === s.uid);
+      const door = presence.inside && loaded ? houseDoor(loaded.plot, loaded.house.type) : null;
+      const goal = door ?? { x: presence.x + 1.8, z: presence.z + 1.8 };
+      const distance = Math.hypot(g.x - goal.x, g.z - goal.z);
+      if (distance > 25) { g.x = goal.x; g.z = goal.z; g.gait = 0; }
+      else if (distance > 1.0) {
+        const step = Math.min(distance, 1.7);
+        g.x += (goal.x - g.x) / distance * step;
+        g.z += (goal.z - g.z) / distance * step;
+        g.gait = 1;
+      } else g.gait = 0;
+      if (!this.raid || now < (this.guardNext.get(id) ?? 0)) continue;
+      let nearest: string | null = null, range = 10;
+      for (const [key, m] of this.state.invaders) {
+        const d = Math.hypot(m.x - g.x, m.z - g.z);
+        if (d < range) { range = d; nearest = key; }
+      }
+      if (nearest) {
+        this.guardNext.set(id, now + 1500);
+        const damage = apprenticeVitals(g.rank).damage;
+        this.hitInvader(nearest, damage, g.owner, true);
+        console.info(`[apprentice:invasion] rank=${g.rank} target=${nearest} monsterDamage=${damage} pvpDamage=${Math.round(damage * 0.13)}`);
+      }
+    }
+    if (!this.raid) return;
+    if (now >= this.raid.endsAt || this.state.invaders.size === 0) {
+      const cleared = this.state.invaders.size === 0;
+      this.raid = null;
+      this.state.invaders.clear();
+      this.state.invasionEndsAt = 0;
+      this.contributions.clear();
+      this.chat.system(cleared ? "The capital is secure! The invaders have been repelled." : "The invading horde has retreated. Aetheria stands.");
+      return;
+    }
+    // The six high-ranked Denizens are deliberately much stronger than low-rank recruits.
+    for (const [npc, detail] of Object.entries(INVASION_DEFENDERS)) {
+      const stand = npcStand(npc as NpcId);
+      if (!stand || now < (this.npcReady.get(npc) ?? 0)) continue;
+      let nearest: string | null = null, range = 26;
+      for (const [id, mob] of this.state.invaders) {
+        const d = Math.hypot(stand.x - mob.x, stand.z - mob.z);
+        if (d < range) { range = d; nearest = id; }
+      }
+      if (nearest) {
+        this.npcReady.set(npc, now + CAPITAL_INVASION.npcHitEverySeconds * 1000);
+        this.hitInvader(nearest, detail.damage, null, true);
+        console.info(`[invasion:denizen] npc=${npc} rank=${detail.rank} dmg=${detail.damage}`);
+      }
+    }
+    // The invaders hit hirelings and Legends, but never houses or other Legends' assets.
+    for (const [id, mob] of this.state.invaders) {
+      if (now < (this.raidDamageReady.get(id) ?? 0)) continue;
+      const guard = [...this.state.guards].find(([, g]) => Math.hypot(g.x - mob.x, g.z - mob.z) < 2.5);
+      if (guard) {
+        this.raidDamageReady.set(id, now + 2000);
+        guard[1].hp = Math.max(0, guard[1].hp - CAPITAL_INVASION.invaderDamage);
+        this.broadcast(INVASION_MESSAGES.fx, { kind: "invaderHit", id: guard[0], x: guard[1].x, z: guard[1].z, damage: CAPITAL_INVASION.invaderDamage } satisfies InvasionVisual);
+        if (guard[1].hp === 0) {
+          const ownerUid = guard[1].owner, hiredId = guard[0];
+          this.state.guards.delete(hiredId);
+          void getServices().store.mutate(ownerUid, `apprentice-death-${hiredId}`, killApprenticeRule(hiredId, now))
+            .then((r) => { if (r.ok) this.applyProgress(ownerUid, r.progress); })
+            .catch((e: unknown) => console.error("capital guard death couldn't be saved", e));
+          socialHub().notice(ownerUid, "Your apprentice died defending Aetheria. No refund.");
+        }
+        continue;
+      }
+      const target = [...this.state.legends].find(([, p]) => !p.inside && Math.hypot(p.x - mob.x, p.z - mob.z) < 2.7);
+      if (target) {
+        this.raidDamageReady.set(id, now + 2200);
+        this.raidHp.set(target[0], Math.max(1, (this.raidHp.get(target[0]) ?? 100) - CAPITAL_INVASION.invaderDamage));
+        this.armedUntil.set(target[0], now + WEAPON_RULES.sheatheAfterMs);
+        target[1].weaponDrawn = true;
+        this.broadcast(INVASION_MESSAGES.fx, { kind: "invaderHit", id: target[0], x: target[1].x, z: target[1].z, damage: CAPITAL_INVASION.invaderDamage } satisfies InvasionVisual);
+      }
+    }
+  }
 
   private onWorld: WorldListener = (e: WorldEvent) => this.broadcast(WORLD_MESSAGES.event, e);
   private onAnnounce = (text: string) => this.chat.system(text);

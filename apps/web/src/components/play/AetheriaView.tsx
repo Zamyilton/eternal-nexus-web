@@ -144,6 +144,7 @@ export function AetheriaView() {
   /** Martial Arts ranks: the trainer presenting a rank, the light on the Legend, the path chooser. */
   const [ceremony, setCeremony] = useState<CeremonyMessage | null>(null);
   const [rankUpAt, setRankUpAt] = useState(0);
+  const [raidAttack, setRaidAttack] = useState<{ name: "slash" | "cast"; key: number } | null>(null);
   const [chooser, setChooser] = useState<"subclass" | "branch" | null>(null);
   const preview3d = useMemo(() => typeof window !== "undefined" && detectWebGL().ok, []);
   const lastLevel = useRef(0);
@@ -474,12 +475,24 @@ export function AetheriaView() {
     [controls, hub, online, flash],
   );
 
+  useEffect(() => {
+    if (!hub) return;
+    hub.onOwnInvasionAttack = () => setRaidAttack(v => ({
+      name: legendRef.current?.classId === "mage" ? "cast" : "slash",
+      key: (v?.key ?? 0) + 1,
+    }));
+    return () => { hub.onOwnInvasionAttack = null; };
+  }, [hub]);
+
   // The player's keys (lib/input.ts): talk (or sit), chat, the controls, the emote wheel. Escape closes things.
   useEffect(() => {
     installInput();
     const offTyping = addTypingCheck(() => controls.typing);
     const off = onPress((action) => {
-      if (action === "talk" && !panel) talk();
+      if (action === "attack" && !controls.typing && !panel && hub?.invasionView().invaders.length) {
+        void hub.strikeInvader().then(r => { if (!r.ok && !/recover/i.test(r.error)) flash(r.error, 1600, "info"); });
+      }
+      else if (action === "talk" && !panel) talk();
       else if (action === "controls") {
         // The controls (Settings, scrolled to them).
         setMenuOpen(false);
@@ -501,7 +514,7 @@ export function AetheriaView() {
       offTyping();
       window.removeEventListener("keydown", onKey);
     };
-  }, [panel, talk, openChat, controls]);
+  }, [panel, talk, openChat, controls, hub, flash]);
 
   const toggleLight = useCallback(async () => {
     if (!progress.skills.includes("light-orb")) {
@@ -674,6 +687,7 @@ export function AetheriaView() {
           statsPanel={panelState}
           levelUpAt={levelUp?.at ?? 0}
           rankUpAt={rankUpAt}
+          raidAttack={raidAttack}
            auraLevel={progress.level}
            auraStrength={progress.stats.strength + progress.stats.mana + progress.stats.intelligence}
            auraAffinity={progress.magic?.affinities[0]}

@@ -325,15 +325,33 @@ export class WildsSim extends DungeonSim {
       const anchor = this.wildsHooks.apprenticeAnchor?.(owner) ?? { x: owner.x, z: owner.z };
       const dist = Math.hypot(anchor.x - guard.x, anchor.z - guard.z);
       if (dist > APPRENTICE_RULES.teleportDistance) {
-        guard.x = anchor.x + 1; guard.z = anchor.z + 1;
+        // Find a legal ground position close to the owner: no warping into rocks.
+        for (let n = 0; n < 16; n++) {
+          const angle = n * Math.PI / 8, radius = 1.8 + (n % 2) * .6;
+          const nx = anchor.x + Math.sin(angle) * radius;
+          const nz = anchor.z + Math.cos(angle) * radius;
+          if (this.free(nx, nz, 0.35)) {
+            guard.x = nx; guard.z = nz; break;
+          }
+        }
+        guard.gait = 0;
       } else if (dist > APPRENTICE_RULES.followDistance) {
-        const angle = angleTo(guard.x, guard.z, anchor.x, anchor.z);
-        const speed = apprenticeVitals(meta.hire.rank).speed;
-        const nx = guard.x + Math.sin(angle) * speed * dt;
-        const nz = guard.z + Math.cos(angle) * speed * dt;
-        if (this.free(nx, nz, 0.35)) { guard.x = nx; guard.z = nz; }
-        guard.rotY = angle;
-        guard.gait = 1;
+        const dx = (anchor.x - guard.x) / dist;
+        const dz = (anchor.z - guard.z) / dist;
+        const step = Math.min(dist - APPRENTICE_RULES.followDistance, apprenticeVitals(meta.hire.rank).speed * dt);
+        let moved = false;
+        // Use the same solid-ground checks as the owner. Small steering turns
+        // let apprentices go around trees rather than twitch against trunks.
+        for (const turn of [0, 0.35, -0.35, 0.8, -0.8, 1.3, -1.3]) {
+          const ox = dx * Math.cos(turn) - dz * Math.sin(turn);
+          const oz = dx * Math.sin(turn) + dz * Math.cos(turn);
+          const nx = guard.x + ox * step, nz = guard.z + oz * step;
+          if (!this.free(nx, nz, 0.35)) continue;
+          guard.x = nx; guard.z = nz;
+          guard.rotY = Math.atan2(ox, oz);
+          moved = true; break;
+        }
+        guard.gait = moved ? 1 : 0;
       } else guard.gait = 0;
       let foe: SimMonster | undefined;
       let best: number = APPRENTICE_RULES.guardingReach;

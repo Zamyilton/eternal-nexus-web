@@ -428,7 +428,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
           const s = this.sessionOf(owner.id);
           const h = s && this.houses.houses().find((x) => x.ownerUid === s.uid);
           if (!h || !isIndoors(owner.x, owner.z)) return null;
-          const door = houseDoor(h.plot, h.house.type);
+          const door = houseDoor(h.plot, h.type);
           return { x: door.x + 1.5, z: door.z + 1.5 };
         },
       },

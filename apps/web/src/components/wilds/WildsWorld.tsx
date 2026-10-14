@@ -258,7 +258,7 @@ function Wilds({
         play(move);
         const p = body.current?.position;
         if (!p) return;
-        castFx(fxApi.current, attackId, move, { x: p.x, z: p.z, aim, lift: (body.current?.userData.lift as number) ?? 0, hand: handPos }, floatLayer.current, true);
+        // Mage skill circles come once from server-confirmed swing events.\n        if (classId !== "mage" || attackId === "staff-bolt")\n          castFx(fxApi.current, attackId, move, { x: p.x, z: p.z, aim, lift: (body.current?.userData.lift as number) ?? 0, hand: handPos }, floatLayer.current, true);
         if (melee)
           swing.current?.show(p.x, p.z, aim, melee.range, melee.arc, {
             dir: move === "slashBack" ? -1 : 1,

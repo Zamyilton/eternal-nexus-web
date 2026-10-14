@@ -33,6 +33,7 @@ import { MagicCircle } from "../fx/MagicCircle";
 import { useQuality } from "../fx/quality";
 import { SwingArcs, type SwingFx } from "../terra/CombatActors";
 import { Denizens } from "./Denizens";
+import { CapitalLife } from "./CapitalLife";
 import { CapitalInvasionScene } from "./CapitalInvasion3D";
 import { OtherLegends, DuelBubbles } from "./HubPeople";
 import { LightOrbs, type OrbSource } from "../fx/LightOrbs";
@@ -173,12 +174,15 @@ function NpcProximity({
   layout,
   body,
   onNearNpc,
+  onCivilianQuest,
   onNearPortal,
   onNearPlace,
 }: {
   layout: TownLayout;
   body: RefObject<THREE.Group | null>;
   onNearNpc: (id: NpcId | null) => void;
+  /** A civilian forwards the Legend to existing server-owned mission rewards. */
+  onCivilianQuest?: () => void;
   onNearPortal: (near: boolean) => void;
   onNearPlace?: (place: TravelPlace | null) => void;
 }) {
@@ -387,6 +391,7 @@ export default function AetheriaWorld({
         bubble={hub ? () => (hub.sessionId ? hub.bubbles.get(hub.sessionId) : undefined) : undefined}
       />
       <Denizens layout={layout} player={body} fxApi={fxApi} swing={swing} hub={hub} />
+      <CapitalLife layout={layout} player={body} hub={hub} onQuest={() => onCivilianQuest?.()} />
       {hub && <CapitalInvasionScene hub={hub} />}
       {hub && <OtherLegends hub={hub} muted={muted} onSelect={onSelectLegend} />}
       {hub && <DuelBubbles hub={hub} />}

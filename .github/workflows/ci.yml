@@ -1,5 +1,10 @@
 name: CI
 
+# Only the newest revision of a PR needs an expensive gameplay/browser run.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 on:
   pull_request:
   push:

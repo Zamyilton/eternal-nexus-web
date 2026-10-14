@@ -1,6 +1,6 @@
 "use client";
 
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -236,7 +236,7 @@ function Interior({ client, plot, type, body, decor }: { client: HouseClient; pl
     const mats = materialsFor(gltf);
     const group = buildInstances(
       gltf,
-      decor ? decor.items.flatMap((i) => {
+      decor ? decor.items.filter((i) => i.id !== client.decorDrag?.id).flatMap((i) => {
         const def = DECOR[i.kind];
         if (!def) return [];
         const r = turnRotY(i.r);
@@ -256,7 +256,7 @@ function Interior({ client, plot, type, body, decor }: { client: HouseClient; pl
       if (m.isInstancedMesh) m.castShadow = m.receiveShadow = true;
     });
     return { group, mats };
-  }, [gltf, layout, decor]);
+  }, [gltf, layout, decor, client.decorDrag?.id]);
   useEffect(
     () => () => {
       furniture?.mats.all().forEach((m) => m.dispose());
@@ -276,8 +276,13 @@ function Interior({ client, plot, type, body, decor }: { client: HouseClient; pl
       <FrontDoor layout={layout} />
       {furniture && <primitive object={furniture.group} />}
       <DecorModels client={client} decor={decor} body={body} origin={origin} />
+      {client.decorDrag && decor && <DraggedFurniture gltf={gltf} view={decor} drag={client.decorDrag} />}
+      {client.decorDrag && <WorldDecorDrag client={client} origin={origin} />}
       <DecorEventPopups client={client} decor={decor} />
-      <DecorGhost preview={client.decorPreview} />
+      <DecorGhost preview={client.decorDrag ? {
+        kind: client.decorDrag.kind, x: client.decorDrag.x, z: client.decorDrag.z,
+        r: client.decorDrag.r, valid: client.decorDrag.valid,
+      } : client.decorPreview} />
       <Hearth layout={layout} origin={origin} body={body} decor={decor} />
     </group>
   );
@@ -288,7 +293,7 @@ function DecorModels({ client, decor, body, origin }: { client: HouseClient; dec
   if (!decor) return null;
   return (
     <>
-      {decor.items.map((item) => {
+      {decor.items.filter((i) => i.id !== client.decorDrag?.id).map((item) => {
         const def = DECOR[item.kind];
         if (!def) return null;
         const y = itemY(decor.items, item);
@@ -296,7 +301,7 @@ function DecorModels({ client, decor, body, origin }: { client: HouseClient; dec
         return (
           <group key={item.id}>
             <mesh position={[(hit.x0 + hit.x1) / 2, y + Math.max(0.65, def.h / 2), (hit.z0 + hit.z1) / 2]}
-              onClick={(e) => { if (e.delta > 6 || e.nativeEvent.button !== 0) return; e.stopPropagation(); client.focusDecor(item.id); }}
+              onClick={(e) => { if (client.decorDrag || e.delta > 6 || e.nativeEvent.button !== 0) return; e.stopPropagation(); client.focusDecor(item.id); }}
               onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = "pointer"; }}
               onPointerOut={() => { document.body.style.cursor = ""; }}>
               <boxGeometry args={[Math.max(0.35, hit.x1 - hit.x0), Math.max(1.3, def.h), Math.max(0.35, hit.z1 - hit.z0)]} />
@@ -391,6 +396,96 @@ function DecorEventPopups({ client, decor }: { client: HouseClient; decor: Decor
         near={[0, 1]} far={[14, 27]} color={event.kind === "damage" ? "#FFCE72" : "#C7B6FF"} />;
     })}
   </>;
+}
+
+/** The real furniture follows the ghost instead of staying behind while it is dragged.
+ * Build the item's packed meshes once, then only translate/rotate its group on pointer updates. */
+function DraggedFurniture({ gltf, view, drag }: {
+  gltf: GLTF | null;
+  view: DecorView;
+  drag: NonNullable<HouseClient["decorDrag"]>;
+}) {
+  const item = view.items.find((i) => i.id === drag.id);
+  const def = DECOR[drag.kind];
+  const built = useMemo(() => {
+    if (!gltf || !def?.parts?.length) return null;
+    const mats = materialsFor(gltf);
+    const group = buildInstances(gltf,
+      def.parts.map((p) => ({ model: p.model, x: p.x ?? 0, z: p.z ?? 0,
+        y: (p.y ?? 0) + (def.mount ?? 0), rotY: p.rotY ?? 0,
+        ...(p.scale ? { scale: p.scale } : {}) })), mats.byModel, FURNITURE_SCALE);
+    return { group, mats };
+  }, [gltf, drag.kind]);
+  useEffect(() => () => {
+    built?.mats.all().forEach((m) => m.dispose());
+    built?.group.traverse((o) => (o as THREE.InstancedMesh).isInstancedMesh && (o as THREE.InstancedMesh).dispose());
+  }, [built]);
+  if (!item || !def) return null;
+  const moved = { ...item, x: drag.x, z: drag.z, r: drag.r };
+  const y = itemY(view.items, moved);
+  return <group position={[drag.x, y, drag.z]} rotation={[0, turnRotY(drag.r), 0]}>
+    {built && <primitive object={built.group} />}
+    {def.proc && <DecorShape proc={def.proc} item={{ ...moved, x: 0, z: 0, r: 0 }}
+      color={def.color} w={def.w} d={def.d} h={def.h} y={def.mount ?? 0} />}
+  </group>;
+}
+
+/** Canvas-level capture prevents the normal camera orbit, attack, or pointer-lock
+ * handlers from taking over while someone drags furniture. Supports touch and RMB.
+ * Ray/ground-plane intersection follows the finger even when over another mesh. */
+function WorldDecorDrag({ client, origin }: { client: HouseClient; origin: { x: number; z: number } }) {
+  const dom = useThree((s) => s.gl.domElement);
+  const camera = useThree((s) => s.camera);
+  useEffect(() => {
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const point = new THREE.Vector3();
+    const pointer = new THREE.Vector2();
+    const ray = new THREE.Raycaster();
+    let heldPointer: number | null = null;
+    const position = (e: PointerEvent) => {
+      const box = dom.getBoundingClientRect();
+      if (!box.width || !box.height) return;
+      pointer.set((e.clientX - box.left) / box.width * 2 - 1, 1 - (e.clientY - box.top) / box.height * 2);
+      ray.setFromCamera(pointer, camera);
+      if (ray.ray.intersectPlane(plane, point)) client.positionDecorDrag(point.x - origin.x, point.z - origin.z);
+    };
+    const down = (e: PointerEvent) => {
+      if (!client.decorDrag || heldPointer !== null || (e.pointerType === "mouse" && ![0, 2].includes(e.button))) return;
+      heldPointer = e.pointerId;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      try { dom.setPointerCapture(e.pointerId); } catch { /* Pointer capture is unavailable on some mobile browsers. */ }
+      position(e);
+    };
+    const move = (e: PointerEvent) => {
+      if (heldPointer !== e.pointerId) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      position(e);
+    };
+    const up = (e: PointerEvent) => {
+      if (heldPointer !== e.pointerId) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      heldPointer = null;
+      if (dom.hasPointerCapture(e.pointerId)) dom.releasePointerCapture(e.pointerId);
+    };
+    const context = (e: MouseEvent) => { e.preventDefault(); e.stopImmediatePropagation(); };
+    dom.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    dom.addEventListener("contextmenu", context, true);
+    return () => {
+      dom.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+      dom.removeEventListener("contextmenu", context, true);
+      if (heldPointer !== null && dom.hasPointerCapture(heldPointer)) dom.releasePointerCapture(heldPointer);
+    };
+  }, [dom, camera, client, origin.x, origin.z]);
+  return null;
 }
 
 /** Placement ghost follows the editor's snapped map position; only the server can commit it. */

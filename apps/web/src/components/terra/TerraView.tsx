@@ -48,7 +48,7 @@ import { TouchControls } from "../play/TouchControls";
 import { Scene3D } from "../three/Scene3D";
 import { createCombatInput } from "./combatInput";
 import { SEALED_DOOR_TRANSLATION } from "./glyphs";
-import { CastingStylesEditor } from "../play/CastingStylesEditor";
+
 import { SkillBarEditor } from "../play/Magic";
 import { Dungeon2D } from "./Dungeon2D";
 import { EmoteWheel } from "../play/EmoteWheel";
@@ -396,7 +396,7 @@ export function TerraView() {
       }
       if (slot.kind === "skill") {
         const mage = state.status === "signedIn" && state.legend && state.legend !== "loading" && state.legend.classId === "mage";
-        if (mage && slot.id !== "light-orb") {
+        if (mage && slot.id === "disintegration") {
           if (activeChant.current) return;
           const cast = { skillId: slot.id, action, released: action === null, acknowledged: false };
           activeChant.current = cast;

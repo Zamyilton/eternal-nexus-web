@@ -1,0 +1,73 @@
+# Publish the security rules that the deployed web client depends on.
+# Rules are tested in the emulator before every release. Only main can deploy.
+name: Deploy Firestore rules
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - firestore.rules
+      - firebase.json
+      - .github/workflows/deploy-firestore-rules.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-firestore-rules
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tools/rules-test/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install rules-test dependencies
+        run: npm ci
+        working-directory: tools/rules-test
+      - name: Test Firestore security rules
+        run: npm test
+        working-directory: tools/rules-test
+      - name: Validate production credentials
+        id: auth
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          let key;
+          try {
+            key = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT || '{}');
+          } catch {
+            console.error('::error::FIREBASE_SERVICE_ACCOUNT is not valid service-account JSON.');
+            process.exit(1);
+          }
+          if (
+            key.type !== 'service_account' ||
+            !key.private_key ||
+            !key.client_email ||
+            typeof key.project_id !== 'string' ||
+            !/^[a-z][a-z0-9-]{4,62}$/.test(key.project_id)
+          ) {
+            console.error('::error::Set the FIREBASE_SERVICE_ACCOUNT GitHub Actions secret to the JSON key for the same Firebase project used by Vercel.');
+            process.exit(1);
+          }
+          fs.writeFileSync(path.join(process.env.RUNNER_TEMP, 'firestore-deploy-key.json'), JSON.stringify(key), { mode: 0o600 });
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `project_id=${key.project_id}\n`);
+          NODE
+      - name: Deploy rules to the service-account project
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firestore-deploy-key.json
+          PROJECT_ID: ${{ steps.auth.outputs.project_id }}
+        run: ./tools/rules-test/node_modules/.bin/firebase deploy --only firestore:rules --project "$PROJECT_ID" --config firebase.json --non-interactive

@@ -132,6 +132,31 @@ test("Nexium, skills or inventory can't be smuggled into the Legend record", asy
   await assertSucceeds(make({}));
 });
 
+test("Save Look stores an entire changed outfit and armor preference without changing private progress", async () => {
+  const db = as("ava");
+  const changedOutfit = { ...appearance, hs: 7, hc: 5, sk: 6, of: 14, oc: 15, showArmor: false };
+
+  // Mirrors apps/web/src/lib/legends.ts updateAppearance() exactly.
+  await assertSucceeds(updateDoc(doc(db, "legends/ava"), {
+    appearance: changedOutfit,
+    updatedAt: serverTimestamp(),
+  }));
+  const saved = await getDoc(doc(db, "legends/ava"));
+  assert.deepEqual(saved.data().appearance, changedOutfit);
+  const progress = await getDoc(doc(db, "progress/ava"));
+  assert.equal(progress.data().nexium, 500);
+
+  // Other users and malformed recipes remain denied.
+  await assertFails(updateDoc(doc(as("bram"), "legends/ava"), {
+    appearance: { ...changedOutfit, of: 0 },
+    updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(doc(db, "legends/ava"), {
+    appearance: { ...changedOutfit, of: 15 },
+    updatedAt: serverTimestamp(),
+  }));
+});
+
 test("the rules file mentions every server-only field", () => {
   const rules = readFileSync(new URL("../../firestore.rules", import.meta.url), "utf8");
   for (const word of ["Nexium", "skills", "inventory"]) assert.ok(rules.includes(word), word);

@@ -21,11 +21,18 @@ any tools on your Mac — it's all done in web dashboards.
 5. **Create the database:** **Build → Firestore Database → Create database** →
    pick a location close to your players (e.g. `europe-west` or `us-central`;
    it can't be changed later) → start in **production mode** → **Create**.
-6. **Install the security rules:** in Firestore open the **Rules** tab, delete
-   what's there, paste the whole contents of `firestore.rules` from this repo,
-   then **Publish**. Repeat this whenever that file changes in a future PR —
-   the pull request will say so. (It changed in the KayKit character update:
-   saving a look fails until the new rules are published.)
+6. **Publish the security rules:** `firestore.rules` controls who can save
+   a Legend's look. Vercel does **not** deploy these database rules. After
+   merging the rules deployment workflow, GitHub Actions automatically tests
+   and publishes `firestore.rules` when the rules or deployment configuration
+   change on `main`. It uses the `FIREBASE_SERVICE_ACCOUNT` **GitHub Actions
+   repository secret** (the service-account JSON for the same Firebase project
+   configured in Vercel). Verify **GitHub → Actions → Deploy Firestore rules**
+   shows success. If that secret is missing or an immediate manual fix is
+   needed, open Firebase Console → Firestore Database → Rules, paste the full
+   [`firestore.rules`](../firestore.rules) from `main`, then **Publish**.
+   You can also redeploy via **Actions → Deploy Firestore rules → Run workflow**.
+   Save Look needs the current rules to allow the `showArmor` appearance field.
 7. **Authorized domains (for Google sign-in):** **Authentication → Settings →
    Authorized domains → Add domain**. Add:
    - the game's domain, `eternalnexus.app` (and `www.eternalnexus.app` if you
@@ -145,10 +152,12 @@ awake.
    and show **500 Nexium**. Sign in with a second account in another browser
    (or a private window) and you'll see each other walking, with name tags.
 
-### 3d. Republish the Firestore rules
+### 3d. Keep Firestore rules deployed
 
-`firestore.rules` changed in this update (purchases ledger, comments). Paste
-it again into Firestore → **Rules** → **Publish**, as in step 1.6.
+Changes to `firestore.rules` must reach Firebase separately from Vercel and
+Render. The **Deploy Firestore rules** GitHub Actions workflow does this after a
+merge to `main` (and is manually runnable). See step 1.6 for the required
+GitHub secret, deployment status and manual fallback.
 
 ## 4. Chat moderation
 

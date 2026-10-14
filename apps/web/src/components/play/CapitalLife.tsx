@@ -9,13 +9,13 @@ import { LegendAvatar } from "../avatar/LegendAvatar";
 import { NamePlate } from "../three/NamePlate";
 import { Creature } from "../wilds/Creature";
 import { useQuality } from "../fx/quality";
+import { capitalPublicDoors, civicRoute, type CivicPoint, type CivicDoor } from "./capitalLifeMath";
 
 // Minor, non-combat town inhabitants. They're intentionally not server
 // combatants: quest payouts go through the existing server-owned daily
 // missions, not a clickable client-side Nexium grant.
-const PUBLIC_PLACES = ["inn", "market", "library", "church", "smithy", "mage-tower", "guild", "barracks"] as const;
-type Point = { x: number; z: number };
-type Door = Point & { id: string; title: string };
+type Point = CivicPoint;
+type Door = CivicDoor;
 const CIVILIANS = [
   "Mara the Courier", "Bren the Baker", "Edda the Weaver", "Hollis the Potter",
   "Kira the Scholar", "Orin the Fisher", "Tessa the Florist", "Venn the Mason",
@@ -26,86 +26,6 @@ const CHICKEN = "#F1E3C2";
 const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const rand01 = (n: number) => (Math.sin(n * 91.723 + 17.63) * 43758.5453) % 1;
 const rand = (n: number) => Math.abs(rand01(n));
-
-/** Only established public institutions, never a Legend-owned home/plot. The
- * doorway is placed on walkable ground outside the building's own collider.
- */
-export function capitalPublicDoors(layout: TownLayout): Door[] {
-  const result: Door[] = [];
-  for (const id of PUBLIC_PLACES) {
-    const spot = layout.landmarks.find((l) => l.id === id);
-    if (!spot) continue;
-    const building = layout.blockers.find((b) => Math.hypot(b.x - spot.x, b.z - spot.z) < 0.05 && b.h > 0);
-    if (!building) continue;
-    const npc = layout.npcs.find((n) => dist(n, spot) < building.r + 3);
-    const toward = npc ? Math.atan2(npc.x - spot.x, npc.z - spot.z) : Math.atan2(-spot.x, -spot.z);
-    const angles = [0, 0.25, -0.25, 0.5, -0.5, 0.85, -0.85, 1.5, -1.5, Math.PI];
-    let door: Door | null = null;
-    for (const extra of [0.85, 1.25, 1.8, 2.4]) {
-      for (const angle of angles) {
-        const a = toward + angle;
-        const test = { x: spot.x + Math.sin(a) * (building.r + extra),
-          z: spot.z + Math.cos(a) * (building.r + extra) };
-        if (isWalkable(layout, test.x, test.z, 0.3)) {
-          door = { ...test, id, title: spot.name }; break;
-        }
-      }
-      if (door) break;
-    }
-    if (door) result.push(door);
-  }
-  return result;
-}
-
-const WALK_GRID = 2;
-const grid = (n: number) => Math.round(n / WALK_GRID);
-const key = (x: number, z: number) => `${x}:${z}`;
-/** Small A* around town obstacles. Plans at destination changes, never per
- * frame. Diagonals cannot cut through building corners. Failed paths simply
- * leave the NPC at their current safe spot instead of clipping through walls.
- */
-export function civicRoute(layout: TownLayout, from: Point, to: Point): Point[] {
-  const free = (x: number, z: number) => isWalkable(layout, x * WALK_GRID, z * WALK_GRID, 0.24);
-  const start = [grid(from.x), grid(from.z)] as const;
-  const goal = [grid(to.x), grid(to.z)] as const;
-  const pending: Array<{ x: number; z: number; g: number; f: number }> = [{ x: start[0], z: start[1], g: 0, f: 0 }];
-  const visited = new Set<string>();
-  const parents = new Map<string, string>();
-  const costs = new Map<string, number>([[key(...start), 0]]);
-  let final = "";
-  let iterations = 0;
-  while (pending.length && iterations++ < 3500) {
-    pending.sort((a, b) => a.f - b.f);
-    const at = pending.shift()!;
-    const here = key(at.x, at.z);
-    if (visited.has(here)) continue;
-    visited.add(here);
-    if (at.x === goal[0] && at.z === goal[1]) { final = here; break; }
-    for (const dx of [-1, 0, 1]) for (const dz of [-1, 0, 1]) {
-      if (!dx && !dz) continue;
-      const x = at.x + dx, z = at.z + dz;
-      if (!free(x, z) || (dx && dz && (!free(at.x + dx, at.z) || !free(at.x, at.z + dz)))) continue;
-      const k = key(x, z);
-      if (visited.has(k)) continue;
-      const g = at.g + Math.hypot(dx, dz);
-      if (g >= (costs.get(k) ?? Infinity)) continue;
-      costs.set(k, g); parents.set(k, here);
-      pending.push({ x, z, g, f: g + Math.hypot(goal[0] - x, goal[1] - z) });
-    }
-  }
-  if (!final) return [];
-  const path: Point[] = [];
-  while (final !== key(...start)) {
-    const [x, z] = final.split(":").map(Number);
-    path.push({ x: x! * WALK_GRID, z: z! * WALK_GRID });
-    final = parents.get(final) ?? "";
-    if (!final) return [];
-  }
-  path.reverse();
-  // Exact destination is already validated by capitalPublicDoors().
-  if (isWalkable(layout, to.x, to.z, 0.24)) path.push(to);
-  return path;
-}
 
 export function CapitalLife({ layout, player, hub, onQuest }: {
   layout: TownLayout;

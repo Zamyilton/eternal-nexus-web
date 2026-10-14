@@ -31,6 +31,7 @@ import type { TerraStatus } from "@/lib/terra";
 import { playLevelUp, playRareFind } from "@/lib/sound";
 import { playSample, pulseCombatAudio, setAudioScene } from "@/lib/audio";
 import { soundForCombatEvent } from "@/lib/gameAudioEvents";
+import { playChatNotification } from "@/lib/audio";
 import { addTypingCheck, held, installInput, onPress } from "@/lib/input";
 import { cinematicMoment } from "../fx/look";
 import { MomentBars } from "../fx/MomentBars";
@@ -181,6 +182,12 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
   }, [chatOpen, chatVersion]);
   const latestLine = social?.lines.at(-1);
   const chatUnread = !chatOpen && chatVersion > seenChat && latestLine?.kind === "say" && latestLine.name !== ownName;
+  const lastChatSound = useRef("");
+  useEffect(() => {
+    if (!chatUnread || !latestLine?.id || lastChatSound.current === latestLine.id) return;
+    lastChatSound.current = latestLine.id;
+    playChatNotification();
+  }, [chatUnread, chatVersion, latestLine?.id]);
   const toggleMute = useCallback((name: string) => {
     setMuted((prev) => {
       const next = new Set(prev);

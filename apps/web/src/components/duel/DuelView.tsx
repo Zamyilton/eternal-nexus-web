@@ -141,6 +141,17 @@ export function DuelView({ roomId, ticket }: { roomId: string; ticket: string })
 
   const onSkillError = useCallback((message: string) => setToast(message), [setToast]);
   const onHurt = useCallback(() => setHurtKey((k) => k + 1), []);
+  const [ritualUntil, setRitualUntil] = useState(0);
+  const [ritualRemaining, setRitualRemaining] = useState(0);
+  useEffect(() => {
+    if (!ritualUntil) return;
+    const id = window.setInterval(() => {
+      const seconds = Math.max(0, Math.ceil((ritualUntil - Date.now()) / 1000));
+      setRitualRemaining(seconds);
+      if (seconds === 0) { setRitualUntil(0); clearInterval(id); }
+    }, 250);
+    return () => clearInterval(id);
+  }, [ritualUntil]);
 
   const use = useCallback(
     async (slot: ActionSlot) => {
@@ -153,6 +164,18 @@ export function DuelView({ roomId, ticket }: { roomId: string; ticket: string })
         return;
       }
       if (slot.kind === "skill") {
+        if (slot.id === "disintegration") {
+          if (ritualUntil > Date.now()) return;
+          const res = await conn.beginChant(slot.id, conn.me?.rotY ?? 0);
+          if (!res.ok) { setToast(res.error); return; }
+          const duration = res.chantMs ?? 20000;
+          setRitualUntil(Date.now() + duration);
+          setRitualRemaining(Math.ceil(duration / 1000));
+          const released = await conn.releaseChant(slot.id, conn.me?.rotY ?? 0);
+          if (!released.ok) { setRitualUntil(0); setToast(released.error); }
+          else setToast("Chanting Disintegration. Remain still until the ritual finishes.");
+          return;
+        }
         input.skillQueued = slot.id;
         return;
       }
@@ -161,7 +184,7 @@ export function DuelView({ roomId, ticket }: { roomId: string; ticket: string })
       if (res.ok) setInventory(res.inventory);
       else setToast(res.error);
     },
-    [conn, input, setToast],
+    [conn, input, setToast, ritualUntil],
   );
   const slots =
     conn && state.status === "signedIn" && state.legend && state.legend !== "loading"
@@ -324,6 +347,10 @@ export function DuelView({ roomId, ticket }: { roomId: string; ticket: string })
       </div>
       <div className="hud-top-center">
         <NoticeHost />
+        {ritualRemaining > 0 && <div className="nexus-chant-meter" role="status">
+          <strong>Disintegration · chanting</strong>
+          <small>{ritualRemaining}s remaining · stand still</small>
+        </div>}
         {duel && conn && !result && <DuelChip duel={duel} onYield={() => void conn.duelYield()} />}
       </div>
       <div className="hud-top-right">

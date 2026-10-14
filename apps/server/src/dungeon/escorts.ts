@@ -3,7 +3,7 @@
 // loot, XP, boss prizes, checkpoint rewards or party-size scaling.
 import {
   APPRENTICE_RULES, DEFAULT_APPEARANCE, apprenticeActive, apprenticeVitals,
-  type ApprenticeState,
+  type ApprenticeState, type ElementId,
 } from "@eternal-nexus/shared";
 import { createBaseStats } from "@eternal-nexus/shared";
 import { DungeonSim, type SimHooks, type SimPlayer, type SimMonster } from "./sim";
@@ -13,7 +13,8 @@ interface Escort {
   uid: string;
   hire: ApprenticeState;
   nextStrike: number;
-  /** Observable attack sequence for animation clients. */
+  /** Owner-selected, server-observed attack target; cleared on death, escape or distance. */
+  focus: { id: string; kind: "monster" | "legend" } | null;
 }
 
 export class EscortDungeonSim extends DungeonSim {
@@ -54,7 +55,7 @@ export class EscortDungeonSim extends DungeonSim {
       }
       if (found) break;
     }
-    this.escorts.set(hire.id, { ownerId: owner.id, uid, hire, nextStrike: 0 });
+    this.escorts.set(hire.id, { ownerId: owner.id, uid, hire, nextStrike: 0, focus: null });
     return guard;
   }
 
@@ -82,6 +83,36 @@ export class EscortDungeonSim extends DungeonSim {
     finally { for (const [id, p] of escorts) if (p) this.players.set(id, p); }
   }
 
+  /** The combat resolver, not the client, chooses an apprentice's target.
+   * Any real HP loss inflicted by its owner orders the escort to pursue that
+   * monster. Using owner as the damage actor also credits the owner for
+   * damage meters, killing blows and rewards, never a second Legend.
+   */
+  protected override hurtMonster(
+    monster: SimMonster, raw: number, crit: boolean, by: SimPlayer, knockback: number,
+    element?: ElementId, onHit?: Parameters<DungeonSim["applyHit"]>[1], poise = 1,
+    from?: { x: number; z: number },
+  ): number {
+    const dealt = super.hurtMonster(monster, raw, crit, by, knockback, element, onHit, poise, from);
+    if (dealt > 0) for (const escort of this.escorts.values()) {
+      if (escort.ownerId === by.id) escort.focus = { id: monster.id, kind: "monster" };
+    }
+    return dealt;
+  }
+
+  /** PvP assistance only during an existing duel/sparring consent. */
+  protected override hurtFoe(
+    victim: SimPlayer, raw: number, crit: boolean, by: SimPlayer,
+    element?: ElementId,
+    opts: Parameters<DungeonSim["hurtFoe"]>[5] = {},
+  ) {
+    const before = victim.hp;
+    super.hurtFoe(victim, raw, crit, by, element, opts);
+    if (victim.hp < before) for (const escort of this.escorts.values()) {
+      if (escort.ownerId === by.id) escort.focus = { id: victim.id, kind: "legend" };
+    }
+  }
+
   override step(dt: number) {
     this.stepEscorts(dt);
     super.step(dt);
@@ -104,7 +135,33 @@ export class EscortDungeonSim extends DungeonSim {
       }
       if (!guard.alive) continue;
       guard.away = false;
-      const distance = Math.hypot(owner.x - guard.x, owner.z - guard.z);
+      // Order of priority: the thing the owner actually hit, then a monster
+      // threatening the nearby party. Never follow a target into another room.
+      let target: SimMonster | SimPlayer | null = null;
+      let enemyIsLegend = false;
+      if (escort.focus) {
+        const marked = escort.focus.kind === "monster"
+          ? this.monsters.get(escort.focus.id) : this.players.get(escort.focus.id);
+        const live = marked && marked.hp > 0 && (escort.focus.kind !== "monster"
+          ? marked.alive && !marked.away && (this.consent(owner, marked) === "fight" || this.consent(owner, marked) === "spar")
+          : marked.anim !== "dead" && marked.spawnLeft <= 0);
+        if (live && Math.hypot(marked.x - owner.x, marked.z - owner.z) < 23) {
+          target = marked!;
+          enemyIsLegend = escort.focus.kind === "legend";
+        } else escort.focus = null;
+      }
+      if (!target && this.phase === "fight") {
+        let nearest = 8;
+        for (const m of this.monsters.values()) {
+          if (m.anim === "dead" || m.hp <= 0 || m.spawnLeft > 0 ||
+              Math.hypot(m.x - owner.x, m.z - owner.z) > 16) continue;
+          const d = Math.hypot(m.x - guard.x, m.z - guard.z);
+          if (d < nearest) { nearest = d; target = m; }
+        }
+      }
+      const anchor = target && this.phase === "fight" ? target : owner;
+      const gap = target && this.phase === "fight" ? 2.1 : APPRENTICE_RULES.followDistance;
+      const distance = Math.hypot(anchor.x - guard.x, anchor.z - guard.z);
       if (distance > APPRENTICE_RULES.teleportDistance || !this.walkable(guard.x, guard.z, 0.35)) {
         for (let n = 0; n < 12; n++) {
           const theta = n * Math.PI / 6;
@@ -112,11 +169,10 @@ export class EscortDungeonSim extends DungeonSim {
           if (this.walkable(tx, tz, 0.35)) { guard.x = tx; guard.z = tz; break; }
         }
         guard.gait = 0;
-      } else if (distance > APPRENTICE_RULES.followDistance) {
-        const dx = (owner.x - guard.x) / distance, dz = (owner.z - guard.z) / distance;
-        const step = Math.min(distance - APPRENTICE_RULES.followDistance, apprenticeVitals(escort.hire.rank).speed * dt);
+      } else if (distance > gap + 0.06) {
+        const dx = (anchor.x - guard.x) / distance, dz = (anchor.z - guard.z) / distance;
+        const step = Math.min(distance - gap, apprenticeVitals(escort.hire.rank).speed * dt);
         let walked = false;
-        // Try the direct line, then gently steer to either side of obstacles.
         for (const angle of [0, .35, -.35, .8, -.8, 1.3, -1.3, Math.PI]) {
           const ox = dx * Math.cos(angle) - dz * Math.sin(angle);
           const oz = dx * Math.sin(angle) + dz * Math.cos(angle);
@@ -130,20 +186,22 @@ export class EscortDungeonSim extends DungeonSim {
         guard.gait = walked ? 1 : 0;
       } else guard.gait = 0;
 
-      // Real damage, validated against a live monster with server HP.
-      if (this.phase !== "fight" || this.time < escort.nextStrike) continue;
-      let foe: SimMonster | null = null;
-      let nearest = 3.2;
-      for (const monster of this.monsters.values()) {
-        if (monster.anim === "dead" || monster.spawnLeft > 0 || monster.hp <= 0) continue;
-        const d = Math.hypot(monster.x - guard.x, monster.z - guard.z);
-        if (d < nearest) { nearest = d; foe = monster; }
-      }
-      if (!foe) continue;
+      if (!target || this.phase !== "fight" || this.time < escort.nextStrike) continue;
+      if (Math.hypot(target.x - guard.x, target.z - guard.z) > 3.0) continue;
       escort.nextStrike = this.time + APPRENTICE_RULES.hitEverySeconds;
-      guard.rotY = Math.atan2(foe.x - guard.x, foe.z - guard.z);
-      // The owner's combat credit is intentional: no rewards for an NPC.
-      this.hurtMonster(foe, apprenticeVitals(escort.hire.rank).damage, false, owner, 0.15);
+      guard.rotY = Math.atan2(target.x - guard.x, target.z - guard.z);
+      if (enemyIsLegend) {
+        // PvP uses the owner's existing duel/sparring consent and a fraction of
+        // monster damage, so a hired bodyguard cannot dominate Legend fights.
+        this.hurtFoe(target as SimPlayer,
+          apprenticeVitals(escort.hire.rank).damage * APPRENTICE_RULES.pvpDamageShare,
+          false, owner);
+      } else {
+        const dealt = this.hurtMonster(target as SimMonster,
+          apprenticeVitals(escort.hire.rank).damage, false, owner, 0.15,
+          undefined, undefined, 1, { x: guard.x, z: guard.z });
+        if (dealt > 0) console.info(`[escort:hit] owner=${escort.uid} target=${target.id} credited=${dealt} hp=${target.hp}`);
+      }
       this.emit({ t: "swing", id, attack: "sword" });
     }
   }

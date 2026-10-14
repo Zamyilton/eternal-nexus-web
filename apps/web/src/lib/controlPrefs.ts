@@ -184,6 +184,11 @@ export function disconnectControlPrefs(save: Saver) {
   }
 }
 
+/** Non-React audio engine subscription; follows account changes across devices. */
+export function subscribeControlPrefs(fn: () => void): () => void {
+  return subscribe(fn);
+}
+
 function subscribe(fn: () => void) {
   ensureLoaded();
   listeners.add(fn);

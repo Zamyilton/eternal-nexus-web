@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { AuthProvider } from "@/components/play/AuthProvider";
+import { GameAudioController } from "@/components/play/GameAudioController";
 import "./play.css";
 
 export const metadata: Metadata = {
@@ -18,7 +19,7 @@ export const viewport: Viewport = {
 export default function PlayLayout({ children }: { children: ReactNode }) {
   return (
     <AuthProvider>
-      <div className="play-root">{children}</div>
+      <div className="play-root"><GameAudioController />{children}</div>
     </AuthProvider>
   );
 }

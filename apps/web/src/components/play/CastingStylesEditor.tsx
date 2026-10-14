@@ -22,7 +22,7 @@ export function CastingStylesEditor({ progress, setFocusForm }: { progress: Prog
     </div>
     {focusMessage && <p role="status" className="hub-note">{focusMessage}</p>}
     <h3 className="hub-sub">Spell casting styles</h3>
-    <p className="muted small">Choose a gesture for each learned spell. These preferences affect your local spell visuals, not damage or chant time. Grimoire swipes require your grimoire equipped.</p>
+    <p className="muted small">Choose a gesture for each learned spell. Casting gestures are visual only; ordinary spells fire immediately. Disintegration alone needs a chant. Grimoire swipes require your grimoire equipped.</p>
     {spells.map((id) => <label className="cast-style-row" key={id}>
       <span>{SKILLS[id]!.name}</span>
       <select value={getCastingStyle(id)} onChange={(e) => { setCastingStyle(id, e.target.value as CastingStyle); update(changes + 1); }}>

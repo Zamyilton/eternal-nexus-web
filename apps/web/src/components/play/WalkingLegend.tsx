@@ -26,6 +26,7 @@ import type { StanceName } from "../avatar/moves";
 import { getUpSeconds, type AnimationName, type OneShotName, type PostureName } from "../avatar/legendParts";
 import { DODGE_MOVE, EMOTE_MOVE } from "../avatar/emoteMoves";
 import { getControlPrefs } from "@/lib/controlPrefs";
+import { playFootstep } from "@/lib/audio";
 import { addTypingCheck, held, installInput, onPress, releaseAll } from "@/lib/input";
 import { SpeechBubble } from "../three/SpeechBubble";
 import type { Controls } from "./controls";
@@ -177,6 +178,7 @@ export function WalkingLegend({
   const speedMultRef = useRef(speedMult);
   speedMultRef.current = speedMult;
   const animRef = useRef<AnimationName>("idle");
+  const lastFootstepAt = useRef(0);
   const [animation, setAnimation] = useState<AnimationName>("idle");
   // Moves played once: the parent's (combat) and this controller's own (emotes, rolls), one counter between them.
   const [shot, setShot] = useState<{ name: OneShotName; key: number } | null>(null);
@@ -424,6 +426,15 @@ export function WalkingLegend({
     const air = lift.current > 0;
     const moved = step.length() / Math.max(dt, 1e-4);
     const gait: Gait = !isMoving ? 0 : moved > WALK_SPEED * speedMultRef.current * 1.15 ? 2 : 1;
+    // Local Legend only: footfall cadence uses actual, server-bounded movement.
+    if (gait > 0 && !air && !dead && !controls.seat && !controls.furniturePose) {
+      const now = performance.now();
+      if (now - lastFootstepAt.current >= (gait === 2 ? 265 : crouching ? 670 : 435)) {
+        lastFootstepAt.current = now;
+        const path = window.location.pathname;
+        playFootstep(path.includes("/wilds") ? "grass" : path.includes("/terra") || path.includes("/trial") ? "stone" : "stone");
+      }
+    }
 
     if (marker.current) {
       marker.current.visible = destination.current !== null;

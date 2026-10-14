@@ -54,14 +54,16 @@ test("Disintegration unlock, upgrade, cooldown and cost remain bounded", () => {
   assert.equal(normalizeProgress(JSON.parse(JSON.stringify(upgraded.progress))).disintegrationTier, 2);
 });
 
-test("Intelligence reduces chants; charge time and damage cap ignore max Mana", () => {
-  const ordinary = mageChantMs("fireball", 20);
-  const giant = mageChantMs("disintegration", 20);
-  assert.ok(ordinary > 0 && giant > ordinary * 5);
-  assert.equal(mageChantMs("disintegration", CHANTLESS_INTELLIGENCE), 0);
-  assert.equal(chargedSpellMultiplier("fireball", 0), 1);
-  assert.equal(chargedSpellMultiplier("fireball", MAX_CHARGE_MS), 1.45);
-  assert.equal(chargedSpellMultiplier("fireball", 10e6), 1.45);
+test("only Disintegration chants: all ordinary Mage skills cast at once", () => {
+  for (const id of ["light-orb", "fireball", "frost-bolt", "inferno", "chain-lightning", "heal", "blizzard"]) {
+    assert.equal(mageChantMs(id, 0), 0, id);
+    assert.equal(mageChantMs(id, CHANTLESS_INTELLIGENCE), 0, id);
+    assert.equal(chargedSpellMultiplier(id, MAX_CHARGE_MS), 1, id);
+  }
+  const full = mageChantMs("disintegration", 0);
+  assert.ok(full >= 18000);
+  assert.ok(mageChantMs("disintegration", 20) < full);
+  assert.ok(mageChantMs("disintegration", CHANTLESS_INTELLIGENCE) >= 3000);
   assert.equal(chargedSpellMultiplier("disintegration", 10e6), 1);
 });
 

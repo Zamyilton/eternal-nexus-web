@@ -31,6 +31,9 @@ import { Sky2D } from "../sky/Sky2D";
 import { cinematicMoment } from "../fx/look";
 import { MomentBars } from "../fx/MomentBars";
 import { playLevelUp, playRareFind } from "@/lib/sound";
+import { pulseCombatAudio, setAudioScene, playSample } from "@/lib/audio";
+import { soundForCombatEvent } from "@/lib/gameAudioEvents";
+import { playChatNotification } from "@/lib/audio";
 import { StatsPanel } from "../play/Growth";
 import { TerraConnection, type TerraStatus } from "@/lib/terra";
 import { cardLineOf } from "@/lib/rankText";
@@ -47,8 +50,9 @@ import { PartyPanel, PlayerCard, SocialToasts, useSocial, type CardTarget } from
 import { TouchControls } from "../play/TouchControls";
 import { Scene3D } from "../three/Scene3D";
 import { createCombatInput } from "./combatInput";
-import { SEALED_DOOR_TRANSLATION } from "./glyphs";
 import { CastingStylesEditor } from "../play/CastingStylesEditor";
+import { SEALED_DOOR_TRANSLATION } from "./glyphs";
+
 import { SkillBarEditor } from "../play/Magic";
 import { Dungeon2D } from "./Dungeon2D";
 import { EmoteWheel } from "../play/EmoteWheel";
@@ -199,6 +203,12 @@ export function TerraView() {
   }, [chatOpen, chatVersion]);
   const latestLine = social?.lines.at(-1);
   const chatUnread = !chatOpen && chatVersion > seenChat && latestLine?.kind === "say" && latestLine.name !== ownName;
+  const lastChatSound = useRef("");
+  useEffect(() => {
+    if (!chatUnread || !latestLine?.id || lastChatSound.current === latestLine.id) return;
+    lastChatSound.current = latestLine.id;
+    playChatNotification();
+  }, [chatUnread, chatVersion, latestLine?.id]);
   const toggleMute = useCallback((name: string) => {
     setMuted((prev) => {
       const next = new Set(prev);
@@ -221,12 +231,24 @@ export function TerraView() {
     return () => clearInterval(id);
   }, [conn]);
 
+  // Music follows the actual floor, its tier and the server-owned boss phase.
+  useEffect(() => {
+    setAudioScene({
+      zone: "dungeon",
+      tier: snap?.floor ? Math.min(4, Math.ceil(snap.floor / 25)) : 1,
+      boss: !!snap?.boss && snap.phase === "fight",
+      night: !!snap?.night,
+    });
+  }, [snap?.floor, snap?.phase, snap?.night, Boolean(snap?.boss)]);
+
   // Banners, toasts and the fall, from the server's combat events.
   useEffect(() => {
     if (!conn) return;
     const onFx = (events: CombatEvent[]) => {
       const mine = conn.welcome?.playerId;
       for (const e of events) {
+        soundForCombatEvent(e, conn.me ? { x: conn.me.x, z: conn.me.z } : undefined);
+        if (e.t === "dmg" || e.t === "swing") pulseCombatAudio();
         if (e.t === "banner") noticeBanner(e.title, e.sub);
         else if (e.t === "banked" && e.id === mine) {
           notify({
@@ -396,7 +418,7 @@ export function TerraView() {
       }
       if (slot.kind === "skill") {
         const mage = state.status === "signedIn" && state.legend && state.legend !== "loading" && state.legend.classId === "mage";
-        if (mage && slot.id !== "light-orb") {
+        if (mage && slot.id === "disintegration") {
           if (activeChant.current) return;
           const cast = { skillId: slot.id, action, released: action === null, acknowledged: false };
           activeChant.current = cast;

@@ -35,6 +35,7 @@ import { addTypingCheck, installInput, onPress } from "@/lib/input";
 import { cinematicMoment } from "../fx/look";
 import { MomentBars } from "../fx/MomentBars";
 import { playLevelUp } from "@/lib/sound";
+import { playChatNotification, playSample } from "@/lib/audio";
 import { watchProgress, type Legend } from "@/lib/legends";
 import { Scene3D } from "../three/Scene3D";
 import { Aetheria2D } from "./Aetheria2D";
@@ -189,6 +190,12 @@ export function AetheriaView() {
   }, [chatOpen, chatVersion]);
   const latest = social?.lines.at(-1);
   const chatUnread = !chatOpen && chatVersion > seenChat && latest?.kind === "say" && latest.name !== ownName;
+  const lastChatSound = useRef("");
+  useEffect(() => {
+    if (!chatUnread || !latest?.id || lastChatSound.current === latest.id) return;
+    lastChatSound.current = latest.id;
+    playChatNotification();
+  }, [chatUnread, chatVersion, latest?.id]);
 
   // The party leader opened the Portal Gate: everyone in Aetheria travels to the party's run.
   useEffect(() => {
@@ -436,6 +443,7 @@ export function AetheriaView() {
       setPanel(null);
       setLeaving(true);
       markTravel("forest");
+      playSample("warp");
       router.push(`/play/wilds?zone=forest&ticket=${encodeURIComponent(ticket)}`);
     },
     [router],
@@ -854,7 +862,7 @@ export function AetheriaView() {
           progress={progress}
           online={online}
           onClose={() => setPanel(null)}
-          onEnter={(start) => router.push(`/play/terra?start=${start}`)}
+          onEnter={(start) => { playSample("warp"); router.push(`/play/terra?start=${start}`); }}
           social={social}
           ownName={legend.name}
         />

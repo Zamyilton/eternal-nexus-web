@@ -29,6 +29,9 @@ import {
 import { WildsConnection } from "@/lib/wilds";
 import type { TerraStatus } from "@/lib/terra";
 import { playLevelUp, playRareFind } from "@/lib/sound";
+import { playSample, pulseCombatAudio, setAudioScene } from "@/lib/audio";
+import { soundForCombatEvent } from "@/lib/gameAudioEvents";
+import { playChatNotification } from "@/lib/audio";
 import { addTypingCheck, held, installInput, onPress } from "@/lib/input";
 import { cinematicMoment } from "../fx/look";
 import { MomentBars } from "../fx/MomentBars";
@@ -179,6 +182,12 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
   }, [chatOpen, chatVersion]);
   const latestLine = social?.lines.at(-1);
   const chatUnread = !chatOpen && chatVersion > seenChat && latestLine?.kind === "say" && latestLine.name !== ownName;
+  const lastChatSound = useRef("");
+  useEffect(() => {
+    if (!chatUnread || !latestLine?.id || lastChatSound.current === latestLine.id) return;
+    lastChatSound.current = latestLine.id;
+    playChatNotification();
+  }, [chatUnread, chatVersion, latestLine?.id]);
   const toggleMute = useCallback((name: string) => {
     setMuted((prev) => {
       const next = new Set(prev);
@@ -220,12 +229,18 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
     };
   }, [conn]);
 
+  useEffect(() => {
+    if (zone) setAudioScene({ zone: zone === "plains" ? "plains" : "forest", boss: !!snap?.boss });
+  }, [zone, Boolean(snap?.boss)]);
+
   // Banners and finds from the fight; Legends' blows nullified; karma and bounties; falling.
   useEffect(() => {
     if (!conn) return;
     const onFx = (events: CombatEvent[]) => {
       const mine = conn.welcome?.playerId;
       for (const e of events) {
+        soundForCombatEvent(e, conn.me ? { x: conn.me.x, z: conn.me.z } : undefined);
+        if (e.t === "dmg" || e.t === "swing" || e.t === "breath") pulseCombatAudio();
         if (e.t === "banner") noticeBanner(e.title, e.sub);
         else if (e.t === "drop" && e.id === mine) {
           noticeFinds(e.items);
@@ -300,6 +315,17 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
 
   const onSkillError = useCallback((message: string) => setToast(message), []);
   const onHurt = useCallback(() => setHurtKey((k) => k + 1), []);
+  const [ritualUntil, setRitualUntil] = useState(0);
+  const [ritualRemaining, setRitualRemaining] = useState(0);
+  useEffect(() => {
+    if (!ritualUntil) return;
+    const id = window.setInterval(() => {
+      const seconds = Math.max(0, Math.ceil((ritualUntil - Date.now()) / 1000));
+      setRitualRemaining(seconds);
+      if (seconds === 0) { setRitualUntil(0); clearInterval(id); }
+    }, 250);
+    return () => clearInterval(id);
+  }, [ritualUntil]);
 
   const use = useCallback(
     async (slot: ActionSlot) => {
@@ -312,6 +338,18 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
         return;
       }
       if (slot.kind === "skill") {
+        if (slot.id === "disintegration") {
+          if (ritualUntil > Date.now()) return;
+          const res = await conn.beginChant(slot.id, conn.me?.rotY ?? 0);
+          if (!res.ok) { setToast(res.error); return; }
+          const duration = res.chantMs ?? 20000;
+          setRitualUntil(Date.now() + duration);
+          setRitualRemaining(Math.ceil(duration / 1000));
+          const released = await conn.releaseChant(slot.id, conn.me?.rotY ?? 0);
+          if (!released.ok) { setRitualUntil(0); setToast(released.error); }
+          else setToast("Chanting Disintegration. Remain still until the ritual finishes.");
+          return;
+        }
         input.skillQueued = slot.id;
         return;
       }
@@ -320,7 +358,7 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
       if (res.ok) setInventory(res.inventory);
       else setToast(res.error);
     },
-    [conn, input],
+    [conn, input, ritualUntil],
   );
   const slots =
     conn && state.status === "signedIn" && state.legend && state.legend !== "loading"
@@ -379,6 +417,7 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
         return;
       }
       markTravel(res.to);
+      playSample("warp");
       conn.close();
       router.push(res.to === "aetheria" ? `/play/aetheria?from=wilds&banked=${res.banked ?? 0}` : `/play/wilds?zone=${res.to}&ticket=${encodeURIComponent(res.ticket)}`);
     },
@@ -761,6 +800,10 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
       </div>
       <div className="hud-top-center">
         <NoticeHost />
+        {ritualRemaining > 0 && <div className="nexus-chant-meter" role="status">
+          <strong>Disintegration · chanting</strong>
+          <small>{ritualRemaining}s remaining · stand still</small>
+        </div>}
         {snap?.boss && <BossBar boss={snap.boss} />}
         {duel && conn && <DuelChip duel={duel} onYield={() => void conn.duelYield()} />}
         {touch && gatePrompt}

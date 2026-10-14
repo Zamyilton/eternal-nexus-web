@@ -404,3 +404,15 @@
 }
 .site .hero-cta .free-to-play { margin: -4px 0 0; }
 .site #gate .gate-free { margin-top: 14px; font-size: 0.8rem; letter-spacing: 0.1em; color: var(--gold); }
+
+/* Website theme toggle: above the warp/gate overlays, reachable on phones. */
+.site-sound-toggle {
+  position: fixed; z-index: 400; right: max(14px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom)); border: 1px solid rgba(232,196,106,.45);
+  border-radius: 50px; background: rgba(14,11,26,.85); color: #EDE6D6;
+  font: 600 14px var(--font-text), serif; padding: 10px 16px;
+  backdrop-filter: blur(14px); cursor: pointer;
+}
+.site-sound-toggle:hover, .site-sound-toggle:focus-visible {
+  background: #30203c; outline-color: #E8C46A;
+}

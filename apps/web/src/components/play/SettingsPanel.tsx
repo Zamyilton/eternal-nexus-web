@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { DEFAULT_AUDIO_PREFS, normalizeAudioPrefs, type AudioPrefs } from "@eternal-nexus/shared";
+import { updateControlPrefs, useControlPrefs } from "@/lib/controlPrefs";
+import { refreshAudioMix } from "@/lib/audio";
 import { SENSITIVITY_RANGE, setSettings, useDetectedPointer, useSettings, type ControlMode, type GraphicsQuality, type NoticeLevel } from "@/lib/settings";
 
 const NOTICE_CHOICES: Array<{ id: NoticeLevel; label: string; note: string }> = [
@@ -42,6 +45,12 @@ export function SettingsPanel({
   focus?: "controls";
 }) {
   const s = useSettings();
+  const accountPrefs = useControlPrefs();
+  const audio = normalizeAudioPrefs(accountPrefs.audio ?? DEFAULT_AUDIO_PREFS);
+  const setAudio = (key: keyof AudioPrefs, value: number | boolean) => {
+    updateControlPrefs({ audio: { ...audio, [key]: value } });
+    refreshAudioMix();
+  };
   const detected = useDetectedPointer();
   const controlsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -111,11 +120,29 @@ export function SettingsPanel({
       </fieldset>
 
       <fieldset className="settings-group">
-        <legend>Sound</legend>
+        <legend>Audio</legend>
         <label className="settings-row settings-check">
-          <input type="checkbox" checked={s.sound} onChange={(e) => setSettings({ sound: e.target.checked })} />
-          <span>Game sounds (the level-up chime, rare finds, rain and thunder)</span>
+          <input type="checkbox" checked={!audio.muted && s.sound} onChange={(e) => {
+            setSettings({ sound: e.target.checked });
+            setAudio("muted", !e.target.checked);
+          }} />
+          <span>Enable game audio</span>
         </label>
+        {([
+          ["master", "Master"],
+          ["music", "Music"],
+          ["effects", "Effects"],
+          ["ambience", "Ambience"],
+          ["ui", "Interface"],
+        ] as const).map(([key, label]) => <label className="settings-row" key={key}>
+          <span>{label}</span>
+          <input type="range" min={0} max={100} step={1}
+            value={Math.round(audio[key] * 100)}
+            onChange={(e) => setAudio(key, Number(e.target.value) / 100)}
+            aria-label={label + " volume"} />
+          <output>{Math.round(audio[key] * 100)}%</output>
+        </label>)}
+        <p className="muted small">Mix follows your account on other devices. Music starts after your first click or tap.</p>
       </fieldset>
 
       <fieldset className="settings-group">

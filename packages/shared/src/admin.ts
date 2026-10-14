@@ -37,6 +37,8 @@ export const ADMIN_MESSAGES = {
   rank: "admin:rank",
   /** The wilds: monsters raid your loaded house now (testing house damage). */
   raid: "admin:raid",
+  /** Force a capital Invasion Event for testing, never unilaterally enables PvP. */
+  capitalInvasion: "admin:capitalInvasion",
   /** Grant a bound Legendary Grimoire, or bind/unbind a Mage grimoire by instance id. */
   grimoire: "admin:grimoire",
 } as const;

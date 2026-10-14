@@ -10,6 +10,7 @@ import type { Room } from "@colyseus/sdk";
 import {
   HOUSE_MESSAGES,
   DECOR_MESSAGES,
+  DECOR,
   housingWalkable,
   decorSolids,
   interiorLayout,

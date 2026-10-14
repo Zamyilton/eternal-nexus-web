@@ -62,6 +62,7 @@ import {
   type CombatEvent,
   type CooldownMessage,
   type RevivalOffer,
+  weaponOutInCombat,
   type ElementId,
   type MasteryTier,
   type SkillBarRequest,
@@ -1046,7 +1047,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       l.light = p.light;
       l.cloaked = sim.time < p.cloakUntil;
       l.buff = sim.time < p.buffUntil ? p.buffLook : "";
-      l.weaponDrawn = p.alive && sim.time < p.status.combatUntil;
+      l.weaponDrawn = weaponOutInCombat(sim.time, p.status.combatUntil, p.alive);
       l.fx = legendFx(sim.time, p);
       const duelUid = this.uidOfPlayer.get(p.id);
       l.duel = duelUid ? this.duels.foeBody(duelUid) : "";

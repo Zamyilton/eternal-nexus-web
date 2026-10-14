@@ -7,6 +7,7 @@ import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
   DOOR_REACH,
   DECOR,
+  carriedBy,
   DECOR_RULES,
   FURNITURE_SCALE,
   distToRect,
@@ -231,12 +232,13 @@ function Interior({ client, plot, type, body, decor }: { client: HouseClient; pl
   const gltf = useModels(INTERIORS_URL);
   const layout = interiorLayout(type);
   const origin = interiorOrigin(plot);
+  const excluded = client.decorDrag && decor ? new Set([client.decorDrag.id, ...carriedBy(decor.items, client.decorDrag.id).map((i) => i.id)]) : null;
   const furniture = useMemo(() => {
     if (!gltf) return null;
     const mats = materialsFor(gltf);
     const group = buildInstances(
       gltf,
-      decor ? decor.items.filter((i) => i.id !== client.decorDrag?.id).flatMap((i) => {
+      decor ? decor.items.filter((i) => !excluded?.has(i.id)).flatMap((i) => {
         const def = DECOR[i.kind];
         if (!def) return [];
         const r = turnRotY(i.r);
@@ -256,6 +258,7 @@ function Interior({ client, plot, type, body, decor }: { client: HouseClient; pl
       if (m.isInstancedMesh) m.castShadow = m.receiveShadow = true;
     });
     return { group, mats };
+  // Excluded IDs only change when movement starts or ends, not on each drag update.
   }, [gltf, layout, decor, client.decorDrag?.id]);
   useEffect(
     () => () => {
@@ -293,7 +296,7 @@ function DecorModels({ client, decor, body, origin }: { client: HouseClient; dec
   if (!decor) return null;
   return (
     <>
-      {decor.items.filter((i) => i.id !== client.decorDrag?.id).map((item) => {
+      {decor.items.filter((i) => !client.decorDrag || (i.id !== client.decorDrag.id && !carriedBy(decor.items, client.decorDrag.id).some((p) => p.id === i.id))).map((item) => {
         const def = DECOR[item.kind];
         if (!def) return null;
         const y = itemY(decor.items, item);
@@ -412,27 +415,45 @@ function DraggedFurniture({ gltf, view, drag }: {
   drag: NonNullable<HouseClient["decorDrag"]>;
 }) {
   const item = view.items.find((i) => i.id === drag.id);
-  const def = DECOR[drag.kind];
+  const pieces = item ? [item, ...carriedBy(view.items, drag.id)] : [];
+  // Build original relative positions. The whole collection pivots with the parent,
+  // so candles on a moving table travel and rotate together with it.
   const built = useMemo(() => {
-    if (!gltf || !def?.parts?.length) return null;
+    if (!gltf || !item) return null;
+    const parts = [item, ...carriedBy(view.items, drag.id)].flatMap((i) => {
+      const def = DECOR[i.kind];
+      const angle = turnRotY(i.r), co = Math.cos(angle), si = Math.sin(angle);
+      return (def?.parts ?? []).map((p) => {
+        const dx = p.x ?? 0, dz = p.z ?? 0;
+        return {
+          model: p.model,
+          x: i.x - item.x + dx * co + dz * si,
+          z: i.z - item.z - dx * si + dz * co,
+          y: itemY(view.items, i) + (p.y ?? 0) + (def.mount ?? 0),
+          rotY: angle + (p.rotY ?? 0),
+          ...(p.scale ? { scale: p.scale } : {}),
+        };
+      });
+    });
+    if (!parts.length) return null;
     const mats = materialsFor(gltf);
-    const group = buildInstances(gltf,
-      def.parts.map((p) => ({ model: p.model, x: p.x ?? 0, z: p.z ?? 0,
-        y: (p.y ?? 0) + (def.mount ?? 0), rotY: p.rotY ?? 0,
-        ...(p.scale ? { scale: p.scale } : {}) })), mats.byModel, FURNITURE_SCALE);
+    const group = buildInstances(gltf, parts, mats.byModel, FURNITURE_SCALE);
     return { group, mats };
-  }, [gltf, drag.kind]);
+  }, [gltf, view, drag.id]);
   useEffect(() => () => {
     built?.mats.all().forEach((m) => m.dispose());
     built?.group.traverse((o) => (o as THREE.InstancedMesh).isInstancedMesh && (o as THREE.InstancedMesh).dispose());
   }, [built]);
-  if (!item || !def) return null;
-  const moved = { ...item, x: drag.x, z: drag.z, r: drag.r };
-  const y = itemY(view.items, moved);
-  return <group position={[drag.x, y, drag.z]} rotation={[0, turnRotY(drag.r), 0]}>
+  if (!item) return null;
+  return <group position={[drag.x, 0, drag.z]} rotation={[0, turnRotY(drag.r) - turnRotY(item.r), 0]}>
     {built && <primitive object={built.group} />}
-    {def.proc && <DecorShape proc={def.proc} item={{ ...moved, x: 0, z: 0, r: 0 }}
-      color={def.color} w={def.w} d={def.d} h={def.h} y={def.mount ?? 0} />}
+    {pieces.map((i) => {
+      const def = DECOR[i.kind];
+      return def?.proc ? <DecorShape key={i.id} proc={def.proc}
+        item={{ ...i, x: i.x - item.x, z: i.z - item.z }}
+        color={def.color} w={def.w} d={def.d} h={def.h}
+        y={itemY(view.items, i) + (def.mount ?? 0)} /> : null;
+    })}
   </group>;
 }
 

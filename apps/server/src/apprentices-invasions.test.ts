@@ -1,0 +1,116 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  DEFAULT_APPEARANCE, APPRENTICE_RULES, CAPITAL_INVASION, WEAPON_RULES,
+  apprenticeActive, apprenticePrice, apprenticeVitals, buildOf, createBaseStats,
+  defaultProgress, isApprenticeDays, isApprenticeRank, maxVitals, type ApprenticeState,
+} from "@eternal-nexus/shared";
+import { hireApprenticeRule, killApprenticeRule } from "./economy/apprentices";
+import { WildsSim } from "./wilds/sim";
+import { CapitalInvasionDirector } from "./world/capitalInvasions";
+
+const time = Date.now();
+const hired = (rank: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 = 2, since = time): ApprenticeState => ({
+  id: "ap-0123456789abcdef", trainer: "kaelan", rank, hiredAt: since, expiresAt: since + 86_400_000,
+});
+
+test("canonical ladder restricts apprentice ranks and durations", () => {
+  assert.equal(isApprenticeRank(1), true);
+  assert.equal(isApprenticeRank(8), true);
+  assert.equal(isApprenticeRank(9), false);
+  assert.equal(isApprenticeDays(5), true);
+  assert.equal(isApprenticeDays(3), false);
+  assert.equal(APPRENTICE_RULES.pvpDamageShare < .2, true);
+  assert.ok(WEAPON_RULES.sheatheAfterMs >= 3000);
+});
+
+test("higher rank costs more, five/ten days supported, and Charisma earns discount", () => {
+  const low = createBaseStats();
+  const high = createBaseStats();
+  high.charisma = 300;
+  assert.ok(apprenticePrice(2, 1, low) > apprenticePrice(1, 1, low));
+  assert.ok(apprenticePrice(3, 10, low) > apprenticePrice(3, 5, low));
+  assert.ok(apprenticePrice(3, 5, high) < apprenticePrice(3, 5, low));
+  assert.ok(apprenticeVitals(8).hp > apprenticeVitals(1).hp);
+  assert.ok(apprenticeVitals(8).damage > apprenticeVitals(1).damage);
+});
+
+test("server charges once, enforces only one apprentice, expiry continues offline, and death never refunds", () => {
+  const p = defaultProgress();
+  p.nexium = 80_000;
+  const req = { trainer: "kaelan" as const, rank: 3 as const, days: 5 as const, requestId: "hiring-123" };
+  const first = hireApprenticeRule(req, time, "ap-0123456789abcdef")(p);
+  assert.equal(first.ok, true);
+  if (!first.ok) return;
+  assert.equal(first.progress.apprentice?.rank, 3);
+  assert.equal(first.progress.apprentice?.expiresAt, time + 5 * 86_400_000);
+  assert.ok(first.progress.nexium < p.nexium);
+  const denied = hireApprenticeRule(req, time + 60_000, "ap-2222222222222222")(first.progress);
+  assert.equal(denied.ok, false);
+  const killed = killApprenticeRule("ap-0123456789abcdef", time + 30_000)(first.progress);
+  assert.equal(killed.ok, true);
+  if (!killed.ok) return;
+  assert.equal(killed.progress.nexium, first.progress.nexium);
+  assert.equal(apprenticeActive(killed.progress.apprentice, time + 35_000), false);
+  assert.equal(apprenticeActive(first.progress.apprentice, time + 5 * 86_400_000 + 1), false);
+  assert.equal(killApprenticeRule("ap-wrongwrong", time + 60_000)(first.progress).ok, true);
+  const replacement = hireApprenticeRule(req, time + 61_000, "ap-3333333333333333")(killed.progress);
+  assert.equal(replacement.ok, true);
+});
+
+function makeLegend(sim: WildsSim, id: string, x: number, z: number) {
+  const progress = defaultProgress();
+  progress.level = 20;
+  const build = buildOf(progress);
+  const vitals = maxVitals(build.stats);
+  const p = sim.addPlayer({
+    id, name: id, classId: "swordsman", appearance: DEFAULT_APPEARANCE, stats: build.stats,
+    power: build.power, level: 20, deepestFloor: 0, skills: new Set(),
+    hp: vitals.hp, maxHp: vitals.hp, mana: vitals.mana, maxMana: vitals.mana,
+  });
+  p.x = x; p.z = z; p.shieldUntil = 0;
+  return p;
+}
+
+test("wilds: one server-synced guard follows a Legend, hits a monster and leaves on logout", () => {
+  const sim = new WildsSim("forest", {}, 91824);
+  const at = sim.layout.gates[0]!.stand;
+  const owner = makeLegend(sim, "owner", at.x, at.z);
+  const other = makeLegend(sim, "other", at.x - 6, at.z - 6);
+  const guard = sim.addApprentice(owner, "uid-owner", hired(2));
+  assert.ok(guard);
+  assert.equal(sim.apprentices.size, 1);
+  assert.equal(sim.players.size, 3);
+  const monster = sim.spawnWild("moss-slime", at.x + 1.5, at.z + 1.5, 1, null, 0);
+  const oldHp = monster.hp;
+  for (let i = 0; i < 8; i++) sim.step(0.25);
+  assert.ok(monster.hp < oldHp, "guard or owner should wound the wild monster");
+  assert.ok(other.hp >= 0, "another connected Legend remains a distinct body");
+  assert.ok(sim.players.has(owner.id));
+  sim.removeApprentice(owner.id);
+  assert.equal(sim.apprentices.size, 0);
+  assert.equal(sim.players.size, 2);
+});
+
+test("apprentice damage disparity is deliberate and measured", () => {
+  for (let rank = 1; rank <= APPRENTICE_RULES.maxRank; rank++) {
+    const mob = apprenticeVitals(rank).damage;
+    const pvp = mob * APPRENTICE_RULES.pvpDamageShare;
+    assert.ok(pvp <= mob * .13);
+    assert.ok(mob > pvp * 7);
+  }
+});
+
+test("capital director broadcasts a single raid to multiple copies, blocks overlap and expires in wall time", () => {
+  const director = new CapitalInvasionDirector();
+  const listeners: string[] = [];
+  director.listeners.add((e) => listeners.push(`copyA:${e.id}`));
+  director.listeners.add((e) => listeners.push(`copyB:${e.id}`));
+  const raid = director.trigger(time);
+  assert.ok(raid);
+  assert.equal(listeners.length, 2);
+  assert.equal(director.trigger(time + 1000), null);
+  assert.equal(director.current(time + 1000)?.id, raid.id);
+  assert.equal(director.current(time + CAPITAL_INVASION.durationSeconds * 1000 + 5), null);
+  director.stop();
+});

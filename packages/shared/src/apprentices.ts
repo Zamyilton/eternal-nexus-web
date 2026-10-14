@@ -1,0 +1,86 @@
+// Apprentices hired through capital instructors. Canon: Charisma recruits companions,
+// and Martial Arts ranks are the established power ladder. Prices and AI tuning
+// are provisional web-edition rules (docs/decisions.md), not lore.
+import { MARTIAL_RANKS, type MartialRankTier } from "./ranks";
+import { priceDiscountOf } from "./growth/statMath";
+import type { StatBlock } from "./stats";
+import type { ProgressDoc } from "./legend";
+
+export const APPRENTICE_TRAINERS = ["kaelan", "thalorin", "rorik"] as const;
+export type ApprenticeTrainer = (typeof APPRENTICE_TRAINERS)[number];
+export const APPRENTICE_DAYS = [1, 5, 10] as const;
+export type ApprenticeDays = (typeof APPRENTICE_DAYS)[number];
+export type ApprenticeState = {
+  /** Random server-issued identifier; clients cannot write or choose it. */
+  id: string;
+  rank: MartialRankTier;
+  trainer: ApprenticeTrainer;
+  hiredAt: number;
+  expiresAt: number;
+  /** A dead apprentice can't be hired again or refunded. */
+  diedAt?: number;
+};
+
+export const APPRENTICE_RULES = {
+  maxRank: 8 as MartialRankTier,
+  dayMs: 86_400_000,
+  baseDayPrice: 120,
+  daysDiscount: { 1: 1, 5: 0.9, 10: 0.8 } as Record<ApprenticeDays, number>,
+  /** PvP cannot become a contest of purchased guards. */
+  pvpDamageShare: 0.13,
+  monsterDamage: 9,
+  hitEverySeconds: 1.6,
+  followDistance: 2.3,
+  teleportDistance: 33,
+  guardingReach: 22,
+} as const;
+
+export const apprenticeRankName = (rank: number) => MARTIAL_RANKS[rank - 1]?.name ?? "Unknown";
+export const isApprenticeTrainer = (id: unknown): id is ApprenticeTrainer => APPRENTICE_TRAINERS.includes(id as ApprenticeTrainer);
+export const isApprenticeDays = (v: unknown): v is ApprenticeDays => APPRENTICE_DAYS.includes(v as ApprenticeDays);
+export const isApprenticeRank = (v: unknown): v is MartialRankTier =>
+  typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= APPRENTICE_RULES.maxRank;
+
+export function normalizeApprentice(v: unknown): ApprenticeState | undefined {
+  if (!v || typeof v !== "object") return;
+  const d = v as Record<string, unknown>;
+  if (typeof d.id !== "string" || !/^ap-[a-zA-Z0-9_-]{8,64}$/.test(d.id) ||
+    !isApprenticeRank(d.rank) || !isApprenticeTrainer(d.trainer) ||
+    typeof d.hiredAt !== "number" || !Number.isSafeInteger(d.hiredAt) || d.hiredAt < 0 ||
+    typeof d.expiresAt !== "number" || !Number.isSafeInteger(d.expiresAt) || d.expiresAt <= d.hiredAt) return;
+  const diedAt = typeof d.diedAt === "number" && Number.isSafeInteger(d.diedAt) && d.diedAt >= d.hiredAt && d.diedAt <= d.expiresAt ? d.diedAt : undefined;
+  return { id: d.id, rank: d.rank, trainer: d.trainer, hiredAt: d.hiredAt, expiresAt: d.expiresAt,
+    ...(diedAt ? { diedAt } : {}) };
+}
+
+export const apprenticeActive = (a: ApprenticeState | undefined, now = Date.now()): a is ApprenticeState =>
+  !!a && !a.diedAt && a.expiresAt > now;
+export const apprenticeRemains = (a: ApprenticeState | undefined, now = Date.now()) =>
+  a && !a.diedAt ? Math.max(0, a.expiresAt - now) : 0;
+
+/** Charisma is computed from server-derived *effective stats*, including class affinities. */
+export function apprenticePrice(rank: MartialRankTier, days: ApprenticeDays, stats: StatBlock): number {
+  const base = APPRENTICE_RULES.baseDayPrice * rank * rank * days * APPRENTICE_RULES.daysDiscount[days];
+  return Math.max(1, Math.ceil(base * (1 - priceDiscountOf(stats))));
+}
+
+/** Flat scaling: high ranks can fight wild monsters, low ranks die quickly. */
+export function apprenticeVitals(rank: number) {
+  return {
+    hp: Math.round(30 + 22 * rank * rank),
+    damage: Math.round(APPRENTICE_RULES.monsterDamage * (0.4 + rank * rank * 0.22)),
+    speed: 2.6 + rank * 0.13,
+  };
+}
+export interface HireApprenticeRequest { trainer: ApprenticeTrainer; rank: MartialRankTier; days: ApprenticeDays; requestId: string }
+export type HireApprenticeResponse =
+  | { ok: true; progress: ProgressDoc; price: number; duplicate?: boolean }
+  | { ok: false; error: string };
+export const APPRENTICE_MESSAGES = {
+  hire: "apprentice:hire",
+  /** Server → room; clients render a real, sync'd body. */
+  death: "apprentice:death",
+} as const;
+
+/** Weapon draw state is server-owned and replicated; capital duels remain separate. */
+export const WEAPON_RULES = { sheatheAfterMs: 6500 } as const;

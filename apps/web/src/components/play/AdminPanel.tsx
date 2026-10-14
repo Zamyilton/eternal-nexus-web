@@ -193,6 +193,12 @@ export default function AdminPanel({
           </button>
         </div>
       )}
+      {where === "aetheria" && <div className="admin-row">
+        <button type="button" className="btn btn-small btn-danger" disabled={busy}
+          onClick={() => void run(ADMIN_MESSAGES.capitalInvasion, {})}>
+          Trigger capital invasion
+        </button>
+      </div>}
       <form className="admin-row" onSubmit={changeClass}>
         <label>
           <span>Change the class of</span>

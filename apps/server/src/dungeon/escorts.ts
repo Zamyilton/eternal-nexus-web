@@ -6,7 +6,7 @@ import {
   type ApprenticeState,
 } from "@eternal-nexus/shared";
 import { createBaseStats } from "@eternal-nexus/shared";
-import { DungeonSim, type SimHooks, type SimPlayer } from "./sim";
+import { DungeonSim, type SimHooks, type SimPlayer, type SimMonster } from "./sim";
 
 interface Escort {
   ownerId: string;
@@ -39,8 +39,13 @@ export class EscortDungeonSim extends DungeonSim {
       power: hire.rank * 6, deepestFloor: 0,
       skills: new Set(), hp: vitals.hp, maxHp: vitals.hp, mana: 10, maxMana: 10,
     });
-    guard.x = owner.x + 1.4;
-    guard.z = owner.z + 1.4;
+    guard.x = owner.x; guard.z = owner.z;
+    for (let i = 0; i < 24; i++) {
+      const theta = i * Math.PI / 12, radius = i < 12 ? 1.6 : .8;
+      const x = owner.x + Math.sin(theta) * radius;
+      const z = owner.z + Math.cos(theta) * radius;
+      if (this.walkable(x, z, 0.35)) { guard.x = x; guard.z = z; break; }
+    }
     this.escorts.set(hire.id, { ownerId: owner.id, uid, hire, nextStrike: 0 });
     return guard;
   }
@@ -70,7 +75,6 @@ export class EscortDungeonSim extends DungeonSim {
   }
 
   override step(dt: number) {
-    const before = this.time;
     this.stepEscorts(dt);
     super.step(dt);
     // The simulation can kill escorts after their own movement tick.
@@ -80,7 +84,6 @@ export class EscortDungeonSim extends DungeonSim {
         this.removePlayer(id);
       }
     }
-    void before;
   }
 
   private stepEscorts(dt: number) {
@@ -121,7 +124,7 @@ export class EscortDungeonSim extends DungeonSim {
 
       // Real damage, validated against a live monster with server HP.
       if (this.phase !== "fight" || this.time < escort.nextStrike) continue;
-      let foe: { id: string; x: number; z: number; hp: number; anim: string; spawnLeft: number } | null = null;
+      let foe: SimMonster | null = null;
       let nearest = 3.2;
       for (const monster of this.monsters.values()) {
         if (monster.anim === "dead" || monster.spawnLeft > 0 || monster.hp <= 0) continue;
@@ -132,7 +135,7 @@ export class EscortDungeonSim extends DungeonSim {
       escort.nextStrike = this.time + APPRENTICE_RULES.hitEverySeconds;
       guard.rotY = Math.atan2(foe.x - guard.x, foe.z - guard.z);
       // The owner's combat credit is intentional: no rewards for an NPC.
-      this.hurtMonster(foe as Parameters<EscortDungeonSim["hurtMonster"]>[0], apprenticeVitals(escort.hire.rank).damage, false, owner, 0.15);
+      this.hurtMonster(foe, apprenticeVitals(escort.hire.rank).damage, false, owner, 0.15);
       this.emit({ t: "swing", id, attack: "sword" });
     }
   }

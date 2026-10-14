@@ -227,6 +227,31 @@ export function playFootstep(surface: "stone" | "grass" | "dirt" | "wood" = "sto
   } catch { /* Audio disabled in browser */ }
 }
 
+function tone(frequency: number, seconds: number, channel: "ui" | "effects", loudness: number) {
+  if (typeof window === "undefined" || !isActive()) return;
+  try {
+    context ??= new AudioContext();
+    if (context.state === "suspended") void context.resume();
+    const osc = context.createOscillator(), gain = context.createGain();
+    const at = context.currentTime;
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(frequency, at);
+    osc.frequency.exponentialRampToValueAtTime(frequency * 1.18, at + seconds);
+    gain.gain.setValueAtTime(loudness * prefs().master * prefs()[channel], at);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + seconds);
+    osc.connect(gain).connect(context.destination);
+    osc.start(at); osc.stop(at + seconds + 0.01);
+  } catch { /* muted audio hardware */ }
+}
+/** Subtle messenger tone, not the same as a loot drop or UI click. */
+export function playChatNotification() {
+  tone(880, 0.17, "ui", 0.075);
+}
+/** Nexium reward/purchase chink until a dedicated licensed currency effect exists. */
+export function playNexium() {
+  tone(980, 0.11, "effects", 0.07);
+}
+
 /** Lightweight UI fallback while dedicated button assets are not supplied. */
 export function playUiClick() {
   if (typeof window === "undefined" || !isActive() || scene.zone === "site") return;

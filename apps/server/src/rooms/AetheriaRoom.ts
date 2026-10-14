@@ -272,7 +272,7 @@ export const CapitalInvader = schema({
 }, "CapitalInvader");
 export const CapitalGuard = schema({
   x: t.float32(), z: t.float32(), hp: t.float32(), maxHp: t.float32(),
-  rank: t.uint8(), owner: t.string(), name: t.string(), gait: t.uint8(),
+  rank: t.uint8(), owner: t.string(), name: t.string(), gait: t.uint8(), rotY: t.float32(),
 }, "CapitalGuard");
 
 export const AetheriaState = schema(
@@ -936,6 +936,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     guard.x = presence.x + 1.3;
     guard.z = presence.z + 1.3;
     guard.gait = 0;
+    guard.rotY = presence.rotY;
     this.state.guards.set(a.id, guard);
   }
 
@@ -963,7 +964,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
           const oz = dx * Math.sin(angle) + dz * Math.cos(angle);
           const nx = g.x + ox * step, nz = g.z + oz * step;
           if (this.houses.walkable(nx, nz, 0.35, (x, z) => isWalkable(town, x, z, 0.35))) {
-            g.x = nx; g.z = nz; advanced = true; break;
+            g.x = nx; g.z = nz; g.rotY = Math.atan2(ox, oz); advanced = true; break;
           }
         }
         g.gait = advanced ? 1 : 0;
@@ -976,6 +977,8 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       }
       if (nearest) {
         this.guardNext.set(id, now + 1500);
+        const foe = this.state.invaders.get(nearest);
+        if (foe) g.rotY = Math.atan2(foe.x - g.x, foe.z - g.z);
         const damage = apprenticeVitals(g.rank).damage;
         this.hitInvader(nearest, damage, s.uid, true, g.name, id);
         console.info(`[apprentice:invasion] rank=${g.rank} target=${nearest} monsterDamage=${damage} pvpDamage=${Math.round(damage * 0.13)}`);

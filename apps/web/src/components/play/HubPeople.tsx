@@ -174,6 +174,7 @@ function OtherLegend({
       <LegendAvatar
         recipe={legend.appearance}
         classId={legend.classId}
+        weaponDrawn={() => legend.weaponDrawn}
         animation={animation}
         oneShot={shot}
         liftRef={lift}

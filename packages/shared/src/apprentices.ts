@@ -84,3 +84,9 @@ export const APPRENTICE_MESSAGES = {
 
 /** Weapon draw state is server-owned and replicated; capital duels remain separate. */
 export const WEAPON_RULES = { sheatheAfterMs: 6500 } as const;
+/** Simulation timestamps are in seconds; never use a client-side time to determine drawing. */
+export const weaponOutInCombat = (simSeconds: number, combatUntil: number, alive: boolean) =>
+  alive && Number.isFinite(simSeconds) && Number.isFinite(combatUntil) && simSeconds < combatUntil;
+/** Capital combat timestamps are epoch milliseconds; the server expires the draw flag. */
+export const weaponOutInCapital = (nowMs: number, untilMs: number) =>
+  Number.isFinite(nowMs) && Number.isFinite(untilMs) && nowMs < untilMs;

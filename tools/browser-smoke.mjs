@@ -75,6 +75,40 @@ try {
     const head = await page.request.head(origin + "/audio/pixabay/eternal-nexus-main-theme.mp3");
     assert.equal(head.status(), 200, `${name}: real main theme is served`);
     assert.match(head.headers()["content-type"] ?? "", /audio|mpeg|octet-stream/i, `${name}: MP3 MIME`);
+    if (!isMobile) {
+      // Decode the actual uploaded recordings in Chromium's audio engine.
+      // This verifies formats, delivery, duration and measured signal energy,
+      // but it cannot replace listening on Safari / real speakers.
+      const recordingStats = await page.evaluate(async () => {
+        const clips = [
+          "thunder-clap1.mp3", "thunder2.mp3",
+          "dragon-roar-long.mp3", "dragon-wings-flapping.mp3",
+          "dragon-roar.mp3", "skeleton1.mp3",
+        ];
+        const ctx = new AudioContext();
+        const results = [];
+        for (const filename of clips) {
+          const response = await fetch("/audio/pixabay/" + filename);
+          if (!response.ok) throw Error(filename + " missing: " + response.status);
+          const decoded = await ctx.decodeAudioData(await response.arrayBuffer());
+          let total = 0, count = 0, peak = 0;
+          const channel = decoded.getChannelData(0);
+          for (let j = 0; j < channel.length; j += 53) {
+            const val = Math.abs(channel[j]);
+            peak = Math.max(peak, val);
+            total += val * val;
+            count++;
+          }
+          results.push({ file: filename, seconds: decoded.duration, peak, rms: Math.sqrt(total / Math.max(1, count)) });
+        }
+        await ctx.close();
+        return results;
+      });
+      for (const result of recordingStats) {
+        assert.ok(result.seconds > 0.1 && result.peak > 0.002, `${result.file}: decode yields audible content`);
+        console.log(`AUDIO ${result.file} duration=${result.seconds.toFixed(1)}s peak=${result.peak.toFixed(3)} RMS=${result.rms.toFixed(4)}`);
+      }
+    }
     assert.deepEqual(errors, [], `${name}: no uncaught client exceptions`);
     console.log(`PASS ${name}: website, music first-gesture, persisted toggle, preload, actual MP3 URL`);
     await page.close();

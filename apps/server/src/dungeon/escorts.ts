@@ -7,7 +7,6 @@ import {
 } from "@eternal-nexus/shared";
 import { createBaseStats } from "@eternal-nexus/shared";
 import { DungeonSim, type SimHooks, type SimPlayer, type SimMonster } from "./sim";
-import { killXp, killShare } from "@eternal-nexus/shared";
 
 interface Escort {
   ownerId: string;

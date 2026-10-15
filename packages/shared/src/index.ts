@@ -5,6 +5,7 @@ export * from "./races";
 export * from "./appearance";
 export * from "./legend";
 export * from "./apprentices";
+export * from "./civicQuests";
 export * from "./invasions";
 export * from "./aura";
 export * from "./economy";

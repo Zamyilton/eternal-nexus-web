@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
-import { DEFAULT_APPEARANCE, aetheriaTown, apprenticeRankName, type InvasionVisual } from "@eternal-nexus/shared";
+import { DEFAULT_APPEARANCE, aetheriaTown, apprenticeRankName, apprenticeStrikeOf, type InvasionVisual } from "@eternal-nexus/shared";
 import type { HubConnection } from "@/lib/hub";
 import { Creature } from "../wilds/Creature";
 import { LegendAvatar } from "../avatar/LegendAvatar";
@@ -98,7 +98,7 @@ function Guard3D({ hub, id }: { hub: HubConnection; id: string }) {
   const [anim, setAnim] = useState<"walk" | "idle">("idle");
   const [social, setSocial] = useState("");
   const [displayName, setDisplayName] = useState(first?.name ?? "");
-  const [swing, setSwing] = useState<{ name: "slash"; key: number } | null>(null);
+  const [swing, setSwing] = useState<{ name: "slash" | "thrust" | "spin" | "leap" | "cast" | "magicShoot" | "magicRaise" | "shoot" | "luckyShot"; key: number } | null>(null);
   const lastSwing = useRef(0);
   useFrame((_, dt) => {
     const g = hub.invasionView().guards.find((o) => o.id === id);
@@ -113,7 +113,7 @@ function Guard3D({ hub, id }: { hub: HubConnection; id: string }) {
     const struck = hub.guardStrikeAt.get(id) ?? 0;
     if (struck > lastSwing.current) {
       lastSwing.current = struck;
-      setSwing(c => ({ name: "slash", key: (c?.key ?? 0) + 1 }));
+      setSwing(c => ({ name: apprenticeStrikeOf(g.trainer, g.rank, (c?.key ?? 0) + 1), key: (c?.key ?? 0) + 1 }));
     }
     let rotation = g.rotY - mesh.rotation.y;
     rotation = Math.atan2(Math.sin(rotation), Math.cos(rotation));
@@ -123,12 +123,15 @@ function Guard3D({ hub, id }: { hub: HubConnection; id: string }) {
   });
   if (!first) return null;
   return <group ref={body} position={[first.x, 0, first.z]} rotation={[0, first.rotY, 0]}>
-    <LegendAvatar recipe={DEFAULT_APPEARANCE} classId="swordsman" animation={anim}
+    <LegendAvatar recipe={DEFAULT_APPEARANCE} classId={gClass(first.trainer)} animation={anim}
       oneShot={swing} weaponDrawn />
     <NamePlate title={displayName} subtitle={social || `Hired Denizen · ${apprenticeRankName(first.rank)}`}
       position={[0, 2.06, 0]} height={0.4} near={[1, 2]} far={[24, 32]} color="#A2C8FF"/>
   </group>;
 }
+
+const gClass = (trainer: "kaelan" | "thalorin" | "rorik") =>
+  trainer === "thalorin" ? "mage" : trainer === "rorik" ? "merchant" : "swordsman";
 
 /** Seraphina fights from the Archer's Lodge; the common NPC roster has no
  * selectable Archer Lodge dialogue actor yet. Her shots are confirmed by the server. */

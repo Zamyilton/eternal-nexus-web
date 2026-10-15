@@ -6,12 +6,14 @@
 
 import { settings } from "./settings";
 import { getControlPrefs } from "./controlPrefs";
-import { playSample, setAudioScene } from "./audio";
+import { activeAudioContext, playSample, setAudioScene } from "./audio";
 
 let ctx: AudioContext | null = null;
 
 function audio(): AudioContext | null {
   if (!settings.sound || getControlPrefs().audio?.muted || typeof window === "undefined") return null;
+  const shared = activeAudioContext();
+  if (shared) return shared;
   try {
     ctx ??= new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
     if (ctx.state === "suspended") void ctx.resume();
@@ -82,6 +84,33 @@ function noise(a: AudioContext): AudioBuffer {
   return noiseBuf;
 }
 
+/** Low-end thunder body mixed with the licensed clap recording. Designed
+ * to translate to laptop speakers (130 Hz) without clipping or bypassing
+ * the player's master/effects sliders. */
+function thunderQuake(strength: number) {
+  const a = audio();
+  if (!a) return;
+  const p = getControlPrefs().audio;
+  const loud = Math.min(1, Math.max(0, strength)) *
+    (p?.master ?? 1) * (p?.effects ?? 1);
+  if (loud <= 0) return;
+  const now = a.currentTime + 0.005;
+  const sub = a.createOscillator();
+  sub.type = "sawtooth";
+  sub.frequency.setValueAtTime(145, now);
+  sub.frequency.exponentialRampToValueAtTime(68, now + 2.9);
+  const filter = a.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.frequency.value = 230;
+  const gain = a.createGain();
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.exponentialRampToValueAtTime(Math.max(.002, loud * .26), now + .11);
+  gain.gain.exponentialRampToValueAtTime(.0001, now + 3.2);
+  sub.connect(filter).connect(gain).connect(a.destination);
+  sub.start(now); sub.stop(now + 3.3);
+}
+
+/** Standalone delayed thunder effect, called once per lightning event. */
 /**
  * Thunder after a lightning flash: `delay` seconds later (the further the
  * bolt, the longer the wait and the softer the roll), a crack then a long rumble.
@@ -92,8 +121,14 @@ export function playThunder(delay: number, loudness: number) {
     // recording so the rain bed doesn't bury it on small phone speakers.
     window.setTimeout(() => {
       const loud = Math.max(0.68, Math.min(1, loudness));
-      const played = playSample(loudness > 0.65 ? "thunder" : "thunderLong", { volume: loud });
+      // The shorter clap measures roughly 3x the RMS level of thunder2.mp3.
+      // Let it lead the storm, followed by a quieter distant rolling tail.
+      const played = playSample("thunder", { volume: Math.max(0.82, loud) });
       if (!played) playSample("lightning", { volume: loud * 0.8 });
+      if (loudness > 0.55) window.setTimeout(() => {
+        playSample("thunderLong", { volume: Math.min(0.58, loud * 0.5) });
+      }, 280);
+      thunderQuake(loud);
     }, Math.max(0, delay) * 1000);
     return;
   }

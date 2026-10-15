@@ -5,9 +5,22 @@ import { MARTIAL_RANKS, type MartialRankTier } from "./ranks";
 import { priceDiscountOf } from "./growth/statMath";
 import type { StatBlock } from "./stats";
 import type { ProgressDoc } from "./legend";
+import type { ClassId } from "./classes";
 
 export const APPRENTICE_TRAINERS = ["kaelan", "thalorin", "rorik"] as const;
 export type ApprenticeTrainer = (typeof APPRENTICE_TRAINERS)[number];
+/** The trainer determines vocation, not the buyer's class.
+ * Rorik trains merchants in the canon game skills catalogue. */
+export const apprenticeClassOf = (trainer: ApprenticeTrainer): ClassId =>
+  trainer === "thalorin" ? "mage" : trainer === "rorik" ? "merchant" : "swordsman";
+/** Uses animation clips already installed on the shared rig. Rank decides
+ * how varied/aggressive the attack presentation is, not extra damage. */
+export const apprenticeStrikeOf = (trainer: ApprenticeTrainer, rank: number, sequence: number) =>
+  trainer === "thalorin" ? (rank >= 5 && sequence % 3 === 0 ? "magicRaise" : rank >= 3 ? "magicShoot" : "cast")
+    : trainer === "rorik" ? (rank >= 5 && sequence % 3 === 0 ? "luckyShot" : "shoot")
+    : rank >= 6 && sequence % 4 === 0 ? "leap"
+    : rank >= 4 && sequence % 3 === 0 ? "spin"
+    : rank >= 2 && sequence % 2 === 0 ? "thrust" : "slash";
 export const APPRENTICE_DAYS = [1, 5, 10] as const;
 export type ApprenticeDays = (typeof APPRENTICE_DAYS)[number];
 export type ApprenticeState = {
@@ -65,6 +78,10 @@ export function apprenticeXpSplit(killXp: number): { owner: number; apprentice: 
   return { owner, apprentice: earned - owner };
 }
 
+export const apprenticeReach = (trainer: ApprenticeTrainer) =>
+  trainer === "thalorin" ? 10 : trainer === "rorik" ? 8 : 3;
+export const apprenticeAttackId = (trainer: ApprenticeTrainer) =>
+  trainer === "thalorin" ? "staff-bolt" : trainer === "rorik" ? "crossbow-bolt" : "sword";
 export const apprenticeRankName = (rank: number) => MARTIAL_RANKS[rank - 1]?.name ?? "Unknown";
 export const isApprenticeTrainer = (id: unknown): id is ApprenticeTrainer => APPRENTICE_TRAINERS.includes(id as ApprenticeTrainer);
 export const isApprenticeDays = (v: unknown): v is ApprenticeDays => APPRENTICE_DAYS.includes(v as ApprenticeDays);

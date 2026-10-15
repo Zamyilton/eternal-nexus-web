@@ -13,6 +13,9 @@ import {
   type InvasionStrikeResponse,
   type InvasionVisual,
   APPRENTICE_MESSAGES,
+  CIVIC_QUEST_MESSAGES,
+  type CivicQuestRequest,
+  type CivilianId,
   type ApprenticeDays,
   type ApprenticeTrainer,
   type MartialRankTier,
@@ -735,6 +738,10 @@ export class HubConnection {
     return this.ask(APPRENTICE_MESSAGES.hire, { trainer, rank, days, name, requestId: newRequestId() });
   }
 
+  civicQuest(id: CivilianId, op: CivicQuestRequest["op"]) {
+    return this.ask(CIVIC_QUEST_MESSAGES.act, { id, op, requestId: newRequestId() } satisfies CivicQuestRequest);
+  }
+
   renameApprentice(name: string) {
     return this.ask(APPRENTICE_MESSAGES.rename, { name, requestId: newRequestId() });
   }
@@ -754,12 +761,12 @@ export class HubConnection {
   invasionView(): {
     endsAt: number;
     invaders: Array<{ id: string; x: number; z: number; hp: number; maxHp: number; rank: number; anim: string }>;
-    guards: Array<{ id: string; x: number; z: number; hp: number; maxHp: number; rank: number; owner: string; name: string; gait: number; rotY: number; socialLine: string }>;
+    guards: Array<{ id: string; x: number; z: number; hp: number; maxHp: number; rank: number; trainer: "kaelan" | "thalorin" | "rorik"; owner: string; name: string; gait: number; rotY: number; socialLine: string }>;
     defenders: Array<{ id: string; x: number; z: number; rotY: number; gait: number }>;
   } {
     type Row<T> = { forEach(cb: (value: T, key: string) => void): void };
     type Invader = { x: number; z: number; hp: number; maxHp: number; rank: number; anim: string };
-    type Guard = { x: number; z: number; hp: number; maxHp: number; rank: number; owner: string; name: string; gait: number; rotY: number; socialLine: string };
+    type Guard = { x: number; z: number; hp: number; maxHp: number; rank: number; trainer: "kaelan" | "thalorin" | "rorik"; owner: string; name: string; gait: number; rotY: number; socialLine: string };
     type Defender = { x: number; z: number; rotY: number; gait: number };
     const st = this.room?.state as unknown as {
       invasionEndsAt?: number; invaders?: Row<Invader>; guards?: Row<Guard>; defenders?: Row<Defender>;
@@ -768,7 +775,7 @@ export class HubConnection {
     const guards: Array<{ id: string } & Guard> = [];
     const defenders: Array<{ id: string } & Defender> = [];
     st?.invaders?.forEach((m, id) => invaders.push({ id, x: m.x, z: m.z, hp: m.hp, maxHp: m.maxHp, rank: m.rank, anim: m.anim }));
-    st?.guards?.forEach((g, id) => guards.push({ id, x: g.x, z: g.z, hp: g.hp, maxHp: g.maxHp, rank: g.rank, owner: g.owner, name: g.name, gait: g.gait, rotY: g.rotY, socialLine: g.socialLine ?? "" }));
+    st?.guards?.forEach((g, id) => guards.push({ id, x: g.x, z: g.z, hp: g.hp, maxHp: g.maxHp, rank: g.rank, trainer: g.trainer, owner: g.owner, name: g.name, gait: g.gait, rotY: g.rotY, socialLine: g.socialLine ?? "" }));
     st?.defenders?.forEach((d, id) => defenders.push({ id, x: d.x, z: d.z, rotY: d.rotY, gait: d.gait }));
     return { endsAt: st?.invasionEndsAt ?? 0, invaders, guards, defenders };
   }

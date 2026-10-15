@@ -56,6 +56,8 @@ import {
   type InvasionStrikeResponse,
   type InvasionVisual,
   APPRENTICE_MESSAGES,
+  CIVIC_QUEST_MESSAGES,
+  type CivicQuestRequest,
   isApprenticeTrainer,
   isApprenticeRank,
   isApprenticeDays,
@@ -202,6 +204,7 @@ import { ABUSE_ERROR, allowEconomy } from "../security/limits";
 import { RoomChat, registerSocialHandlers } from "../social/rooms";
 import { redeemRule } from "../economy/standing";
 import { hireApprenticeRule, renameApprenticeRule } from "../economy/apprentices";
+import { civicQuestRule } from "../economy/civicQuests";
 import { dragonTool, worldEvents, type WorldListener } from "../world/events";
 import { issueTicket } from "../world/travel";
 import { beginTrialRule, ceremonySeenRule, choosePathRule } from "../economy/ranks";
@@ -275,7 +278,7 @@ export const CapitalInvader = schema({
 }, "CapitalInvader");
 export const CapitalGuard = schema({
   x: t.float32(), z: t.float32(), hp: t.float32(), maxHp: t.float32(),
-  rank: t.uint8(), owner: t.string(), name: t.string(), gait: t.uint8(), rotY: t.float32(),
+  rank: t.uint8(), trainer: t.string(), owner: t.string(), name: t.string(), gait: t.uint8(), rotY: t.float32(),
   socialLine: t.string(), socialUntil: t.float64(),
 }, "CapitalGuard");
 
@@ -587,6 +590,18 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     );
 
     // Martial Arts ranks: a trial with the class's trainer, a path to choose, a rank to receive.
+    // Resident-specific commissions: distinct from the daily board, and paid
+    // only after stored combat/floor records prove the objective complete.
+    this.onMessage(CIVIC_QUEST_MESSAGES.act, (client, m: CivicQuestRequest) =>
+      this.economy(client, s => {
+        if (!m || !isCivilianId(m.id) || (m.op !== "accept" && m.op !== "claim") ||
+            !validRequestId(m.requestId))
+          return Promise.resolve({ ok: false as const, error: "Invalid resident commission." });
+        if (wanted(s)) return Promise.resolve({ ok: false as const, error: "This Denizen won't deal with a wanted Legend." });
+        return getServices().store.mutate(s.uid, `civic-${m.requestId}`, civicQuestRule(m, Date.now()));
+      }),
+    );
+
     this.onMessage(RANK_MESSAGES.begin, (client, m: BeginTrialRequest) => this.handleBeginTrial(client, m));
     this.onMessage(RANK_MESSAGES.choose, (client, m: ChoosePathRequest) =>
       this.economy(client, async (s) => {
@@ -972,11 +987,12 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const presence = this.state.legends.get(person[0]);
     if (!presence) return;
     const current = this.state.guards.get(a.id);
-    if (current) { current.name = apprenticeName(a, person[1].name); return; }
+    if (current) { current.name = apprenticeName(a, person[1].name); current.trainer = a.trainer; return; }
     const guard = new CapitalGuard();
     guard.name = apprenticeName(a, person[1].name);
     guard.owner = person[0]; // ephemeral public session id, never expose Firebase account uid
     guard.rank = a.rank;
+    guard.trainer = a.trainer;
     guard.maxHp = apprenticeVitals(a.rank).hp;
     guard.hp = guard.maxHp;
     guard.x = presence.x + 1.3;

@@ -175,15 +175,12 @@ function NpcProximity({
   layout,
   body,
   onNearNpc,
-  onCivilianQuest,
   onNearPortal,
   onNearPlace,
 }: {
   layout: TownLayout;
   body: RefObject<THREE.Group | null>;
   onNearNpc: (id: NpcId | null) => void;
-  /** A civilian forwards the Legend to existing server-owned mission rewards. */
-  onCivilianQuest?: (id: CivilianId) => void;
   onNearPortal: (near: boolean) => void;
   onNearPlace?: (place: TravelPlace | null) => void;
 }) {
@@ -275,6 +272,8 @@ export default function AetheriaWorld({
   muted,
   onNearNpc,
   onCivilianQuest,
+  onNearCivilian,
+  talkingCivilian,
   onNearPortal,
   onNearPlace,
   onSelectLegend,
@@ -321,6 +320,8 @@ export default function AetheriaWorld({
   muted: ReadonlySet<string>;
   onNearNpc: (id: NpcId | null) => void;
   onCivilianQuest?: (id: CivilianId) => void;
+  onNearCivilian: (id: CivilianId | null) => void;
+  talkingCivilian: CivilianId | null;
   onNearPortal: (near: boolean) => void;
   /** The Forest Gate or the Enforcers' Bureau, when standing at one. */
   onNearPlace?: (place: TravelPlace | null) => void;
@@ -394,7 +395,7 @@ export default function AetheriaWorld({
         bubble={hub ? () => (hub.sessionId ? hub.bubbles.get(hub.sessionId) : undefined) : undefined}
       />
       <Denizens layout={layout} player={body} fxApi={fxApi} swing={swing} hub={hub} />
-      <CapitalLife layout={layout} player={body} hub={hub} onQuest={(id) => onCivilianQuest?.(id)} />
+      <CapitalLife layout={layout} player={body} hub={hub} onQuest={(id) => onCivilianQuest?.(id)} onNearby={onNearCivilian} talkingTo={talkingCivilian} />
       {hub && <CapitalInvasionScene hub={hub} />}
       {hub && <OtherLegends hub={hub} muted={muted} onSelect={onSelectLegend} />}
       {hub && <DuelBubbles hub={hub} />}

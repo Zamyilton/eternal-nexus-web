@@ -48,6 +48,7 @@ import { SpellFields } from "../terra/SpellFields";
 import { runCombatFrame, type CombatInput } from "../terra/combatInput";
 import { combatFeedback } from "../terra/DungeonWorld";
 import { DragonSky } from "./DragonSky";
+import { playSample } from "@/lib/audio";
 import { WildsFire, type FireApi } from "./Fire";
 import { makeScorchMap } from "./scorch";
 import { WildsTerrain, useWildsModels } from "./WildsTerrain";
@@ -322,9 +323,39 @@ function Wilds({
       <SwingArcs api={swing} />
       <FloatingText layer={floatLayer} api={floats} />
       <DragonSky zone={layout.zone} shake={shake} fire={fireApi} />
+      <DragonBattleAudio conn={conn} />
       <FollowCamera body={body} controls={controls} shake={shake} />
     </>
   );
+}
+
+/** Once Emberwing lands, DragonSky hides and the boss takes over. Keep
+ * roar/wingbeat audio on the ACTUAL moving, server-owned boss in the plains. */
+function DragonBattleAudio({ conn }: { conn: WildsConnection }) {
+  const previous = useRef({ roar: -30, wing: -30, voice: 0 });
+  useFrame(({ clock, camera }) => {
+    if (!conn.state?.monsters) return;
+    let dragon: { x: number; z: number; hp: number } | null = null;
+    conn.state.monsters.forEach(m => {
+      if (/dragon|emberwing/i.test(m.kind) && m.hp > 0) dragon = m;
+    });
+    if (!dragon) return;
+    const boss = dragon as { x: number; z: number };
+    const audio = { source: { x: boss.x, z: boss.z },
+      listener: { x: camera.position.x, z: camera.position.z } };
+    const time = clock.elapsedTime;
+    if (time - previous.current.roar > 11.5) {
+      const recording = previous.current.voice % 2 === 0 ? "dragonRoar" : "dragonRoarLong";
+      if (playSample(recording, { ...audio, reach: 155, volume: 1 })) {
+        previous.current.roar = time;
+        previous.current.voice++;
+      }
+    }
+    if (time - previous.current.wing > 9.7) {
+      if (playSample("dragonWing", { ...audio, reach: 105, volume: .85 })) previous.current.wing = time;
+    }
+  });
+  return null;
 }
 
 /** Pouches dropped by fallen Legends: a glowing sack anyone can walk over to pick up. */

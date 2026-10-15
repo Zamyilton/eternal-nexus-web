@@ -24,6 +24,7 @@ import type { RaceId } from "./races";
 import type { StatBlock } from "./stats";
 import { createBaseStats, STAT_IDS } from "./stats";
 import { normalizeApprentice } from "./apprentices";
+import { isCivilianId } from "./town/civilians";
 import { normalizeDaily, type DailyMissions } from "./missions";
 import { normalizeMagic, type MagicProgress } from "./magic";
 import { normalizeSkillBar } from "./skillBar";
@@ -141,6 +142,10 @@ export interface ProgressDoc {
   skillBar?: string[];
   /** Today's daily missions (missions.ts); written by the server only. */
   daily?: DailyMissions;
+  /** One independent resident commission, not part of the daily board. */
+  civicQuest?: import("./civicQuests").CivicQuestState;
+  /** Last claimed time for each resident, prevents repeated instant payouts. */
+  civicQuestClaims?: Partial<Record<import("./town/civilians").CivilianId, number>>;
   /** Nexium sent and received today (transfers.ts), for the daily limits. */
   transfers?: TransferDay;
   /** Nexium bought with real money that can't be sent on yet (transfers.ts). */
@@ -427,6 +432,19 @@ export function normalizeProgress(data: unknown): ProgressDoc {
     ...(skillBar ? { skillBar } : {}),
     ...(nonNegativeInt(d.bagSlots, 0) > 0 ? { bagSlots: Math.min(BAG_UPGRADE.maxExtra, nonNegativeInt(d.bagSlots, 0)) } : {}),
     ...(daily ? { daily } : {}),
+    ...(d.civicQuest && typeof d.civicQuest === "object" &&
+      typeof (d.civicQuest as Record<string, unknown>).id === "string" &&
+      isCivilianId((d.civicQuest as Record<string, unknown>).id) &&
+      Number.isSafeInteger((d.civicQuest as Record<string, unknown>).startedAt) &&
+      Number.isSafeInteger((d.civicQuest as Record<string, unknown>).baseline)
+      ? { civicQuest: {
+        id: (d.civicQuest as { id: import("./town/civilians").CivilianId }).id,
+        startedAt: (d.civicQuest as { startedAt: number }).startedAt,
+        baseline: Math.max(0, (d.civicQuest as { baseline: number }).baseline),
+      } } : {}),
+    ...(d.civicQuestClaims && typeof d.civicQuestClaims === "object"
+      ? { civicQuestClaims: Object.fromEntries(Object.entries(d.civicQuestClaims)
+          .filter(([id, time]) => isCivilianId(id) && Number.isSafeInteger(time) && typeof time === "number" && time >= 0)) } : {}),
     ...(transfers ? { transfers } : {}),
     ...(purchaseLots ? { purchaseLots } : {}),
     ...(karma !== 0 ? { karma } : {}),

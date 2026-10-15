@@ -9,6 +9,7 @@ import {
   REACTION_LABEL,
   RARITY,
   SKILL_COMBAT,
+  apprenticeStrikeOf,
   TIER_INDEX,
   arenaFor,
   arenaWalkable,
@@ -443,7 +444,11 @@ export function combatFeedback(events: CombatEvent[], c: CombatFeedback) {
           const l = c.conn.state?.legends.get(e.id);
           const n = c.othersCombo.current.get(e.id) ?? 0;
           c.othersCombo.current.set(e.id, n + 1);
-          const move = moveFor(e.attack, n);
+          const move = e.id.startsWith("ap-")
+            ? apprenticeStrikeOf(
+              l?.classId === "mage" ? "thalorin" : l?.classId === "merchant" ? "rorik" : "kaelan",
+              l?.rank ?? 1, n)
+            : moveFor(e.attack, n);
           const actor = c.fx.actors.get(e.id);
           actor?.play?.(move);
           if (l) {

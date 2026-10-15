@@ -29,6 +29,31 @@ let prefOff: (() => void) | null = null;
 let context: AudioContext | null = null;
 const last = new Map<string, number>();
 const activeEffects = new Set<HTMLAudioElement>();
+// Safari may reject new HTMLAudioElements created from asynchronous world ticks,
+// even after the score is unlocked. Decode short effects into the AudioContext
+// that was resumed by the user's first gesture, then schedule buffer sources.
+const decoded = new Map<SampleName, Promise<AudioBuffer | null>>();
+let activeBuffers = 0;
+const priorityEffects: SampleName[] = ["thunder", "thunderLong", "dragonRoarLong", "dragonRoar", "dragonWing", "dragonFire"];
+function bufferFor(name: SampleName): Promise<AudioBuffer | null> {
+  const previous = decoded.get(name);
+  if (previous) return previous;
+  const loading = (async () => {
+    const ctx = context;
+    if (!ctx) return null;
+    try {
+      const r = await fetch(audioAssets[name], { cache: "force-cache" });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const buffer = await r.arrayBuffer();
+      return await ctx.decodeAudioData(buffer);
+    } catch (error) {
+      console.warn(`[audio] Cannot decode ${name}; trying media playback`, error);
+      return null;
+    }
+  })();
+  decoded.set(name, loading);
+  return loading;
+}
 let combatStop: ReturnType<typeof setTimeout> | null = null;
 const MAX_EFFECTS = 22;
 let resumeScoreAt = 0;
@@ -113,6 +138,13 @@ function tick() {
 function unlock() {
   if (unlocked) return;
   unlocked = true;
+  // Resume DURING the gesture, not later when a lightning flash or a dragon
+  // frame requests a new sound. This is critical for Safari's autoplay policy.
+  try {
+    context ??= new AudioContext();
+    if (context.state === "suspended") void context.resume();
+    if (scene.zone !== "site") for (const name of priorityEffects) void bufferFor(name);
+  } catch (error) { console.warn("[audio] Web Audio unavailable", error); }
   refresh();
 }
 function onGesture() { unlock(); }
@@ -171,6 +203,8 @@ export function installAudio(): () => void {
     activeEffects.clear();
     unlocked = false;
     resumeScoreAt = 0;
+    decoded.clear();
+    if (context) { void context.close().catch(() => {}); context = null; }
     if (combatStop) { clearTimeout(combatStop); combatStop = null; }
     context?.close().catch(() => {}); context = null;
   };
@@ -196,7 +230,7 @@ export function refreshAudioMix() { refresh(); }
 
 /** Non-blocking positional SFX, attenuated and stereo-panned from world positions. */
 export function playSample(name: SampleName, options: SoundPosition = {}): boolean {
-  if (typeof window === "undefined" || !isActive() || activeEffects.size >= MAX_EFFECTS) return false;
+  if (typeof window === "undefined" || !isActive() || activeEffects.size + activeBuffers >= MAX_EFFECTS) return false;
   const now = performance.now();
   const key = name;
   if (now - (last.get(key) ?? -1000) < 95) return false;
@@ -214,8 +248,49 @@ export function playSample(name: SampleName, options: SoundPosition = {}): boole
     pan = Math.max(-1, Math.min(1, dx / Math.max(6, distance)));
     if (loud < 0.002) return false;
   }
+  if (context && activeBuffers < MAX_EFFECTS) {
+    const target = context;
+    const desiredLoud = loud;
+    const stereo = pan;
+    void bufferFor(name).then(buffer => {
+      if (!buffer || !isActive() || context !== target) {
+        if (!buffer && isActive()) playFallbackSample(name, desiredLoud, stereo);
+        return;
+      }
+      if (activeBuffers >= MAX_EFFECTS) return;
+      if (target.state === "suspended") void target.resume();
+      try {
+        const source = target.createBufferSource();
+        source.buffer = buffer;
+        const dynamics = target.createDynamicsCompressor();
+        dynamics.threshold.value = -18;
+        dynamics.knee.value = 20;
+        dynamics.ratio.value = 7;
+        dynamics.attack.value = 0.002;
+        dynamics.release.value = 0.26;
+        const gain = target.createGain();
+        const critical = name === "thunder" || name === "thunderLong"
+          ? 2.3 : name.startsWith("dragon") ? 1.45 : 1;
+        gain.gain.value = desiredLoud * critical;
+        source.connect(gain).connect(dynamics);
+        if (stereo && typeof target.createStereoPanner === "function") {
+          const panner = target.createStereoPanner();
+          panner.pan.value = stereo;
+          dynamics.connect(panner).connect(target.destination);
+        } else dynamics.connect(target.destination);
+        activeBuffers++;
+        source.onended = () => { activeBuffers = Math.max(0, activeBuffers - 1); source.disconnect(); };
+        source.start();
+      } catch (error) { console.warn(`[audio] ${name} failed to play`, error); }
+    });
+    return true;
+  }
+  return playFallbackSample(name, loud, pan);
+}
+/** Last-resort HTMLAudioElement playback for browsers unable to decode MP3. */
+function playFallbackSample(name: SampleName, loud: number, pan: number): boolean {
   const el = new Audio(audioAssets[name]);
-  el.preload = "none";
+  el.preload = "auto";
   el.volume = Math.min(1, loud);
   activeEffects.add(el);
   const release = () => {

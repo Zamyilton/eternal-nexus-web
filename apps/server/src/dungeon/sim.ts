@@ -3248,7 +3248,10 @@ export class DungeonSim {
           const raw = f.damage * mult * (crit ? PLAYER_COMBAT.critMultiplier : 1);
           // Boss/anchor immunity to absolute erasure; ordinary foes can be
           // destroyed, but high-HP bosses lose at most 15% per cast.
-          const dmg = f.look === "disintegration" && this.immovable(m) ? Math.min(raw, m.maxHp * 0.15) : raw;
+          const dmg = f.look === "disintegration" && this.immovable(m)
+            // Immovable bosses resist deletion, but a higher Mana sacrifice
+            // raises even the per-cast cap (15% at 1500 Mana, max 30%).
+            ? Math.min(raw, m.maxHp * Math.min(0.30, 0.15 * disintegrationManaPower(owner.maxMana))) : raw;
           this.hurtMonster(m, dmg, crit, owner, 0, f.element, f.onHit);
           if (f.mode === "strike") this.emit({ t: "burst", x: m.x, z: m.z, r: 0.9, ...(f.element ? { el: f.element } : {}) });
         } else this.applyHit(m, f.onHit, owner);

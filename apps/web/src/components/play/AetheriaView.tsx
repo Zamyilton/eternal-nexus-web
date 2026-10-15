@@ -51,6 +51,7 @@ import { PartyPanel, PlayerCard, SocialToasts, useSocial, type CardTarget } from
 import { createControls, isTouchPrimary } from "./controls";
 import { BagPanel, Hud, NpcPanel, Panel, PlacesPanel, PortalPanel } from "./HubUi";
 import { NpcTalk } from "./NpcTalk";
+import { CivicQuestOffer } from "./CivicQuestOffer";
 import { CeremonyOverlay, PathChooser } from "./Ranks";
 import { detectWebGL } from "@/lib/webgl";
 import { cardLineOf } from "@/lib/rankText";
@@ -829,9 +830,7 @@ export function AetheriaView() {
       {panel?.kind === "civilian" && (
         <Panel title={civilianOf(panel.id).name} kicker={civilianOf(panel.id).temperament} onClose={() => setPanel(null)}>
           <NpcTalk npcId={panel.id} hub={hub} online={online} />
-          <button type="button" className="btn btn-gold btn-small" onClick={() => setPanel({ kind: "missions" })}>
-            See paying commissions
-          </button>
+          <CivicQuestOffer id={panel.id} progress={progress} hub={online ? hub : null} />
         </Panel>
       )}
       {panel?.kind === "aura" && <AuraPanel progress={progress} hub={online ? hub : null} onClose={() => setPanel(null)} />}

@@ -201,6 +201,7 @@ export function installAudio(): () => void {
     if (timer) { clearInterval(timer); timer = null; }
     for (const el of activeEffects) { el.pause(); el.removeAttribute("src"); el.load(); }
     activeEffects.clear();
+    activeBuffers = 0; // Context teardown invalidates all previous buffer sources.
     unlocked = false;
     resumeScoreAt = 0;
     decoded.clear();

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_APPEARANCE, APPRENTICE_RULES, CAPITAL_INVASION, WEAPON_RULES,
   apprenticeActive, apprenticePrice, apprenticeVitals, buildOf, createBaseStats,
-  defaultProgress, apprenticeRankName, apprenticeRankAllowed, apprenticeXpSplit, apprenticeLevel, isApprenticeDays, isApprenticeRank, maxVitals, PVP_RULES, weaponOutInCombat, weaponOutInCapital, poseAt, type ApprenticeState,
+  disintegrationManaCost, disintegrationManaPower, defaultProgress, apprenticeRankName, apprenticeRankAllowed, apprenticeXpSplit, apprenticeLevel, isApprenticeDays, isApprenticeRank, maxVitals, PVP_RULES, weaponOutInCombat, weaponOutInCapital, poseAt, type ApprenticeState,
 } from "@eternal-nexus/shared";
 import { hireApprenticeRule, killApprenticeRule, renameApprenticeRule, awardApprenticeXpRule } from "./economy/apprentices";
 import { WildsSim } from "./wilds/sim";
@@ -298,4 +298,36 @@ test("couch sit sockets are aligned with the cushion, not the sofa back or floor
 test("canon apprentice rank names replace numeric display labels", () => {
   assert.equal(apprenticeRankName(3), "Dual Force Sentinel");
   assert.equal(apprenticeRankName(10), "Celestial Nexus King");
+});
+
+test("Disintegration's actual max-Mana sacrifice scales power as well as cost", () => {
+  const novice = disintegrationManaPower(1500);
+  const veteran = disintegrationManaPower(5000);
+  assert.equal(disintegrationManaCost(200, 1500), 1380);
+  assert.equal(disintegrationManaCost(200, 5000), 4600);
+  assert.ok(veteran > novice * 2.5, "5000 Mana creates a far more destructive effect");
+  assert.ok(disintegrationManaPower(Infinity) <= 6);
+});
+
+test("Sanctuary heals the caster's hired apprentice as a friendly target", () => {
+  const sim = new EscortDungeonSim({}, 91827);
+  sim.startFloor(1);
+  const progress = defaultProgress();
+  progress.level = 25;
+  const build = buildOf(progress), vitals = maxVitals(build.stats);
+  const owner = sim.addPlayer({
+    id: "owner-sanctuary", name: "Sanctuary Healer", classId: "swordsman",
+    appearance: DEFAULT_APPEARANCE, stats: build.stats, power: build.power, level: 25, deepestFloor: 0,
+    skills: new Set(["sanctuary"]), hp: vitals.hp, maxHp: vitals.hp, mana: 200, maxMana: 200,
+  });
+  const hired = sim.addEscort(owner, "uid-sanctuary", {
+    id: "ap-0123sanctuary", rank: 2, trainer: "kaelan", hiredAt: time, expiresAt: time + 86400000,
+  });
+  assert.ok(hired, "the guard joins");
+  if (!hired) return;
+  hired.hp = Math.max(1, hired.maxHp - 50);
+  const before = hired.hp;
+  const cast = sim.skill(owner.id, "sanctuary", 0);
+  assert.equal(cast, null, `Sanctuary must accept a wounded escort: ${cast}`);
+  assert.ok(hired.hp > before, "the hired escort receives Sanctuary healing");
 });

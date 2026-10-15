@@ -13,6 +13,9 @@ import {
   type InvasionStrikeResponse,
   type InvasionVisual,
   APPRENTICE_MESSAGES,
+  CIVIC_QUEST_MESSAGES,
+  type CivicQuestRequest,
+  type CivilianId,
   type ApprenticeDays,
   type ApprenticeTrainer,
   type MartialRankTier,
@@ -733,6 +736,10 @@ export class HubConnection {
   /** Recruit a Denizen for real-time days. The server verifies trainer proximity, rank, Charisma and currency. */
   hireApprentice(trainer: ApprenticeTrainer, rank: MartialRankTier, days: ApprenticeDays, name?: string) {
     return this.ask(APPRENTICE_MESSAGES.hire, { trainer, rank, days, name, requestId: newRequestId() });
+  }
+
+  civicQuest(id: CivilianId, op: CivicQuestRequest["op"]) {
+    return this.ask(CIVIC_QUEST_MESSAGES.act, { id, op, requestId: newRequestId() } satisfies CivicQuestRequest);
   }
 
   renameApprentice(name: string) {

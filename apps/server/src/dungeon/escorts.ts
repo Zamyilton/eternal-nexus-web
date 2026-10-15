@@ -77,7 +77,7 @@ export class EscortDungeonSim extends DungeonSim {
       return q && q.alive && !q.away && q.hp < q.maxHp &&
         Math.hypot(q.x - p.x, q.z - p.z) <= radius &&
         // Only heal guards whose owner is allied to the healer.
-        (meta.ownerId === p.id || this.players.has(meta.ownerId)) ? [q] : [];
+        meta.ownerId === p.id ? [q] : [];
     });
     return target === "area" ? [...found, ...guards] :
       [...found, ...guards].sort((a,b) => a.hp/a.maxHp-b.hp/b.maxHp).slice(0,1);

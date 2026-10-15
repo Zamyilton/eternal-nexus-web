@@ -1,7 +1,7 @@
 // Only public records maintained by the authoritative leaderboard service.
 // "Participated in a dragon kill" is never presented as "slew it alone".
 import { leaderboards } from "../leaderboards";
-import type { NpcId } from "@eternal-nexus/shared";
+import { civilianOf, isCivilianId, type NpcId, type CivilianId } from "@eternal-nexus/shared";
 
 const voices: Record<NpcId, (fact: string) => string> = {
   kaelan: fact => "The combat records are clear: " + fact + ". Skill earns its reputation.",
@@ -13,7 +13,7 @@ const voices: Record<NpcId, (fact: string) => string> = {
   blacksmith: fact => "A customer told me " + fact + ". The public boards back them up.",
 };
 
-export async function verifiedRumor(npcId: NpcId): Promise<string> {
+export async function verifiedRumor(npcId: NpcId | CivilianId): Promise<string> {
   const [dragons, floors, kills] = await Promise.all([
     leaderboards().view("dragons", 10),
     leaderboards().view("floor", 10),
@@ -31,7 +31,9 @@ export async function verifiedRumor(npcId: NpcId): Promise<string> {
   }
   if (!records.length) return "No famous feat has been recorded on the public boards yet. I won't invent a tale.";
   const index = (Math.floor(Date.now() / 180000) + npcId.length) % records.length;
-  return voices[npcId](records[index]!);
+  return isCivilianId(npcId)
+    ? civilianOf(npcId).name + " says, \"I heard this about our Legends: " + records[index]! + ". That is on the boards!\""
+    : voices[npcId](records[index]!);
 }
 
 export const asksForRumor = (text: string) =>

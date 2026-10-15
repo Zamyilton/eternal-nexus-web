@@ -79,6 +79,8 @@ function volume(kind: Bed): number {
   return master * p.ambience * (kind === "rain" ? scene.rain : kind === "fire" ? scene.fire : 1);
 }
 function isActive() { return listeners > 0 && unlocked && !muted(); }
+/** Shared, gesture-unlocked audio graph for procedural ambience and thunder. */
+export function activeAudioContext(): AudioContext | null { return isActive() ? context : null; }
 function deckSource(kind: Bed): string | null {
   if (kind === "music") return scoreFor(scene.zone, scene.night, scene.tier, scene.boss);
   if (kind === "ambience") return ambienceFor(scene.zone, scene.night);

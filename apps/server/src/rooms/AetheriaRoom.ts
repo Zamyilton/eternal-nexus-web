@@ -275,7 +275,7 @@ export const CapitalInvader = schema({
 }, "CapitalInvader");
 export const CapitalGuard = schema({
   x: t.float32(), z: t.float32(), hp: t.float32(), maxHp: t.float32(),
-  rank: t.uint8(), owner: t.string(), name: t.string(), gait: t.uint8(), rotY: t.float32(),
+  rank: t.uint8(), trainer: t.string(), owner: t.string(), name: t.string(), gait: t.uint8(), rotY: t.float32(),
   socialLine: t.string(), socialUntil: t.float64(),
 }, "CapitalGuard");
 
@@ -972,11 +972,12 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const presence = this.state.legends.get(person[0]);
     if (!presence) return;
     const current = this.state.guards.get(a.id);
-    if (current) { current.name = apprenticeName(a, person[1].name); return; }
+    if (current) { current.name = apprenticeName(a, person[1].name); current.trainer = a.trainer; return; }
     const guard = new CapitalGuard();
     guard.name = apprenticeName(a, person[1].name);
     guard.owner = person[0]; // ephemeral public session id, never expose Firebase account uid
     guard.rank = a.rank;
+    guard.trainer = a.trainer;
     guard.maxHp = apprenticeVitals(a.rank).hp;
     guard.hp = guard.maxHp;
     guard.x = presence.x + 1.3;

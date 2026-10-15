@@ -14,6 +14,8 @@ import {
   gearLookOf,
   type EmoteId,
   type NpcId,
+  type CivilianId,
+  civilianOf,
   type PanelState,
   type PeekResponse,
   type ProgressDoc,
@@ -47,7 +49,8 @@ import { MissionsPanel } from "./Missions";
 import { LeaderboardPanel } from "./LeaderboardPanel";
 import { PartyPanel, PlayerCard, SocialToasts, useSocial, type CardTarget } from "./Social";
 import { createControls, isTouchPrimary } from "./controls";
-import { BagPanel, Hud, NpcPanel, PlacesPanel, PortalPanel } from "./HubUi";
+import { BagPanel, Hud, NpcPanel, Panel, PlacesPanel, PortalPanel } from "./HubUi";
+import { NpcTalk } from "./NpcTalk";
 import { CeremonyOverlay, PathChooser } from "./Ranks";
 import { detectWebGL } from "@/lib/webgl";
 import { cardLineOf } from "@/lib/rankText";
@@ -66,6 +69,7 @@ import { auraSignal } from "@eternal-nexus/shared";
 
 type OpenPanel =
   | { kind: "npc"; id: NpcId }
+  | { kind: "civilian"; id: CivilianId }
   | { kind: "bag"; sendTo?: string }
   | { kind: "places" }
   | { kind: "portal" }
@@ -677,7 +681,7 @@ export function AetheriaView() {
           controls={controls}
           muted={muted}
           onNearNpc={setNearNpc}
-          onCivilianQuest={() => setPanel({ kind: "missions" })}
+          onCivilianQuest={(id) => setPanel({ kind: "civilian", id })}
           onNearPortal={setNearPortal}
           onNearPlace={setNearPlace}
           onNearBoard={setNearBoard}
@@ -806,6 +810,14 @@ export function AetheriaView() {
             setChooser(k);
           }}
         />
+      )}
+      {panel?.kind === "civilian" && (
+        <Panel title={civilianOf(panel.id).name} kicker={civilianOf(panel.id).temperament} onClose={() => setPanel(null)}>
+          <NpcTalk npcId={panel.id} hub={hub} online={online} />
+          <button type="button" className="btn btn-gold btn-small" onClick={() => setPanel({ kind: "missions" })}>
+            See paying commissions
+          </button>
+        </Panel>
       )}
       {panel?.kind === "aura" && <AuraPanel progress={progress} hub={online ? hub : null} onClose={() => setPanel(null)} />}
       {panel?.kind === "settings" && <SettingsPanel touch={touch} focus={panel.focus} onClose={() => setPanel(null)} />}

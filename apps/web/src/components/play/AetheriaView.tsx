@@ -109,6 +109,7 @@ export function AetheriaView() {
   }, [progress.aura?.until]);
   const [controlsClosed, setControlsClosed] = useState(false);
   const [nearNpc, setNearNpc] = useState<NpcId | null>(null);
+  const [nearCivilian, setNearCivilian] = useState<CivilianId | null>(null);
   const [nearPortal, setNearPortal] = useState(false);
   /** At the Forest Gate or the Enforcers' Bureau. */
   const [nearPlace, setNearPlace] = useState<TravelPlace | null>(null);
@@ -305,6 +306,9 @@ export function AetheriaView() {
   useEffect(() => {
     setPanel((p) => (p?.kind === "npc" && p.id !== nearNpc ? null : p));
   }, [nearNpc]);
+  useEffect(() => {
+    setPanel(p => p?.kind === "civilian" && p.id !== nearCivilian ? null : p);
+  }, [nearCivilian]);
 
   // Back from Terra: say what happened, then tidy the address bar.
   useEffect(() => {
@@ -375,6 +379,8 @@ export function AetheriaView() {
     }
     if (nearNpc) {
       setPanel({ kind: "npc", id: nearNpc });
+    } else if (nearCivilian) {
+      setPanel({ kind: "civilian", id: nearCivilian });
     } else if (nearPortal) {
       setPanel({ kind: "portal" });
     } else if (nearPlace) {
@@ -382,7 +388,7 @@ export function AetheriaView() {
     } else if (nearBoard) {
       setPanel({ kind: "boards", board: nearBoard.board, title: nearBoard.title });
     } else if (controls.seat || nearSeat) void sitOrStand();
-  }, [nearHouse, hub, flash, nearNpc, nearPortal, nearPlace, nearBoard, nearSeat, controls, sitOrStand]);
+  }, [nearHouse, hub, flash, nearNpc, nearCivilian, nearPortal, nearPlace, nearBoard, nearSeat, controls, sitOrStand]);
 
   useEffect(() => {
     if (!hub) return;
@@ -682,6 +688,8 @@ export function AetheriaView() {
           muted={muted}
           onNearNpc={setNearNpc}
           onCivilianQuest={(id) => setPanel({ kind: "civilian", id })}
+          onNearCivilian={setNearCivilian}
+          talkingCivilian={panel?.kind === "civilian" ? panel.id : null}
           onNearPortal={setNearPortal}
           onNearPlace={setNearPlace}
           onNearBoard={setNearBoard}
@@ -706,6 +714,8 @@ export function AetheriaView() {
               houseTalkLabel(nearHouse, hub?.houses ?? null, progress) ??
               (nearNpc
                 ? `Talk to ${NPCS[nearNpc].name.split(" ").pop()!}`
+                : nearCivilian
+                  ? `Talk to ${civilianOf(nearCivilian).name}`
                 : nearPortal
                   ? "Use the Portal Gate"
                   : nearPlace === "forest-gate"
@@ -758,7 +768,12 @@ export function AetheriaView() {
           Talk to {NPCS[nearNpc].name} <KeyLabel action="talk" />
         </button>
       )}
-      {!touch && !nearNpc && nearPortal && !panel && (
+      {!touch && !nearHouse && !nearNpc && nearCivilian && !panel && (
+        <button type="button" className="btn btn-gold talk-prompt" onClick={talk}>
+          Talk to {civilianOf(nearCivilian).name} <KeyLabel action="talk" />
+        </button>
+      )}
+      {!touch && !nearNpc && !nearCivilian && nearPortal && !panel && (
         <button type="button" className="btn btn-gold talk-prompt" onClick={talk}>
           Use the Portal Gate <KeyLabel action="talk" />
         </button>

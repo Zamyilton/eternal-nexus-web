@@ -332,7 +332,7 @@ function Wilds({
 /** Once Emberwing lands, DragonSky hides and the boss takes over. Keep
  * roar/wingbeat audio on the ACTUAL moving, server-owned boss in the plains. */
 function DragonBattleAudio({ conn }: { conn: WildsConnection }) {
-  const previous = useRef({ roar: -30, wing: -30 });
+  const previous = useRef({ roar: -30, wing: -30, voice: 0 });
   useFrame(({ clock, camera }) => {
     if (!conn.state?.monsters) return;
     let dragon: { x: number; z: number; hp: number } | null = null;
@@ -344,10 +344,14 @@ function DragonBattleAudio({ conn }: { conn: WildsConnection }) {
     const audio = { source: { x: boss.x, z: boss.z },
       listener: { x: camera.position.x, z: camera.position.z } };
     const time = clock.elapsedTime;
-    if (time - previous.current.roar > 9.5) {
-      if (playSample("dragonRoarLong", { ...audio, reach: 130, volume: 1 })) previous.current.roar = time;
+    if (time - previous.current.roar > 11.5) {
+      const recording = previous.current.voice % 2 === 0 ? "dragonRoar" : "dragonRoarLong";
+      if (playSample(recording, { ...audio, reach: 155, volume: 1 })) {
+        previous.current.roar = time;
+        previous.current.voice++;
+      }
     }
-    if (time - previous.current.wing > 2.15) {
+    if (time - previous.current.wing > 9.7) {
       if (playSample("dragonWing", { ...audio, reach: 105, volume: .85 })) previous.current.wing = time;
     }
   });

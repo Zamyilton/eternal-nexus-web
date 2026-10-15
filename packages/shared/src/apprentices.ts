@@ -28,7 +28,7 @@ export type ApprenticeState = {
 export const APPRENTICE_RULES = {
   maxRank: 10 as MartialRankTier,
   dayMs: 86_400_000,
-  baseDayPrice: 60_000,
+  baseDayPrice: 300_000,
   /** Significant long-term investment, rather than a disposable combat boost. */
   rankPriceExponent: 2.5,
   ownerXpShare: 0.3,

@@ -2,7 +2,7 @@
 // members. They may absorb monster damage and fight back, but never receive
 // loot, XP, boss prizes, checkpoint rewards or party-size scaling.
 import {
-  APPRENTICE_RULES, DEFAULT_APPEARANCE, apprenticeActive, apprenticeVitals, apprenticeLevel, apprenticeName, apprenticeXpSplit, apprenticeClassOf,
+  APPRENTICE_RULES, DEFAULT_APPEARANCE, apprenticeActive, apprenticeVitals, apprenticeLevel, apprenticeName, apprenticeXpSplit, apprenticeClassOf, apprenticeReach, apprenticeAttackId,
   type ApprenticeState, type ElementId,
 } from "@eternal-nexus/shared";
 import { createBaseStats } from "@eternal-nexus/shared";
@@ -205,7 +205,7 @@ export class EscortDungeonSim extends DungeonSim {
         }
       }
       const anchor = target && this.phase === "fight" ? target : owner;
-      const gap = target && this.phase === "fight" ? 2.1 : APPRENTICE_RULES.followDistance;
+      const gap = target && this.phase === "fight" ? apprenticeReach(escort.hire.trainer) - .8 : APPRENTICE_RULES.followDistance;
       const distance = Math.hypot(anchor.x - guard.x, anchor.z - guard.z);
       if (distance > APPRENTICE_RULES.teleportDistance || !this.walkable(guard.x, guard.z, 0.35)) {
         for (let n = 0; n < 12; n++) {
@@ -232,7 +232,7 @@ export class EscortDungeonSim extends DungeonSim {
       } else guard.gait = 0;
 
       if (!target || this.phase !== "fight" || this.time < escort.nextStrike) continue;
-      if (Math.hypot(target.x - guard.x, target.z - guard.z) > 3.0) continue;
+      if (Math.hypot(target.x - guard.x, target.z - guard.z) > apprenticeReach(escort.hire.trainer)) continue;
       escort.nextStrike = this.time + APPRENTICE_RULES.hitEverySeconds;
       guard.rotY = Math.atan2(target.x - guard.x, target.z - guard.z);
       if (enemyIsLegend) {
@@ -249,7 +249,7 @@ export class EscortDungeonSim extends DungeonSim {
         this.strikingEscort = null;
         if (dealt > 0) console.info(`[escort:hit] owner=${escort.uid} target=${target.id} credited=${dealt} hp=${target.hp}`);
       }
-      this.emit({ t: "swing", id, attack: "sword" });
+      this.emit({ t: "swing", id, attack: apprenticeAttackId(escort.hire.trainer) });
     }
   }
 }

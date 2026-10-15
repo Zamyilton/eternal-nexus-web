@@ -22,7 +22,7 @@ import {
   MONSTERS,
   PLAYER_COMBAT,
   APPRENTICE_RULES,
-  apprenticeVitals, apprenticeClassOf,
+  apprenticeVitals, apprenticeClassOf, apprenticeReach, apprenticeAttackId,
   apprenticeLevel,
   apprenticeXpSplit,
   apprenticeName,
@@ -364,7 +364,7 @@ export class WildsSim extends DungeonSim {
       // Monsters nearby are answered automatically; explicit owner hits take
       // precedence. The apprentice never wanders across the entire zone.
       const anchor = focus ?? home;
-      const gap = focus ? 2.1 : APPRENTICE_RULES.followDistance;
+      const gap = focus ? apprenticeReach(meta.hire.trainer) - .8 : APPRENTICE_RULES.followDistance;
       const dist = Math.hypot(anchor.x - guard.x, anchor.z - guard.z);
       if (dist > APPRENTICE_RULES.teleportDistance) {
         // Teleport only for a separated owner, not to chase a fleeing enemy.
@@ -392,7 +392,7 @@ export class WildsSim extends DungeonSim {
       } else guard.gait = 0;
 
       if (!focus || this.time < meta.nextHit ||
-          Math.hypot(guard.x - focus.x, guard.z - focus.z) > 3.1) continue;
+          Math.hypot(guard.x - focus.x, guard.z - focus.z) > apprenticeReach(meta.hire.trainer)) continue;
       meta.nextHit = this.time + APPRENTICE_RULES.hitEverySeconds;
       guard.rotY = angleTo(guard.x, guard.z, focus.x, focus.z);
       if (legend) {
@@ -411,7 +411,7 @@ export class WildsSim extends DungeonSim {
         this.strikingGuard = null;
         if (dealt > 0) console.info(`[apprentice:monster] owner=${meta.uid} credited=${dealt} target=${focus.id}`);
       }
-      this.emit({ t: "swing", id, attack: "sword" });
+      this.emit({ t: "swing", id, attack: apprenticeAttackId(meta.hire.trainer) });
     }
   }
 

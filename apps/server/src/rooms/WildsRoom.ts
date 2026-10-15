@@ -201,6 +201,9 @@ export const WildsLegend = schema(
     defenceless: t.boolean(),
     isApprentice: t.boolean(),
     ownerName: t.string(),
+    /** Server-authored short social line, visible above apprentices. */
+    socialLine: t.string(),
+    socialUntil: t.float64(),
     armedUntil: t.float64(),
     weaponDrawn: t.boolean(),
     /** The house they're in (its plot id), or "" out in the zone: clients draw only who shares their place. */
@@ -364,6 +367,8 @@ export class WildsRoom extends Room<{ state: WildsState }> {
   houses!: HouseHost;
   raids!: HouseRaids;
   private raidAcc = 0;
+  private socialAcc = 0;
+  private apprenticeSocialCooldown = new Map<string, number>();
   /** Duels in this copy (wilds/duels.ts). */
   duels!: Duels;
 
@@ -997,6 +1002,8 @@ export class WildsRoom extends Room<{ state: WildsState }> {
   private step(dt: number) {
     if (![...this.sessions.values()].some((s) => s.ready) && !this.lingering.size) return;
     this.sim.step(dt);
+    this.socialAcc += dt;
+    if (this.socialAcc >= 0.75) { this.socialAcc = 0; this.stepApprenticeSocial(); }
     // Defenceless bodies whose time is up go (their leaving was already handled, or will be).
     for (const [id, l] of this.lingering) {
       if (Date.now() < l.until) continue;
@@ -1027,6 +1034,75 @@ export class WildsRoom extends Room<{ state: WildsState }> {
       for (const s of this.sessions.values()) void this.flushPlayer(s);
       void this.houses.flushDamage();
       this.reportStatus();
+    }
+  }
+
+  /** Two owners must be idle and physically present near both guards.
+   * Never interrupts combat or an ongoing chase; server positions and timers
+   * make the same conversation visible to every connected player. */
+  private stepApprenticeSocial() {
+    const now = Date.now();
+    const sim = this.sim;
+    for (const [id, l] of this.state.legends) {
+      if (!l.isApprentice || !l.socialUntil || l.socialUntil > now) continue;
+      l.socialUntil = 0;
+      l.socialLine = "";
+      l.emote = "";
+    }
+    const ready = [...sim.apprentices].flatMap(([id, meta]) => {
+      const guard = sim.players.get(id), owner = sim.players.get(meta.owner);
+      if (!guard || !owner || !guard.alive || !owner.alive ||
+          guard.away || owner.away || guard.gait || owner.gait ||
+          sim.time < owner.status.combatUntil || meta.focus ||
+          Math.hypot(owner.x-guard.x,owner.z-guard.z) > 9 ||
+          this.apprenticeSocialCooldown.get(id)! > now) return [];
+      return [{ id, meta, guard, owner }];
+    });
+    for (let i = 0; i < ready.length; i++) {
+      const a = ready[i]!;
+      const stateA = this.state.legends.get(a.id);
+      if (!stateA || stateA.socialUntil > now) continue;
+      for (let j = i + 1; j < ready.length; j++) {
+        const b = ready[j]!;
+        const stateB = this.state.legends.get(b.id);
+        if (!stateB || stateB.socialUntil > now || a.owner.id === b.owner.id ||
+            Math.hypot(a.owner.x-b.owner.x,a.owner.z-b.owner.z) > 14 ||
+            Math.hypot(a.guard.x-b.guard.x,a.guard.z-b.guard.z) > 6) continue;
+        const nearbyThreat = [...sim.monsters.values()].some(m =>
+          m.hp > 0 && m.anim !== "dead" && (
+            Math.hypot(m.x-a.guard.x,m.z-a.guard.z) < 11 ||
+            Math.hypot(m.x-b.guard.x,m.z-b.guard.z) < 11));
+        if (nearbyThreat) continue;
+        const distance = Math.hypot(a.guard.x-b.guard.x,a.guard.z-b.guard.z);
+        // A few steps toward a peer: all path checks remain authoritative.
+        if (distance > 2.8) for (const [guard, peer] of [[a.guard,b.guard],[b.guard,a.guard]] as const) {
+          const dx = (peer.x-guard.x)/distance, dz = (peer.z-guard.z)/distance;
+          const nx = guard.x + dx * Math.min(1.0,(distance-2.7)/2);
+          const nz = guard.z + dz * Math.min(1.0,(distance-2.7)/2);
+          if (sim.walkable(nx,nz,0.35)) { guard.x=nx; guard.z=nz; guard.gait=1; }
+        }
+        a.guard.rotY = Math.atan2(b.guard.x-a.guard.x,b.guard.z-a.guard.z);
+        b.guard.rotY = Math.atan2(a.guard.x-b.guard.x,a.guard.z-b.guard.z);
+        const lines = [
+          ["Keeping your Legend out of trouble?", "A full-time occupation."],
+          ["How fares your patrol?", "Quiet for now. I prefer it that way."],
+          ["Good to meet another sworn guardian.", "May both our contracts see another sunrise."],
+          ["Have you seen the dragon?", "From afar. Far is good."],
+        ] as const;
+        const pair = lines[Math.floor(now / 35_000 + i+j) % lines.length]!;
+        stateA.socialLine = pair[0];
+        stateB.socialLine = pair[1];
+        stateA.socialUntil = now+5600;
+        stateB.socialUntil = now+5600;
+        stateA.emote = "wave"; stateB.emote = "wave";
+        stateA.emoteSeq++; stateB.emoteSeq++;
+        this.apprenticeSocialCooldown.set(a.id, now+40_000);
+        this.apprenticeSocialCooldown.set(b.id, now+40_000);
+        break;
+      }
+    }
+    if (this.apprenticeSocialCooldown.size > 150) {
+      for (const [id, until] of this.apprenticeSocialCooldown) if (until < now) this.apprenticeSocialCooldown.delete(id);
     }
   }
 

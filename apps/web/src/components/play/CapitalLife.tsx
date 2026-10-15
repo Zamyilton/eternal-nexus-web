@@ -3,7 +3,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
-import { DEFAULT_APPEARANCE, isWalkable, type AppearanceRecipe, type TownLayout } from "@eternal-nexus/shared";
+import { DEFAULT_APPEARANCE, CIVILIANS, isWalkable, type CivilianId, type AppearanceRecipe, type TownLayout } from "@eternal-nexus/shared";
 import type { HubConnection } from "@/lib/hub";
 import { LegendAvatar } from "../avatar/LegendAvatar";
 import { NamePlate } from "../three/NamePlate";
@@ -16,12 +16,6 @@ import { capitalPublicDoors, civicRoute, type CivicPoint, type CivicDoor } from 
 // missions, not a clickable client-side Nexium grant.
 type Point = CivicPoint;
 type Door = CivicDoor;
-const CIVILIANS = [
-  "Mara the Courier", "Bren the Baker", "Edda the Weaver", "Hollis the Potter",
-  "Kira the Scholar", "Orin the Fisher", "Tessa the Florist", "Venn the Mason",
-  "Nella the Seamstress", "Darin the Porter", "Lora the Herbalist", "Perrin the Scribe",
-  "Rhea the Cook", "Dove the Apprentice",
-];
 const CHICKEN = "#F1E3C2";
 const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const rand01 = (n: number) => (Math.sin(n * 91.723 + 17.63) * 43758.5453) % 1;
@@ -31,7 +25,7 @@ export function CapitalLife({ layout, player, hub, onQuest }: {
   layout: TownLayout;
   player: RefObject<THREE.Group | null>;
   hub: HubConnection | null;
-  onQuest: () => void;
+  onQuest: (id: CivilianId) => void;
 }) {
   const q = useQuality();
   const doors = useMemo(() => capitalPublicDoors(layout), [layout]);
@@ -47,16 +41,16 @@ export function CapitalLife({ layout, player, hub, onQuest }: {
   const size = q.level === "low" ? 5 : q.level === "medium" ? 9 : 13;
   return (
     <>
-      {doors.length >= 2 && CIVILIANS.slice(0, size).map((name, i) =>
-        <TownWanderer key={name} i={i} name={name} layout={layout} doors={doors}
+      {doors.length >= 2 && CIVILIANS.slice(0, size).map((c, i) =>
+        <TownWanderer key={c.id} i={i} name={c.name} civicId={c.id} layout={layout} doors={doors}
           player={player} raid={raid} onQuest={onQuest} />)}
       <TownWildlife layout={layout} player={player} raid={raid} low={q.level === "low"} />
     </>
   );
 }
 
-function TownWanderer({ i, name, layout, doors, player, raid, onQuest }: {
-  i: number; name: string; layout: TownLayout; doors: Door[];
+function TownWanderer({ i, name, civicId, layout, doors, player, raid, onQuest }: {
+  i: number; name: string; civicId: CivilianId; layout: TownLayout; doors: Door[];
   player: RefObject<THREE.Group | null>; raid: boolean; onQuest: () => void;
 }) {
   const body = useRef<THREE.Group>(null);
@@ -152,10 +146,10 @@ function TownWanderer({ i, name, layout, doors, player, raid, onQuest }: {
     <group ref={body} position={[start.x, 0, start.z]} onClick={(e) => {
       e.stopPropagation();
       if (raid || !player.current || !body.current || dist(player.current.position, body.current.position) > 5) return;
-      onQuest();
+      onQuest(civicId);
     }}>
       <LegendAvatar recipe={appearance} classId="merchant" unarmed weaponDrawn={false} animation={anim} />
-      <NamePlate title={name} subtitle={raid ? "Seeking shelter" : "Ask about paid quests"} position={[0, 2.05, 0]} height={0.45} near={[1.4, 2.8]} far={[10, 18]} />
+      <NamePlate title={name} subtitle={raid ? "Seeking shelter" : "Talk · asks and commissions"} position={[0, 2.05, 0]} height={0.45} near={[1.4, 2.8]} far={[10, 18]} />
     </group>
   );
 }

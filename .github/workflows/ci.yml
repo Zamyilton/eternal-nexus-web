@@ -26,6 +26,7 @@ jobs:
       - run: npx tsx --test apps/web/src/lib/audioCatalog.test.ts
       - run: npx tsx --test --test-force-exit --test-timeout=180000 apps/server/src/decor.test.ts apps/server/src/apprentices-invasions.test.ts
       - run: npx tsx --test --test-force-exit --test-timeout=90000 apps/server/src/appearance.test.ts
+      - run: npx tsx --test apps/server/src/civic-apprentice.test.ts
       - run: npx tsx --test --test-force-exit --test-timeout=90000 apps/server/src/raid-travel.e2e.test.ts
       - run: npx tsx --test --test-name-pattern="Floor 100" apps/server/src/dungeon.test.ts
       - run: npm run typecheck

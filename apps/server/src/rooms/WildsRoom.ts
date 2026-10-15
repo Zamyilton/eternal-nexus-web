@@ -124,7 +124,7 @@ import { HousePlot, registerHouseHandlers, showPlot } from "../housing/rooms";
 import { copies } from "../housing/registry";
 import { HouseRaids } from "../wilds/raids";
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin } from "../admin/tools";
-import { killApprenticeRule } from "../economy/apprentices";
+import { killApprenticeRule, awardApprenticeXpRule } from "../economy/apprentices";
 import { trackMissions } from "../missions";
 import { consumePotion, masteryRule, setSkillBar } from "../economy/rules";
 import { allocatePoints, awardXp, grantLevels } from "../economy/growth";
@@ -392,6 +392,10 @@ export class WildsRoom extends Room<{ state: WildsState }> {
         onScorch: (x, z, r) => this.fire.ignite(x, z, r),
         allies: (a, b) => this.allies(a, b),
         sameParty: (a, b) => this.sameParty(a, b),
+        onApprenticeXp: (uid, hireId, xp, killId) => {
+          void getServices().store.mutate(uid, `ap-xp-wild-${this.roomId}-${killId}`, awardApprenticeXpRule(hireId, xp))
+            .catch(e => console.error("[apprentice] XP persistence failed", e));
+        },
         onXp: (p, xp) => {
           const s = this.sessionOf(p.id);
           if (s) s.xpPending += xp;

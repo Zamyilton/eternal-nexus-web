@@ -354,10 +354,11 @@ function skillFx(
     const col = new THREE.Color(look.color);
     return `rgba(${Math.round(col.r * 255)},${Math.round(col.g * 255)},${Math.round(col.b * 255)},${alpha})`;
   };
+  const gesture = mine && skillId !== "disintegration" ? getCastingStyle(skillId) : "one-hand";
+  const gestureCircle = mine && ["two-hands", "hands-raised", "stomp", "grimoire-swipe"].includes(gesture);
   if (mine) {
     // Player-selected casting gestures, separate from spell damage and server
     // timing. The ordinary circle still appears when using one hand.
-    const gesture = getCastingStyle(skillId);
     if (gesture === "two-hands") {
       for (const side of [-1, 1]) {
         fx.circle({ style: look.style, size: 1.15,
@@ -384,7 +385,6 @@ function skillFx(
   }
   if (skillId === "disintegration") {
     fx.circle({ style: CIRCLES.dusk, size: 11.5, at: ground, formIn: impact, hold: 0.85, fadeOut: 0.75, turn: -2.8 });
-    fx.circle({ style: CIRCLES.storm, size: 7.5, at: ground, formIn: impact, hold: 0.55, fadeOut: 0.45, turn: 5 });
     later(impact, () => {
       fx.ring({ at: ground, color: "#9B52FF", radius: 8, life: 0.7 });
       fx.burst({ at: h.chest(), color: "#29003A", color2: "#EBC7FF", count: 80, speed: 10, life: 0.8, size: 0.22, gravity: -1, drag: 0.7 });
@@ -398,8 +398,7 @@ function skillFx(
       const shape = e.attack.shape;
       if (shape.kind === "shot") {
         // A bolt from the hand: a small circle there, a bigger one underfoot.
-        fx.circle({ style: look.style, size: 1.4, at: () => h.tip(), facing: facingAim(c.aim), formIn: impact, hold: 0.1, fadeOut: 0.3, turn: 3 });
-        fx.circle({ style: look.style, size: 2, at: ground, formIn: impact, hold: 0.12, fadeOut: 0.35, turn: -1 });
+        if (!gestureCircle) fx.circle({ style: look.style, size: 1.4, at: () => h.tip(), facing: facingAim(c.aim), formIn: impact, hold: 0.1, fadeOut: 0.3, turn: 3 });
         later(impact, () => {
           fx.flash({ at: h.tip(), color: look.color, size: 1.6, life: 0.2 });
           fx.burst({ at: h.tip(), color: look.color, color2: look.accent, count: 18, speed: 5, life: 0.35, size: 0.12, gravity: 0, dir: h.f, spread: 0.7 });
@@ -408,7 +407,7 @@ function skillFx(
       } else {
         // A cone or a ring all round: the circle underfoot, then the blast along the ground.
         const all = shape.arc >= 359;
-        fx.circle({ style: look.style, size: shape.range * (all ? 2 : 1.2), at: ground, formIn: impact, hold: 0.15, fadeOut: 0.4, turn: all ? 1.5 : 2.5 });
+        if (!gestureCircle) fx.circle({ style: look.style, size: shape.range * (all ? 2 : 1.2), at: ground, formIn: impact, hold: 0.15, fadeOut: 0.4, turn: all ? 1.5 : 2.5 });
         later(impact, () => {
           if (all) {
             fx.ring({ at: v(c.x, 0.08, c.z), color: look.color, radius: shape.range, life: 0.45 });
@@ -426,18 +425,18 @@ function skillFx(
     case "wall":
     case "line":
     case "chain":
-      fx.circle({ style: look.style, size: 2.2, at: ground, formIn: impact, hold: 0.25, fadeOut: 0.4, turn: 1.6 });
+      if (!gestureCircle) fx.circle({ style: look.style, size: 2.2, at: ground, formIn: impact, hold: 0.25, fadeOut: 0.4, turn: 1.6 });
       later(impact, () => fx.burst({ at: h.chest(), color: look.color, color2: look.accent, count: 14, speed: 1.8, life: 0.5, size: 0.11, gravity: -1.5, drag: 2 }));
       break;
     case "heal":
-      fx.circle({ style: look.style, size: e.kind === "heal" && e.target === "area" ? e.radius * 2 : 2.4, at: ground, formIn: impact, hold: 0.5, fadeOut: 0.5, turn: 0.7 });
+      if (!gestureCircle) fx.circle({ style: look.style, size: e.kind === "heal" && e.target === "area" ? e.radius * 2 : 2.4, at: ground, formIn: impact, hold: 0.5, fadeOut: 0.5, turn: 0.7 });
       later(impact, () => {
         fx.burst({ at: v(c.x, 0.2, c.z), color: look.color, color2: look.accent, count: 22, speed: 1.4, life: 1, size: 0.12, gravity: -2.4, drag: 1 });
         if (mine) screenFlash(screen, "rgba(124,242,176,0.45)", 0.25, 320, true);
       });
       break;
     case "light":
-      fx.circle({ style: look.style, size: 1.2, at: () => h.tip(), facing: facingAim(c.aim), formIn: impact, hold: 0.1, fadeOut: 0.3, turn: 2 });
+      if (!gestureCircle) fx.circle({ style: look.style, size: 1.2, at: () => h.tip(), facing: facingAim(c.aim), formIn: impact, hold: 0.1, fadeOut: 0.3, turn: 2 });
       later(impact, () => fx.flash({ at: v(c.x, 2.1, c.z), color: look.color, size: 1.4, life: 0.3 }));
       break;
     case "parry":

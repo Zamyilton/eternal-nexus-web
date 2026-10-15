@@ -37,7 +37,7 @@ export function DragonSky({
   const [flying, setFlying] = useState(false);
   const flightId = useRef("");
   const roarAt = useRef(-Infinity);
-  const beatAt = useRef(0);
+  const beatAt = useRef(-Infinity);
   const breathed = useRef(new Set<number>());
   const mouth = useMemo(() => new THREE.Vector3(), []);
   const lastYaw = useRef(0);
@@ -50,6 +50,7 @@ export function DragonSky({
       if (flight.id !== flightId.current) {
         flightId.current = flight.id;
         roarAt.current = -Infinity;
+        beatAt.current = -Infinity;
         breathed.current.clear();
       }
       const pose = dragonPose(zone, flight, t);

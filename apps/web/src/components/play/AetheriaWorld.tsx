@@ -175,19 +175,12 @@ function NpcProximity({
   layout,
   body,
   onNearNpc,
-  onCivilianQuest,
-  onNearCivilian,
-  talkingCivilian,
   onNearPortal,
   onNearPlace,
 }: {
   layout: TownLayout;
   body: RefObject<THREE.Group | null>;
   onNearNpc: (id: NpcId | null) => void;
-  /** A civilian forwards the Legend to existing server-owned mission rewards. */
-  onCivilianQuest?: (id: CivilianId) => void;
-  onNearCivilian: (id: CivilianId | null) => void;
-  talkingCivilian: CivilianId | null;
   onNearPortal: (near: boolean) => void;
   onNearPlace?: (place: TravelPlace | null) => void;
 }) {
@@ -279,6 +272,8 @@ export default function AetheriaWorld({
   muted,
   onNearNpc,
   onCivilianQuest,
+  onNearCivilian,
+  talkingCivilian,
   onNearPortal,
   onNearPlace,
   onSelectLegend,
@@ -325,6 +320,8 @@ export default function AetheriaWorld({
   muted: ReadonlySet<string>;
   onNearNpc: (id: NpcId | null) => void;
   onCivilianQuest?: (id: CivilianId) => void;
+  onNearCivilian: (id: CivilianId | null) => void;
+  talkingCivilian: CivilianId | null;
   onNearPortal: (near: boolean) => void;
   /** The Forest Gate or the Enforcers' Bureau, when standing at one. */
   onNearPlace?: (place: TravelPlace | null) => void;

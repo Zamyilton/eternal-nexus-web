@@ -45,7 +45,7 @@ export const APPRENTICE_RULES = {
 export const APPRENTICE_NAME_MAX = 22;
 export const validApprenticeName = (v: unknown): v is string =>
   typeof v === "string" && v.trim().length >= 2 && v.trim().length <= APPRENTICE_NAME_MAX &&
-  /^[\\p{L}][\\p{L}\\p{N} '-]*$/u.test(v.trim());
+  /^[\p{L}][\p{L}\p{N} '-]*$/u.test(v.trim());
 export const apprenticeName = (a: ApprenticeState, owner: string) =>
   a.name ?? `Apprentice · ${owner}`;
 /** Apprentices are strictly BELOW the owner's rank; Novice Channelers

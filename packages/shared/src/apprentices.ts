@@ -78,6 +78,10 @@ export function apprenticeXpSplit(killXp: number): { owner: number; apprentice: 
   return { owner, apprentice: earned - owner };
 }
 
+export const apprenticeReach = (trainer: ApprenticeTrainer) =>
+  trainer === "thalorin" ? 10 : trainer === "rorik" ? 8 : 3;
+export const apprenticeAttackId = (trainer: ApprenticeTrainer) =>
+  trainer === "thalorin" ? "staff-bolt" : trainer === "rorik" ? "crossbow-bolt" : "sword";
 export const apprenticeRankName = (rank: number) => MARTIAL_RANKS[rank - 1]?.name ?? "Unknown";
 export const isApprenticeTrainer = (id: unknown): id is ApprenticeTrainer => APPRENTICE_TRAINERS.includes(id as ApprenticeTrainer);
 export const isApprenticeDays = (v: unknown): v is ApprenticeDays => APPRENTICE_DAYS.includes(v as ApprenticeDays);

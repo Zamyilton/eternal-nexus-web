@@ -69,12 +69,13 @@ export function DragonSky({
         // wingbeats gain presence as the dragon closes in.
         const pos = { source: { x: pose.x, z: pose.z },
           listener: { x: camera.position.x, z: camera.position.z }, reach: 205 };
-        if (pose.k > 0.05 && clock.elapsedTime - roarAt.current > 15) {
-          if (playSample("dragonRoarLong", { ...pos, volume: 1 })) roarAt.current = clock.elapsedTime;
+        if (pose.k > 0.05 && clock.elapsedTime - roarAt.current > 12.5) {
+          const recording = roarAt.current < 0 ? "dragonRoar" : "dragonRoarLong";
+          if (playSample(recording, { ...pos, volume: 1 })) roarAt.current = clock.elapsedTime;
         }
-        if (clock.elapsedTime - beatAt.current > 1.18 && d < 260) {
+        if (clock.elapsedTime - beatAt.current > 9.7 && d < 260) {
           beatAt.current = clock.elapsedTime;
-          playSample("dragonWing", { ...pos, reach: 170, volume: 0.85 });
+          playSample("dragonWing", { ...pos, reach: 200, volume: 0.95 });
         }
         // The camera shakes as it sweeps low overhead.
         const ground = Math.hypot(pose.x - camera.position.x, pose.z - camera.position.z);

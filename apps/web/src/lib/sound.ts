@@ -119,8 +119,13 @@ export function playThunder(delay: number, loudness: number) {
     // recording so the rain bed doesn't bury it on small phone speakers.
     window.setTimeout(() => {
       const loud = Math.max(0.68, Math.min(1, loudness));
-      const played = playSample(loudness > 0.65 ? "thunder" : "thunderLong", { volume: loud });
+      // The shorter clap measures roughly 3x the RMS level of thunder2.mp3.
+      // Let it lead the storm, followed by a quieter distant rolling tail.
+      const played = playSample("thunder", { volume: Math.max(0.82, loud) });
       if (!played) playSample("lightning", { volume: loud * 0.8 });
+      if (loudness > 0.55) window.setTimeout(() => {
+        playSample("thunderLong", { volume: Math.min(0.58, loud * 0.5) });
+      }, 280);
       thunderQuake(loud);
     }, Math.max(0, delay) * 1000);
     return;

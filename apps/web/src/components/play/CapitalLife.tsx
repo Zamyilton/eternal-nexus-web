@@ -19,7 +19,7 @@ type Point = CivicPoint;
 type Door = CivicDoor;
 const CHICKEN = "#F1E3C2";
 interface CivicSocial {
-  x: number; z: number; idle: boolean;
+  x: number; z: number; idle: boolean; visible: boolean;
   socialText: string; socialUntil: number; lastSocial: number;
 }
 const SOCIAL_EXCHANGES: ReadonlyArray<readonly [string,string]> = [
@@ -33,11 +33,13 @@ const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const rand01 = (n: number) => (Math.sin(n * 91.723 + 17.63) * 43758.5453) % 1;
 const rand = (n: number) => Math.abs(rand01(n));
 
-export function CapitalLife({ layout, player, hub, onQuest }: {
+export function CapitalLife({ layout, player, hub, onQuest, onNearby, talkingTo }: {
   layout: TownLayout;
   player: RefObject<THREE.Group | null>;
   hub: HubConnection | null;
   onQuest: (id: CivilianId) => void;
+  onNearby: (id: CivilianId | null) => void;
+  talkingTo: CivilianId | null;
 }) {
   const q = useQuality();
   const crowdSocial = useMemo(() => new Map<number, CivicSocial>(), []);
@@ -45,26 +47,44 @@ export function CapitalLife({ layout, player, hub, onQuest }: {
   const [raid, setRaid] = useState(false);
   const raidRef = useRef(false);
   const nextRaidPoll = useRef(0);
+  const nearPoll = useRef(0);
+  const nearId = useRef<CivilianId | null>(null);
   useFrame(({ clock }) => {
-    if (clock.elapsedTime < nextRaidPoll.current) return;
-    nextRaidPoll.current = clock.elapsedTime + 0.6;
-    const active = Boolean(hub && hub.invasionView().endsAt > Date.now());
-    if (raidRef.current !== active) { raidRef.current = active; setRaid(active); }
+    if (clock.elapsedTime >= nextRaidPoll.current) {
+      nextRaidPoll.current = clock.elapsedTime + 0.6;
+      const active = Boolean(hub && hub.invasionView().endsAt > Date.now());
+      if (raidRef.current !== active) { raidRef.current = active; setRaid(active); }
+    }
+    if (clock.elapsedTime < nearPoll.current) return;
+    nearPoll.current = clock.elapsedTime + 0.18;
+    const me = player.current?.position;
+    let closest: CivilianId | null = null;
+    let best = 4.1;
+    if (me && !raidRef.current) {
+      for (const [index, person] of crowdSocial) {
+        if (!person.visible) continue;
+        const d = Math.hypot(me.x - person.x, me.z - person.z);
+        if (d < best && CIVILIANS[index]) {
+          best = d; closest = CIVILIANS[index]!.id;
+        }
+      }
+    }
+    if (nearId.current !== closest) { nearId.current = closest; onNearby(closest); }
   });
   const size = q.level === "low" ? 5 : q.level === "medium" ? 9 : 13;
   return (
     <>
       {doors.length >= 2 && CIVILIANS.slice(0, size).map((c, i) =>
         <TownWanderer key={c.id} i={i} name={c.name} civicId={c.id} layout={layout} doors={doors}
-          player={player} raid={raid} social={crowdSocial} onQuest={onQuest} />)}
+          player={player} raid={raid} social={crowdSocial} onQuest={onQuest} talking={talkingTo === c.id} />)}
       <TownWildlife layout={layout} player={player} raid={raid} low={q.level === "low"} />
     </>
   );
 }
 
-function TownWanderer({ i, name, civicId, layout, doors, player, raid, social, onQuest }: {
+function TownWanderer({ i, name, civicId, layout, doors, player, raid, social, onQuest, talking }: {
   i: number; name: string; civicId: CivilianId; layout: TownLayout; doors: Door[];
-  player: RefObject<THREE.Group | null>; raid: boolean; social: Map<number, CivicSocial>; onQuest: (id: CivilianId) => void;
+  player: RefObject<THREE.Group | null>; raid: boolean; social: Map<number, CivicSocial>; onQuest: (id: CivilianId) => void; talking: boolean;
 }) {
   const body = useRef<THREE.Group>(null);
   const [anim, setAnim] = useState<"idle" | "walk" | "run">("idle");
@@ -83,7 +103,7 @@ function TownWanderer({ i, name, civicId, layout, doors, player, raid, social, o
   const start = doors[state.current.index]!;
   const lastRaid = useRef(false);
   useEffect(() => {
-    social.set(i, { x: start.x, z: start.z, idle: false, socialText: "", socialUntil: 0, lastSocial: -100 });
+    social.set(i, { x: start.x, z: start.z, idle: false, visible: true, socialText: "", socialUntil: 0, lastSocial: -100 });
     return () => { social.delete(i); };
   }, [social, i, start.x, start.z]);
   useFrame(({ clock }, rawDt) => {
@@ -111,6 +131,7 @@ function TownWanderer({ i, name, civicId, layout, doors, player, raid, social, o
     const meSocial = social.get(i);
     if (meSocial) {
       meSocial.x = g.position.x; meSocial.z = g.position.z;
+      meSocial.visible = !brain.hide && !raid && g.visible;
       meSocial.idle = !brain.hide && !raid && brain.path.length === 0;
     }
     // On raids civilians run to the closest public shelter, never a player home.
@@ -156,7 +177,15 @@ function TownWanderer({ i, name, civicId, layout, doors, player, raid, social, o
     }
     if (meSocial && socialLine !== (meSocial.socialUntil > now ? meSocial.socialText : ""))
       setSocialLine(meSocial.socialUntil > now ? meSocial.socialText : "");
-    if (!raid && brain.path.length === 0 && now >= brain.nextDecision) {
+    if (talking && !raid) {
+      brain.path = []; brain.next = 0;
+      brain.nextDecision = now + 2;
+      if (me && dist(me.position, g.position) < 5.5) {
+        const dir = Math.atan2(me.position.x-g.position.x, me.position.z-g.position.z);
+        g.rotation.y += Math.atan2(Math.sin(dir-g.rotation.y), Math.cos(dir-g.rotation.y)) * Math.min(1, dt * 9);
+      }
+    }
+    if (!talking && !raid && brain.path.length === 0 && now >= brain.nextDecision) {
       const candidate = (brain.index + 1 + Math.floor(rand(brain.seed++) * (doors.length - 1))) % doors.length;
       const path = civicRoute(layout, g.position, doors[candidate]!);
       if (path.length) { brain.index = candidate; brain.path = path; brain.next = 0; }

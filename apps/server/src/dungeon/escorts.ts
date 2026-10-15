@@ -2,7 +2,7 @@
 // members. They may absorb monster damage and fight back, but never receive
 // loot, XP, boss prizes, checkpoint rewards or party-size scaling.
 import {
-  APPRENTICE_RULES, DEFAULT_APPEARANCE, apprenticeActive, apprenticeVitals, apprenticeLevel, apprenticeName, apprenticeXpSplit,
+  APPRENTICE_RULES, DEFAULT_APPEARANCE, apprenticeActive, apprenticeVitals, apprenticeLevel, apprenticeName, apprenticeXpSplit, apprenticeClassOf,
   type ApprenticeState, type ElementId,
 } from "@eternal-nexus/shared";
 import { createBaseStats } from "@eternal-nexus/shared";
@@ -38,7 +38,7 @@ export class EscortDungeonSim extends DungeonSim {
     stats.defense += hire.rank * 2;
     const guard = this.addPlayer({
       id: hire.id, name: apprenticeName(hire, owner.name),
-      classId: "swordsman", appearance: DEFAULT_APPEARANCE,
+      classId: apprenticeClassOf(hire.trainer), appearance: DEFAULT_APPEARANCE,
       stats, level: apprenticeLevel(hire.rank, hire.xp),
       power: hire.rank * 6, deepestFloor: 0,
       skills: new Set(), hp: vitals.hp, maxHp: vitals.hp, mana: 10, maxMana: 10,

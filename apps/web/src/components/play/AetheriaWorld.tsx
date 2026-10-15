@@ -320,7 +320,7 @@ export default function AetheriaWorld({
   /** Lower-case names of Legends this player muted (no bubbles from them). */
   muted: ReadonlySet<string>;
   onNearNpc: (id: NpcId | null) => void;
-  onCivilianQuest?: () => void;
+  onCivilianQuest?: (id: CivilianId) => void;
   onNearPortal: (near: boolean) => void;
   /** The Forest Gate or the Enforcers' Bureau, when standing at one. */
   onNearPlace?: (place: TravelPlace | null) => void;

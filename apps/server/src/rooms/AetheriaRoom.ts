@@ -76,6 +76,7 @@ import {
   ITEMS,
   MATERIALS,
   NPCS,
+  isCivilianId,
   NPC_TALK_MESSAGES,
   REQUEST_ID_PATTERN,
   SKILLS,
@@ -1612,9 +1613,12 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const s = this.sessions.get(client.sessionId);
     if (!s) return { ok: false, error: "Not in Aetheria." };
     const npcId = m?.npcId;
-    if (typeof npcId !== "string" || !(npcId in NPCS)) return { ok: false, error: "Nobody by that name here." };
-    if (!this.isNear(client, npcId)) return { ok: false, error: `Walk over to ${NPCS[npcId].name} to talk.` };
-    if (wanted(s)) return { ok: false, error: refusal(NPCS[npcId].name) };
+    if (typeof npcId !== "string" || (!(npcId in NPCS) && !isCivilianId(npcId))) return { ok: false, error: "Nobody by that name here." };
+    // Background citizens wander locally and offer no rewards directly, so
+    // proximity is validated by client on click; trainer services still use
+    // the existing authoritative fixed NPC collision/proximity rule.
+    if (!isCivilianId(npcId) && !this.isNear(client, npcId)) return { ok: false, error: "Walk closer to the Denizen to talk." };
+    if (wanted(s)) return { ok: false, error: "The Denizen retreats warily. Your reputation precedes you." };
     try {
       return await talk(s, m, async () => (await getServices().store.mutate(s.uid, null, readOnly)).progress);
     } catch (e) {

@@ -7,6 +7,8 @@
 
 import type { DialogueOption } from "./dialogue/types";
 import type { NpcId } from "./economy";
+import type { CivilianId } from "./town/civilians";
+export type NpcSpeakerId = NpcId | CivilianId;
 
 export const NPC_TALK_LIMITS = {
   /** Longest typed question, in characters. */
@@ -23,7 +25,7 @@ export const NPC_TALK_LIMITS = {
  * choice, or `text` for a typed question.
  */
 export interface NpcTalkRequest {
-  npcId: NpcId;
+  npcId: NpcSpeakerId;
   topicId?: string;
   text?: string;
 }

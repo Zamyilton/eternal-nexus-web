@@ -64,7 +64,7 @@ export function CapitalLife({ layout, player, hub, onQuest }: {
 
 function TownWanderer({ i, name, civicId, layout, doors, player, raid, social, onQuest }: {
   i: number; name: string; civicId: CivilianId; layout: TownLayout; doors: Door[];
-  player: RefObject<THREE.Group | null>; raid: boolean; onQuest: () => void;
+  player: RefObject<THREE.Group | null>; raid: boolean; social: Map<number, CivicSocial>; onQuest: (id: CivilianId) => void;
 }) {
   const body = useRef<THREE.Group>(null);
   const [anim, setAnim] = useState<"idle" | "walk" | "run">("idle");

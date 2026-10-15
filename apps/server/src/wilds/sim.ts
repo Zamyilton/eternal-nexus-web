@@ -415,6 +415,20 @@ export class WildsSim extends DungeonSim {
     }
   }
 
+  /** Sanctuary in the Old Forest/Open Plains heals the caster's living,
+   * nearby hired guard as well. Do not heal another owner's guard in PvP. */
+  protected override healTargets(p: SimPlayer, target: "self" | "ally" | "area", radius: number): SimPlayer[] {
+    const legends = super.healTargets(p, target, radius);
+    if (target === "self") return legends;
+    const escorts = [...this.apprentices].flatMap(([id, meta]) => {
+      const guard = this.players.get(id);
+      return meta.owner === p.id && guard && guard.alive && !guard.away && guard.hp < guard.maxHp &&
+        Math.hypot(guard.x - p.x, guard.z - p.z) <= radius ? [guard] : [];
+    });
+    return target === "area" ? [...legends, ...escorts] :
+      [...legends, ...escorts].sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp).slice(0, 1);
+  }
+
   override partySize() {
     return Math.max(1, super.partySize() - this.apprentices.size);
   }

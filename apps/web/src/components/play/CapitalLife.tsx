@@ -1,11 +1,12 @@
 "use client";
 
 import { useFrame } from "@react-three/fiber";
-import { useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
 import { DEFAULT_APPEARANCE, CIVILIANS, isWalkable, type CivilianId, type AppearanceRecipe, type TownLayout } from "@eternal-nexus/shared";
 import type { HubConnection } from "@/lib/hub";
 import { LegendAvatar } from "../avatar/LegendAvatar";
+import type { OneShotName } from "../avatar/legendParts";
 import { NamePlate } from "../three/NamePlate";
 import { Creature } from "../wilds/Creature";
 import { useQuality } from "../fx/quality";
@@ -17,6 +18,17 @@ import { capitalPublicDoors, civicRoute, type CivicPoint, type CivicDoor } from 
 type Point = CivicPoint;
 type Door = CivicDoor;
 const CHICKEN = "#F1E3C2";
+interface CivicSocial {
+  x: number; z: number; idle: boolean;
+  socialText: string; socialUntil: number; lastSocial: number;
+}
+const SOCIAL_EXCHANGES: ReadonlyArray<readonly [string,string]> = [
+  ["Morning! Did you hear about the guild?", "Another recruit? They grow so fast."],
+  ["Has the market been busy?", "Busier than my feet would like."],
+  ["Are the roads safe today?", "For now. Keep one eye on the sky."],
+  ["You look worried. Everything well?", "It will be. Thanks for asking."],
+  ["Save me some bread from the inn!", "Only if you carry these parcels."],
+];
 const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const rand01 = (n: number) => (Math.sin(n * 91.723 + 17.63) * 43758.5453) % 1;
 const rand = (n: number) => Math.abs(rand01(n));
@@ -28,6 +40,7 @@ export function CapitalLife({ layout, player, hub, onQuest }: {
   onQuest: (id: CivilianId) => void;
 }) {
   const q = useQuality();
+  const crowdSocial = useMemo(() => new Map<number, CivicSocial>(), []);
   const doors = useMemo(() => capitalPublicDoors(layout), [layout]);
   const [raid, setRaid] = useState(false);
   const raidRef = useRef(false);
@@ -43,18 +56,21 @@ export function CapitalLife({ layout, player, hub, onQuest }: {
     <>
       {doors.length >= 2 && CIVILIANS.slice(0, size).map((c, i) =>
         <TownWanderer key={c.id} i={i} name={c.name} civicId={c.id} layout={layout} doors={doors}
-          player={player} raid={raid} onQuest={onQuest} />)}
+          player={player} raid={raid} social={crowdSocial} onQuest={onQuest} />)}
       <TownWildlife layout={layout} player={player} raid={raid} low={q.level === "low"} />
     </>
   );
 }
 
-function TownWanderer({ i, name, civicId, layout, doors, player, raid, onQuest }: {
+function TownWanderer({ i, name, civicId, layout, doors, player, raid, social, onQuest }: {
   i: number; name: string; civicId: CivilianId; layout: TownLayout; doors: Door[];
   player: RefObject<THREE.Group | null>; raid: boolean; onQuest: () => void;
 }) {
   const body = useRef<THREE.Group>(null);
   const [anim, setAnim] = useState<"idle" | "walk" | "run">("idle");
+  const [socialLine, setSocialLine] = useState("");
+  const [gesture, setGesture] = useState<{ name: OneShotName; key: number } | null>(null);
+  const lastSocial = useRef(0);
   const appearance = useMemo<AppearanceRecipe>(() => ({
     ...DEFAULT_APPEARANCE, hs: i % 5, sk: (i * 3) % 8,
     hc: (i * 2) % 8, of: i % 4, oc: (i * 2 + 3) % 15,
@@ -66,6 +82,10 @@ function TownWanderer({ i, name, civicId, layout, doors, player, raid, onQuest }
   });
   const start = doors[state.current.index]!;
   const lastRaid = useRef(false);
+  useEffect(() => {
+    social.set(i, { x: start.x, z: start.z, idle: false, socialText: "", socialUntil: 0, lastSocial: -100 });
+    return () => { social.delete(i); };
+  }, [social, i, start.x, start.z]);
   useFrame(({ clock }, rawDt) => {
     const g = body.current;
     if (!g) return;
@@ -88,6 +108,11 @@ function TownWanderer({ i, name, civicId, layout, doors, player, raid, onQuest }
     g.visible = true;
     const me = player.current;
     const nearMe = me && dist(g.position, me.position) < 45;
+    const meSocial = social.get(i);
+    if (meSocial) {
+      meSocial.x = g.position.x; meSocial.z = g.position.z;
+      meSocial.idle = !brain.hide && !raid && brain.path.length === 0;
+    }
     // On raids civilians run to the closest public shelter, never a player home.
     if (raid && !brain.path.length && !brain.hide) {
       const homes = doors.filter(d => d.id.startsWith("resident-cottage-"));
@@ -107,6 +132,30 @@ function TownWanderer({ i, name, civicId, layout, doors, player, raid, onQuest }
         break;
       }
     }
+    // Meeting other townsfolk is cosmetic and non-blocking. Both must be out
+    // on the same walkable street, stationary, and neither hiding during raids.
+    if (meSocial && meSocial.idle && now >= (meSocial.socialUntil || 0) &&
+        now - meSocial.lastSocial > 24 && i % 2 === 0) {
+      const peer = [...social].find(([j,o]) => j !== i && o.idle &&
+        now - o.lastSocial > 24 && o.socialUntil < now &&
+        Math.hypot(o.x-g.position.x,o.z-g.position.z) < 3.8);
+      if (peer) {
+        const [peerId, other] = peer;
+        const phrases = SOCIAL_EXCHANGES[(i + peerId + Math.floor(now/12)) % SOCIAL_EXCHANGES.length]!;
+        meSocial.socialText = phrases[0];
+        other.socialText = phrases[1];
+        meSocial.socialUntil = other.socialUntil = now + 3.6;
+        meSocial.lastSocial = other.lastSocial = now;
+        brain.nextDecision = now + 4.5;
+        g.rotation.y = Math.atan2(other.x-g.position.x,other.z-g.position.z);
+      }
+    }
+    if (meSocial && meSocial.lastSocial !== lastSocial.current && meSocial.socialText) {
+      lastSocial.current = meSocial.lastSocial;
+      setGesture(old => ({ name: "wave", key: (old?.key ?? 0) + 1 }));
+    }
+    if (meSocial && socialLine !== (meSocial.socialUntil > now ? meSocial.socialText : ""))
+      setSocialLine(meSocial.socialUntil > now ? meSocial.socialText : "");
     if (!raid && brain.path.length === 0 && now >= brain.nextDecision) {
       const candidate = (brain.index + 1 + Math.floor(rand(brain.seed++) * (doors.length - 1))) % doors.length;
       const path = civicRoute(layout, g.position, doors[candidate]!);
@@ -148,8 +197,8 @@ function TownWanderer({ i, name, civicId, layout, doors, player, raid, onQuest }
       if (raid || !player.current || !body.current || dist(player.current.position, body.current.position) > 5) return;
       onQuest(civicId);
     }}>
-      <LegendAvatar recipe={appearance} classId="merchant" unarmed weaponDrawn={false} animation={anim} />
-      <NamePlate title={name} subtitle={raid ? "Seeking shelter" : "Talk · asks and commissions"} position={[0, 2.05, 0]} height={0.45} near={[1.4, 2.8]} far={[10, 18]} />
+      <LegendAvatar recipe={appearance} classId="merchant" unarmed weaponDrawn={false} animation={anim} oneShot={gesture} />
+      <NamePlate title={name} subtitle={raid ? "Seeking shelter" : (socialLine || "Talk · asks and commissions")} position={[0, 2.05, 0]} height={0.45} near={[1.4, 2.8]} far={[10, 18]} />
     </group>
   );
 }

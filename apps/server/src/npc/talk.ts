@@ -34,6 +34,7 @@ import { filterChat } from "../chat/filter";
 import { RateLimiter } from "../chat/limits";
 import { getServices } from "../services";
 import { asksForRumor, verifiedRumor } from "./rumors";
+import { civicQuestOf } from "@eternal-nexus/shared";
 
 /** Answers a Denizen's conversation. Swap it to change how answers are made; the client never knows. */
 export interface DialogueEngine {
@@ -168,6 +169,6 @@ function civilianAnswer(c: ReturnType<typeof civilianOf>, input: DialogueInput):
     /advice|tip|help|survive|danger/i.test(input.text) ? "advice" : "unknown";
   const answer = topic === "who" ? "I'm " + c.name + ". I work as a " + c.role + ". Not everyone in Aetheria fights monsters, you know."
     : topic === "mood" ? c.mood : topic === "advice" ? c.advice :
-      topic === "work" ? c.work : c.greeting + " You can ask about my work, my day, or what I've learned.";
+      topic === "work" ? `I have a personal commission for you: ${civicQuestOf(c.id).title}. Check below our conversation. It is separate from the daily mission board.` : c.greeting + " You can ask about my work, my day, or what I've learned.";
   return { answer, topicId: topic === "unknown" ? null : topic, result: topic === "unknown" ? "unknown" : "matched", menu, next: [] };
 }

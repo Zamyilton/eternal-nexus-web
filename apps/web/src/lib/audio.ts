@@ -206,7 +206,6 @@ export function installAudio(): () => void {
     decoded.clear();
     if (context) { void context.close().catch(() => {}); context = null; }
     if (combatStop) { clearTimeout(combatStop); combatStop = null; }
-    context?.close().catch(() => {}); context = null;
   };
 }
 export function setAudioScene(change: Partial<Scene>) {

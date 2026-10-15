@@ -30,6 +30,7 @@ import {
 import { filterChat } from "../chat/filter";
 import { RateLimiter } from "../chat/limits";
 import { getServices } from "../services";
+import { asksForRumor, verifiedRumor } from "./rumors";
 
 /** Answers a Denizen's conversation. Swap it to change how answers are made; the client never knows. */
 export interface DialogueEngine {
@@ -103,19 +104,23 @@ export async function talk(who: Talker, m: NpcTalkRequest, progress: () => Promi
     if (!lim.burst.allow(now)) return { ok: false, error: "Slow down a little." };
     if (typeof m.topicId === "string") {
       const topic = DIALOGUES[npcId as NpcId].topics.find((t) => t.id === m.topicId);
-      if (!topic) return { ok: false, error: "They don't follow." };
-      input = { kind: "topic", topicId: topic.id };
-      asked = topic.ask;
+      if (!topic && m.topicId !== "rumors") return { ok: false, error: "They don't follow." };
+      input = { kind: "topic", topicId: topic?.id ?? "rumors" };
+      asked = topic?.ask ?? "What rumors have you heard?";
     } else {
       input = { kind: "open" };
     }
   }
 
   const ctx = dialogueContext(who.name, who.classId, await progress());
+  const wantsRumor = input.kind === "topic" && input.topicId === "rumors" ||
+    input.kind === "text" && asksForRumor(input.text);
   const used = engine;
   let out: DialogueResult;
   try {
-    out = await used.reply(npcId as NpcId, input, ctx);
+    out = wantsRumor
+      ? { answer: await verifiedRumor(npcId as NpcId), topicId: "rumors", result: "topic", next: [], menu: [] }
+      : await used.reply(npcId as NpcId, input, ctx);
   } catch (e) {
     // A replacement engine failed: fall back to the written dialogue.
     console.error(`[npc] ${used.name} engine failed`, e);
@@ -137,5 +142,5 @@ export async function talk(who: Talker, m: NpcTalkRequest, progress: () => Promi
       })
       .catch((e) => console.error("[npc] couldn't log the conversation", e));
   }
-  return { ok: true, npcId: npcId as NpcId, asked, answer: out.answer, result: out.result, next: out.next, menu: out.menu };
+  return { ok: true, npcId: npcId as NpcId, asked, answer: out.answer, result: out.result, next: out.next, menu: [...out.menu, { id: "rumors", label: "Have you heard any real rumors?" }] };
 }

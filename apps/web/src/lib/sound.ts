@@ -82,6 +82,33 @@ function noise(a: AudioContext): AudioBuffer {
   return noiseBuf;
 }
 
+/** Low-end thunder body mixed with the licensed clap recording. Designed
+ * to translate to laptop speakers (130 Hz) without clipping or bypassing
+ * the player's master/effects sliders. */
+function thunderQuake(strength: number) {
+  const a = audio();
+  if (!a) return;
+  const p = getControlPrefs().audio;
+  const loud = Math.min(1, Math.max(0, strength)) *
+    (p?.master ?? 1) * (p?.effects ?? 1);
+  if (loud <= 0) return;
+  const now = a.currentTime + 0.005;
+  const sub = a.createOscillator();
+  sub.type = "sawtooth";
+  sub.frequency.setValueAtTime(145, now);
+  sub.frequency.exponentialRampToValueAtTime(68, now + 2.9);
+  const filter = a.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.frequency.value = 230;
+  const gain = a.createGain();
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.exponentialRampToValueAtTime(Math.max(.002, loud * .26), now + .11);
+  gain.gain.exponentialRampToValueAtTime(.0001, now + 3.2);
+  sub.connect(filter).connect(gain).connect(a.destination);
+  sub.start(now); sub.stop(now + 3.3);
+}
+
+/** Standalone delayed thunder effect, called once per lightning event. */
 /**
  * Thunder after a lightning flash: `delay` seconds later (the further the
  * bolt, the longer the wait and the softer the roll), a crack then a long rumble.
@@ -94,6 +121,7 @@ export function playThunder(delay: number, loudness: number) {
       const loud = Math.max(0.68, Math.min(1, loudness));
       const played = playSample(loudness > 0.65 ? "thunder" : "thunderLong", { volume: loud });
       if (!played) playSample("lightning", { volume: loud * 0.8 });
+      thunderQuake(loud);
     }, Math.max(0, delay) * 1000);
     return;
   }

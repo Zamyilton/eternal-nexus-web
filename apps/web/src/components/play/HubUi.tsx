@@ -5,10 +5,12 @@ import {
   CLASSES,
   MARTIAL_RANKS,
   APPRENTICE_DAYS,
-  APPRENTICE_RULES,
   apprenticePrice,
   apprenticeActive,
   apprenticeRankName,
+  apprenticeRankAllowed,
+  apprenticeName,
+  validApprenticeName,
   type ApprenticeDays,
   type MartialRankTier,
   DISINTEGRATION_UPGRADES,
@@ -285,6 +287,7 @@ export function NpcPanel({
   const [tab, setTab] = useState<NpcTab>(startTab ?? "talk");
   const [apRank, setApRank] = useState<MartialRankTier>(1);
   const [apDays, setApDays] = useState<ApprenticeDays>(1);
+  const [apName, setApName] = useState("");
   useEffect(() => setTab(startTab ?? "talk"), [npcId, startTab]);
   const tabs = TABS[npc.role].filter(([t]) => (t !== "rank" && t !== "board" && t !== "apprentices") || RANK_TRAINERS.includes(npcId));
   // Their class's leaderboard (the board standing beside them in 3D).
@@ -322,14 +325,30 @@ export function NpcPanel({
                 One at a time, and the contract counts real days even while you're offline.
                 There is no refund if your apprentice dies.</p>
               {apprenticeActive(progress.apprentice) ? (
-                <p><strong>Already hired:</strong> {apprenticeRankName(progress.apprentice!.rank)} ·
-                  {Math.max(1, Math.ceil((progress.apprentice!.expiresAt - Date.now()) / 86_400_000))} real day(s) remaining.</p>
+                <>
+                  <p><strong>{apprenticeName(progress.apprentice!, "your Legend")}</strong> · {apprenticeRankName(progress.apprentice!.rank)} ·
+                    {Math.max(1, Math.ceil((progress.apprentice!.expiresAt - Date.now()) / 86_400_000))} real day(s) remaining.
+                    {typeof progress.apprentice?.xp === "number" ? ` · ${progress.apprentice.xp.toLocaleString()} XP` : ""}</p>
+                  <label className="picker-label">Rename your apprentice
+                    <input value={apName} maxLength={22} onChange={e => setApName(e.target.value)}
+                      placeholder="A new name" />
+                  </label>
+                  <button type="button" className="btn btn-small" disabled={offline || busy !== null || !validApprenticeName(apName)}
+                    onClick={() => run("apprentice-name", () => hub!.renameApprentice(apName.trim()), "Your apprentice has a new name.")}>
+                    Save name
+                  </button>
+                </>
+              ) : progress.martialRank <= 1 ? (
+                <p>Novice Channelers cannot command apprentices. Advance to Primordial Adept to recruit a lower-ranked Denizen.</p>
               ) : (
                 <>
                   <label className="picker-label">Apprentice rank
                     <select className="gear-select" value={apRank} onChange={(e) => setApRank(Number(e.target.value) as MartialRankTier)}>
-                      {MARTIAL_RANKS.filter((r) => r.tier <= APPRENTICE_RULES.maxRank).map((r) => <option key={r.id} value={r.tier}>{r.name}</option>)}
+                      {MARTIAL_RANKS.filter((r) => apprenticeRankAllowed(progress.martialRank, r.tier)).map((r) => <option key={r.id} value={r.tier}>{r.name}</option>)}
                     </select>
+                  </label>
+                  <label className="picker-label">Give your apprentice a name (optional)
+                    <input value={apName} maxLength={22} onChange={e => setApName(e.target.value)} placeholder="Apprentice's name" />
                   </label>
                   <label className="picker-label">Duration (real time)
                     <select className="gear-select" value={apDays} onChange={(e) => setApDays(Number(e.target.value) as ApprenticeDays)}>
@@ -339,8 +358,8 @@ export function NpcPanel({
                   <p>Charisma-adjusted price: <strong>◈ {apprenticePrice(apRank, apDays, buildOf(progress).stats).toLocaleString()}</strong>.
                     Rank improves survivability and damage against monsters; damage against other Legends is sharply reduced.</p>
                   <button type="button" className="btn btn-gold btn-small"
-                    disabled={offline || busy !== null || progress.nexium < apprenticePrice(apRank, apDays, buildOf(progress).stats)}
-                    onClick={() => run("apprentice", () => hub!.hireApprentice(npcId as "kaelan" | "thalorin" | "rorik", apRank, apDays), "Your apprentice has been hired.")}>
+                    disabled={offline || busy !== null || !apprenticeRankAllowed(progress.martialRank, apRank) || (apName.length > 0 && !validApprenticeName(apName)) || progress.nexium < apprenticePrice(apRank, apDays, buildOf(progress).stats)}
+                    onClick={() => run("apprentice", () => hub!.hireApprentice(npcId as "kaelan" | "thalorin" | "rorik", apRank, apDays, apName.trim() || undefined), "Your apprentice has been hired.")}>
                     Hire apprentice
                   </button>
                 </>

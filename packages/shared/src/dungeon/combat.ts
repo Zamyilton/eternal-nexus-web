@@ -665,6 +665,14 @@ export const DISINTEGRATION_UPGRADES = [
 ] as const;
 
 /** Fixed, undiscountable cost for the cataclysm spell. */
+/** The 92% sacrifice scales destructive output, not just the cost. A Mage
+ * with 5,000 maximum Mana produces ~2.6× the base force of one with 1,500,
+ * before Intelligence and tier bonuses. Bounded against absurd item stacks. */
+export function disintegrationManaPower(maxMana: number): number {
+  const reserves = Number.isFinite(maxMana) ? Math.max(0, maxMana) : 0;
+  return Math.max(0.5, Math.min(6, Math.pow(reserves / 1500, 0.8)));
+}
+
 export function disintegrationManaCost(base: number, maxMana: number): number {
   return Math.max(base, Math.ceil(Math.max(0, maxMana) * 0.92));
 }

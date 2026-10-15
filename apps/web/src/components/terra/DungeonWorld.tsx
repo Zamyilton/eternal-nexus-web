@@ -243,7 +243,8 @@ function Floor({
         play(move);
         const p = body.current?.position;
         if (!p) return;
-        castFx(
+        // Avoid drawing the same Mage circle on both prediction and server FX.
+        if (classId !== "mage" || attackId === "staff-bolt") castFx(
           fxApi.current,
           attackId,
           move,

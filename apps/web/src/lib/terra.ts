@@ -83,6 +83,9 @@ export interface LegendState {
   level: number;
   auraSignal: number;
   auraElement: string;
+  /** Nearby idle escorts can converse without interrupting their owners. */
+  socialLine?: string;
+  socialUntil?: number;
   /** Server-owned drawn/holstered state. */
   weaponDrawn?: boolean;
   /** Stats panel: 0 closed, 1 open, 2 open and shared. */

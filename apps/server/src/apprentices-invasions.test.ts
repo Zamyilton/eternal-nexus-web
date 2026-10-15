@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_APPEARANCE, APPRENTICE_RULES, CAPITAL_INVASION, WEAPON_RULES,
   apprenticeActive, apprenticePrice, apprenticeVitals, buildOf, createBaseStats,
-  defaultProgress, apprenticeRankName, isApprenticeDays, isApprenticeRank, maxVitals, PVP_RULES, weaponOutInCombat, weaponOutInCapital, poseAt, type ApprenticeState,
+  disintegrationManaCost, disintegrationManaPower, defaultProgress, apprenticeRankName, apprenticeRankAllowed, apprenticeXpSplit, apprenticeLevel, isApprenticeDays, isApprenticeRank, maxVitals, PVP_RULES, weaponOutInCombat, weaponOutInCapital, poseAt, type ApprenticeState,
 } from "@eternal-nexus/shared";
-import { hireApprenticeRule, killApprenticeRule } from "./economy/apprentices";
+import { hireApprenticeRule, killApprenticeRule, renameApprenticeRule, awardApprenticeXpRule } from "./economy/apprentices";
 import { WildsSim } from "./wilds/sim";
 import { EscortDungeonSim } from "./dungeon/escorts";
 import { CapitalInvasionDirector } from "./world/capitalInvasions";
@@ -40,7 +40,8 @@ test("higher rank costs more, five/ten days supported, and Charisma earns discou
 
 test("server charges once, enforces only one apprentice, expiry continues offline, and death never refunds", () => {
   const p = defaultProgress();
-  p.nexium = 80_000;
+  p.nexium = 500_000_000;
+  p.martialRank = 4;
   const req = { trainer: "kaelan" as const, rank: 3 as const, days: 5 as const, requestId: "hiring-123" };
   const first = hireApprenticeRule(req, time, "ap-0123456789abcdef")(p);
   assert.equal(first.ok, true);
@@ -74,6 +75,50 @@ function makeLegend(sim: WildsSim, id: string, x: number, z: number) {
   p.x = x; p.z = z; p.shieldUntil = 0;
   return p;
 }
+
+test("Novice Channeler cannot hire; owner rank must exceed hire rank", () => {
+  const novice = defaultProgress();
+  novice.nexium = 1_000_000_000;
+  const req = { trainer: "kaelan" as const, rank: 1 as const, days: 1 as const, requestId: "hire-test-1" };
+  assert.equal(hireApprenticeRule(req, time, "ap-a00000000000")(novice).ok, false);
+  assert.equal(apprenticeRankAllowed(1, 1), false);
+  novice.martialRank = 4;
+  assert.equal(apprenticeRankAllowed(4, 4), false);
+  assert.equal(apprenticeRankAllowed(4, 5), false);
+  assert.equal(hireApprenticeRule({ ...req, rank: 4 }, time, "ap-a00000000001")(novice).ok, false);
+  assert.equal(hireApprenticeRule({ ...req, rank: 3 }, time, "ap-a00000000002")(novice).ok, true);
+});
+
+test("apprentice names are owned, sanitized, and persist alongside training XP", () => {
+  const p = defaultProgress();
+  p.nexium = 1_000_000_000;
+  p.martialRank = 5;
+  const buy = hireApprenticeRule({ trainer: "rorik", rank: 2, days: 1, name: "Zephyr", requestId: "buy-test-1" }, time, "ap-a00000000003")(p);
+  assert.equal(buy.ok, true);
+  if (!buy.ok) return;
+  assert.equal(buy.progress.apprentice?.name, "Zephyr");
+  const rename = renameApprenticeRule("Sable", time)(buy.progress);
+  assert.equal(rename.ok, true);
+  if (!rename.ok) return;
+  const invalid = renameApprenticeRule("<script>", time)(rename.progress);
+  assert.equal(invalid.ok, false);
+  const xp = awardApprenticeXpRule("ap-a00000000003", 3000, time)(rename.progress);
+  assert.equal(xp.ok, true);
+  if (!xp.ok) return;
+  assert.equal(xp.progress.apprentice?.name, "Sable");
+  assert.equal(xp.progress.apprentice?.xp, 3000);
+  assert.ok(apprenticeLevel(2, 3000) > apprenticeLevel(2, 0));
+  const wrong = awardApprenticeXpRule("ap-a00000000009", 700, time)(rename.progress);
+  assert.equal(wrong.ok, true);
+  if (wrong.ok) assert.equal(wrong.progress.apprentice?.xp, undefined);
+});
+
+test("30 percent of apprentice kill XP belongs to owner; remainder trains and heals", () => {
+  assert.deepEqual(apprenticeXpSplit(1000), { owner: 300, apprentice: 700 });
+  assert.deepEqual(apprenticeXpSplit(13), { owner: 3, apprentice: 10 });
+  assert.ok(apprenticeVitals(3, 4000).hp > apprenticeVitals(3, 0).hp);
+  assert.ok(apprenticePrice(8, 10, createBaseStats()) > 10_000_000);
+});
 
 test("wilds: one server-synced guard follows a Legend, hits a monster and leaves on logout", () => {
   const sim = new WildsSim("forest", {}, 91824);
@@ -253,4 +298,36 @@ test("couch sit sockets are aligned with the cushion, not the sofa back or floor
 test("canon apprentice rank names replace numeric display labels", () => {
   assert.equal(apprenticeRankName(3), "Dual Force Sentinel");
   assert.equal(apprenticeRankName(10), "Celestial Nexus King");
+});
+
+test("Disintegration's actual max-Mana sacrifice scales power as well as cost", () => {
+  const novice = disintegrationManaPower(1500);
+  const veteran = disintegrationManaPower(5000);
+  assert.equal(disintegrationManaCost(200, 1500), 1380);
+  assert.equal(disintegrationManaCost(200, 5000), 4600);
+  assert.ok(veteran > novice * 2.5, "5000 Mana creates a far more destructive effect");
+  assert.ok(disintegrationManaPower(Infinity) <= 6);
+});
+
+test("Sanctuary heals the caster's hired apprentice as a friendly target", () => {
+  const sim = new EscortDungeonSim({}, 91827);
+  sim.startFloor(1);
+  const progress = defaultProgress();
+  progress.level = 25;
+  const build = buildOf(progress), vitals = maxVitals(build.stats);
+  const owner = sim.addPlayer({
+    id: "owner-sanctuary", name: "Sanctuary Healer", classId: "swordsman",
+    appearance: DEFAULT_APPEARANCE, stats: build.stats, power: build.power, level: 25, deepestFloor: 0,
+    skills: new Set(["sanctuary"]), hp: vitals.hp, maxHp: vitals.hp, mana: 200, maxMana: 200,
+  });
+  const hired = sim.addEscort(owner, "uid-sanctuary", {
+    id: "ap-0123sanctuary", rank: 2, trainer: "kaelan", hiredAt: time, expiresAt: time + 86400000,
+  });
+  assert.ok(hired, "the guard joins");
+  if (!hired) return;
+  hired.hp = Math.max(1, hired.maxHp - 50);
+  const before = hired.hp;
+  const cast = sim.skill(owner.id, "sanctuary", 0);
+  assert.equal(cast, null, `Sanctuary must accept a wounded escort: ${cast}`);
+  assert.ok(hired.hp > before, "the hired escort receives Sanctuary healing");
 });

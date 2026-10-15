@@ -23,6 +23,9 @@ import {
   PLAYER_COMBAT,
   APPRENTICE_RULES,
   apprenticeVitals,
+  apprenticeLevel,
+  apprenticeXpSplit,
+  apprenticeName,
   apprenticeActive,
   createBaseStats,
   DEFAULT_APPEARANCE,
@@ -67,6 +70,7 @@ export interface WildsHooks extends SimHooks {
   sameParty?(a: SimPlayer, b: SimPlayer): boolean;
   /** XP earned (the room saves it). */
   onXp?(p: SimPlayer, xp: number): void;
+  onApprenticeXp?(uid: string, hireId: string, xp: number, killId: string): void;
   /** A wild monster fell; `credited` are the Legends rewarded. */
   onWildKill?(kind: string, level: number, credited: SimPlayer[]): void;
   /** One Legend hit another (dealt > 0). */
@@ -155,6 +159,7 @@ export class WildsSim extends DungeonSim {
   /** Houses loaded in this copy (set by the room). */
   houses: HouseWalls | null = null;
   private wildsHooks: WildsHooks;
+  private strikingGuard: { uid: string; hire: ApprenticeState } | null = null;
   readonly apprentices = new Map<string, { owner: string; uid: string; hire: ApprenticeState; nextHit: number; retaliation: Map<string, number>; focus: { id: string; kind: "monster" | "legend" } | null }>();
 
   constructor(
@@ -282,7 +287,7 @@ export class WildsSim extends DungeonSim {
   addApprentice(owner: SimPlayer, uid: string, hire: ApprenticeState): SimPlayer | null {
     if (!apprenticeActive(hire)) return null;
     this.removeApprentice(owner.id);
-    const vitals = apprenticeVitals(hire.rank);
+    const vitals = apprenticeVitals(hire.rank, hire.xp);
     const stats = createBaseStats();
     stats.hp = vitals.hp;
     stats.defense += hire.rank * 2;
@@ -290,9 +295,9 @@ export class WildsSim extends DungeonSim {
     stats.agility += hire.rank;
     const id = hire.id;
     const body = this.addPlayer({
-      id, name: `Apprentice · ${owner.name}`,
+      id, name: apprenticeName(hire, owner.name),
       appearance: DEFAULT_APPEARANCE, classId: "swordsman", stats, power: hire.rank * 6,
-      level: Math.max(PVP_RULES.minLevel, hire.rank * 8), deepestFloor: 0,
+      level: Math.max(PVP_RULES.minLevel, apprenticeLevel(hire.rank, hire.xp)), deepestFloor: 0,
       skills: new Set(), hp: vitals.hp, maxHp: vitals.hp, mana: 10, maxMana: 10,
     });
     body.x = owner.x + 1;
@@ -395,17 +400,33 @@ export class WildsSim extends DungeonSim {
         // All open-world PvP safety checks still apply: new player protection,
         // duels/party immunity, spawn shields and much lower damage to Legends.
         if ((meta.retaliation.get(target.id) ?? 0) >= this.time) {
-          const raw = apprenticeVitals(meta.hire.rank).damage * APPRENTICE_RULES.pvpDamageShare;
+          const raw = apprenticeVitals(meta.hire.rank, meta.hire.xp).damage * APPRENTICE_RULES.pvpDamageShare;
           this.hurtFoe(target, raw, false, guard);
           console.info(`[apprentice:pvp] owner=${meta.uid} cappedRaw=${raw.toFixed(2)} target=${target.id}`);
         }
       } else {
-        const power = apprenticeVitals(meta.hire.rank).damage;
+        const power = apprenticeVitals(meta.hire.rank, meta.hire.xp).damage;
+        this.strikingGuard = meta;
         const dealt = this.hurtMonster(focus as SimMonster, power, false, owner, 0);
+        this.strikingGuard = null;
         if (dealt > 0) console.info(`[apprentice:monster] owner=${meta.uid} credited=${dealt} target=${focus.id}`);
       }
       this.emit({ t: "swing", id, attack: "sword" });
     }
+  }
+
+  /** Sanctuary in the Old Forest/Open Plains heals the caster's living,
+   * nearby hired guard as well. Do not heal another owner's guard in PvP. */
+  protected override healTargets(p: SimPlayer, target: "self" | "ally" | "area", radius: number): SimPlayer[] {
+    const legends = super.healTargets(p, target, radius);
+    if (target === "self") return legends;
+    const escorts = [...this.apprentices].flatMap(([id, meta]) => {
+      const guard = this.players.get(id);
+      return meta.owner === p.id && guard && guard.alive && !guard.away && guard.hp < guard.maxHp &&
+        Math.hypot(guard.x - p.x, guard.z - p.z) <= radius ? [guard] : [];
+    });
+    return target === "area" ? [...legends, ...escorts] :
+      [...legends, ...escorts].sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp).slice(0, 1);
   }
 
   override partySize() {
@@ -605,9 +626,26 @@ export class WildsSim extends DungeonSim {
       p.uncollected += drop;
       this.emit({ t: "loot", amount: drop, x: m.x, z: m.z, id: p.id });
       this.giveLoot(p, source, m.x, m.z, sc.floor);
-      const xp = wildsKillXp(meta.level, m.kind, p.level, meta.night);
-      this.emit({ t: "xp", id: p.id, amount: xp });
-      this.wildsHooks.onXp?.(p, xp);
+      const normalXp = wildsKillXp(meta.level, m.kind, p.level, meta.night);
+      const killer = this.strikingGuard;
+      const split = killer && m.lastHitBy === p.id ? apprenticeXpSplit(normalXp) : null;
+      const xp = split ? split.owner : normalXp;
+      if (xp) {
+        this.emit({ t: "xp", id: p.id, amount: xp });
+        this.wildsHooks.onXp?.(p, xp);
+      }
+      if (killer && split) {
+        const escort = this.apprentices.get(killer.hire.id);
+        const guard = escort && this.players.get(killer.hire.id);
+        if (guard && escort) {
+          escort.hire = { ...escort.hire, xp: (escort.hire.xp ?? 0) + split.apprentice };
+          guard.level = Math.max(PVP_RULES.minLevel, apprenticeLevel(escort.hire.rank, escort.hire.xp));
+          guard.maxHp = apprenticeVitals(escort.hire.rank, escort.hire.xp).hp;
+          guard.hp = guard.maxHp;
+          this.wildsHooks.onApprenticeXp?.(escort.uid, escort.hire.id, split.apprentice, m.id);
+          console.info(`[apprentice:xp] owner=${escort.uid} ownerXP=${split.owner} guardXP=${split.apprentice} level=${guard.level}`);
+        }
+      }
     }
     this.hooks.onKill?.(m.kind, [...credited]);
     this.wildsHooks.onWildKill?.(m.kind, meta.level, [...credited]);

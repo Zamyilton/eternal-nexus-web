@@ -11,6 +11,7 @@ export * from "./economy";
 export * from "./magic";
 export * from "./skillBar";
 export * from "./town/townLayout";
+export * from "./town/civilians";
 export * from "./protocol";
 export * from "./store";
 export * from "./dungeon/monsters";

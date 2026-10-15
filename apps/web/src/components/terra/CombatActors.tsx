@@ -365,7 +365,7 @@ function PartyLegend({
   // Emotes already under way when we first see them aren't replayed.
   const emoteSeq = useRef(first?.emoteSeq ?? 0);
   // Gear, level and the stats gesture change rarely: kept in state, read from the live entry each frame.
-  const [look, setLook] = useState<{ gear: string; panel: PanelState; level: number; mark: string; rank: number; path: string; auraSignal: number; auraElement: string }>(
+  const [look, setLook] = useState<{ gear: string; panel: PanelState; level: number; mark: string; rank: number; path: string; auraSignal: number; auraElement: string; socialLine: string }>(
     () => ({
       gear: first?.gear ?? "",
       panel: panelOf(first?.panel),
@@ -375,6 +375,7 @@ function PartyLegend({
       path: first?.path ?? "",
       auraSignal: first?.auraSignal ?? 0,
       auraElement: first?.auraElement ?? "",
+      socialLine: first?.socialLine ?? "",
     }),
   );
   const gear = useMemo(() => parseGearLook(look.gear), [look.gear]);
@@ -455,9 +456,10 @@ function PartyLegend({
       (l.rank ?? 1) !== look.rank ||
       (l.path ?? "") !== look.path ||
       (l.auraSignal ?? 0) !== look.auraSignal ||
-      (l.auraElement ?? "") !== look.auraElement
+      (l.auraElement ?? "") !== look.auraElement ||
+      (l.socialLine ?? "") !== look.socialLine
     )
-      setLook({ gear: l.gear ?? "", panel: panelOf(l.panel), level: l.level ?? 1, mark, rank: l.rank ?? 1, path: l.path ?? "", auraSignal: l.auraSignal ?? 0, auraElement: l.auraElement ?? "" });
+      setLook({ gear: l.gear ?? "", panel: panelOf(l.panel), level: l.level ?? 1, mark, rank: l.rank ?? 1, path: l.path ?? "", auraSignal: l.auraSignal ?? 0, auraElement: l.auraElement ?? "", socialLine: l.socialLine ?? "" });
   });
 
   if (!first || (!isClassId(first.classId) && !id.startsWith("ap-"))) return null;
@@ -488,7 +490,7 @@ function PartyLegend({
       <group {...(id.startsWith("ap-") ? {} : selectable(first.name, onSelect))}>
         <NamePlate
           title={first.name}
-          subtitle={id.startsWith("ap-") ? `${apprenticeRankName(look.rank)} · Hired Denizen` : `${plateLine(look.level, isClassId(first.classId) ? first.classId : "swordsman", look.rank, look.path)}${look.mark && !look.mark.startsWith("bounty:") ? ` · ${look.mark}` : ""}`}
+          subtitle={id.startsWith("ap-") ? (look.socialLine || `${apprenticeRankName(look.rank)} · Hired Denizen`) : `${plateLine(look.level, isClassId(first.classId) ? first.classId : "swordsman", look.rank, look.path)}${look.mark && !look.mark.startsWith("bounty:") ? ` · ${look.mark}` : ""}`}
           position={[0, TAG_Y, 0]}
           height={0.45}
           near={[1.2, 2.5]}

@@ -112,7 +112,7 @@ import { loadControls, registerControlsHandlers } from "../prefs";
 import { getServices, type LegendIdentity } from "../services";
 import { DungeonSim, legendFx, monsterFx, type FloorXpAward, type SimPlayer } from "../dungeon/sim";
 import { EscortDungeonSim } from "../dungeon/escorts";
-import { killApprenticeRule } from "../economy/apprentices";
+import { killApprenticeRule, awardApprenticeXpRule } from "../economy/apprentices";
 import { sky, type SkyListener } from "../world/sky";
 import { socialHub, type RunTicket } from "../social/hub";
 import { RoomChat, registerSocialHandlers } from "../social/rooms";
@@ -404,6 +404,10 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     this.sim = new EscortDungeonSim(
       {
         onCheckpoint: (floor) => void this.checkpoint(floor),
+        onApprenticeXp: (uid, hireId, amount, killId) => {
+          void getServices().store.mutate(uid, `ap-xp-terra-${this.runId}-${killId}`, awardApprenticeXpRule(hireId, amount))
+            .catch(e => console.error("[apprentice] dungeon XP persistence failed", e));
+        },
         onFell: (p) => this.sim.escorts.has(p.id) ? this.escortDied(p.id) : this.offerRevival(p),
         onCooldown: (playerId, id, seconds) => this.sendTo(playerId, DUNGEON_MESSAGES.cooldown, { id, seconds } satisfies CooldownMessage),
         // A dash moved them: their client goes there too, and the movement check starts afresh.

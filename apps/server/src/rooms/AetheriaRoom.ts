@@ -49,6 +49,8 @@ import {
   WEAPON_RULES,
   apprenticeActive,
   apprenticeVitals,
+  apprenticeName,
+  type RenameApprenticeRequest,
   houseDoor,
   type InvasionStrikeRequest,
   type InvasionStrikeResponse,
@@ -74,6 +76,7 @@ import {
   ITEMS,
   MATERIALS,
   NPCS,
+  isCivilianId,
   NPC_TALK_MESSAGES,
   REQUEST_ID_PATTERN,
   SKILLS,
@@ -198,7 +201,7 @@ import { monitorSessions } from "../security/sessions";
 import { ABUSE_ERROR, allowEconomy } from "../security/limits";
 import { RoomChat, registerSocialHandlers } from "../social/rooms";
 import { redeemRule } from "../economy/standing";
-import { hireApprenticeRule } from "../economy/apprentices";
+import { hireApprenticeRule, renameApprenticeRule } from "../economy/apprentices";
 import { dragonTool, worldEvents, type WorldListener } from "../world/events";
 import { issueTicket } from "../world/travel";
 import { beginTrialRule, ceremonySeenRule, choosePathRule } from "../economy/ranks";
@@ -273,6 +276,7 @@ export const CapitalInvader = schema({
 export const CapitalGuard = schema({
   x: t.float32(), z: t.float32(), hp: t.float32(), maxHp: t.float32(),
   rank: t.uint8(), owner: t.string(), name: t.string(), gait: t.uint8(), rotY: t.float32(),
+  socialLine: t.string(), socialUntil: t.float64(),
 }, "CapitalGuard");
 
 export const CapitalDefenderState = schema({
@@ -382,6 +386,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   private raidHp = new Map<string, number>();
   private armedUntil = new Map<string, number>();
   private guardNext = new Map<string, number>();
+  private guardSocialNext = new Map<string, number>();
   /** Duel challenges in this copy; an accepted one opens a bubble (pvp/duels.ts, pvp/bubbles.ts). */
   private duels!: Duels;
   /** Who sits where: seat id → session id. */
@@ -571,6 +576,13 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         if (wanted(s)) return Promise.resolve({ ok: false as const, error: refusal(NPCS[m.trainer].name) });
         if (!this.isNear(client, m.trainer)) return Promise.resolve({ ok: false as const, error: `Stand next to ${NPCS[m.trainer].name} to recruit an apprentice.` });
         return getServices().store.mutate(s.uid, `apprentice-${m.requestId}`, hireApprenticeRule(m, Date.now(), `ap-${randomUUID().replace(/-/g, "")}`));
+      }),
+    );
+
+    this.onMessage(APPRENTICE_MESSAGES.rename, (client, m: RenameApprenticeRequest) =>
+      this.economy(client, s => {
+        if (!validRequestId(m?.requestId)) return Promise.resolve({ ok: false as const, error: "Bad request." });
+        return getServices().store.mutate(s.uid, `apprentice-name-${m.requestId}`, renameApprenticeRule(m.name));
       }),
     );
 
@@ -958,9 +970,11 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const person = [...this.sessions].find(([, s]) => s.uid === uid);
     if (!person) return;
     const presence = this.state.legends.get(person[0]);
-    if (!presence || this.state.guards.has(a.id)) return;
+    if (!presence) return;
+    const current = this.state.guards.get(a.id);
+    if (current) { current.name = apprenticeName(a, person[1].name); return; }
     const guard = new CapitalGuard();
-    guard.name = `Apprentice · ${person[1].name}`;
+    guard.name = apprenticeName(a, person[1].name);
     guard.owner = person[0]; // ephemeral public session id, never expose Firebase account uid
     guard.rank = a.rank;
     guard.maxHp = apprenticeVitals(a.rank).hp;
@@ -969,7 +983,45 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     guard.z = presence.z + 1.3;
     guard.gait = 0;
     guard.rotY = presence.rotY;
+    guard.socialLine = "";
+    guard.socialUntil = 0;
     this.state.guards.set(a.id, guard);
+  }
+
+  /** Server-approved greetings while both nearby employers are standing
+   * still; passive Denizens never leave public walkable streets for chats. */
+  private socializeCapitalGuards(now: number) {
+    const guards = [...this.state.guards];
+    for (const [id, guard] of guards) {
+      if (guard.socialUntil && guard.socialUntil <= now) { guard.socialLine = ""; guard.socialUntil = 0; }
+      if (guard.socialUntil > now || (this.guardSocialNext.get(id) ?? 0) > now || guard.gait) continue;
+      const a = this.state.legends.get(guard.owner);
+      if (!a || a.inside || a.gait || Math.hypot(a.x - guard.x, a.z - guard.z) > 9) continue;
+      for (const [otherId, peer] of guards) {
+        if (otherId === id || peer.owner === guard.owner || peer.socialUntil > now || peer.gait ||
+            (this.guardSocialNext.get(otherId) ?? 0) > now) continue;
+        const b = this.state.legends.get(peer.owner);
+        if (!b || b.inside || b.gait || Math.hypot(b.x - peer.x,b.z - peer.z)>9 ||
+            Math.hypot(a.x-b.x,a.z-b.z)>14 ||
+            Math.hypot(guard.x-peer.x,guard.z-peer.z)>6) continue;
+        const gap = Math.hypot(guard.x-peer.x,guard.z-peer.z);
+        if (gap > 2.7) for (const [p,q] of [[guard,peer],[peer,guard]] as const) {
+          const dx=(q.x-p.x)/gap, dz=(q.z-p.z)/gap;
+          const nx=p.x+dx*Math.min(.6,(gap-2.7)/2), nz=p.z+dz*Math.min(.6,(gap-2.7)/2);
+          if (this.houses.walkable(nx,nz,.35,(x,z)=>isWalkable(town,x,z,.35))) { p.x=nx;p.z=nz;p.gait=1; }
+        }
+        guard.rotY=Math.atan2(peer.x-guard.x,peer.z-guard.z);
+        peer.rotY=Math.atan2(guard.x-peer.x,guard.z-peer.z);
+        guard.socialLine="Good day. How fares your charge?";
+        peer.socialLine="Well enough. May yours stay safe.";
+        guard.socialUntil=now+5500; peer.socialUntil=now+5500;
+        this.guardSocialNext.set(id,now+36_000);
+        this.guardSocialNext.set(otherId,now+36_000);
+        break;
+      }
+    }
+    if (this.guardSocialNext.size > 160)
+      for (const [id, until] of this.guardSocialNext) if (until < now) this.guardSocialNext.delete(id);
   }
 
   private stepCapitalRaid() {
@@ -1021,6 +1073,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         console.info(`[apprentice:invasion] rank=${g.rank} target=${foeId} monsterDamage=${damage} pvpDamage=${Math.round(damage * 0.13)}`);
       }
     }
+    if (!this.raid) this.socializeCapitalGuards(now);
     if (!this.raid) return;
     if (now >= this.raid.endsAt || this.state.invaders.size === 0) {
       const cleared = this.state.invaders.size === 0;
@@ -1601,9 +1654,12 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const s = this.sessions.get(client.sessionId);
     if (!s) return { ok: false, error: "Not in Aetheria." };
     const npcId = m?.npcId;
-    if (typeof npcId !== "string" || !(npcId in NPCS)) return { ok: false, error: "Nobody by that name here." };
-    if (!this.isNear(client, npcId)) return { ok: false, error: `Walk over to ${NPCS[npcId].name} to talk.` };
-    if (wanted(s)) return { ok: false, error: refusal(NPCS[npcId].name) };
+    if (typeof npcId !== "string" || (!(npcId in NPCS) && !isCivilianId(npcId))) return { ok: false, error: "Nobody by that name here." };
+    // Background citizens wander locally and offer no rewards directly, so
+    // proximity is validated by client on click; trainer services still use
+    // the existing authoritative fixed NPC collision/proximity rule.
+    if (!isCivilianId(npcId) && !this.isNear(client, npcId)) return { ok: false, error: "Walk closer to the Denizen to talk." };
+    if (wanted(s)) return { ok: false, error: "The Denizen retreats warily. Your reputation precedes you." };
     try {
       return await talk(s, m, async () => (await getServices().store.mutate(s.uid, null, readOnly)).progress);
     } catch (e) {

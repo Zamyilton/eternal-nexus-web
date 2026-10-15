@@ -15,6 +15,9 @@ import {
   DIALOGUES,
   NPC_TALK_LIMITS,
   NPCS,
+  isCivilianId,
+  civilianOf,
+  type CivilianId,
   getMartialRank,
   missionLabel,
   respond,
@@ -30,6 +33,7 @@ import {
 import { filterChat } from "../chat/filter";
 import { RateLimiter } from "../chat/limits";
 import { getServices } from "../services";
+import { asksForRumor, verifiedRumor } from "./rumors";
 
 /** Answers a Denizen's conversation. Swap it to change how answers are made; the client never knows. */
 export interface DialogueEngine {
@@ -82,7 +86,7 @@ export function forgetTalker(uid: string) {
 /** One step of a conversation. `progress` loads the Legend's saved progress (read only). */
 export async function talk(who: Talker, m: NpcTalkRequest, progress: () => Promise<ProgressDoc>): Promise<NpcTalkResponse> {
   const npcId = m?.npcId;
-  if (typeof npcId !== "string" || !(npcId in NPCS)) return { ok: false, error: "Nobody by that name here." };
+  if (typeof npcId !== "string" || (!(npcId in NPCS) && !isCivilianId(npcId))) return { ok: false, error: "Nobody by that name here." };
   const now = Date.now();
   const lim = limiters.get(who.uid) ?? { burst: new RateLimiter(NPC_TALK_LIMITS.burst, 10_000), lastTyped: 0 };
   limiters.set(who.uid, lim);
@@ -102,24 +106,30 @@ export async function talk(who: Talker, m: NpcTalkRequest, progress: () => Promi
   } else {
     if (!lim.burst.allow(now)) return { ok: false, error: "Slow down a little." };
     if (typeof m.topicId === "string") {
-      const topic = DIALOGUES[npcId as NpcId].topics.find((t) => t.id === m.topicId);
-      if (!topic) return { ok: false, error: "They don't follow." };
-      input = { kind: "topic", topicId: topic.id };
-      asked = topic.ask;
+      const topic = isCivilianId(npcId) ? null : DIALOGUES[npcId as NpcId].topics.find((t) => t.id === m.topicId);
+      if (!topic && m.topicId !== "rumors" && !(isCivilianId(npcId) && ["who","mood","advice","work"].includes(m.topicId)))
+        return { ok: false, error: "They don't follow." };
+      input = { kind: "topic", topicId: topic?.id ?? m.topicId };
+      asked = topic?.ask ?? (m.topicId === "rumors" ? "What rumors have you heard?" : m.topicId);
     } else {
       input = { kind: "open" };
     }
   }
 
   const ctx = dialogueContext(who.name, who.classId, await progress());
+  const citizen = isCivilianId(npcId) ? civilianOf(npcId) : null;
+  const wantsRumor = input.kind === "topic" && input.topicId === "rumors" ||
+    input.kind === "text" && asksForRumor(input.text);
   const used = engine;
   let out: DialogueResult;
   try {
-    out = await used.reply(npcId as NpcId, input, ctx);
+    out = wantsRumor
+      ? { answer: await verifiedRumor(npcId), topicId: "rumors", result: "topic", next: [], menu: [] }
+      : citizen ? civilianAnswer(citizen, input) : await used.reply(npcId as NpcId, input, ctx);
   } catch (e) {
     // A replacement engine failed: fall back to the written dialogue.
     console.error(`[npc] ${used.name} engine failed`, e);
-    out = await scriptedEngine.reply(npcId as NpcId, input, ctx);
+    out = citizen ? civilianAnswer(citizen, input) : await scriptedEngine.reply(npcId as NpcId, input, ctx);
   }
 
   if (input.kind === "text") {
@@ -137,5 +147,27 @@ export async function talk(who: Talker, m: NpcTalkRequest, progress: () => Promi
       })
       .catch((e) => console.error("[npc] couldn't log the conversation", e));
   }
-  return { ok: true, npcId: npcId as NpcId, asked, answer: out.answer, result: out.result, next: out.next, menu: out.menu };
+  return { ok: true, npcId: npcId as NpcId, asked, answer: out.answer, result: out.result, next: out.next, menu: [...out.menu, { id: "rumors", label: "Have you heard any real rumors?" }] };
+}
+
+/** Background citizens have independently written temperament, trade, mood
+ * and advice. Pure read-only dialogue: paid work uses the regular mission
+ * board, never a client-initiated Nexium grant. */
+function civilianAnswer(c: ReturnType<typeof civilianOf>, input: DialogueInput): DialogueResult {
+  const menu = [
+    { id: "who", label: "Tell me about yourself." },
+    { id: "mood", label: "How are you feeling?" },
+    { id: "advice", label: "Any advice?" },
+    { id: "work", label: "Do you have any work?" },
+  ];
+  if (input.kind === "open") return { answer: c.greeting, topicId: null, result: "greeting", menu, next: [] };
+  const topic = input.kind === "topic" ? input.topicId : 
+    /work|quest|task|job|reward|nexium|pay/i.test(input.text) ? "work" :
+    /feel|mood|happy|sad|angry|tired|day|how are you/i.test(input.text) ? "mood" :
+    /who|name|yourself|occupation|do you do/i.test(input.text) ? "who" :
+    /advice|tip|help|survive|danger/i.test(input.text) ? "advice" : "unknown";
+  const answer = topic === "who" ? "I'm " + c.name + ". I work as a " + c.role + ". Not everyone in Aetheria fights monsters, you know."
+    : topic === "mood" ? c.mood : topic === "advice" ? c.advice :
+      topic === "work" ? c.work : c.greeting + " You can ask about my work, my day, or what I've learned.";
+  return { answer, topicId: topic === "unknown" ? null : topic, result: topic === "unknown" ? "unknown" : "matched", menu, next: [] };
 }

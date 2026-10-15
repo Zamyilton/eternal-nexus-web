@@ -6,12 +6,14 @@
 
 import { settings } from "./settings";
 import { getControlPrefs } from "./controlPrefs";
-import { playSample, setAudioScene } from "./audio";
+import { activeAudioContext, playSample, setAudioScene } from "./audio";
 
 let ctx: AudioContext | null = null;
 
 function audio(): AudioContext | null {
   if (!settings.sound || getControlPrefs().audio?.muted || typeof window === "undefined") return null;
+  const shared = activeAudioContext();
+  if (shared) return shared;
   try {
     ctx ??= new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
     if (ctx.state === "suspended") void ctx.resume();

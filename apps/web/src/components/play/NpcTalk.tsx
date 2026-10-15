@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { NPC_TALK_LIMITS, NPCS, type DialogueOption, type NpcId, type NpcTalkResponse } from "@eternal-nexus/shared";
+import { NPC_TALK_LIMITS, NPCS, civilianOf, isCivilianId, type DialogueOption, type NpcSpeakerId, type NpcId, type NpcTalkResponse } from "@eternal-nexus/shared";
 import type { HubConnection } from "@/lib/hub";
 import { npcSpeech } from "@/lib/npcSpeech";
 
@@ -18,8 +18,8 @@ interface Entry {
   muted?: boolean;
 }
 
-export function NpcTalk({ npcId, hub, online }: { npcId: NpcId; hub: HubConnection | null; online: boolean }) {
-  const npc = NPCS[npcId];
+export function NpcTalk({ npcId, hub, online }: { npcId: NpcSpeakerId; hub: HubConnection | null; online: boolean }) {
+  const npc = isCivilianId(npcId) ? civilianOf(npcId) : NPCS[npcId as NpcId];
   const short = npc.name.split(" ").pop()!;
   const [entries, setEntries] = useState<Entry[]>([]);
   const [next, setNext] = useState<DialogueOption[]>([]);
@@ -48,7 +48,7 @@ export function NpcTalk({ npcId, hub, online }: { npcId: NpcId; hub: HubConnecti
     }
     if (res.asked) add("you", res.asked);
     add("npc", res.answer, res.result === "unknown" || res.result === "refused");
-    npcSpeech.say(npcId, res.answer);
+    if (!isCivilianId(npcId)) npcSpeech.say(npcId, res.answer);
     setNext(res.next);
     setMenu(res.menu);
     // Follow-ups first; the full menu again when there are none.
@@ -58,7 +58,7 @@ export function NpcTalk({ npcId, hub, online }: { npcId: NpcId; hub: HubConnecti
 
   // Open the conversation (greeting + menu) when the panel opens, and face the Legend meanwhile.
   useEffect(() => {
-    npcSpeech.setTalking(npcId);
+    if (!isCivilianId(npcId)) npcSpeech.setTalking(npcId);
     setEntries([]);
     setNext([]);
     setMenu([]);

@@ -335,9 +335,9 @@ function DragonBattleAudio({ conn }: { conn: WildsConnection }) {
   const previous = useRef({ roar: -30, wing: -30 });
   useFrame(({ clock, camera }) => {
     if (!conn.state?.monsters) return;
-    let dragon: { x: number; z: number; hp: number; spawnLeft?: number } | null = null;
+    let dragon: { x: number; z: number; hp: number } | null = null;
     conn.state.monsters.forEach(m => {
-      if (/dragon|emberwing/i.test(m.kind) && m.hp > 0 && m.spawnLeft <= 0) dragon = m;
+      if (/dragon|emberwing/i.test(m.kind) && m.hp > 0) dragon = m;
     });
     if (!dragon) return;
     const boss = dragon as { x: number; z: number };

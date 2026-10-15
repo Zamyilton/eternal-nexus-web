@@ -15,11 +15,12 @@ export const apprenticeClassOf = (trainer: ApprenticeTrainer): ClassId =>
   trainer === "thalorin" ? "mage" : trainer === "rorik" ? "merchant" : "swordsman";
 /** Uses animation clips already installed on the shared rig. Rank decides
  * how varied/aggressive the attack presentation is, not extra damage. */
-export const apprenticeStrikeOf = (trainer: ApprenticeTrainer, rank: number, sequence: number): "cast" | "slash" | "attack" | "heavy" =>
-  trainer === "thalorin" ? "cast"
-    : trainer === "rorik" ? (rank >= 4 && sequence % 3 === 0 ? "heavy" : "attack")
-    : rank >= 6 && sequence % 3 === 0 ? "heavy"
-    : rank >= 3 && sequence % 2 === 0 ? "attack" : "slash";
+export const apprenticeStrikeOf = (trainer: ApprenticeTrainer, rank: number, sequence: number) =>
+  trainer === "thalorin" ? (rank >= 5 && sequence % 3 === 0 ? "magicRaise" : rank >= 3 ? "magicShoot" : "cast")
+    : trainer === "rorik" ? (rank >= 5 && sequence % 3 === 0 ? "luckyShot" : "shoot")
+    : rank >= 6 && sequence % 4 === 0 ? "leap"
+    : rank >= 4 && sequence % 3 === 0 ? "spin"
+    : rank >= 2 && sequence % 2 === 0 ? "thrust" : "slash";
 export const APPRENTICE_DAYS = [1, 5, 10] as const;
 export type ApprenticeDays = (typeof APPRENTICE_DAYS)[number];
 export type ApprenticeState = {

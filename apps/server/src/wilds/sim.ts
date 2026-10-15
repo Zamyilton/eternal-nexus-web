@@ -22,7 +22,7 @@ import {
   MONSTERS,
   PLAYER_COMBAT,
   APPRENTICE_RULES,
-  apprenticeVitals,
+  apprenticeVitals, apprenticeClassOf,
   apprenticeLevel,
   apprenticeXpSplit,
   apprenticeName,
@@ -296,7 +296,7 @@ export class WildsSim extends DungeonSim {
     const id = hire.id;
     const body = this.addPlayer({
       id, name: apprenticeName(hire, owner.name),
-      appearance: DEFAULT_APPEARANCE, classId: "swordsman", stats, power: hire.rank * 6,
+      appearance: DEFAULT_APPEARANCE, classId: apprenticeClassOf(hire.trainer), stats, power: hire.rank * 6,
       level: Math.max(PVP_RULES.minLevel, apprenticeLevel(hire.rank, hire.xp)), deepestFloor: 0,
       skills: new Set(), hp: vitals.hp, maxHp: vitals.hp, mana: 10, maxMana: 10,
     });

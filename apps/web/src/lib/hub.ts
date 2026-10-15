@@ -766,7 +766,7 @@ export class HubConnection {
   } {
     type Row<T> = { forEach(cb: (value: T, key: string) => void): void };
     type Invader = { x: number; z: number; hp: number; maxHp: number; rank: number; anim: string };
-    type Guard = { x: number; z: number; hp: number; maxHp: number; rank: number; owner: string; name: string; gait: number; rotY: number; socialLine: string };
+    type Guard = { x: number; z: number; hp: number; maxHp: number; rank: number; trainer: "kaelan" | "thalorin" | "rorik"; owner: string; name: string; gait: number; rotY: number; socialLine: string };
     type Defender = { x: number; z: number; rotY: number; gait: number };
     const st = this.room?.state as unknown as {
       invasionEndsAt?: number; invaders?: Row<Invader>; guards?: Row<Guard>; defenders?: Row<Defender>;

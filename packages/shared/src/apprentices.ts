@@ -5,9 +5,21 @@ import { MARTIAL_RANKS, type MartialRankTier } from "./ranks";
 import { priceDiscountOf } from "./growth/statMath";
 import type { StatBlock } from "./stats";
 import type { ProgressDoc } from "./legend";
+import type { ClassId } from "./classes";
 
 export const APPRENTICE_TRAINERS = ["kaelan", "thalorin", "rorik"] as const;
 export type ApprenticeTrainer = (typeof APPRENTICE_TRAINERS)[number];
+/** The trainer determines vocation, not the buyer's class.
+ * Rorik trains merchants in the canon game skills catalogue. */
+export const apprenticeClassOf = (trainer: ApprenticeTrainer): ClassId =>
+  trainer === "thalorin" ? "mage" : trainer === "rorik" ? "merchant" : "swordsman";
+/** Uses animation clips already installed on the shared rig. Rank decides
+ * how varied/aggressive the attack presentation is, not extra damage. */
+export const apprenticeStrikeOf = (trainer: ApprenticeTrainer, rank: number, sequence: number): "cast" | "slash" | "attack" | "heavy" =>
+  trainer === "thalorin" ? "cast"
+    : trainer === "rorik" ? (rank >= 4 && sequence % 3 === 0 ? "heavy" : "attack")
+    : rank >= 6 && sequence % 3 === 0 ? "heavy"
+    : rank >= 3 && sequence % 2 === 0 ? "attack" : "slash";
 export const APPRENTICE_DAYS = [1, 5, 10] as const;
 export type ApprenticeDays = (typeof APPRENTICE_DAYS)[number];
 export type ApprenticeState = {

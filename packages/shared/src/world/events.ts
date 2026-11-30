@@ -43,8 +43,8 @@ export const DRAGON_TUNING = {
 
 /** When the dragon is over each zone, seconds after `startAt`: [enter, leave]. */
 export const FLIGHT_WINDOWS: Record<DragonFlight["kind"], Record<EventZone, readonly [number, number]>> = {
-  flyover: { plains: [0, 26], forest: [24, 44], aetheria: [42, 54] },
-  landing: { aetheria: [0, 12], forest: [10, 30], plains: [28, 52] },
+  flyover: { plains: [0, 26], forest: [24, 44], aetheria: [42, 54], arcadia: [-1, -1] },
+  landing: { aetheria: [0, 12], forest: [10, 30], plains: [28, 52], arcadia: [-1, -1] },
 };
 /** On a landing, the fight begins this many seconds after `startAt` (the dragon has touched down). */
 export const LANDING_AT = 52;

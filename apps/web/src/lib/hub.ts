@@ -675,6 +675,12 @@ export class HubConnection {
     return this.request<GateResponse>(WILDS_MESSAGES.gate, { gateId: "forest" });
   }
 
+  /** Through the Portal Gate to another planet (canon "Galactic Map"): pays the fee, returns a single-use ticket. */
+  async portalTo(planet: "arcadia") {
+    const res = await this.request<GateResponse>(WILDS_MESSAGES.gate, { gateId: planet });
+    return res;
+  }
+
   /** The Enforcers' Bureau: the bounty board, and this Legend's own bounty. */
   bountyBoard() {
     return this.request<BoardResponse>(WILDS_MESSAGES.board, {});

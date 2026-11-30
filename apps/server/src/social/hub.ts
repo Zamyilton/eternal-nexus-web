@@ -45,7 +45,7 @@ import { filterChat } from "../chat/filter";
 import { CHAT_LIMITS, RateLimiter } from "../chat/limits";
 import { getServices, type FriendEntry, type FriendsDoc } from "../services";
 
-export type RoomKind = "aetheria" | "terra" | "forest" | "plains";
+export type RoomKind = "aetheria" | "terra" | "forest" | "plains" | "arcadia";
 
 /** A player's connection and live status, as the room they're in reports it. */
 export interface Attachment {

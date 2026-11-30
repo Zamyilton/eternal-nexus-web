@@ -533,6 +533,10 @@ export const KILLING_BLOW_BONUS = 25;
 
 /** Portal Gate fee from Aetheria to Terra (canon: portals charge a Nexium fee). Waived if the Legend can't pay. */
 export const PORTAL_FEE_TERRA = 10;
+/** The Portal Gate's fee to Planet Arcadia (placeholder; docs/decisions.md "Planet Arcadia"). */
+export const PORTAL_FEE_ARCADIA = 120;
+/** Arcadia's monsters start around this level: the gate says so before anyone goes. */
+export const ARCADIA_RECOMMENDED_LEVEL = 20;
 
 /** Share of max HP restored when a floor is cleared (a breather before the next). */
 export const CLEAR_HEAL = 0.25;

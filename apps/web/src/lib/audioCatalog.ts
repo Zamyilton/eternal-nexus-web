@@ -59,13 +59,14 @@ export function creatureVoice(kind: string): SampleName {
   if (/slime|blob|moss|spore/.test(kind)) return "slime";
   return "monsterLong";
 }
-export type AudioZone = "site" | "menu" | "creator" | "capital" | "forest" | "plains" | "dungeon" | "duel";
+export type AudioZone = "site" | "menu" | "creator" | "capital" | "forest" | "plains" | "arcadia" | "dungeon" | "duel";
 
 // The theme song for the site and menus; the earlier theme for the wilds; the capital its own calm score;
 // Terra and duels the driving battle score. Add new scores here as supplied.
 export function scoreFor(zone: AudioZone, _night: boolean, _tier: number, _boss: boolean): string {
   switch (zone) {
     case "capital":
+    case "arcadia":
       return audioAssets.capitalScore;
     case "dungeon":
     case "duel":
@@ -81,6 +82,7 @@ export function ambienceFor(zone: AudioZone, night: boolean): string | null {
   switch (zone) {
     case "capital": return night ? audioAssets.night : audioAssets.village;
     case "forest": return night ? audioAssets.night : audioAssets.forest;
+    case "arcadia": return night ? audioAssets.night : audioAssets.forest;
     case "plains": return night ? audioAssets.night : audioAssets.wind;
     case "dungeon": return audioAssets.cave;
     default: return null;

@@ -41,7 +41,7 @@ export function useWildsModels(): GLTF | null {
 }
 
 /** Ground tints: the forest floor deep green, the plains sun-warmed. */
-const GROUND_TINT = { forest: new THREE.Color("#8DB070"), plains: new THREE.Color("#F2E6A8") };
+const GROUND_TINT = { forest: new THREE.Color("#8DB070"), plains: new THREE.Color("#F2E6A8"), arcadia: new THREE.Color("#B8F0C0") };
 const DARK = new THREE.Color("#34463C");
 
 interface Chunk {

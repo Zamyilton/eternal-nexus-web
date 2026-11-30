@@ -6342,3 +6342,22 @@ body.nexus-aim-locked::after {
 .voice-picker .picker > .picker-label { width: auto; }
 .voice-picker .voice-list, .voice-picker .voice-choices { width: 100%; }
 .voice-picker .voice-choices .btn { flex: 1; }
+/* Planet Arcadia: through the Portal Gate, a violet sky over the fairy glades. */
+.zone-transition-arcadia {
+  background: radial-gradient(ellipse at 50% 35%, #8f7bd8 0%, #3c2f7a 40%, #142a2a 75%, #07100e 100%);
+}
+.zone-transition-arcadia .zt-far {
+  background-image: radial-gradient(circle at 50% 50%, rgba(232, 196, 106, 0.18) 0 18%, transparent 40%);
+  background-size: 100% 100%;
+}
+.zone-transition-arcadia .zt-mid {
+  background-image: radial-gradient(ellipse at 50% 100%, rgba(40, 90, 60, 0.8) 0 38%, transparent 39%);
+  background-size: 260px 60%;
+  background-position: 0 100%;
+  background-repeat: repeat-x;
+}
+.zone-transition-arcadia .zt-motes { opacity: 0.9; }
+.portal-worlds { margin-top: 1rem; border-top: 1px solid rgba(232, 196, 106, 0.18); padding-top: 0.6rem; }
+.portal-worlds h3 { margin: 0 0 0.4rem; font-family: "Grenze Gotisch", serif; color: var(--gold); }
+.portal-sealed { list-style: none; padding: 0; margin: 0.6rem 0 0; display: grid; gap: 4px; }
+.portal-sealed li { opacity: 0.75; font-size: 0.85rem; }

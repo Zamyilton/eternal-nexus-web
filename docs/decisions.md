@@ -976,3 +976,21 @@ stand swung back against the room. Lamps fade on and off and warm flames
 (candles, torches, hearths) flicker. Placing or moving furniture raises a ring
 of dust on the planks with a settling thud; a lamp's switch clicks. All
 client-side feel: the server still decides doors, placement and lighting.
+
+## Planet Arcadia (November 2026, owner's request: "more parts of the game")
+The first planet beyond Aetheria and Terra, from canon's Galactic Map: "the
+fairy kingdom… great mana aptitude but evenly diffused, allowing other races
+to survive in it. Just do not get close to the world trees if you are not of
+their race or strong enough."
+- Reached from the capital's **Portal Gate** (Other worlds), for a 120 Nexium
+  crossing; recommended from level 20. Back through Arcadia's Portal Gate,
+  Legends arrive at the capital's Portal Gate.
+- One zone, the Fairy Glades, built on the wilds engine: blossoming copses,
+  standing-stone rings, a winding trail, camps of Glimmer Wisps, Bloom Sprites,
+  Thornback Stags, Moonhounds and Grove Golems (levels 20–36), and the **World
+  Tree** at the far end, guarded by its Wardens (level 42, the zone's deadliest).
+  A Contested Zone like the wilds; no house plots; the dragon doesn't fly there.
+- The Portal Gate lists the other core planets with their canon access rules
+  (Tempest, Elysium, Celestia, Infernus, Nexus, Abyss), not open yet.
+Placeholders: the fee, levels, monster names and stats, the glade's layout.
+Arcadia's elves, fairies and giants (canon) aren't Denizens yet.

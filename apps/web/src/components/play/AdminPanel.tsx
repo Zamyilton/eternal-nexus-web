@@ -40,7 +40,7 @@ export default function AdminPanel({
   onClose,
 }: {
   social: SocialClient | null;
-  where: "aetheria" | "terra" | "forest" | "plains";
+  where: "aetheria" | "terra" | "forest" | "plains" | "arcadia";
   /** Aetheria: the server agreed; go to Terra on this floor. */
   onEnterFloor?: (floor: number) => void;
   onClose: () => void;

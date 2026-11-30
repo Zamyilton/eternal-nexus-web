@@ -21,6 +21,7 @@ import { drawHouses2D } from "../housing/houses2d";
 const COLORS = {
   forest: { ground: "#3E5A34", tree: "#25402A", edge: "#18301E", trail: "rgba(150,120,80,0.75)" },
   plains: { ground: "#9AA858", tree: "#6E7A40", edge: "#4E5A2E", trail: "rgba(190,160,100,0.8)" },
+  arcadia: { ground: "#5FA06E", tree: "#3E7A5A", edge: "#2A5A44", trail: "rgba(240,220,170,0.8)" },
 } as const;
 
 export function wildsGround(layout: WildsLayout, conn: WildsConnection): OpenGround {

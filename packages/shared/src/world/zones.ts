@@ -4,8 +4,8 @@
 // to put them. A new zone (other planets) adds its own policy here and decides
 // for itself whether it remembers positions.
 
-export type ZoneId = "aetheria" | "terra" | "forest" | "plains";
-const ZONE_IDS: readonly ZoneId[] = ["aetheria", "terra", "forest", "plains"];
+export type ZoneId = "aetheria" | "terra" | "forest" | "plains" | "arcadia";
+const ZONE_IDS: readonly ZoneId[] = ["aetheria", "terra", "forest", "plains", "arcadia"];
 
 /** A remembered spot in a zone: where the Legend stood and which way they faced. */
 export interface SavedSpot {
@@ -64,6 +64,8 @@ export const ZONE_POLICIES: Record<ZoneId, ZonePolicy> = {
       if (w.zone === "terra") return w.leftBy === "gate" ? { kind: "portal" } : { kind: "spawn" };
       if (w.zone === "forest") return w.leftBy === "gate" ? { kind: "forestGate" } : { kind: "spawn" };
       if (w.zone === "plains") return { kind: "spawn" };
+      // Home from Arcadia through its Portal Gate: at the capital's Portal Gate.
+      if (w.zone === "arcadia") return w.leftBy === "gate" ? { kind: "portal" } : { kind: "spawn" };
       const spot = w.spots.aetheria;
       return spot ? { kind: "saved", spot } : { kind: "spawn" };
     },
@@ -77,6 +79,7 @@ export const ZONE_POLICIES: Record<ZoneId, ZonePolicy> = {
   // The wilds: always entered through a gate (WildsRoom places Legends at it); nothing remembered.
   forest: { remembersPosition: false, saveEveryMs: 0, arrival: () => ({ kind: "spawn" }) },
   plains: { remembersPosition: false, saveEveryMs: 0, arrival: () => ({ kind: "spawn" }) },
+  arcadia: { remembersPosition: false, saveEveryMs: 0, arrival: () => ({ kind: "spawn" }) },
 };
 
 /** Cleans a stored record (missing fields, bad numbers) into a usable one. */

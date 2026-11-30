@@ -4,9 +4,9 @@
 // Pure data, no imports, so the layouts can use it without a cycle.
 
 /** Where houses can stand: the capital, or a zone of the wilds. */
-export type HousingZone = "aetheria" | "forest" | "plains";
+export type HousingZone = "aetheria" | "forest" | "plains" | "arcadia";
 export const HOUSING_ZONES: readonly HousingZone[] = ["aetheria", "forest", "plains"];
-export const isHousingZone = (v: unknown): v is HousingZone => v === "aetheria" || v === "forest" || v === "plains";
+export const isHousingZone = (v: unknown): v is HousingZone => v === "aetheria" || v === "forest" || v === "plains" || v === "arcadia";
 /** The capital, or the wilds (prices and what may be loaded differ). */
 export type HousingPlace = "capital" | "wilds";
 export const placeOf = (zone: HousingZone): HousingPlace => (zone === "aetheria" ? "capital" : "wilds");

@@ -469,17 +469,20 @@ export function AetheriaView() {
     [router],
   );
 
-  /** Out through the Forest Gate, with the ticket the server gave. */
-  const enterForest = useCallback(
-    (ticket: string) => {
+  /** Out through the Forest Gate (or the Portal Gate to another planet), with the ticket the server gave. */
+  const [leavingTo, setLeavingTo] = useState<"forest" | "arcadia">("forest");
+  const enterZone = useCallback(
+    (zone: "forest" | "arcadia", ticket: string) => {
       setPanel(null);
+      setLeavingTo(zone);
       setLeaving(true);
-      markTravel("forest");
+      markTravel(zone);
       playSample("warp");
-      router.push(`/play/wilds?zone=forest&ticket=${encodeURIComponent(ticket)}`);
+      router.push(`/play/wilds?zone=${zone}&ticket=${encodeURIComponent(ticket)}`);
     },
     [router],
   );
+  const enterForest = useCallback((ticket: string) => enterZone("forest", ticket), [enterZone]);
 
   // Getting up by walking off (the controller clears the seat): the prompt follows.
   useEffect(() => {
@@ -933,13 +936,20 @@ export function AetheriaView() {
           onEnter={(start) => { playSample("warp"); router.push(`/play/terra?start=${start}`); }}
           social={social}
           ownName={legend.name}
+          onPlanet={async (planet) => {
+            if (!hub) return "Not connected to the game server.";
+            const res = await hub.portalTo(planet);
+            if (!res.ok) return res.error;
+            enterZone(planet, res.ticket);
+            return null;
+          }}
         />
       )}
       {panel?.kind === "forest" && (
         <ForestGatePanel hub={hub} online={online} progress={progress} onLeave={enterForest} onClose={() => setPanel(null)} />
       )}
       {panel?.kind === "bureau" && <BureauPanel hub={hub} online={online} progress={progress} onClose={() => setPanel(null)} />}
-      {(leaving || arriving) && <ZoneTransition to={leaving ? "forest" : "aetheria"} instant={arriving && !leaving} />}
+      {(leaving || arriving) && <ZoneTransition to={leaving ? leavingTo : "aetheria"} instant={arriving && !leaving} />}
       {!panel && hub?.houses.inside && <HouseQuickDecor client={hub.houses}
         onManage={() => setPanel({ kind: "house", plotId: hub.houses.inside })} />}
       {panel?.kind === "house" && hub && (

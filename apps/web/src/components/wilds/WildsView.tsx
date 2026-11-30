@@ -231,7 +231,7 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
   }, [conn]);
 
   useEffect(() => {
-    if (zone) setAudioScene({ zone: zone === "plains" ? "plains" : "forest", boss: !!snap?.boss });
+    if (zone) setAudioScene({ zone: zone === "plains" ? "plains" : zone === "arcadia" ? "arcadia" : "forest", boss: !!snap?.boss });
   }, [zone, Boolean(snap?.boss)]);
 
   // Banners and finds from the fight; Legends' blows nullified; karma and bounties; falling.

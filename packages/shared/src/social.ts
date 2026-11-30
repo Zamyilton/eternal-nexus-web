@@ -17,7 +17,7 @@ export const OFFLINE_GRACE_MS = 3 * 60_000;
 export const REJOIN_SECONDS = 90;
 
 /** Where a party member is right now. */
-export type MemberLocation = "aetheria" | "terra" | "forest" | "plains" | "offline";
+export type MemberLocation = "aetheria" | "terra" | "forest" | "plains" | "arcadia" | "offline";
 
 /** Where a friend or party member is, in a few words. */
 export function locationLabel(location: MemberLocation, floor: number, alive = true): string {

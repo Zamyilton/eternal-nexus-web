@@ -64,7 +64,7 @@ export function takeTravel(consume = true): GateTarget | null {
     if (consume) sessionStorage.removeItem(TRAVEL_KEY);
     const v = JSON.parse(raw) as { to?: string; at?: number };
     if (Date.now() - (v.at ?? 0) > 30_000) return null;
-    return v.to === "aetheria" || v.to === "forest" || v.to === "plains" ? v.to : null;
+    return v.to === "aetheria" || v.to === "forest" || v.to === "plains" || v.to === "arcadia" ? v.to : null;
   } catch {
     return null;
   }

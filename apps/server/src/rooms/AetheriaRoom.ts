@@ -75,6 +75,7 @@ import {
   GROWTH_MESSAGES,
   HUB_MESSAGES,
   INTERACT_RADIUS,
+  PORTAL_FEE_ARCADIA,
   ITEMS,
   MATERIALS,
   NPCS,
@@ -186,7 +187,7 @@ import {
 } from "@eternal-nexus/shared";
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin, testKit } from "../admin/tools";
 import { trackMissions } from "../missions";
-import { buyItem, chooseAffinity, grantStartingNexium, learnSkill, markControlsSeen, readOnly, setSkillBar } from "../economy/rules";
+import { buyItem, chargePortal, chooseAffinity, grantStartingNexium, learnSkill, markControlsSeen, readOnly, setSkillBar } from "../economy/rules";
 import { applyXp } from "../economy/growth";
 import { killApprenticeRule } from "../economy/apprentices";
 import { capitalInvasions, type CapitalInvasion } from "../world/capitalInvasions";
@@ -755,7 +756,9 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     this.onMessage(SOCIAL_MESSAGES.partyRun, (client, message: PartyRunRequest) => this.handlePartyRun(client, message));
 
     // Out to the wilds through the Forest Gate; the Enforcers' Bureau beside it.
-    this.onMessage(WILDS_MESSAGES.gate, (client, m: GateRequest) => this.handleGate(client, m));
+    this.onMessage(WILDS_MESSAGES.gate, (client, m: GateRequest) =>
+      m?.gateId === "arcadia" ? this.portalToArcadia(client) : this.handleGate(client, m),
+    );
     this.onMessage(WILDS_MESSAGES.board, (client): BoardResponse => {
       const s = this.sessions.get(client.sessionId);
       if (!s) return { ok: false, error: "Not in Aetheria." };
@@ -1713,6 +1716,25 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     if (Math.hypot(p.x - stand.x, p.z - stand.z) > INTERACT_RADIUS + 1.5) return { ok: false, error: "Walk up to the Forest Gate first." };
     this.saveSpot(s, p, true);
     return { ok: true, to: "forest", ticket: issueTicket(s.uid, "aetheria", "forest") };
+  }
+
+  /** Canon "Galactic Map": the Portal Gate to Planet Arcadia, for its fee (paid before the ticket is issued). */
+  private async portalToArcadia(client: Client): Promise<GateResponse> {
+    const s = this.sessions.get(client.sessionId);
+    const p = this.state.legends.get(client.sessionId);
+    if (!s || !p) return { ok: false, error: "Not in Aetheria." };
+    if (!allowEconomy(s.uid)) return { ok: false, error: ABUSE_ERROR };
+    const { stand } = town.portal;
+    if (Math.hypot(p.x - stand.x, p.z - stand.z) > INTERACT_RADIUS + 1.5) return { ok: false, error: "Walk up to the Portal Gate first." };
+    const out = await getServices().store.mutate(s.uid, null, (cur) =>
+      cur.nexium < PORTAL_FEE_ARCADIA
+        ? { ok: false, error: `The Portal Gate to Arcadia costs ${PORTAL_FEE_ARCADIA} Nexium.` }
+        : chargePortal(cur, "aetheria-arcadia", PORTAL_FEE_ARCADIA),
+    );
+    if (!out.ok) return { ok: false, error: out.error };
+    this.saveSpot(s, p, true);
+    socialHub().sendTo(s.uid, GROWTH_MESSAGES.progress, { progress: out.progress });
+    return { ok: true, to: "arcadia", ticket: issueTicket(s.uid, "aetheria", "arcadia") };
   }
 
   /** Canon: the Redemption Fee at the Enforcers' Bureau clears a bounty (and gets the Denizens serving them again). */

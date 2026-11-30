@@ -40,7 +40,7 @@ test("Starter staff compacts into a wand without granting grimoire ownership", (
 });
 
 test("Disintegration unlock, upgrade, cooldown and cost remain bounded", () => {
-  assert.equal(SKILLS["disintegration"]?.price, 500000);
+  assert.equal(SKILLS["disintegration"]?.price, 75000);
   assert.equal(SKILL_COMBAT["disintegration"]?.cooldown, 180);
   assert.equal(disintegrationManaCost(100, 1000), 920);
   assert.equal(disintegrationManaCost(100, 10000), 9200);

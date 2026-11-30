@@ -41,9 +41,9 @@ export type ApprenticeState = {
 export const APPRENTICE_RULES = {
   maxRank: 10 as MartialRankTier,
   dayMs: 86_400_000,
-  baseDayPrice: 300_000,
-  /** Significant long-term investment, rather than a disposable combat boost. */
-  rankPriceExponent: 2.5,
+  /** About a day's play at the hiring rank: 200 a day at rank 1, about 31,700 at rank 10. */
+  baseDayPrice: 200,
+  rankPriceExponent: 2.2,
   ownerXpShare: 0.3,
   daysDiscount: { 1: 1, 5: 0.9, 10: 0.8 } as Record<ApprenticeDays, number>,
   /** PvP cannot become a contest of purchased guards. */

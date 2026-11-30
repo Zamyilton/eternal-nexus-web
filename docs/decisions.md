@@ -872,7 +872,7 @@ ours, a placeholder the owner can rewrite in
 ## Apprentice identity, training and social Denizens (October 2026 web adaptation)
 
 - Apprentice recruitment now requires a Legend at **Martial Arts tier 2 or above**; only ranks *strictly below* the owner's rank may be hired. The earlier all-rank rule is superseded. The client filters ranks for clarity, but the server's idempotent economy transaction is authoritative.
-- Fees are deliberately high and provisional: **300,000 Nexium per day × apprentice rank ^ 2.5**, multiplied by actual contract days, the existing 5/10-day discounts and stat-derived Charisma discount. The 1-day rank-1 starting price is approximately 300,000 before Charisma. Hiring stays one-at-a-time, real-time even when offline, permanent death and no refunds. This supersedes the earlier 120 × tier² fee and should be evaluated for balance.
+- Fees (rebalanced November 2026, see "Economy audit"): **200 Nexium per day × apprentice rank ^ 2.2**, multiplied by contract days, the 5/10-day discounts and the Charisma discount: about 200 a day at rank 1 and 31,700 a day at rank 10, roughly a day of play at that rank. Hiring stays one-at-a-time, real-time even when offline, permanent death and no refunds.
 - Owners may set or later change a hired apprentice's display name (2–22 Unicode letters and permitted punctuation); names are persisted, sanitized and can never alter the random server-issued ID or account ownership. Replacing a dead apprentice starts a new contract.
 - Apprentice **killing blows** divide that monster's kill XP between owner (30%, rounded down) and the apprentice (70%, remainder). Other Legends' contributions stay unchanged. The apprentice's training XP persists inside its hire, grants bounded **training levels** and raises its maximum HP/damage but does **not** alter Martial Arts rank. A successful kill fully heals the apprentice. In Terra the owner's kill XP remains subject to the ordinary floor-clear/banking flow; the apprentice's training portion is granted once for a verified kill via an idempotent server transaction.
 - The original Sanctuary area healing now targets the caster's living hired apprentice in range, without PvP allowing the caster to heal an unrelated hostile guard. Apprentice healing and training remain authoritative simulation outcomes.
@@ -881,3 +881,22 @@ ours, a placeholder the owner can rewrite in
 - Civilian backgrounds (Mara, Bren, Edda etc.) now have separately written temperaments, moods, livelihoods, reactions, suggestions and typed/read-only dialogue. Named trainers retain their established personalities and canonical history. NPC news uses **public stored leaderboard statistics only**, never invents a player or claims someone killed the dragon solo without a solo-kill record. The public boards may lag server progress by their normal cache refresh; rumors are attributed to recorded feats, not unverified combat gossip.
 - Capital background civilians may briefly stop, greet and gesture toward one another using browser-local crowd animation. **Two live hired escorts may socialize** while distinct owners are nearby, idle and the area is peaceful; their approach, rotations and dialogue are checked/synchronized by the server in the capital and wilds, with strict limits and no interference with combat targeting. There is currently **no autonomous language model** running NPC conversations, only individually scripted, safety-filtered, server-served behavior. Full-body collision physics and bespoke voice acting are beyond this adaptation; movement respects existing walkability/collision primitives.
 - No new production secrets, Firebase client write permissions, migrations or commerce provider changes; merge requires web **and** game-server deploys and authenticated 3D/mobile verification.
+
+## Economy audit (November 2026)
+Measured with the game's own bot on simulated runs (expected level and gear
+per floor): a floor pays about 26 Nexium at floor 1, 170 at the floor-10 boss,
+640 at floor 30, 1,200 at floor 50, 2,500 at floor 70 and 4,800 at floor 90.
+A full first descent of floors 1–90 earns roughly 60–70k. Merchants earn
+15–20% more (canon: their economic edge). Fixed where the numbers didn't add up:
+- **Apprentices** cost 300,000 Nexium a day at rank 1 and about 95 million a day
+  at rank 10, out of reach for any player, paid or free. Now 200 × rank^2.2 a day.
+- **Disintegration** cost 500,000, nearly 28× the dearest skill of any other class
+  (18,000) and about 8 full descents. Now 75,000: the biggest skill purchase,
+  about one full descent at the level it unlocks.
+- **Daily missions** paid a flat 30–120 Nexium, less than a tenth of one floor late
+  in the game. Rewards now scale with the checkpoint (`missionReward`, ×1 before
+  floor 10, +0.75 per ten floors, ×7.75 at floor 90).
+Checked and left as they are: gear buy/sell (best buy 65% of price, best sell
+37.5%: no loop), materials, shop rarities (Common and Rare only: money can't buy
+Elite or Legendary), Nexium bundles (about 1 Nexium per naira, fixed amounts),
+transfer tax and limits, rank fees, revival charm, houses.

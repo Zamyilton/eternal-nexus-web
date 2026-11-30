@@ -98,6 +98,16 @@ function seeded(text: string) {
   };
 }
 
+/**
+ * Mission rewards grow with the Legend's checkpoint so they stay worth doing
+ * deep in Terra (a floor-90 Legend earns thousands a floor): x1 before floor 10,
+ * then +0.75 for every ten floors (x7.75 at floor 90). Rounded to 10.
+ */
+export function missionReward(base: number, checkpointFloor: number): number {
+  const tens = Math.max(0, Math.floor(checkpointFloor / 10));
+  return Math.round((base * (1 + 0.75 * tens)) / 10) * 10;
+}
+
 /** Today's three missions for this Legend: the same draw every time for the same account and day. */
 export function drawMissions(uid: string, day: string, checkpointFloor: number): DailyMissions {
   const rand = seeded(`${uid}|${day}`);
@@ -115,7 +125,7 @@ export function drawMissions(uid: string, day: string, checkpointFloor: number):
       id: `m${i + 1}`,
       kind: t.kind,
       target: t.target,
-      reward: t.reward,
+      reward: missionReward(t.reward, checkpointFloor),
       ...(t.kind === "defeatType" ? { type: types[Math.floor(rand() * types.length)] ?? "Spirits" } : {}),
       progress: 0,
       done: false,
@@ -150,7 +160,7 @@ export function rerollMission(
     id: old.id,
     kind: t.kind,
     target: t.target,
-    reward: t.reward,
+    reward: missionReward(t.reward, checkpointFloor),
     ...(t.kind === "defeatType" ? { type: types[Math.floor(rand() * types.length)] ?? "Spirits" } : {}),
     progress: 0,
     done: false,

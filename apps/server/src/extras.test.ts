@@ -24,6 +24,7 @@ import {
   applyMissionEvents,
   defaultProgress,
   drawMissions,
+  missionReward,
   nextWatMidnight,
   reachableMonsterTypes,
   watDay,
@@ -376,4 +377,14 @@ test("Missions count only what the server saw: a purchase in Aetheria, kills and
   const after = mem.progress.get("jun")!.nexium;
   assert.equal(after, start + 160 - 25 - 10);
   await down.room.leave();
+});
+
+test("Daily mission rewards grow with the checkpoint, so they stay worth doing deep in Terra", () => {
+  assert.equal(missionReward(100, 0), 100);
+  assert.equal(missionReward(100, 9), 100);
+  assert.equal(missionReward(100, 10), 180);
+  assert.equal(missionReward(100, 90), 780);
+  const shallow = drawMissions("deep-diver", "2026-11-30", 0).missions.map((m) => m.reward);
+  const deep = drawMissions("deep-diver", "2026-11-30", 90).missions.map((m) => m.reward);
+  deep.forEach((r, i) => assert.ok(r > shallow[i]! * 7, `mission ${i + 1}: ${shallow[i]} -> ${r}`));
 });

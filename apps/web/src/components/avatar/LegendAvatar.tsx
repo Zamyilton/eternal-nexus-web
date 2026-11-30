@@ -49,6 +49,9 @@ import { acquireRecolored, releaseRecolored, type TintGroup } from "./recolor";
 // are layered over the clips as small rotations of the bones each frame.
 
 /** The pack's characters are ~2.4 units tall; this brings them to the scenes' ~1.6. */
+/** How long into the reach (interact clip at 1.65x) the hand meets the holster, ms. */
+const SHEATH_REACH_MS = 330;
+
 export const LEGEND_SCALE = 0.68;
 
 const bone = (name: string) => THREE.PropertyBinding.sanitizeNodeName(name);
@@ -661,6 +664,8 @@ export function LegendAvatar({
   const flashing = useRef(false);
   const lastDrawn = useRef<boolean | null>(null);
   const sheathClipCleanup = useRef<(() => void) | null>(null);
+  /** While reaching for the hip or back, the weapon swaps places at this moment (ms). */
+  const swapAt = useRef(0);
   useEffect(() => () => sheathClipCleanup.current?.(), []);
   const [staffGlint, setStaffGlint] = useState(0);
   // Checking stats wins over idle habits, but not over fighting stances.
@@ -754,19 +759,25 @@ export function LegendAvatar({
     }
     if (shown) {
       const drawn = typeof weaponDrawn === "function" ? weaponDrawn() : weaponDrawn;
-      if (shown.weaponHand) shown.weaponHand.visible = drawn;
-      if (shown.weaponHolster) shown.weaponHolster.visible = !drawn;
+      const now = performance.now();
       // Drawing a staff conjures it from mana; dismissing it leaves a tiny magic glyph.
       if (lastDrawn.current !== null && lastDrawn.current !== drawn) {
         if (classId === "mage") {
-          setStaffGlint(performance.now());
+          setStaffGlint(now);
+          swapAt.current = 0;
         } else if (animationRef.current === "idle" && !move.current && shown.actions.interact) {
-          // Reach to the hip/back on stow or draw. An actual combat move takes priority.
+          // Reach to the hip/back on stow or draw; the blade changes hands when the
+          // hand gets there, not before. An actual combat move takes priority.
           sheathClipCleanup.current?.();
           sheathClipCleanup.current = playOver(shown.actions.interact, 1.65, 0.12);
-        }
+          swapAt.current = now + SHEATH_REACH_MS;
+        } else swapAt.current = 0;
       }
       lastDrawn.current = drawn;
+      // Mid-reach the weapon keeps its old place; drawing in a fight is instant.
+      const showDrawn = now < swapAt.current ? !drawn : drawn;
+      if (shown.weaponHand) shown.weaponHand.visible = showDrawn;
+      if (shown.weaponHolster) shown.weaponHolster.visible = !showDrawn;
       const book = shown.root.getObjectByName("nexus-floating-grimoire");
       if (book) {
         const t = performance.now() / 1000;

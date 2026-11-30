@@ -28,7 +28,7 @@ export function tierOf(floor: number): DungeonTier {
 
 export const TIER_INDEX: Record<DungeonTier, number> = { Common: 0, Rare: 1, Elite: 2, Legendary: 3 };
 
-export const isBossFloor = (floor: number) => floor > 0 && floor % 10 === 0 && floor <= SEALED_FLOOR;
+export const isBossFloor = (floor: number) => floor % 10 === 0 && floor < SEALED_FLOOR;
 /** Every tenth floor is a checkpoint: arriving banks the run and saves the floor. */
 export const isCheckpointFloor = (floor: number) => floor % 10 === 0;
 
@@ -300,7 +300,7 @@ export const BANDS: DungeonBand[] = [
       ["storm-lancer", 2],
       ["death-knight", 1],
     ],
-    boss: "nexus-arbiter",
+    boss: null,
     theme: {
       sky: "#B0A0D8",
       ground: "#0C0A14",
@@ -495,8 +495,7 @@ export function floorPlan(floor: number): FloorPlan {
   const tier = tierOf(floor);
   const t = TIER_INDEX[tier];
   const boss = isBossFloor(floor) ? band.boss : null;
-  // The sealed door awaits after the final guardian, not instead of it.
-  const sealed = floor === SEALED_FLOOR && !boss;
+  const sealed = floor === SEALED_FLOOR;
   const reward = rewardScaleFor(floor);
   const early = floor <= 10;
   return {
@@ -507,8 +506,8 @@ export function floorPlan(floor: number): FloorPlan {
     sealed,
     waves: early ? (WAVES[floor] ?? []) : boss || sealed ? [] : generatedWaves(floor, band),
     hpScale: hpScaleFor(floor),
-    bossHpScale: boss ? bossHpScaleFor(floor, MONSTERS[boss]!.hp) * (floor === SEALED_FLOOR ? 3.5 : 1) : 1,
-    damageScale: damageScaleFor(floor) * (floor === SEALED_FLOOR ? 1.45 : 1),
+    bossHpScale: boss ? bossHpScaleFor(floor, MONSTERS[boss]!.hp) : 1,
+    damageScale: damageScaleFor(floor),
     rewardScale: reward,
     clearNexium: boss || sealed ? 0 : Math.round((5 + floor) * (early ? 1 : TIER_REWARD[t]!)),
     chestNexium: sealed
@@ -516,7 +515,7 @@ export function floorPlan(floor: number): FloorPlan {
       : boss
         ? Math.round(50 * (floor / 10) * (early ? 1 : TIER_REWARD[t]!))
         : Math.round((10 + floor * 2) * (early ? 1 : TIER_REWARD[t]!)),
-    killingBlowBonus: Math.round(KILLING_BLOW_BONUS * (floor / 10)) * (floor === SEALED_FLOOR ? 25 : 1),
+    killingBlowBonus: Math.round(KILLING_BLOW_BONUS * (floor / 10)),
     intro: sealed
       ? "The deepest floor"
       : boss

@@ -1,7 +1,7 @@
 {
   "name": "eternal-nexus-web",
   "private": true,
-  "description": "Eternal Nexus: Echoes \u2014 web edition (monorepo)",
+  "description": "Eternal Nexus: Echoes — web edition (monorepo)",
   "workspaces": [
     "apps/*",
     "packages/*"
@@ -13,7 +13,8 @@
     "dev:web": "npm run dev -w @eternal-nexus/web",
     "dev:server": "npm run dev -w @eternal-nexus/server",
     "build": "npm run build --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "tsx --test --test-force-exit --test-timeout=180000 \"apps/server/src/**/*.test.ts\" \"apps/web/src/**/*.test.ts\" \"packages/shared/src/**/*.test.ts\""
   },
   "overrides": {
     "@grpc/grpc-js": "^1.14.5"

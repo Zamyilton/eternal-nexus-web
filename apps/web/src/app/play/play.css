@@ -6076,3 +6076,84 @@ body.nexus-aim-locked::after {
     overflow: auto;
   }
 }
+
+/* Floor 100: the Architect's letter, read at the sealed door (ArchitectLetter.tsx). */
+.architect-letter {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(ellipse at 50% 40%, rgba(40, 30, 70, 0.92), rgba(6, 4, 12, 0.98) 70%);
+  color: var(--ink);
+  cursor: default;
+  user-select: none;
+  animation: architect-letter-in 2.4s ease-out both;
+}
+@keyframes architect-letter-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.architect-letter-view {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, transparent 0, #000 18%, #000 78%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18%, #000 78%, transparent 100%);
+}
+.architect-letter-roll {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 0 1.5rem;
+  text-align: center;
+  font-family: "Grenze", serif;
+  font-size: clamp(1.05rem, 2.6vw, 1.35rem);
+  line-height: 1.6;
+  will-change: transform;
+}
+.architect-letter-roll p {
+  margin: 0 0 2.2em;
+}
+.architect-letter-roll span {
+  display: block;
+  text-shadow: 0 0 18px rgba(169, 139, 255, 0.35);
+}
+.architect-letter-roll p:first-child span:first-child {
+  font-family: "Grenze Gotisch", serif;
+  font-size: 1.25em;
+  color: var(--gold);
+}
+.architect-letter.is-still .architect-letter-view {
+  overflow-y: auto;
+  mask-image: none;
+  -webkit-mask-image: none;
+  padding: 3rem 0;
+}
+.architect-letter-end {
+  margin: auto;
+  max-width: 36rem;
+  padding: 1.5rem;
+  text-align: center;
+  animation: architect-letter-in 3.2s ease-out both;
+}
+.architect-letter-end .terra-inscription {
+  font-size: clamp(1.6rem, 5vw, 2.6rem);
+  text-shadow: 0 0 28px rgba(232, 196, 106, 0.45);
+  margin-bottom: 1.2rem;
+}
+.architect-letter-end .btn {
+  margin-top: 1.6rem;
+}
+.architect-letter-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.9rem max(1rem, env(safe-area-inset-right)) max(0.9rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+}
+.terra-sealed-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+}

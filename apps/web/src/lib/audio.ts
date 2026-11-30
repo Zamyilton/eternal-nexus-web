@@ -154,12 +154,20 @@ function onClick(ev: MouseEvent) {
   const target = ev.target;
   if (target instanceof Element && target.closest("button,a,[role=button],select")) playUiClick();
 }
-/** Buffer the existing 6.4 MiB theme as soon as the landing page mounts.
+/** Phones on mobile data shouldn't pay for a song nobody asked to hear yet. */
+function cheapToPrefetch(): boolean {
+  const c = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string; type?: string } }).connection;
+  if (!c) return !window.matchMedia?.("(pointer: coarse)").matches;
+  if (c.saveData || c.type === "cellular") return false;
+  return c.effectiveType === undefined || c.effectiveType === "4g";
+}
+
+/** Buffer the theme (about 3 MiB) as soon as the landing page mounts, on fast
+ * connections only; elsewhere it streams on the first tap of the music toggle.
  * Reuses the SAME media element on the first gesture to avoid a second download.
- * Mobile browsers may ignore preload under data-saving policies.
  */
 export function prewarmWebsiteTheme(): () => void {
-  if (typeof window === "undefined" || websiteMuted()) return () => {};
+  if (typeof window === "undefined" || websiteMuted() || !cheapToPrefetch()) return () => {};
   if (!prewarmedTheme && !decks.some(d => d.src === audioAssets.theme)) {
     const audio = new Audio();
     audio.preload = "auto";

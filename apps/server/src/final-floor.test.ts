@@ -18,18 +18,15 @@ test("outfits and dyes are appended without renumbering earlier Legends", () => 
   assert.equal(parseAppearance({ ...newLook, of: 15 }), null);
 });
 
-test("Floor 100 is a scripted final boss, while the Architect's door remains the end", () => {
+test("Floor 100 is the canon sealed door: a checkpoint with no fight, and the Architect's door never opens", () => {
   const last = floorPlan(SEALED_FLOOR);
-  const prev = floorPlan(90);
-  assert.equal(isBossFloor(100), true);
+  assert.equal(isBossFloor(100), false);
   assert.equal(isCheckpointFloor(100), true);
-  assert.equal(isBossFloor(99), false);
-  assert.equal(prev.boss, "lich-sovereign");
-  assert.equal(last.boss, "nexus-arbiter");
-  assert.equal(last.sealed, false, "the sealed-door phase is entered after victory");
-  assert.equal(hasBossScript(last.boss!), true);
-  assert.equal(last.waves.length, 0, "the final encounter spawns a boss, not empty waves");
-  assert.ok(last.bossHpScale > prev.bossHpScale * 1.8);
-  assert.ok(last.damageScale > floorPlan(99).damageScale);
-  assert.equal(last.traps.count, 0, "the scripted boss supplies its own telegraphs");
+  assert.equal(isBossFloor(90), true);
+  assert.equal(floorPlan(90).boss, "lich-sovereign");
+  assert.equal(hasBossScript("lich-sovereign"), true);
+  assert.equal(last.boss, null);
+  assert.equal(last.sealed, true);
+  assert.equal(last.waves.length, 0, "nothing stirs on the deepest floor");
+  assert.equal(last.traps.count, 0);
 });

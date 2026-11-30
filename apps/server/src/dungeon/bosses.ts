@@ -685,17 +685,22 @@ const SCRIPTS: Record<string, Script> = {
   // Floor 50: lightning that hunts you, and storms that leave scorched ground.
   "storm-conduit": {
     range: 6,
+    // A storm reaches the whole floor: sweeping lightning rows and lanes aimed
+    // at every Legend mean distance alone never keeps a caster safe.
     phase1: [
-      [3, strikes(5, 1.5, 0.7)],
-      [2, storm(6, 1.8, { radius: 1.4, dps: 10, seconds: 4 })],
-      [2, ring(14, 2, 5.6)],
-      [2, fan(5, 0.8, 9)],
+      [3, strikes(6, 1.6, 0.6)],
+      [2, volley(2, 6)],
+      [2, storm(7, 1.8, { radius: 1.4, dps: 10, seconds: 4 })],
+      [2, ring(14, 2, 5.8)],
+      [2, fan(7, 1.1, 10)],
     ],
     phase2: [
-      [3, strikes(8, 1.5, 0.55, { radius: 1.2, dps: 10, seconds: 3 })],
-      [2, storm(8, 1.8, { radius: 1.4, dps: 10, seconds: 4 })],
-      [2, beams(3, 4, 0.7, 24)],
-      [1, ring(16, 3, 5.6)],
+      [3, strikes(9, 1.6, 0.5, { radius: 1.2, dps: 12, seconds: 3 })],
+      [2, volley(3, 7)],
+      [2, lanes("each-player", 2, 1.4)],
+      [2, storm(9, 1.8, { radius: 1.4, dps: 12, seconds: 4 })],
+      [2, beams(3, 4, 0.8, 26)],
+      [1, ring(18, 3, 6)],
     ],
     phase2Banner: { title: "The Storm Conduit surges", sub: "The air itself turns on you" },
   },
@@ -760,7 +765,7 @@ const SCRIPTS: Record<string, Script> = {
     ],
     phase2Banner: { title: "The Veil tears wider", sub: "Its fire burns longer" },
   },
-  // Floor 90: the last guardian before the Remnant Deep.
+  // Floor 90: the last guardian. Shielded by phylacteries; break them, then survive everything at once.
   "lich-sovereign": {
     range: 6.5,
     phase1: [
@@ -780,32 +785,6 @@ const SCRIPTS: Record<string, Script> = {
     phase2Banner: { title: "The Lich Sovereign rises in wrath", sub: "A new ward forms" },
     onStart: (d) => void shield(3)(d),
     onPhase2: (d) => void shield(3)(d),
-  },
-  // Floor 100: the Arbiter decides whether Legends are fit even to stand
-  // before the Architect's door. Readable, punishing and deliberately long.
-  "nexus-arbiter": {
-    range: 5,
-    phase1: [
-      [3, lanes("each-player", 2, 1.75)],
-      [2, ring(18, 3, 6)],
-      [2, strikes(5, 1.8, 0.95, { radius: 1.8, dps: 15, seconds: 4 })],
-      [2, safeZones(3, 2.5, 2.8)],
-      [1, summon(["death-knight", "lich-adept"], 0.45, 7)],
-    ],
-    phase2: [
-      [3, outIn(4.2, 14, true)],
-      [3, spiral(5, 3.1, 6)],
-      [2, storm(8, 2.1, { radius: 1.4, dps: 16, seconds: 5 })],
-      [2, lanes("fan", 6, 1.65)],
-      [2, safeZones(3, 2.2, 2.7)],
-      [1, summon(["death-knight", "hellcaller", "lich-adept"], 0.35, 8)],
-    ],
-    phase2Banner: { title: "THE FINAL VERDICT", sub: "The Arbiter unseals its second form. Break the ward." },
-    onStart: (d) => {
-      d.sim.emit({ t: "banner", title: "THE NEXUS ARBITER", sub: "Survive the judgment. The Architect still waits beyond." });
-      void shield(3)(d);
-    },
-    onPhase2: (d) => void shield(4)(d),
   },
 };
 

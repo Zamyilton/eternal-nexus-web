@@ -816,18 +816,21 @@ Read from canon: "PvP Zones, Karma & Bounty System" (duels), "Stats System" (Luc
 - Concealment is not physical invisibility and does not protect against attacks or tracking by ordinary line of sight. Public elemental aura metadata is removed during concealment. Terra party visuals respect the saved veil, but active manual sensing is currently Aetheria-only. Wilds, duel and Terra sensing need separate implementations.
 - No new elemental affinity or Special Power is created by this adaptation.
 
-## Floor 100 final trial (web-edition adaptation, October 2026)
-The original floor 100 was the Architect's sealed door with no fight. The web
-edition now places **The Nexus Arbiter** (an independent construct guardian,
-NOT the Architect) before that door. This is an intentional gameplay expansion.
-On defeating the Arbiter, the room becomes the existing sealed-door state;
-the door still does not open. Encounter is server-authoritative and has
-telegraphed multi-phase attacks, shield phylacteries, summons, high boss HP
-and higher damage. Each surviving Legend receives a **run-bag** reward of
-250,000 Nexium, four Eternium ingots, and one Legendary +2 gear item, alongside
-the normal boss and killing-blow rolls. Rewards are banked using the existing
-transactional dungeon-leave flow, not on damage or spawn. All figures are
-provisional and will need a deep-run balance and economy review.
+## Floor 100: back to canon (owner's decision, November 2026)
+The Nexus Arbiter (an invented floor 100 guardian added in October) is removed
+at the owner's request. Floor 100 is canon again: the deepest floor, a
+checkpoint with no fight, and the Architect's sealed door, which never opens.
+Its 250,000 Nexium / Eternium / Legendary +2 run-bag reward went with it.
+Floor 90 (the Lich Sovereign) is the last boss.
+
+**The Architect's letter (owner's request).** Laying a hand on the sealed door
+plays a slow, scrolling message from the previous Gog, ending on the canon
+inscription and "It does not open." Canon says the Architect left "no final
+message to the galaxy"; this one was left for a single reader at the door.
+It is written only from canon facts and never says what is behind the door,
+what the test was for, why the Architect left or where they are. The text is
+ours, a placeholder the owner can rewrite in
+`apps/web/src/components/terra/architectLetter.ts`.
 
 ## House decorating, interactions and rest (web-edition adaptation, October 2026)
 

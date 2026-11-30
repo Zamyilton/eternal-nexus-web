@@ -505,11 +505,13 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       if (!s?.ready || s.done || typeof m?.skillId !== "string" || !Number.isFinite(m.aim))
         return { ok: false, error: "Bad request." };
       const p = this.sim.players.get(s.playerId);
-      if (!p?.alive) return { ok: false, error: "You can't cast now." };
+      // Mages cast spells; Swordsmen and Merchants use skills.
+      const word = s.classId === "mage" ? "spell" : "skill";
+      if (!p?.alive) return { ok: false, error: s.classId === "mage" ? "You can't cast now." : "You can't do that now." };
       const def = SKILL_COMBAT[m.skillId];
       const info = SKILLS[m.skillId];
       if (!def || !info || !p.skills.has(m.skillId) || (info.classId !== "any" && info.classId !== s.classId))
-        return { ok: false, error: "You haven't learned that spell." };
+        return { ok: false, error: `You haven't learned that ${word}.` };
       const dist = typeof m.dist === "number" && Number.isFinite(m.dist) ? m.dist : undefined;
       const required = s.classId === "mage" ? mageChantMs(m.skillId, p.stats.intelligence) : 0;
       if (m.phase === "begin") {

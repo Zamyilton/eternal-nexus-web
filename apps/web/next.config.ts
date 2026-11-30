@@ -9,7 +9,7 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@eternal-nexus/shared"],
   outputFileTracingRoot: monorepoRoot,
   // Pixabay audio is streamed by the browser as media requests, not bundled
-  // into JS. Cache repeat visits so the 6 MiB theme is not fetched on every
+  // into JS. Cache repeat visits so the 3 MiB theme is not fetched on every
   // reload or gate return. One-day max age allows replacement at the same URL.
   async headers() {
     return [{

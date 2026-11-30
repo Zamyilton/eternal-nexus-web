@@ -1674,7 +1674,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     // Background citizens wander locally and offer no rewards directly, so
     // proximity is validated by client on click; trainer services still use
     // the existing authoritative fixed NPC collision/proximity rule.
-    if (!isCivilianId(npcId) && !this.isNear(client, npcId)) return { ok: false, error: "Walk closer to the Denizen to talk." };
+    if (!isCivilianId(npcId) && !this.isNear(client, npcId)) return { ok: false, error: `Walk over to ${NPCS[npcId as keyof typeof NPCS].name} to talk.` };
     if (wanted(s)) return { ok: false, error: "The Denizen retreats warily. Your reputation precedes you." };
     try {
       return await talk(s, m, async () => (await getServices().store.mutate(s.uid, null, readOnly)).progress);

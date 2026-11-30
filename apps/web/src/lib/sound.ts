@@ -420,3 +420,39 @@ export function playSwordClash(at?: AudioPoint, listener?: AudioPoint) {
   ring(a, out, t, 880 + Math.random() * 160, 1.1, 0.12);
   ring(a, out, t + 0.004, 1250 + Math.random() * 200, 0.7, 0.06);
 }
+
+/* ---------- Houses: doors, furniture settling, a lamp's switch ---------- */
+
+/** A wooden door: a short creak as it swings, a soft thud as it shuts. */
+export function playDoor(open: boolean) {
+  const a = audio();
+  if (!a || !steelReady(open ? "door-open" : "door-shut", 150)) return;
+  const { out, loud } = placed(a);
+  if (loud < 0.003) return;
+  const t = a.currentTime + 0.005;
+  // The creak: a narrow band of noise sliding in pitch.
+  noiseInto(a, out, t, "bandpass", open ? 520 : 760, open ? 860 : 480, 0.05, 0.42, 0.12, 14);
+  if (!open) noiseInto(a, out, t + 0.32, "lowpass", 420, 90, 0.004, 0.2, 0.5);
+}
+
+/** A piece of furniture set down on planks. */
+export function playFurnitureSettle(heavy = false) {
+  const a = audio();
+  if (!a || !steelReady("settle", 90)) return;
+  const { out, loud } = placed(a);
+  if (loud < 0.003) return;
+  const t = a.currentTime + 0.005;
+  noiseInto(a, out, t, "lowpass", heavy ? 380 : 620, 80, 0.003, heavy ? 0.26 : 0.16, heavy ? 0.6 : 0.4);
+  noiseInto(a, out, t + 0.06, "bandpass", 1400, 900, 0.002, 0.05, 0.08, 3);
+}
+
+/** A lamp or candle turned on or off. */
+export function playLampSwitch(on: boolean) {
+  const a = audio();
+  if (!a || !steelReady("lamp", 80)) return;
+  const { out, loud } = placed(a);
+  if (loud < 0.003) return;
+  const t = a.currentTime + 0.005;
+  noiseInto(a, out, t, "bandpass", on ? 2600 : 1900, on ? 3200 : 1500, 0.002, 0.05, 0.16, 4);
+  if (on) noiseInto(a, out, t + 0.03, "highpass", 3000, 1200, 0.04, 0.35, 0.05);
+}

@@ -968,3 +968,11 @@ territory and guild wars.
   and Terra each have their own score; the wilds keep the earlier theme.
 - Sword swings, blade hits and parries are synthesised steel sounds; a
   Swordsman's swing no longer plays the magic sample.
+
+## House polish (November 2026, owner's request)
+Interior doors now swing on their hinges (eased, with an iron ring handle, a
+creak opening and a thud closing) instead of popping in and out; open doors
+stand swung back against the room. Lamps fade on and off and warm flames
+(candles, torches, hearths) flicker. Placing or moving furniture raises a ring
+of dust on the planks with a settling thud; a lamp's switch clicks. All
+client-side feel: the server still decides doors, placement and lighting.

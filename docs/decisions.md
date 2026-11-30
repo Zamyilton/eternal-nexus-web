@@ -900,3 +900,14 @@ Checked and left as they are: gear buy/sell (best buy 65% of price, best sell
 37.5%: no loop), materials, shop rarities (Common and Rare only: money can't buy
 Elite or Legendary), Nexium bundles (about 1 Nexium per naira, fixed amounts),
 transfer tax and limits, rank fees, revival charm, houses.
+
+## Party might (November 2026, owner's request)
+A bigger party meets a harder floor and every member is paid more for it
+(`partyMight` in `apps/server/src/dungeon/sim.ts`). For each Legend past the
+first (up to five): monsters +50% HP (bosses +60%), +35% more of them, and
+**+10% damage**; every member gets **+8% Nexium** from kills and chests and a
+slightly better tilt towards rare finds. A party of five: monsters hit 40%
+harder, everyone's Nexium +32%. The floor banner says so. Chests already paid
+every standing member, whoever walked up to them; that stays, and each member
+rolls their own chest loot. Fallen members still forfeit their run (canon).
+Terra only: a wilds zone holds strangers, not a party. Numbers are placeholders.

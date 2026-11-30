@@ -146,6 +146,8 @@ export interface TownLayout {
   forestGate: PortalGate;
   /** The Enforcers' Bureau post by the Forest Gate: the bounty board, and where a Redemption Fee is paid (canon). */
   bureau: PortalGate;
+  /** The Guild Hall's registry desk: charters are opened and registered here (guilds.ts). */
+  guildHall: PortalGate;
   /** Street lanterns and wall torches: lit from dusk to dawn. */
   lamps: Lamp[];
   /** Benches along the roads and around the plaza (two seats each). */
@@ -550,6 +552,38 @@ export function buildTown(): TownLayout {
     return { x: dx, z: dz, rotY, stand: { x: dx + fx * d, z: dz + fz * d, rotY: rotY + Math.PI } };
   })();
 
+  /* The Guild Hall: a registry pavilion beside a road (canon: guilds register at a Guild Hall). */
+  const guildHall = (() => {
+    const plotKeys = new Set(plotHexes.map((p) => hexKey(p.hex)));
+    const candidates: Axial[] = [[-1, 3], [-2, 3], [2, 2], [3, 1], [-3, 2], [-1, -3], [1, -3], [2, -3], [-2, -2], [3, -2]];
+    let pick: { hex: Axial; face: number } | null = null;
+    for (const hex of candidates) {
+      if (!isFree(hex) || plotKeys.has(hexKey(hex))) continue;
+      const face = [0, 1, 2, 3, 4, 5].find((f) => roadHexes.has(hexKey(neighbour(hex, f))));
+      if (face !== undefined) {
+        pick = { hex, face };
+        break;
+      }
+    }
+    if (!pick) throw new Error("No free hex beside a road for the Guild Hall");
+    used.add(hexKey(pick.hex));
+    const [x, z] = hexToWorld(pick.hex);
+    const rotY = faceEdge(pick.face);
+    const fx = Math.sin(rotY);
+    const fz = Math.cos(rotY);
+    objects.push({ model: "tent", x: x - fx * 0.15 * S, z: z - fz * 0.15 * S, rotY });
+    blockers.push({ x: x - fx * 0.15 * S, z: z - fz * 0.15 * S, r: 0.32 * S, h: 0.6 * S });
+    const dx = x + fx * 0.22 * S;
+    const dz = z + fz * 0.22 * S;
+    objects.push({ model: "crate_A_big", x: dx, z: dz, rotY });
+    blockers.push({ x: dx, z: dz, r: 0.12 * S, h: 0.25 * S });
+    for (const [model, side] of [["flag_blue", -0.4], ["flag_yellow", 0.4]] as const)
+      objects.push({ model, x: x + Math.cos(rotY) * side * S + fx * 0.1 * S, z: z - Math.sin(rotY) * side * S + fz * 0.1 * S, rotY });
+    landmarks.push({ id: "guild-hall", name: "Guild Hall", subtitle: "Found a guild · the registry", x, z, labelY: 0.9 * S + 1.6 });
+    const d = 0.5 * S;
+    return { x: dx, z: dz, rotY, stand: { x: dx + fx * d, z: dz + fz * d, rotY: rotY + Math.PI } };
+  })();
+
   /* The district's plots: empty lots until a Legend loads a house there (housing). */
   const plots: Plot[] = plotHexes.map(({ hex, face }, i) => {
     if (!roadHexes.has(hexKey(neighbour(hex, face)))) throw new Error(`Plot at ${hexKey(hex)} doesn't face a road`);
@@ -790,6 +824,7 @@ export function buildTown(): TownLayout {
     portal,
     forestGate,
     bureau,
+    guildHall,
     lamps,
     benches,
     seats,
@@ -900,6 +935,7 @@ export function worldBoards(layout: TownLayout): BoardSpot[] {
     Math.hypot(layout.portal.stand.x - x, layout.portal.stand.z - z) > 5 &&
     Math.hypot(layout.forestGate.stand.x - x, layout.forestGate.stand.z - z) > 6 &&
     Math.hypot(layout.bureau.stand.x - x, layout.bureau.stand.z - z) > 6 &&
+    Math.hypot(layout.guildHall.stand.x - x, layout.guildHall.stand.z - z) > 6 &&
     layout.seats.every((s) => Math.hypot(s.x - x, s.z - z) > 2.5) &&
     out.every((b) => Math.hypot(b.x - x, b.z - z) > 5);
   for (const def of WORLD_BOARDS) {

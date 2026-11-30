@@ -923,3 +923,27 @@ nothing is taken away. A Legend back after seven days or more gets a
 welcome-back gift (twice the day's Nexium, at least 300 before scaling).
 Server-authoritative, idempotent by request id, ledger kind `login`.
 Amounts are placeholders.
+
+## Guilds (November 2026, canon "Guild System")
+Built (`packages/shared/src/guilds.ts`, `apps/server/src/social/guilds.ts`):
+- **Founding** at the new **Guild Hall** in the capital (a registry pavilion
+  beside the west road; canon: guilds register "at any Guild Hall"). The
+  founder must be a **Trium Ascendant** (Martial rank 4; the Alchemy path's
+  Runic Binder isn't in the web edition), opens a charter, gets **four
+  co-signatures** (five names in all) and pays the fee. Co-signers become
+  founding Veterans, not demotable below Veteran (or removable) for 30 days.
+- **Hierarchy and permissions** as canon: one Guild Master; up to five Officers
+  appointed and removed only by the Master; Veterans invite Recruits; Officers
+  and Veterans promote Recruits to Members; Officers remove Members and
+  Recruits; leadership passes to an Officer or Veteran. Adaptation: Officers
+  and the Master promote Members to Veteran (canon doesn't say who does).
+- **Recruits inactive more than 7 days** are removed when the guild next sees a member online.
+- **Guild XP**: 10% of the XP members earn in Terra and the wilds feeds the
+  pool. Levels raise the member cap (20, +5 a level) and a perk of +1% dungeon
+  XP per level (up to +15%). Guild chat: the Guild tab or `/g`.
+Placeholders: the 5,000 Nexium fee (canon: "significant"), the XP share, the
+level curve, the cap step and the perk size.
+Not built yet: the shared resource vault (it needs the same limits and tax as
+transfers, or it becomes a way to sell Nexium off-platform), the unanimous
+vote to remove a Master, cheaper Guild Hall services and guild-tier quests,
+territory and guild wars.

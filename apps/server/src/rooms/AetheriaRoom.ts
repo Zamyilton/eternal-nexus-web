@@ -720,7 +720,14 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       HUB_MESSAGES.report,
       (client, message: ReportRequest): Promise<ReportResponse> => this.chat.report(client, message?.messageId, message?.reason),
     );
-    registerSocialHandlers(this, (client) => this.sessions.get(client.sessionId)?.uid);
+    registerSocialHandlers(
+      this,
+      (client) => this.sessions.get(client.sessionId)?.uid,
+      (client) => {
+        const p = this.state.legends.get(client.sessionId);
+        return !!p && Math.hypot(p.x - town.guildHall.stand.x, p.z - town.guildHall.stand.z) < INTERACT_RADIUS + 1;
+      },
+    );
     // Duels (canon: anywhere, Safe Zones included). The capital has no fighting, so an accepted duel forms a bubble (DuelRoom) at the spot.
     this.duels = new Duels({
       body: (uid) => {
@@ -1644,7 +1651,11 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const stand = typeof m?.npcId === "string" && m.npcId in NPCS ? npcStand(m.npcId) : undefined;
     if (!s || !p) return { ok: false, error: "Not in Aetheria." };
     const plot = typeof m?.plot === "string" ? town.plots.find((p) => p.id === m.plot) : undefined;
-    const place = m?.place === "forest-gate" ? town.forestGate.stand : m?.place === "enforcers-bureau" ? town.bureau.stand : plot ? { ...plot.sign, rotY: plot.rotY + Math.PI } : null;
+    const place =
+      m?.place === "forest-gate" ? town.forestGate.stand
+        : m?.place === "enforcers-bureau" ? town.bureau.stand
+          : m?.place === "guild-hall" ? town.guildHall.stand
+            : plot ? { ...plot.sign, rotY: plot.rotY + Math.PI } : null;
     if (!stand && !place) return { ok: false, error: "Unknown place." };
     const now = Date.now();
     if (now - s.lastTravelAt < TRAVEL_COOLDOWN_MS) return { ok: false, error: "Catch your breath first." };

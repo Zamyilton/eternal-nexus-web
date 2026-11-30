@@ -6239,3 +6239,77 @@ body.nexus-aim-locked::after {
 @media (prefers-reduced-motion: reduce) {
   .daily-day.is-today, .daily-got { animation: none; }
 }
+.chat-tag-guild, .chat-guild {
+  color: #a98bff;
+}
+
+/* Guilds (GuildPanel.tsx). */
+.guild-level {
+  margin-bottom: 8px;
+}
+.guild-roster {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  max-height: 46vh;
+  overflow-y: auto;
+}
+.guild-member {
+  display: grid;
+  grid-template-columns: 12px 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px;
+  border-bottom: 1px solid rgba(237, 230, 214, 0.08);
+}
+.guild-member-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 0 2px 20px;
+}
+.guild-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(237, 230, 214, 0.25);
+}
+.guild-dot.is-on {
+  background: var(--heal);
+  box-shadow: 0 0 6px var(--heal);
+}
+.guild-rank {
+  font-size: 0.8rem;
+  color: var(--ink-dim);
+}
+.guild-member.rank-master .guild-rank { color: var(--gold); }
+.guild-member.rank-officer .guild-rank { color: var(--void); }
+.guild-invite {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0;
+}
+.guild-invite .input { flex: 1; min-width: 0; }
+.guild-charter h3 {
+  margin: 2px 0 6px;
+  font-family: "Grenze Gotisch", serif;
+  color: var(--gold);
+}
+.guild-signatures {
+  margin: 0 0 8px;
+  padding-left: 1.4em;
+}
+.guild-found {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.guild-found label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+.guild-charter .btn-gold { width: 100%; margin: 6px 0; }
+.guild-invites { list-style: none; padding: 0; margin: 0 0 10px; }

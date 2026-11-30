@@ -693,6 +693,7 @@ export function PlacesPanel({
             [
               ["forest-gate", "Forest Gate", "Out to the Old Forest · a PvP Zone"],
               ["enforcers-bureau", "Enforcers' Bureau", "The bounty board · the Redemption Fee"],
+              ["guild-hall", "Guild Hall", "Found a guild · the registry"],
             ] as const
           ).map(([place, name, meta]) => (
             <li key={place} className="hub-row">

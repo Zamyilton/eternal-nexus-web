@@ -202,7 +202,9 @@ function NpcProximity({
       ? "forest-gate"
       : within(layout.bureau.stand, INTERACT_RADIUS + 0.5)
         ? "enforcers-bureau"
-        : null;
+        : within(layout.guildHall.stand, INTERACT_RADIUS + 0.5)
+          ? "guild-hall"
+          : null;
     if (place !== atPlace.current) {
       atPlace.current = place;
       onNearPlace?.(place);

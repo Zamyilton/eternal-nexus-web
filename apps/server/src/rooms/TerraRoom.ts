@@ -116,6 +116,7 @@ import { killApprenticeRule, awardApprenticeXpRule } from "../economy/apprentice
 import { sky, type SkyListener } from "../world/sky";
 import { socialHub, type RunTicket } from "../social/hub";
 import { RoomChat, registerSocialHandlers } from "../social/rooms";
+import { guilds } from "../social/guilds";
 import { monitorSessions } from "../security/sessions";
 import { serial } from "../security/serial";
 import { Duels, registerDuelHandlers } from "../pvp/duels";
@@ -1494,16 +1495,19 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       if (!s) continue;
       try {
         let levelsGained = 0;
-        let xp = a.xp;
+        // The guild's perk: more XP from dungeon runs (guilds.ts guildPerks).
+        const earned = Math.round(a.xp * (1 + guilds().dungeonXpBonus(s.uid)));
+        let xp = earned;
         const out = await getServices().store.mutate(s.uid, null, (cur) => {
-          const r = awardXp(cur, a.xp, a.floor);
+          const r = awardXp(cur, earned, a.floor);
           if (r.ok) {
             levelsGained = r.levelsGained ?? 0;
-            xp = r.xp ?? a.xp;
+            xp = r.xp ?? earned;
           }
           return r;
         });
         if (!out.ok) throw new Error(out.error);
+        guilds().contribute(s.uid, xp);
         this.syncProgress(s, out.progress, { xp, levelsGained });
       } catch (e) {
         console.error("floor XP save failed", e);

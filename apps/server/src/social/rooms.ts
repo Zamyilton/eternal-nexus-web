@@ -5,10 +5,14 @@
 //    blocks, forwarded to the social hub whichever room the player is in.
 
 import { claimDailyLogin, dailyLoginStatus } from "../dailyLogin";
+import { guilds } from "./guilds";
 import type { Client, Room } from "@colyseus/core";
 import {
   MISSION_MESSAGES,
   LOGIN_MESSAGES,
+  GUILD_MESSAGES,
+  REQUEST_ID_PATTERN,
+  type GuildResponse,
   type LoginClaimRequest,
   type LoginClaimResponse,
   type LoginStatusResponse,
@@ -185,7 +189,12 @@ export function toPublic({ id, kind, channel, sessionId, name, to, text, at }: L
 }
 
 /** Whispers, party chat, invites, party changes and blocks, for any game room. */
-export function registerSocialHandlers(room: Room, uidOf: (client: Client) => string | undefined) {
+export function registerSocialHandlers(
+  room: Room,
+  uidOf: (client: Client) => string | undefined,
+  /** Standing at the capital's Guild Hall (Aetheria only): charters are opened and registered there. */
+  atGuildHall: (client: Client) => boolean = () => false,
+) {
   const hub = socialHub();
   const guard =
     <T>(run: (uid: string, m: T) => SocialResponse | Promise<SocialResponse>) =>
@@ -317,6 +326,41 @@ export function registerSocialHandlers(room: Room, uidOf: (client: Client) => st
       return { ok: false, error: "Couldn't load your history. Try again." };
     }
   });
+  // Guilds (guilds.ts): every request answers with the Legend's guild state.
+  const guild = (type: string, budget: "read" | "economy", run: (uid: string, m: Record<string, unknown>, client: Client) => Promise<GuildResponse>) =>
+    room.onMessage(type, async (client, m: Record<string, unknown> | undefined): Promise<GuildResponse> => {
+      const uid = uidOf(client);
+      if (!uid) return { ok: false, error: "Not connected." };
+      if (!(budget === "read" ? allowRead(uid) : allowEconomy(uid))) return { ok: false, error: ABUSE_ERROR };
+      try {
+        return await run(uid, m ?? {}, client);
+      } catch (e) {
+        console.error(`${type} failed`, e);
+        return { ok: false, error: "The guild hall didn't answer. Try again." };
+      }
+    });
+  guild(GUILD_MESSAGES.get, "read", async (uid) => ({ ok: true, state: await guilds().seen(uid) }));
+  guild(GUILD_MESSAGES.charter, "economy", (uid, m, c) => guilds().startCharter(uid, m.name, m.tag, atGuildHall(c)));
+  guild(GUILD_MESSAGES.cancelCharter, "economy", (uid) => guilds().cancelCharter(uid));
+  guild(GUILD_MESSAGES.invite, "economy", (uid, m) => guilds().invite(uid, m.name));
+  guild(GUILD_MESSAGES.reply, "economy", (uid, m) => guilds().reply(uid, m.id, m.accept));
+  guild(GUILD_MESSAGES.found, "economy", (uid, m, c) =>
+    typeof m.requestId === "string" && REQUEST_ID_PATTERN.test(m.requestId)
+      ? guilds().found(uid, m.requestId, atGuildHall(c))
+      : Promise.resolve({ ok: false as const, error: "Bad request." }),
+  );
+  guild(GUILD_MESSAGES.promote, "economy", (uid, m) => guilds().promote(uid, m.name, m.officer));
+  guild(GUILD_MESSAGES.demote, "economy", (uid, m) => guilds().demote(uid, m.name));
+  guild(GUILD_MESSAGES.kick, "economy", (uid, m) => guilds().kick(uid, m.name));
+  guild(GUILD_MESSAGES.transfer, "economy", (uid, m) => guilds().transfer(uid, m.name));
+  guild(GUILD_MESSAGES.leave, "economy", (uid) => guilds().leave(uid));
+  room.onMessage(GUILD_MESSAGES.chat, async (client, m: { text?: unknown } | undefined) => {
+    const uid = uidOf(client);
+    if (!uid) return { ok: false, error: "Not connected." };
+    if (!allowSocial(uid)) return { ok: false, error: ABUSE_ERROR };
+    return guilds().chat(uid, m?.text);
+  });
+
   // Daily sign-in rewards (dailyLogin.ts).
   room.onMessage(LOGIN_MESSAGES.get, async (client): Promise<LoginStatusResponse> => {
     const uid = uidOf(client);

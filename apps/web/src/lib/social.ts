@@ -9,6 +9,9 @@
 
 import type { Room } from "@colyseus/sdk";
 import {
+  GUILD_MESSAGES,
+  type GuildResponse,
+  type GuildState,
   LOGIN_MESSAGES,
   type LoginClaimRequest,
   type LoginClaimResponse,
@@ -45,7 +48,7 @@ function requestId(): string {
 /** Most chat lines kept on screen. */
 const CHAT_KEEP = 120;
 
-export type ChatTab = "all" | "party" | "whispers";
+export type ChatTab = "all" | "party" | "guild" | "whispers";
 
 type Listener = () => void;
 
@@ -100,9 +103,15 @@ export class SocialClient {
   attach(room: Room, recent: ChatLine[] = []) {
     this.room = room;
     // Keep whispers and party lines across rooms; the room's own history comes from the welcome.
-    this.lines = this.lines.filter((l) => l.channel === "whisper" || l.channel === "party");
+    this.lines = this.lines.filter((l) => l.channel === "whisper" || l.channel === "party" || l.channel === "guild");
     for (const l of recent) this.addLine(l, false);
     room.onMessage("chatLine", (line: ChatLine) => this.addLine(line));
+    room.onMessage(GUILD_MESSAGES.state, (g: GuildState) => {
+      this.guild = g;
+      this.emit();
+    });
+    // Coming online also counts as being seen by the guild (canon: inactive Recruits are removed).
+    void this.refreshGuild();
     room.onMessage(SOCIAL_MESSAGES.state, (s: SocialState) => {
       this.state = s;
       this.emit();
@@ -138,6 +147,31 @@ export class SocialClient {
     if (!res.ok) return res;
     this.setMissions({ ...res.state, completed: [] });
     return { ok: true };
+  }
+
+  /** The Legend's guild, charter and guild invitations (guilds.ts). */
+  guild: GuildState | null = null;
+
+  async refreshGuild() {
+    const res = await this.request<GuildResponse>(GUILD_MESSAGES.get);
+    if (res.ok) {
+      this.guild = res.state;
+      this.emit();
+    }
+  }
+
+  /** Any guild request; keeps the state it answers with. */
+  async guildAct(type: string, body: Record<string, unknown> = {}): Promise<GuildResponse> {
+    const res = await this.request<GuildResponse>(type, body);
+    if (res.ok) {
+      this.guild = res.state;
+      this.emit();
+    }
+    return res;
+  }
+
+  guildChat(text: string): Promise<ChatResponse> {
+    return this.request<ChatResponse>(GUILD_MESSAGES.chat, { text });
   }
 
   /** Today's sign-in reward (dailyLogin.ts), once asked for. */
@@ -313,6 +347,7 @@ export class SocialClient {
    *  /w Name message (or /whisper, /tell)   whisper
    *  /r message                             reply to the last whisper
    *  /p message (or /party)                 party chat
+   *  /g message (or /guild)                 guild chat
    *  /invite Name, /duel Name, /leave, /block Name, /unblock Name, /friend Name, /unfriend Name, /help
    * A name can be just its start ("/w deb hi"): the server finds who it means,
    * or answers with `choices` to pick from (the chat box shows them).
@@ -342,6 +377,10 @@ export class SocialClient {
         case "party":
           if (!rest) return { ok: false, error: "Talk to your party with /p message." };
           return this.partyChat(rest);
+        case "g":
+        case "guild":
+          if (!rest) return { ok: false, error: "Talk to your guild with /g message." };
+          return this.guildChat(rest);
         case "invite":
           if (!first) return { ok: false, error: "Invite with /invite Name." };
           return this.invite(first);
@@ -366,7 +405,7 @@ export class SocialClient {
           return this.friendRemove(first);
         case "help":
           this.local(
-            "Chat commands: /w Name message · /r message · /p message · /invite Name · /duel Name · /leave · /friend Name · /unfriend Name · /block Name · /unblock Name. The start of a name is enough: /w deb hi",
+            "Chat commands: /w Name message · /r message · /p message · /g message · /invite Name · /duel Name · /leave · /friend Name · /unfriend Name · /block Name · /unblock Name. The start of a name is enough: /w deb hi",
           );
           return { ok: true };
         default:
@@ -374,6 +413,7 @@ export class SocialClient {
       }
     }
     if (tab === "party") return this.partyChat(text);
+    if (tab === "guild") return this.guildChat(text);
     if (tab === "whispers") {
       if (!this.replyTo) return { ok: false, error: "Start a whisper with /w Name message." };
       return this.whisper(this.replyTo, text);

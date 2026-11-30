@@ -30,6 +30,7 @@ export * from "./leaderboards";
 export * from "./admin";
 export * from "./missions";
 export * from "./dailyLogin";
+export * from "./guilds";
 export * from "./transfers";
 export * from "./npcTalk";
 export * from "./dialogue/index";

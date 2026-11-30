@@ -48,6 +48,12 @@ export const COLLECTIONS = {
   blocks: "blocks",
   /** friends/{uid}: friends and pending friend requests (server only). */
   friends: "friends",
+  /** guilds/{id}: a guild and its roster (server only, guilds.ts). */
+  guilds: "guilds",
+  /** guildMembers/{uid}: which guild a Legend is in (server only). */
+  guildMembers: "guildMembers",
+  /** guildNames/{lowercase name}: unique guild names (server only). */
+  guildNames: "guildNames",
   /** adminLog: every use of the owner tools, who, what and when (server only). */
   adminLog: "adminLog",
   /** transfers/{id}: every Nexium transfer (server only); each side's copy is progress/{uid}/transfers/{id}. */
@@ -283,7 +289,9 @@ export interface LedgerEntry {
     | "apprentice"
     | "invasion"
     /** The daily sign-in reward (dailyLogin.ts). */
-    | "login";
+    | "login"
+    /** A guild's registration fee (guilds.ts). */
+    | "guild";
   /** Grant name, skill id, item id, portal route or run id. */
   ref: string;
   quantity: number;

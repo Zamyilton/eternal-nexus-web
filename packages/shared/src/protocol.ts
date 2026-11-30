@@ -66,7 +66,7 @@ export interface BuyItemRequest {
 export type EquipRequest = { gearId: string } | { slot: GearSlot; gearId: null };
 
 /** Walk-free travel in the capital: to a Denizen, or to one of its places (the Forest Gate, the Enforcers' Bureau). */
-export type TravelPlace = "forest-gate" | "enforcers-bureau";
+export type TravelPlace = "forest-gate" | "enforcers-bureau" | "guild-hall";
 export interface TravelRequest {
   npcId?: NpcId;
   place?: TravelPlace;
@@ -106,9 +106,10 @@ export type ChatResponse = { ok: true } | { ok: false; error: string; choices?: 
  * Where a chat line belongs (its tab):
  *  room    said aloud in the room you're in (Aetheria, or your dungeon run), and system lines;
  *  whisper a private message between two Legends;
- *  party   your party's chat, wherever its members are.
+ *  party   your party's chat, wherever its members are;
+ *  guild   your guild's chat, wherever its members are (guilds.ts).
  */
-export type ChatChannel = "room" | "whisper" | "party";
+export type ChatChannel = "room" | "whisper" | "party" | "guild";
 
 /** Server → everyone: one line of chat, already filtered by the server. */
 export interface ChatLine {

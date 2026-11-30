@@ -47,6 +47,7 @@ import { ChatPanel, loadMuted, saveMuted } from "./ChatPanel";
 import { FriendsPanel } from "./Friends";
 import { MissionsPanel } from "./Missions";
 import { DailyRewardPanel } from "./DailyReward";
+import { GuildPanel } from "./GuildPanel";
 import { LeaderboardPanel } from "./LeaderboardPanel";
 import { PartyPanel, PlayerCard, SocialToasts, useSocial, type CardTarget } from "./Social";
 import { createControls, isTouchPrimary } from "./controls";
@@ -81,6 +82,7 @@ type OpenPanel =
   | { kind: "friends" }
   | { kind: "missions" }
   | { kind: "daily" }
+  | { kind: "guild" }
   | { kind: "admin" }
   | { kind: "aura" }
   | { kind: "stats" }
@@ -402,7 +404,7 @@ export function AetheriaView() {
     } else if (nearPortal) {
       setPanel({ kind: "portal" });
     } else if (nearPlace) {
-      setPanel({ kind: nearPlace === "forest-gate" ? "forest" : "bureau" });
+      setPanel({ kind: nearPlace === "forest-gate" ? "forest" : nearPlace === "guild-hall" ? "guild" : "bureau" });
     } else if (nearBoard) {
       setPanel({ kind: "boards", board: nearBoard.board, title: nearBoard.title });
     } else if (controls.seat || nearSeat) void sitOrStand();
@@ -624,6 +626,7 @@ export function AetheriaView() {
     { key: "stats", label: "Stats", onSelect: () => togglePanel({ kind: "stats" }), dot: progress.statPoints > 0, active: panel?.kind === "stats" },
     { key: "friends", label: "Friends", onSelect: () => togglePanel({ kind: "friends" }), dot: friendAsks > 0, active: panel?.kind === "friends" },
     { key: "missions", label: "Missions", onSelect: () => togglePanel({ kind: "missions" }), active: panel?.kind === "missions" },
+    { key: "guild", label: "Guild", onSelect: () => togglePanel({ kind: "guild" }), dot: (social?.guild?.invites.length ?? 0) > 0, active: panel?.kind === "guild" },
     { key: "daily", label: "Daily reward", onSelect: () => togglePanel({ kind: "daily" }), dot: social?.login?.canClaim === true, active: panel?.kind === "daily" },
     { key: "boards", label: "Leaderboards", onSelect: () => togglePanel({ kind: "boards" }), active: panel?.kind === "boards" },
     { key: "store", label: "Store", href: "/store", newTab: true, tone: "gold" },
@@ -741,6 +744,8 @@ export function AetheriaView() {
                     ? "Forest Gate"
                     : nearPlace === "enforcers-bureau"
                       ? "Bounty board"
+                      : nearPlace === "guild-hall"
+                        ? "Guild Hall"
                       : nearBoard
                         ? "Read the board"
                         : seated
@@ -799,7 +804,7 @@ export function AetheriaView() {
       )}
       {!touch && !nearNpc && !nearPortal && nearPlace && !panel && (
         <button type="button" className={`btn talk-prompt ${nearPlace === "forest-gate" ? "btn-danger" : "btn-gold"}`} onClick={talk}>
-          {nearPlace === "forest-gate" ? "The Forest Gate · PvP Zone beyond" : "The Enforcers' Bureau · bounty board"} <KeyLabel action="talk" />
+          {nearPlace === "forest-gate" ? "The Forest Gate · PvP Zone beyond" : nearPlace === "guild-hall" ? "The Guild Hall · found a guild" : "The Enforcers' Bureau · bounty board"} <KeyLabel action="talk" />
         </button>
       )}
       {!touch && !nearHouse && !nearNpc && !nearPortal && !nearPlace && nearBoard && !panel && (
@@ -856,6 +861,7 @@ export function AetheriaView() {
       {panel?.kind === "friends" && <FriendsPanel social={social} ownName={legend.name} onWhisper={whisperTo} onClose={() => setPanel(null)} />}
       {panel?.kind === "missions" && <MissionsPanel social={social} onClose={() => setPanel(null)} />}
       {panel?.kind === "daily" && <DailyRewardPanel social={social} onClose={() => setPanel(null)} />}
+      {panel?.kind === "guild" && <GuildPanel social={social} ownName={ownName} atHall={nearPlace === "guild-hall"} onClose={() => setPanel(null)} />}
       {panel?.kind === "admin" && social?.isAdmin && (
         <AdminPanel
           social={social}
@@ -977,7 +983,7 @@ export function AetheriaView() {
           onBoards={() => setPanel({ kind: "boards", board: "floor" })}
           onPortal={() => setPanel({ kind: "portal" })}
           onPlace={(place) => {
-            setPanel({ kind: place === "forest-gate" ? "forest" : "bureau" });
+            setPanel({ kind: place === "forest-gate" ? "forest" : place === "guild-hall" ? "guild" : "bureau" });
           }}
           hub={hub}
           online={online}

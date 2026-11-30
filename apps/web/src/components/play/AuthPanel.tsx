@@ -35,6 +35,7 @@ const ERRORS: Record<string, string> = {
   "auth/unauthorized-domain":
     "This site's address isn't on Firebase's authorized domains list yet, so Google sign-in is blocked here. Email sign-in still works.",
   "auth/operation-not-allowed": "This sign-in method isn't enabled in Firebase yet.",
+  "auth/web-storage-unsupported": "This browser is blocking the storage Google sign-in needs. Open the site in Chrome or Safari, or use email sign-in.",
   "auth/network-request-failed": "Network error. Check your connection and try again.",
   "auth/invalid-api-key": "Firebase isn't set up correctly (invalid API key). Check the NEXT_PUBLIC_FIREBASE_* settings.",
   "auth/api-key-not-valid.-please-pass-a-valid-api-key.":
@@ -108,7 +109,8 @@ export function AuthPanel() {
     try {
       await signInWithPopup(auth, provider);
     } catch (err) {
-      if (err instanceof FirebaseError && err.code === "auth/popup-blocked") {
+      // Popups blocked, or an in-app browser (WhatsApp, Instagram…) that can't open one: go by redirect.
+      if (err instanceof FirebaseError && (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment")) {
         await signInWithRedirect(auth, provider);
         return;
       }

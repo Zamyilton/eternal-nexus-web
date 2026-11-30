@@ -6,7 +6,7 @@
 
 import { settings } from "./settings";
 import { getControlPrefs } from "./controlPrefs";
-import { activeAudioContext, playSample, setAudioScene } from "./audio";
+import { activeAudioContext, effectsLevel, playSample, setAudioScene, type AudioPoint } from "./audio";
 
 let ctx: AudioContext | null = null;
 
@@ -313,4 +313,110 @@ export function playDragonFire(loudness = 1) {
 /** Proximity to burning ground fades in the licensed fire recording. */
 export function setFireSound(level: number) {
   setAudioScene({ fire: Math.max(0, Math.min(1, level)) });
+}
+
+/* ---------- Steel: sword swings, blade hits and parries (synthesised, positional) ---------- */
+
+function placed(a: AudioContext, at?: AudioPoint, listener?: AudioPoint, reach = 12) {
+  let loud = effectsLevel();
+  let pan = 0;
+  let distance = 0;
+  if (at && listener) {
+    const dx = at.x - listener.x;
+    const dz = at.z - listener.z;
+    distance = Math.hypot(dx, dz);
+    loud *= 1 / (1 + (distance / reach) ** 2);
+    pan = Math.max(-1, Math.min(1, dx / Math.max(5, distance)));
+  }
+  const out = a.createGain();
+  out.gain.value = loud;
+  // Distance dulls the top end, as air does.
+  const air = a.createBiquadFilter();
+  air.type = "lowpass";
+  air.frequency.value = Math.max(1500, 18000 / (1 + distance / 6));
+  out.connect(air);
+  if (pan && typeof a.createStereoPanner === "function") {
+    const p = a.createStereoPanner();
+    p.pan.value = pan;
+    air.connect(p).connect(a.destination);
+  } else air.connect(a.destination);
+  return { out, loud };
+}
+
+function noiseInto(a: AudioContext, dest: AudioNode, at: number, type: BiquadFilterType, from: number, to: number, attack: number, length: number, volume: number, q = 1) {
+  const src = a.createBufferSource();
+  src.buffer = noise(a);
+  const f = a.createBiquadFilter();
+  f.type = type;
+  f.Q.value = q;
+  f.frequency.setValueAtTime(from, at);
+  f.frequency.exponentialRampToValueAtTime(to, at + length);
+  const g = a.createGain();
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.exponentialRampToValueAtTime(volume, at + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + length);
+  src.connect(f).connect(g).connect(dest);
+  src.start(at, Math.random());
+  src.stop(at + length + 0.05);
+}
+
+/** Inharmonic partials of a struck blade: a short metallic ring. */
+function ring(a: AudioContext, dest: AudioNode, at: number, base: number, length: number, volume: number) {
+  for (const [ratio, amp] of [[1, 1], [2.76, 0.55], [5.4, 0.32], [8.93, 0.18]] as const) {
+    const o = a.createOscillator();
+    o.type = "sine";
+    o.frequency.setValueAtTime(base * ratio * (0.99 + Math.random() * 0.02), at);
+    const g = a.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(volume * amp, at + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + length / ratio ** 0.35);
+    o.connect(g).connect(dest);
+    o.start(at);
+    o.stop(at + length + 0.05);
+  }
+}
+
+const lastSteel = new Map<string, number>();
+function steelReady(key: string, gap: number) {
+  const now = performance.now();
+  if (now - (lastSteel.get(key) ?? 0) < gap) return false;
+  lastSteel.set(key, now);
+  return true;
+}
+
+/** A blade cutting the air: a quick rising-then-falling whoosh. `heavy` for big swings. */
+export function playSwordSwing(heavy = false, at?: AudioPoint, listener?: AudioPoint) {
+  const a = audio();
+  if (!a || !steelReady("swing", 70)) return;
+  const { out, loud } = placed(a, at, listener, 10);
+  if (loud < 0.003) return;
+  const t = a.currentTime + 0.005;
+  const len = heavy ? 0.32 : 0.22;
+  noiseInto(a, out, t, "bandpass", heavy ? 500 : 900, heavy ? 2200 : 3400, len * 0.45, len, heavy ? 0.5 : 0.36, 1.6);
+  noiseInto(a, out, t + len * 0.35, "bandpass", heavy ? 1800 : 2600, 700, 0.02, len * 0.7, 0.18, 1.2);
+}
+
+/** A blade biting into a foe: a thud with a short bright edge. */
+export function playBladeHit(heavy = false, at?: AudioPoint, listener?: AudioPoint) {
+  const a = audio();
+  if (!a || !steelReady("hit", 55)) return;
+  const { out, loud } = placed(a, at, listener, 12);
+  if (loud < 0.003) return;
+  const t = a.currentTime + 0.005;
+  noiseInto(a, out, t, "lowpass", heavy ? 900 : 1600, heavy ? 90 : 220, 0.004, heavy ? 0.28 : 0.16, heavy ? 0.8 : 0.55);
+  noiseInto(a, out, t, "highpass", 4200, 2600, 0.002, 0.06, heavy ? 0.28 : 0.2);
+  if (heavy) ring(a, out, t, 640 + Math.random() * 80, 0.25, 0.05);
+}
+
+/** Steel on steel (a parry or a blocked blow): a bright clang that rings out. */
+export function playSwordClash(at?: AudioPoint, listener?: AudioPoint) {
+  const a = audio();
+  if (!a || !steelReady("clash", 90)) return;
+  const { out, loud } = placed(a, at, listener, 16);
+  if (loud < 0.003) return;
+  const t = a.currentTime + 0.005;
+  noiseInto(a, out, t, "highpass", 6000, 3000, 0.001, 0.09, 0.45);
+  noiseInto(a, out, t, "bandpass", 2400, 1500, 0.002, 0.18, 0.3, 3);
+  ring(a, out, t, 880 + Math.random() * 160, 1.1, 0.12);
+  ring(a, out, t + 0.004, 1250 + Math.random() * 200, 0.7, 0.06);
 }

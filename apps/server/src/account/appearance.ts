@@ -16,7 +16,7 @@ export async function saveLook(token: string, payload: unknown): Promise<{ statu
   if (!limiter.allow(identity.uid, Date.now())) return { status: 429, result: { ok: false, error: "Too many saves. Wait a minute." } };
   const input = payload && typeof payload === "object" ? (payload as Record<string, unknown>).appearance : null;
   const appearance = parseAppearance(input);
-  if (!appearance || !input || Object.keys(input as object).some((k) => !["v", "hd", "fc", "hs", "hc", "sk", "bd", "of", "oc", "showArmor"].includes(k))) {
+  if (!appearance || !input || Object.keys(input as object).some((k) => !["v", "hd", "fc", "hs", "hc", "sk", "bd", "of", "oc", "showArmor", "gd", "vc", "cp"].includes(k))) {
     return { status: 400, result: { ok: false, error: "That look contains invalid appearance options." } };
   }
   const saved = await getServices().store.saveAppearance(identity.uid, appearance);

@@ -1,5 +1,6 @@
 "use client";
 
+import { speak } from "@/lib/voice";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -494,6 +495,7 @@ export function AetheriaView() {
       setWheelOpen(false);
       if (controls.seat) return;
       controls.emote = { id, seq: ++emoteSeq.current };
+      if (id === "rally") speak("me", legendRef.current?.appearance, "catchphrase", undefined, true);
       if (!hub || !online) return;
       void hub.emote(id).then((res) => {
         if (res.ok) return;

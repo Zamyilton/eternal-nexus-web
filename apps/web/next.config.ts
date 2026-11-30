@@ -9,7 +9,7 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@eternal-nexus/shared"],
   outputFileTracingRoot: monorepoRoot,
   // Pixabay audio is streamed by the browser as media requests, not bundled
-  // into JS. Cache repeat visits so the 3 MiB theme is not fetched on every
+  // into JS. Cache repeat visits so the theme and voices are not fetched on every
   // reload or gate return. One-day max age allows replacement at the same URL.
   // Firebase sign-in served from our own domain (Firebase's "redirect best
   // practices", option 3): with NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN set to the
@@ -25,7 +25,7 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [{
-      source: "/audio/pixabay/:filename*",
+      source: "/audio/:path*",
       headers: [{
         key: "Cache-Control",
         value: "public, max-age=86400, stale-while-revalidate=604800",

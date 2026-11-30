@@ -37,9 +37,15 @@ export interface AppearanceRecipe {
   oc: number;
   /** Show equipped helmets and armour instead of the chosen hair and outfit. Absent means true for legacy Legends. */
   showArmor?: boolean;
+  /** Gender: 0 male, 1 female (voices.ts). Absent for Legends from before voices. */
+  gd?: 0 | 1;
+  /** Voice, 0–3 within the gender (voices.ts VOICES). */
+  vc?: number;
+  /** Preset catchphrase, 0–7 (voices.ts CATCHPHRASES). */
+  cp?: number;
 }
 
-export type AppearancePart = Exclude<keyof AppearanceRecipe, "v" | "showArmor">;
+export type AppearancePart = Exclude<keyof AppearanceRecipe, "v" | "showArmor" | "gd" | "vc" | "cp">;
 
 export interface NamedOption {
   name: string;
@@ -210,6 +216,14 @@ export function parseAppearance(value: unknown): AppearanceRecipe | null {
       return null;
     }
     out[part] = n;
+  }
+  // Voice (optional, voices.ts): all three or none.
+  if (rec.gd !== undefined || rec.vc !== undefined || rec.cp !== undefined) {
+    const int = (v: unknown, n: number) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v < n;
+    if (!int(rec.gd, 2) || !int(rec.vc, 4) || !int(rec.cp, 8)) return null;
+    out.gd = rec.gd as 0 | 1;
+    out.vc = rec.vc as number;
+    out.cp = rec.cp as number;
   }
   // A missing setting is intentional: existing Legends keep displaying their equipped armour.
   if (rec.showArmor !== undefined) {

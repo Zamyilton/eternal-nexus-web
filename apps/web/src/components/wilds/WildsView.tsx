@@ -31,6 +31,7 @@ import type { TerraStatus } from "@/lib/terra";
 import { playLevelUp, playRareFind } from "@/lib/sound";
 import { playSample, pulseCombatAudio, setAudioScene } from "@/lib/audio";
 import { soundForCombatEvent } from "@/lib/gameAudioEvents";
+import { setVoiceListener, voiceForCombatEvent } from "@/lib/voice";
 import { playChatNotification } from "@/lib/audio";
 import { addTypingCheck, held, installInput, onPress } from "@/lib/input";
 import { cinematicMoment } from "../fx/look";
@@ -239,6 +240,8 @@ export function WildsView({ zone, ticket, copy = null }: { zone: WildsZoneId | n
     const onFx = (events: CombatEvent[]) => {
       const mine = conn.welcome?.playerId;
       for (const e of events) {
+        if (conn.me) setVoiceListener(conn.me.x, conn.me.z);
+        voiceForCombatEvent(e, (id) => conn.state?.legends.get(id), conn.welcome?.playerId);
         soundForCombatEvent(e, conn.me ? { x: conn.me.x, z: conn.me.z } : undefined,
           (id) => { const m = conn.state?.monsters.get(id); return m ? { kind: m.kind, x: m.x, z: m.z } : undefined; });
         if (e.t === "dmg" || e.t === "swing" || e.t === "breath") pulseCombatAudio();

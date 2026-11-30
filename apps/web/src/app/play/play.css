@@ -6313,3 +6313,32 @@ body.nexus-aim-locked::after {
 }
 .guild-charter .btn-gold { width: 100%; margin: 6px 0; }
 .guild-invites { list-style: none; padding: 0; margin: 0 0 10px; }
+
+/* The Legend's voice (VoicePicker.tsx). */
+.voice-choices { display: flex; gap: 8px; }
+.voice-list { display: flex; flex-direction: column; gap: 6px; }
+.voice-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid rgba(237, 230, 214, 0.14);
+  border-radius: 8px;
+  background: rgba(14, 11, 26, 0.55);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.voice-option.on { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
+.voice-option .voice-play { margin-left: auto; color: var(--gold); font-size: 0.8rem; }
+.voice-picker .picker {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.voice-picker .picker > .picker-label { width: auto; }
+.voice-picker .voice-list, .voice-picker .voice-choices { width: 100%; }
+.voice-picker .voice-choices .btn { flex: 1; }

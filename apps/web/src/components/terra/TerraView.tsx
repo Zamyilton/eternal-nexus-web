@@ -33,6 +33,7 @@ import { MomentBars } from "../fx/MomentBars";
 import { playLevelUp, playRareFind } from "@/lib/sound";
 import { pulseCombatAudio, setAudioScene, playSample } from "@/lib/audio";
 import { soundForCombatEvent } from "@/lib/gameAudioEvents";
+import { setVoiceListener, voiceForCombatEvent } from "@/lib/voice";
 import { playChatNotification } from "@/lib/audio";
 import { StatsPanel } from "../play/Growth";
 import { TerraConnection, type TerraStatus } from "@/lib/terra";
@@ -249,6 +250,8 @@ export function TerraView() {
     const onFx = (events: CombatEvent[]) => {
       const mine = conn.welcome?.playerId;
       for (const e of events) {
+        if (conn.me) setVoiceListener(conn.me.x, conn.me.z);
+        voiceForCombatEvent(e, (id) => conn.state?.legends.get(id), conn.welcome?.playerId);
         soundForCombatEvent(e, conn.me ? { x: conn.me.x, z: conn.me.z } : undefined,
           (id) => { const m = conn.state?.monsters.get(id); return m ? { kind: m.kind, x: m.x, z: m.z } : undefined; });
         if (e.t === "dmg" || e.t === "swing") pulseCombatAudio();

@@ -947,3 +947,24 @@ Not built yet: the shared resource vault (it needs the same limits and tax as
 transfers, or it becomes a way to sell Nexium off-platform), the unanimous
 vote to remove a Master, cheaper Guild Hall services and guild-tier quests,
 territory and guild wars.
+
+## Legend voices, catchphrases and the Battle cry (November 2026, owner's request)
+- The character creator has a **Voice** step (gender, one of four voices,
+  and one of eight preset catchphrases, each previewed). The choice lives in
+  the appearance recipe (`gd`, `vc`, `cp`, all three or none), so it syncs like
+  the look. Older Legends have no voice until they choose one under Edit look
+  (we don't guess a Legend's gender).
+- Voices speak in combat (grunts on attacks, pain, low HP, falling, getting up,
+  level-ups, the floor's top fighter calling victory) and with the new
+  **Battle cry** emote, which calls out the catchphrase. Others hear it from
+  where the Legend stands: quieter, panned and duller with distance.
+- Custom catchphrases (the player's own words, voiced live by ElevenLabs) are
+  the planned second step: it needs the owner's ElevenLabs API key on the game
+  server, matching ElevenLabs voice ids, moderation through the chat filter
+  and a Nexium price per change. Not built yet.
+- Gender changes the voice only; gendered body models are for the owner's
+  Blender pass (the pack's bodies are shared).
+- Music: the main theme is now the original song "Legends Unbound"; Aetheria
+  and Terra each have their own score; the wilds keep the earlier theme.
+- Sword swings, blade hits and parries are synthesised steel sounds; a
+  Swordsman's swing no longer plays the magic sample.

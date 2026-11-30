@@ -5,6 +5,7 @@
 // 3D scene can read them every frame without React re-renders; React only hears
 // about joins, leaves, status changes and progress.
 
+import { speak } from "./voice";
 import type { Room } from "@colyseus/sdk";
 import type { User } from "firebase/auth";
 import {
@@ -385,7 +386,10 @@ export class HubConnection {
           remote.air = p.air;
           // Read every frame by the scene (no re-render): emotes, seats, crouching, rolls.
           remote.emote = isEmoteId(p.emote) ? p.emote : "";
-          remote.emoteSeq = p.emoteSeq ?? 0;
+          const seq = p.emoteSeq ?? 0;
+          // A Battle cry: their catchphrase, from where they stand (voice.ts).
+          if (seq !== remote.emoteSeq && p.emote === "rally") speak(sessionId, remote.appearance, "catchphrase", { x: p.x, z: p.z });
+          remote.emoteSeq = seq;
           remote.seat = p.seat ?? "";
           remote.pose = p.pose ?? "";
           remote.crouch = Boolean(p.crouch);

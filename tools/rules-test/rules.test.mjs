@@ -109,6 +109,12 @@ test("Nexium, skills or inventory can't be smuggled into the Legend record", asy
   await assertSucceeds(updateDoc(doc(db, "legends/ava"), { appearance: { ...appearance, hc: 3, showArmor: false }, updatedAt: serverTimestamp() }));
   await assertSucceeds(updateDoc(doc(db, "legends/ava"), { appearance: { ...appearance, showArmor: true }, updatedAt: serverTimestamp() }));
   await assertFails(updateDoc(doc(db, "legends/ava"), { appearance: { ...appearance, showArmor: "no" }, updatedAt: serverTimestamp() }));
+  // Voice (voices.ts): gender, voice and catchphrase, all three or none, in range.
+  await assertSucceeds(updateDoc(doc(db, "legends/ava"), { appearance: { ...appearance, gd: 1, vc: 3, cp: 7 }, updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db, "legends/ava"), { appearance: { ...appearance, gd: 1, vc: 2 }, updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db, "legends/ava"), { appearance: { ...appearance, gd: 2, vc: 0, cp: 0 }, updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db, "legends/ava"), { appearance: { ...appearance, gd: 0, vc: 4, cp: 0 }, updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db, "legends/ava"), { appearance: { ...appearance, gd: 0, vc: 0, cp: 8 }, updatedAt: serverTimestamp() }));
   await assertFails(updateDoc(doc(db, "legends/ava"), { appearance: { ...appearance, showArmor: false }, equipped: {}, updatedAt: serverTimestamp() }));
 
   // A brand-new Legend can't be created with Nexium either.

@@ -34,6 +34,7 @@ import { firebaseAuth } from "@/lib/firebase";
 import { GAME_SERVER_URL } from "@/lib/hub";
 import { ElementCards, setPendingAffinity } from "./Magic";
 import { No3DNotice } from "./No3DNotice";
+import { VoicePicker } from "./VoicePicker";
 import { FirebaseMissing, PlayLoading } from "./PlayStatus";
 
 const CreatorStage = dynamic(() => import("./CreatorStage"), {
@@ -41,9 +42,10 @@ const CreatorStage = dynamic(() => import("./CreatorStage"), {
   loading: () => <div className="stage-loading">Summoning…</div>,
 });
 
-type Step = "look" | "class" | "name";
+type Step = "look" | "voice" | "class" | "name";
 const STEPS: { id: Step; label: string }[] = [
   { id: "look", label: "Look" },
+  { id: "voice", label: "Voice" },
   { id: "class", label: "Class" },
   { id: "name", label: "Name" },
 ];
@@ -217,7 +219,9 @@ export function CharacterCreator({ edit }: { edit: boolean }) {
             <section>
               <div className="section-row">
                 <h2>Appearance</h2>
-                <button type="button" className="btn btn-small" onClick={() => setRecipe({ ...randomAppearance(), showArmor: false })}>
+                <button type="button" className="btn btn-small" onClick={() =>
+                    setRecipe((r) => ({ ...randomAppearance(), showArmor: false, ...(r.gd !== undefined ? { gd: r.gd, vc: r.vc, cp: r.cp } : {}) }))
+                  }>
                   Randomise
                 </button>
               </div>
@@ -273,6 +277,21 @@ export function CharacterCreator({ edit }: { edit: boolean }) {
                   />
                 </label>
               </div>
+              {edit && (
+                <>
+                  <h2 style={{ marginTop: "1.2rem" }}>Voice</h2>
+                  {recipe.gd === undefined && <p className="muted small">Your Legend has no voice yet. Choose one so others hear you in battle.</p>}
+                  <VoicePicker recipe={recipe} onChange={setRecipe} />
+                </>
+              )}
+            </section>
+          )}
+
+          {step === "voice" && (
+            <section>
+              <h2>Your voice</h2>
+              <p className="muted">How your Legend sounds in a fight, and the catchphrase they call out. Tap a choice to hear it.</p>
+              <VoicePicker recipe={recipe} onChange={setRecipe} />
             </section>
           )}
 
@@ -407,7 +426,13 @@ export function CharacterCreator({ edit }: { edit: boolean }) {
                 Back
               </button>
               {step !== "name" ? (
-                <button type="button" className="btn btn-gold" onClick={() => setStep(STEPS[stepIndex + 1]!.id)}>
+                <button
+                  type="button"
+                  className="btn btn-gold"
+                  disabled={step === "voice" && recipe.gd === undefined}
+                  title={step === "voice" && recipe.gd === undefined ? "Choose your Legend's gender first" : undefined}
+                  onClick={() => setStep(STEPS[stepIndex + 1]!.id)}
+                >
                   Next: {STEPS[stepIndex + 1]!.label}
                 </button>
               ) : (

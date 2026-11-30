@@ -26,6 +26,7 @@ import { createBaseStats, STAT_IDS } from "./stats";
 import { normalizeApprentice } from "./apprentices";
 import { isCivilianId } from "./town/civilians";
 import { normalizeDaily, type DailyMissions } from "./missions";
+import { normalizeLogin, type LoginState } from "./dailyLogin";
 import { normalizeMagic, type MagicProgress } from "./magic";
 import { normalizeSkillBar } from "./skillBar";
 import { normalizePurchaseLots, normalizeTransferDay, type PurchaseLot, type TransferDay } from "./transfers";
@@ -142,6 +143,8 @@ export interface ProgressDoc {
   skillBar?: string[];
   /** Today's daily missions (missions.ts); written by the server only. */
   daily?: DailyMissions;
+  /** Daily sign-in rewards (dailyLogin.ts); written by the server only. */
+  login?: LoginState;
   /** One independent resident commission, not part of the daily board. */
   civicQuest?: import("./civicQuests").CivicQuestState;
   /** Last claimed time for each resident, prevents repeated instant payouts. */
@@ -278,7 +281,9 @@ export interface LedgerEntry {
     /** Furniture bought from the decor catalogue, or sold back. */
     | "decor"
     | "apprentice"
-    | "invasion";
+    | "invasion"
+    /** The daily sign-in reward (dailyLogin.ts). */
+    | "login";
   /** Grant name, skill id, item id, portal route or run id. */
   ref: string;
   quantity: number;
@@ -382,6 +387,7 @@ export function normalizeProgress(data: unknown): ProgressDoc {
   }
   const grants = (d.grants && typeof d.grants === "object" ? d.grants : {}) as Record<string, unknown>;
   const daily = normalizeDaily(d.daily);
+  const login = normalizeLogin(d.login);
   const transfers = normalizeTransferDay(d.transfers);
   const purchaseLots = normalizePurchaseLots(d.purchaseLots);
   const magic = normalizeMagic(d.magic);
@@ -432,6 +438,7 @@ export function normalizeProgress(data: unknown): ProgressDoc {
     ...(skillBar ? { skillBar } : {}),
     ...(nonNegativeInt(d.bagSlots, 0) > 0 ? { bagSlots: Math.min(BAG_UPGRADE.maxExtra, nonNegativeInt(d.bagSlots, 0)) } : {}),
     ...(daily ? { daily } : {}),
+    ...(login ? { login } : {}),
     ...(d.civicQuest && typeof d.civicQuest === "object" &&
       typeof (d.civicQuest as Record<string, unknown>).id === "string" &&
       isCivilianId((d.civicQuest as Record<string, unknown>).id) &&

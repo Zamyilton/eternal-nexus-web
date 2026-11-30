@@ -6157,3 +6157,85 @@ body.nexus-aim-locked::after {
   justify-content: center;
   gap: 0.6rem;
 }
+
+/* Daily sign-in reward (DailyReward.tsx). */
+.daily-week {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
+}
+.daily-day {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border: 1px solid rgba(237, 230, 214, 0.14);
+  border-radius: 8px;
+  background: rgba(14, 11, 26, 0.6);
+  font-size: 0.85rem;
+  line-height: 1.25;
+}
+.daily-day.is-big {
+  grid-column: span 2;
+  border-color: rgba(232, 196, 106, 0.4);
+}
+.daily-day.is-today {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold), 0 0 18px rgba(232, 196, 106, 0.35);
+  animation: daily-glow 2.2s ease-in-out infinite;
+}
+.daily-day.is-claimed {
+  opacity: 0.55;
+}
+@keyframes daily-glow {
+  50% { box-shadow: 0 0 0 1px var(--gold), 0 0 26px rgba(232, 196, 106, 0.55); }
+}
+.daily-label {
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+.daily-nx {
+  color: var(--gold);
+  font-weight: 600;
+}
+.daily-tick {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  color: #7cf2b0;
+}
+.daily-claim {
+  width: 100%;
+  margin-bottom: 8px;
+}
+.daily-welcome {
+  padding: 8px 10px;
+  border-left: 3px solid var(--gold);
+  background: rgba(232, 196, 106, 0.08);
+}
+.daily-got {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  background: rgba(232, 196, 106, 0.1);
+  animation: daily-pop 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+.daily-got .daily-nx {
+  font-size: 1.4rem;
+}
+@keyframes daily-pop {
+  from { transform: scale(0.85); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .daily-day.is-today, .daily-got { animation: none; }
+}

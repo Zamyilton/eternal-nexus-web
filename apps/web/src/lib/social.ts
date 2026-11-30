@@ -9,6 +9,11 @@
 
 import type { Room } from "@colyseus/sdk";
 import {
+  LOGIN_MESSAGES,
+  type LoginClaimRequest,
+  type LoginClaimResponse,
+  type LoginStatus,
+  type LoginStatusResponse,
   MISSION_MESSAGES,
   type RerollRequest,
   type RerollResponse,
@@ -133,6 +138,28 @@ export class SocialClient {
     if (!res.ok) return res;
     this.setMissions({ ...res.state, completed: [] });
     return { ok: true };
+  }
+
+  /** Today's sign-in reward (dailyLogin.ts), once asked for. */
+  login: LoginStatus | null = null;
+
+  /** Asks the server where today's sign-in reward stands. */
+  async refreshLogin(): Promise<LoginStatus | null> {
+    const res = await this.request<LoginStatusResponse>(LOGIN_MESSAGES.get);
+    if (!res.ok) return null;
+    this.login = res.status;
+    this.emit();
+    return res.status;
+  }
+
+  /** Claims today's sign-in reward. */
+  async claimLogin(): Promise<LoginClaimResponse> {
+    const res = await this.request<LoginClaimResponse>(LOGIN_MESSAGES.claim, { requestId: requestId() } satisfies LoginClaimRequest);
+    if (res.ok) {
+      this.login = res.status;
+      this.emit();
+    }
+    return res;
   }
 
   /** Adds this room's recent lines (from the welcome message) in order. */

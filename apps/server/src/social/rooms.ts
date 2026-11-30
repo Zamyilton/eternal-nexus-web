@@ -4,9 +4,14 @@
 //  - registerSocialHandlers: whispers, party chat, invites, party changes and
 //    blocks, forwarded to the social hub whichever room the player is in.
 
+import { claimDailyLogin, dailyLoginStatus } from "../dailyLogin";
 import type { Client, Room } from "@colyseus/core";
 import {
   MISSION_MESSAGES,
+  LOGIN_MESSAGES,
+  type LoginClaimRequest,
+  type LoginClaimResponse,
+  type LoginStatusResponse,
   type RerollRequest,
   type RerollResponse,
   NEXIUM_MESSAGES,
@@ -310,6 +315,29 @@ export function registerSocialHandlers(room: Room, uidOf: (client: Client) => st
     } catch (e) {
       console.error("history failed", e);
       return { ok: false, error: "Couldn't load your history. Try again." };
+    }
+  });
+  // Daily sign-in rewards (dailyLogin.ts).
+  room.onMessage(LOGIN_MESSAGES.get, async (client): Promise<LoginStatusResponse> => {
+    const uid = uidOf(client);
+    if (!uid) return { ok: false, error: "Not connected." };
+    if (!allowRead(uid)) return { ok: false, error: ABUSE_ERROR };
+    try {
+      return await dailyLoginStatus(uid);
+    } catch (e) {
+      console.error("login status failed", e);
+      return { ok: false, error: "Couldn't load today's reward. Try again." };
+    }
+  });
+  room.onMessage(LOGIN_MESSAGES.claim, async (client, m: LoginClaimRequest): Promise<LoginClaimResponse> => {
+    const uid = uidOf(client);
+    if (!uid) return { ok: false, error: "Not connected." };
+    if (!allowEconomy(uid)) return { ok: false, error: ABUSE_ERROR };
+    try {
+      return await claimDailyLogin(uid, m);
+    } catch (e) {
+      console.error("login claim failed", e);
+      return { ok: false, error: "Couldn't claim today's reward. Try again." };
     }
   });
   // Today's missions (drawn after midnight WAT on first ask).

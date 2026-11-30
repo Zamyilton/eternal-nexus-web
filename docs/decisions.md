@@ -911,3 +911,15 @@ harder, everyone's Nexium +32%. The floor banner says so. Chests already paid
 every standing member, whoever walked up to them; that stays, and each member
 rolls their own chest loot. Fallen members still forfeit their run (canon).
 Terra only: a wilds zone holds strangers, not a party. Numbers are placeholders.
+
+## Daily sign-in (November 2026, owner's request)
+A seven-day reward track that repeats (`packages/shared/src/dailyLogin.ts`),
+claimed once per WAT day from the Main Menu's **Daily reward** (it opens by
+itself the first time a Legend reaches Aetheria each day). Fixed rewards,
+shown in full before claiming, never sold, never random: Nexium on days 1, 3,
+5 and 7 (scaled with the checkpoint like missions), potions (better ones
+deeper down) and upgrade materials. Missing a day only restarts the week;
+nothing is taken away. A Legend back after seven days or more gets a
+welcome-back gift (twice the day's Nexium, at least 300 before scaling).
+Server-authoritative, idempotent by request id, ledger kind `login`.
+Amounts are placeholders.

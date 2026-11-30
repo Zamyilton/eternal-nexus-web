@@ -46,6 +46,7 @@ import { useAuth } from "./AuthProvider";
 import { ChatPanel, loadMuted, saveMuted } from "./ChatPanel";
 import { FriendsPanel } from "./Friends";
 import { MissionsPanel } from "./Missions";
+import { DailyRewardPanel } from "./DailyReward";
 import { LeaderboardPanel } from "./LeaderboardPanel";
 import { PartyPanel, PlayerCard, SocialToasts, useSocial, type CardTarget } from "./Social";
 import { createControls, isTouchPrimary } from "./controls";
@@ -79,6 +80,7 @@ type OpenPanel =
   | { kind: "settings"; focus?: "controls" }
   | { kind: "friends" }
   | { kind: "missions" }
+  | { kind: "daily" }
   | { kind: "admin" }
   | { kind: "aura" }
   | { kind: "stats" }
@@ -155,6 +157,21 @@ export function AetheriaView() {
   const preview3d = useMemo(() => typeof window !== "undefined" && detectWebGL().ok, []);
   const lastLevel = useRef(0);
   const friendAsks = social?.state.friendRequests.incoming.length ?? 0;
+  // Today's sign-in reward: ask once online, and open it by itself once a day (per browser) if it's waiting.
+  useEffect(() => {
+    if (!online || !social) return;
+    let gone = false;
+    void social.refreshLogin().then((st) => {
+      if (gone || !st?.canClaim) return;
+      const key = "en.dailyShown";
+      if (localStorage.getItem(key) === st.day) return;
+      localStorage.setItem(key, st.day);
+      setPanel((p) => p ?? { kind: "daily" });
+    });
+    return () => {
+      gone = true;
+    };
+  }, [online, social]);
   // Light Orb (seen by everyone) and a Mage's elemental affinity, both decided by the server.
   const [lightOn, setLightOn] = useState(false);
   const [affinityBusy, setAffinityBusy] = useState(false);
@@ -607,6 +624,7 @@ export function AetheriaView() {
     { key: "stats", label: "Stats", onSelect: () => togglePanel({ kind: "stats" }), dot: progress.statPoints > 0, active: panel?.kind === "stats" },
     { key: "friends", label: "Friends", onSelect: () => togglePanel({ kind: "friends" }), dot: friendAsks > 0, active: panel?.kind === "friends" },
     { key: "missions", label: "Missions", onSelect: () => togglePanel({ kind: "missions" }), active: panel?.kind === "missions" },
+    { key: "daily", label: "Daily reward", onSelect: () => togglePanel({ kind: "daily" }), dot: social?.login?.canClaim === true, active: panel?.kind === "daily" },
     { key: "boards", label: "Leaderboards", onSelect: () => togglePanel({ kind: "boards" }), active: panel?.kind === "boards" },
     { key: "store", label: "Store", href: "/store", newTab: true, tone: "gold" },
     { key: "settings", label: "Settings", onSelect: () => togglePanel({ kind: "settings" }), active: panel?.kind === "settings" && !panel.focus },
@@ -837,6 +855,7 @@ export function AetheriaView() {
       {panel?.kind === "settings" && <SettingsPanel touch={touch} focus={panel.focus} onClose={() => setPanel(null)} />}
       {panel?.kind === "friends" && <FriendsPanel social={social} ownName={legend.name} onWhisper={whisperTo} onClose={() => setPanel(null)} />}
       {panel?.kind === "missions" && <MissionsPanel social={social} onClose={() => setPanel(null)} />}
+      {panel?.kind === "daily" && <DailyRewardPanel social={social} onClose={() => setPanel(null)} />}
       {panel?.kind === "admin" && social?.isAdmin && (
         <AdminPanel
           social={social}

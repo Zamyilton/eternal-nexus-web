@@ -389,6 +389,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
       this.zone,
       {
         isNight: () => sky().isNight(),
+        skillDrops: true,
         onCooldown: (playerId, id, seconds) => this.sendTo(playerId, DUNGEON_MESSAGES.cooldown, { id, seconds } satisfies CooldownMessage),
         // A dash moved them: their client goes there too, and the movement check starts afresh.
         onMoved: (p) => {

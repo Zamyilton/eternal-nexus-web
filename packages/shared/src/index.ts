@@ -35,6 +35,8 @@ export * from "./voices";
 export * from "./powers";
 export * from "./xpEvents";
 export * from "./skillLevels";
+export * from "./rareSkills";
+export * from "./skillBooks";
 export * from "./transfers";
 export * from "./npcTalk";
 export * from "./dialogue/index";

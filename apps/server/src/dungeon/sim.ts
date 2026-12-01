@@ -21,6 +21,10 @@ import {
   disintegrationManaCost,
   disintegrationManaPower,
   SKILLS,
+  bandOf,
+  bookName,
+  bookRarity,
+  rollSkillDrop,
   STATUS_BOSS_SHARE,
   masteryPerHit,
   skillForClass,
@@ -114,6 +118,8 @@ const TAU = Math.PI * 2;
  */
 /** A first kill of a new monster type pays this many times its kill XP (canon: first-kill bonuses). */
 export const FIRST_KILL_XP = 3;
+/** Canon First Blood: "a permanent x1.2 XP bonus for that dungeon or boss type going forward". */
+export const FIRST_BLOOD_XP = 1.2;
 
 export const PARTY_SCALING = {
   monsterHp: 0.5,
@@ -206,6 +212,8 @@ export interface SimPlayer {
   loot: LootDrop[];
   /** Monster kinds this Legend has defeated before (the bestiary), when the room tracks it; and kinds first defeated now, to save. */
   bestiary?: Set<string>;
+  /** Bosses whose first server-wide fall this Legend shared (canon First Blood: ×1.2 XP on their floors). */
+  firstBlood?: Set<string>;
   /** Canon's Grace of the Boundless: other classes' skills may be used (once learned). */
   grace?: boolean;
   /** Skill levels (skillLevels.ts), when the room tracks them: saved uses, and uses since, to save. */
@@ -585,6 +593,10 @@ export interface SimHooks {
   onWindFire?(x: number, z: number, r: number): void;
   /** The Terra floors (the Eternium Ingot drops only there, from floor 50). */
   terra?: boolean;
+  /** Skill Books, Scrolls and skill cores can drop (skillBooks.ts); rooms turn it on, balance sims leave it off. */
+  skillDrops?: boolean;
+  /** A dungeon boss fell: who struck the killing blow and who stood there (Legendary Skills, First Blood). */
+  onBossDown?(kind: MonsterKind, killer: SimPlayer | undefined, present: SimPlayer[]): void;
 }
 
 export type PvpConsent = "fight" | "spar" | "bubble" | null;
@@ -2909,6 +2921,7 @@ export class DungeonSim {
     for (const p of this.alivePlayers()) this.giveLoot(p, "boss", m.x, m.z, this.floor, luck);
     this.powerShards(m);
     const killer = m.lastHitBy ? this.players.get(m.lastHitBy) : undefined;
+    this.hooks.onBossDown?.(m.kind, killer?.alive && !killer.away ? killer : undefined, this.alivePlayers());
     if (killer?.alive && !killer.away) {
       const bonus = Math.max(1, Math.round(this.plan.killingBlowBonus * (0.5 + this.rand()) * killer.fx.nexiumGain));
       killer.uncollected += bonus;
@@ -2959,7 +2972,9 @@ export class DungeonSim {
     for (const p of this.alivePlayers()) {
       const first = this.floor > p.deepestFloor;
       const base = p.xpPending + (boss ? bossXp(this.floor) : clearXp(this.floor)) + (first ? discoveryXp(this.floor) : 0);
-      const raw = this.night ? Math.round(base * NIGHT_BONUS.xp) : base;
+      const night = this.night ? Math.round(base * NIGHT_BONUS.xp) : base;
+      // Canon First Blood: a Legend who shared a boss's first server-wide fall gains ×1.2 on its floors for good.
+      const raw = p.firstBlood?.has(bandOf(this.floor).boss ?? "") ? Math.round(night * FIRST_BLOOD_XP) : night;
       const xp = floorAward(raw, p.level, this.floor, contributionFactor(work(p), total, team.length), boss);
       p.xpPending = 0;
       if (first) p.deepestFloor = this.floor;
@@ -3007,6 +3022,11 @@ export class DungeonSim {
       bossLuck,
       terra: this.hooks.terra ?? false,
     });
+    if (this.hooks.skillDrops) {
+      // Its own random draws, so books never shift the fight's other luck.
+      const book = rollSkillDrop(source, floor, p.classId, tilt, this.shardRand);
+      if (book) drops.push({ kind: "book", skill: book, count: 1 });
+    }
     if (!drops.length) return [];
     p.loot.push(...drops);
     const items: DropView[] = drops.map((d) =>
@@ -3014,7 +3034,9 @@ export class DungeonSim {
         ? { kind: "gear", name: gearName(d.item), count: 1, rarity: d.item.rarity }
         : d.kind === "shard"
           ? { kind: "shard", name: `${POWERS[d.power].name.split(" ")[0]} Shard`, count: d.count, rarity: "legendary" as const }
-          : { kind: d.kind, name: d.kind === "material" ? (MATERIALS[d.id]?.name ?? d.id) : (ITEMS[d.id]?.name ?? d.id), count: d.count },
+          : d.kind === "book"
+            ? { kind: "book", name: bookName(d.skill), count: d.count, rarity: SKILLS[d.skill] ? bookRarity(SKILLS[d.skill]!) : ("rare" as const) }
+            : { kind: d.kind, name: d.kind === "material" ? (MATERIALS[d.id]?.name ?? d.id) : (ITEMS[d.id]?.name ?? d.id), count: d.count },
     );
     this.emit({ t: "drop", id: p.id, x, z, items });
     return items;

@@ -77,6 +77,9 @@ import {
   INTERACT_RADIUS,
   PORTAL_FEE_ARCADIA,
   POWER_MESSAGES,
+  BOOK_MESSAGES,
+  bookName,
+  bookSellPrice,
   ITEMS,
   MATERIALS,
   NPCS,
@@ -209,6 +212,7 @@ import { hireApprenticeRule, renameApprenticeRule } from "../economy/apprentices
 import { civicQuestRule } from "../economy/civicQuests";
 import { dragonTool, worldEvents, type WorldListener } from "../world/events";
 import { attuneRule } from "../economy/powers";
+import { bookNote, readBookRule, sellBookRule } from "../economy/books";
 import { issueTicket } from "../world/travel";
 import { beginTrialRule, ceremonySeenRule, choosePathRule } from "../economy/ranks";
 import { issueTrialTicket } from "../trials/tickets";
@@ -763,6 +767,22 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       this.economy(client, async (s) => {
         if (!validRequestId(m?.requestId)) return { ok: false, error: "Bad request." };
         return getServices().store.mutate(s.uid, `power-${m.requestId}`, attuneRule(m?.power));
+      }),
+    );
+    // Skill Books, Scrolls and skill cores (skillBooks.ts): read one, or sell it to the Grand Library.
+    this.onMessage(BOOK_MESSAGES.read, (client, m: { skill?: unknown; requestId?: unknown }) =>
+      this.economy(client, async (s) => {
+        if (!validRequestId(m?.requestId)) return { ok: false, error: "Bad request." };
+        const out = await getServices().store.mutate(s.uid, `book-${m.requestId}`, readBookRule(m?.skill, s.classId));
+        return out.ok ? { ...out, note: bookNote(String(m.skill)) } : out;
+      }),
+    );
+    this.onMessage(BOOK_MESSAGES.sell, (client, m: { skill?: unknown; requestId?: unknown }) =>
+      this.economy(client, async (s) => {
+        if (!validRequestId(m?.requestId)) return { ok: false, error: "Bad request." };
+        const id = String(m?.skill ?? "");
+        const out = await getServices().store.mutate(s.uid, `booksell-${m.requestId}`, sellBookRule(id));
+        return out.ok ? { ...out, note: `The Grand Library pays ${bookSellPrice(id).toLocaleString()} Nexium for the ${bookName(id)}.` } : out;
       }),
     );
     this.onMessage(WILDS_MESSAGES.gate, (client, m: GateRequest) =>

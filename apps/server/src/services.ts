@@ -186,6 +186,13 @@ export interface NpcChatLog {
   at: number;
 }
 
+export interface FirstRecord {
+  key: string;
+  uid: string;
+  name: string;
+  at: number;
+}
+
 export interface LegendStore {
   /** The Legend's name, class and look, or null if they haven't created one. */
   loadLegend(uid: string): Promise<LegendIdentity | null>;
@@ -197,6 +204,15 @@ export interface LegendStore {
    * repeated opId is a no-op that returns the current progress.
    */
   mutate(uid: string, opId: string | null, rule: (current: ProgressDoc) => Outcome): Promise<MutationResult>;
+  /* ---------- Server-wide firsts (firsts/{key}: server only) ---------- */
+  /**
+   * Claims a server-wide first atomically (a Legendary Skill's one holder, a
+   * boss's First Blood). True only for the call that claimed it; every later
+   * claim of the same key is refused.
+   */
+  claimFirst(key: string, holder: { uid: string; name: string; party?: string[] }): Promise<boolean>;
+  /** Every first claimed so far (the Grand Library's Hall of Firsts). */
+  loadFirsts(): Promise<FirstRecord[]>;
   /* ---------- Guilds (guilds/{id}, guildMembers/{uid}, guildNames/{key}: server only) ---------- */
   loadGuild(id: string): Promise<GuildDoc | null>;
   /** The guild a Legend is in, or null. */

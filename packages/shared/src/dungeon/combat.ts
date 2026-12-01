@@ -7,6 +7,7 @@
 // number here is a placeholder to tune (docs/decisions.md).
 
 import { POWER_COMBAT } from "../powers";
+import { RARE_SKILL_COMBAT } from "../rareSkills";
 import type { ClassId } from "../classes";
 import type { ElementId } from "../magic";
 import type { StatBlock } from "../stats";
@@ -616,6 +617,7 @@ export const SKILL_COMBAT: Record<string, SkillCombat> = {
   "light-orb": { skillId: "light-orb", cooldown: 2, effect: { kind: "light" } },
   // Canon's Special Powers (powers.ts): open to every class, earned from bosses.
   ...POWER_COMBAT,
+  ...RARE_SKILL_COMBAT,
 };
 
 /** The element a skill belongs to, if any. */

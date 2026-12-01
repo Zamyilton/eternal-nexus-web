@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   ITEM_GIFT,
   MATERIALS,
+  bookName,
   TRANSFER_RULES,
   formatNaira,
   transferQuote,
@@ -40,7 +41,7 @@ export function GiveItem({ social, item, have, onDone }: { social: SocialClient 
       if (s?.recipients.length === 1) setTo(s.recipients[0]!);
     });
   }, [social]);
-  const name = MATERIALS[item]?.name ?? item;
+  const name = item.startsWith("book:") ? bookName(item.slice(5)) : (MATERIALS[item]?.name ?? item);
   const most = Math.max(1, Math.min(have, ITEM_GIFT.maxCount));
   const fee = count * ITEM_GIFT.feePerItem;
 

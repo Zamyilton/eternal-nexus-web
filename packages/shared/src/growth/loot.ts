@@ -17,7 +17,9 @@ export type LootDrop =
   | { kind: "material"; id: string; count: number }
   | { kind: "potion"; id: string; count: number }
   /** A bound Power Shard (powers.ts): never sold, traded or gifted. */
-  | { kind: "shard"; power: PowerId; count: number };
+  | { kind: "shard"; power: PowerId; count: number }
+  /** A Skill Book or Scroll, or a skill core (skillBooks.ts), by the skill it holds. */
+  | { kind: "book"; skill: string; count: number };
 
 /** kill: an ordinary monster; heavy: a big one; chest: a floor's chest; boss: each Legend at a boss kill; bonus: the killing blow's extra roll. */
 export type LootSource = "kill" | "heavy" | "chest" | "boss" | "bonus";

@@ -23,6 +23,9 @@ import {
   MAX_UPGRADE,
   RARITY,
   SKILLS,
+  BOOK_MAX_STACK,
+  bookSellPrice,
+  canBeBook,
   STAT_TUNING,
   allocGain,
   allocTotal,
@@ -380,6 +383,15 @@ export function addLoot(p: ProgressDoc, drops: LootDrop[]): number {
       }
       inst.id = newGearId(p);
       p.gear.push(inst);
+    } else if (d.kind === "book") {
+      // Books and cores keep (up to a stack); past that the Grand Library's price.
+      const skill = SKILLS[d.skill];
+      if (!skill || (!canBeBook(skill) && skill.rare !== "core")) continue;
+      p.books ??= {};
+      const owned = p.books[d.skill] ?? 0;
+      const keep = Math.max(0, Math.min(d.count, BOOK_MAX_STACK - owned));
+      if (keep > 0) p.books[d.skill] = owned + keep;
+      sold += Math.round(bookSellPrice(d.skill) * (d.count - keep));
     } else if (d.kind === "shard") {
       // Bound Power Shards: kept with the Legend's powers, never sold or stacked away.
       if (!POWERS[d.power]) continue;

@@ -8,6 +8,11 @@
 import { createHash } from "node:crypto";
 import {
   ITEM_GIFT,
+  BOOK_MAX_STACK,
+  SKILLS,
+  bookName,
+  canBeBook,
+  isBoundBook,
   MATERIALS,
   NEXIUM_MESSAGES,
   REQUEST_ID_PATTERN,
@@ -227,8 +232,12 @@ export async function sendNexium(uid: string, m: SendNexiumRequest): Promise<Sen
 export function giftRule(t: Pick<TransferRecord, "amount" | "toName" | "id"> & { item: { id: string; count: number } }, now: number) {
   return (from: ProgressDoc, to: ProgressDoc): PairOutcome => {
     if (from.checkpointFloor < TRANSFER_RULES.minCheckpoint) return { ok: false, error: `Reach floor ${TRANSFER_RULES.minCheckpoint} in Terra before giving items.` };
-    const have = from.inventory[t.item.id] ?? 0;
-    const name = MATERIALS[t.item.id]?.name ?? t.item.id;
+    // A Skill Book or Scroll ("book:<skill>", skillBooks.ts) lives in books; a material in the inventory.
+    const book = t.item.id.startsWith("book:") ? t.item.id.slice(5) : null;
+    const bag = (p: ProgressDoc) => (book ? (p.books ??= {}) : p.inventory);
+    const key = book ?? t.item.id;
+    const have = (book ? from.books?.[book] : from.inventory[t.item.id]) ?? 0;
+    const name = book ? bookName(book) : (MATERIALS[t.item.id]?.name ?? t.item.id);
     if (have < t.item.count) return { ok: false, error: `You have ${have} ${name}${have === 1 ? "" : "s"}.` };
     const { locked } = lockedNexium(from, now);
     if (from.nexium - locked < t.amount) return { ok: false, error: `Giving costs ${t.amount.toLocaleString()} Nexium (burned). You don't have enough to spend.` };
@@ -237,13 +246,17 @@ export function giftRule(t: Pick<TransferRecord, "amount" | "toName" | "id"> & {
       return { ok: false, error: `You can give ${Math.max(0, ITEM_GIFT.dailyGive - (sent.given ?? 0))} more today (daily limit ${ITEM_GIFT.dailyGive}).` };
     const got = transferDay(to, now);
     if ((got.got ?? 0) + t.item.count > ITEM_GIFT.dailyReceive) return { ok: false, error: `${t.toName} can't receive that many more today.` };
+    if (book && (to.books?.[book] ?? 0) + t.item.count > BOOK_MAX_STACK) return { ok: false, error: `${t.toName} can't hold any more of that book.` };
     const f = structuredClone(from);
     f.nexium -= t.amount;
-    f.inventory[t.item.id] = have - t.item.count;
-    if (f.inventory[t.item.id]! <= 0) delete f.inventory[t.item.id];
+    const fb = bag(f);
+    fb[key] = have - t.item.count;
+    if (fb[key]! <= 0) delete fb[key];
+    if (book && !Object.keys(fb).length) delete f.books;
     f.transfers = { ...sent, given: (sent.given ?? 0) + t.item.count };
     const r = structuredClone(to);
-    r.inventory[t.item.id] = (r.inventory[t.item.id] ?? 0) + t.item.count;
+    const rb = bag(r);
+    rb[key] = (rb[key] ?? 0) + t.item.count;
     r.transfers = { ...got, got: (got.got ?? 0) + t.item.count };
     return {
       ok: true,
@@ -259,7 +272,16 @@ export async function giftItem(uid: string, m: GiftItemRequest): Promise<SendNex
   const now = Date.now();
   const count = Number(m?.count);
   if (typeof m?.requestId !== "string" || !REQUEST_ID_PATTERN.test(m.requestId)) return { ok: false, error: "Bad request." };
-  const mat = typeof m.item === "string" ? MATERIALS[m.item] : undefined;
+  const bookSkill = typeof m.item === "string" && m.item.startsWith("book:") ? m.item.slice(5) : null;
+  // Books can be given (canon: "traded between Legends"); skill cores are bound to whoever won them.
+  const mat =
+    bookSkill !== null
+      ? canBeBook(SKILLS[bookSkill]) && !isBoundBook(bookSkill)
+        ? { id: `book:${bookSkill}`, name: bookName(bookSkill), tradable: true }
+        : undefined
+      : typeof m.item === "string"
+        ? MATERIALS[m.item]
+        : undefined;
   if (!mat || !mat.tradable) return { ok: false, error: "That can't be given to another Legend." };
   if (!Number.isInteger(count) || count < 1 || count > ITEM_GIFT.maxCount) return { ok: false, error: `Give 1 to ${ITEM_GIFT.maxCount} at a time.` };
   const hub = socialHub();

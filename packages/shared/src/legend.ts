@@ -29,6 +29,7 @@ import { normalizeDaily, type DailyMissions } from "./missions";
 import { normalizeLogin, type LoginState } from "./dailyLogin";
 import { normalizePowers, type PowerProgress } from "./powers";
 import { normalizeSkillUses } from "./skillLevels";
+import { normalizeBooks } from "./skillBooks";
 import { normalizeMagic, type MagicProgress } from "./magic";
 import { normalizeSkillBar } from "./skillBar";
 import { normalizePurchaseLots, normalizeTransferDay, type PurchaseLot, type TransferDay } from "./transfers";
@@ -56,6 +57,8 @@ export const COLLECTIONS = {
   guildMembers: "guildMembers",
   /** guildNames/{lowercase name}: unique guild names (server only). */
   guildNames: "guildNames",
+  /** firsts/{key}: server-wide firsts (a Legendary Skill's one holder, a boss's First Blood); server only. */
+  firsts: "firsts",
   /** adminLog: every use of the owner tools, who, what and when (server only). */
   adminLog: "adminLog",
   /** transfers/{id}: every Nexium transfer (server only); each side's copy is progress/{uid}/transfers/{id}. */
@@ -159,6 +162,10 @@ export interface ProgressDoc {
   grace?: true;
   /** Uses of each skill (skillLevels.ts: a skill's level grows with use); written by the server only. */
   skillUses?: Record<string, number>;
+  /** Skill Books, Scrolls and skill cores held (skillBooks.ts): skill id → count; written by the server only. */
+  books?: Record<string, number>;
+  /** Bosses whose first server-wide fall this Legend shared (canon First Blood: ×1.2 XP there for good). Server only. */
+  firstBlood?: string[];
   /** Monster kinds this Legend has defeated (the bestiary); written by the server only. */
   bestiary?: string[];
   /** Zones and planets discovered (a one-time exploration bonus each); written by the server only. */
@@ -305,7 +312,11 @@ export interface LedgerEntry {
     /** A guild's registration fee (guilds.ts). */
     | "guild"
     /** Power Shards attuned into an ability (powers.ts; no Nexium moves). */
-    | "power";
+    | "power"
+    /** A Skill Book read, sold to the Grand Library or a skill core absorbed (skillBooks.ts). */
+    | "book"
+    /** A Legendary Skill granted for a server-first killing blow (rareSkills.ts). */
+    | "legendary";
   /** Grant name, skill id, item id, portal route or run id. */
   ref: string;
   quantity: number;
@@ -414,6 +425,8 @@ export function normalizeProgress(data: unknown): ProgressDoc {
   const skillUses = normalizeSkillUses(d.skillUses);
   const strList = (v: unknown, max: number) => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && x.length <= 40))].slice(0, max) : undefined);
   const bestiary = strList(d.bestiary, 500);
+  const books = normalizeBooks(d.books);
+  const firstBlood = strList(d.firstBlood, 20);
   const discovered = strList(d.discovered, 100);
   const transfers = normalizeTransferDay(d.transfers);
   const purchaseLots = normalizePurchaseLots(d.purchaseLots);
@@ -469,6 +482,8 @@ export function normalizeProgress(data: unknown): ProgressDoc {
     ...(powers ? { powers } : {}),
     ...(skillUses ? { skillUses } : {}),
     ...(bestiary?.length ? { bestiary } : {}),
+    ...(books ? { books } : {}),
+    ...(firstBlood?.length ? { firstBlood } : {}),
     ...(d.grace === true ? { grace: true as const } : {}),
     ...(discovered?.length ? { discovered } : {}),
     ...(d.civicQuest && typeof d.civicQuest === "object" &&

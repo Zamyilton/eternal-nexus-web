@@ -1042,6 +1042,38 @@ sound and body motion. They are won, never taught or sold:
   PvP counts double, and on Elite/Legendary floors ×1.5 ("the Nexus rewards
   risk"). Nothing sells or skips it. `packages/shared/src/skillLevels.ts`;
   the skill bar editor shows each skill's level.
-Still to come from canon: Skill Books and Scrolls,
-monster skill drops and Legendary Skills, side ranks (Regional Chief, Gods),
+Still to come from canon: side ranks (Regional Chief, Gods),
 space travel, guild territory and wars, the banking system and exchange rates.
+
+## Skill books, cores and Legendary Skills (December 2026, canon "Skills & Abilities Acquisition")
+- **Skill Books & Scrolls** (canon): found in chests (about 6%), on bosses (15%)
+  and the killing blow's bonus roll (25%), rarely on elite monsters; Luck raises
+  the chance by up to half and lifts the rarity. A book's rarity follows its
+  skill's training fee (Common up to 600, Rare up to 2,500, Elite up to 12,000,
+  Legendary above). Three in four are for the finder's class; the rest are
+  another class's. Reading one teaches the skill at once if the Legend meets its
+  requirements; another class's is "rejected by the mana circuit" and kept.
+  Books ride in the run bag (lost on death, banked with the run), stack to 9,
+  sell to the Grand Library for 30% of the training fee, and can be given to a
+  friend or party member with the existing item-gift fee and daily limits
+  (canon: "traded between Legends"). Adaptation: merchants don't sell books
+  yet, because the trainers already teach every Common skill for a fee; a
+  book shop can come with the player market.
+- **Skill cores** (canon "Monster Skill Drops": "abilities that cannot be
+  learned anywhere else"): six skills, two per class, no trainer teaches.
+  Their cores drop from elite monsters and bosses below set floors, only for
+  the finder's own class, and are bound (never given).
+- **Legendary Skills** (canon): six, two per class, one each from the two
+  legendary-tier bosses (the Veil Render, floor 80; the Lich Sovereign, floor
+  90). The first killing blow by a Legend of a class wins that class's skill
+  from that boss, and only that Legend ever holds it ("the Nexus itself limits
+  how many Legends can hold them"). Granted straight to the Legend, never in
+  the run bag, so it can't be lost even on death; announced galaxy-wide.
+  Recorded in `firsts/{key}` (server only).
+- **First Blood** (canon): a boss's first fall on the server gives everyone
+  standing there ×1.2 XP on that boss's floors for good, announced galaxy-wide.
+  Adaptation: "that dungeon or boss type" is read as the boss's band of ten
+  floors. World bosses in the wilds don't award it yet.
+- Every name, number and effect of the twelve new skills is a placeholder the
+  owner can rename (`packages/shared/src/rareSkills.ts`). The hidden
+  legendary quest chains and ancient relics canon also mentions aren't built.

@@ -313,7 +313,89 @@ export function Announcement({ id, pill, showMs = 5000, children, className = ""
 const ROTATE_SEEN = "en:rotate-seen";
 
 /** Phones are played sideways: held upright, the game asks them to turn (first visit, and each time they're upright again). */
+/* ---------- Fullscreen (phones and tablets above all) ---------- */
+
+type FsDoc = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => Promise<void> };
+type FsEl = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> };
+
+function fullscreenElement(): Element | null {
+  const d = document as FsDoc;
+  return d.fullscreenElement ?? d.webkitFullscreenElement ?? null;
+}
+/** Whether this browser lets a page go fullscreen (iPhone Safari doesn't: Add to Home Screen does instead). */
+export function canFullscreen(): boolean {
+  if (typeof document === "undefined") return false;
+  const el = document.documentElement as FsEl;
+  return typeof el.requestFullscreen === "function" || typeof el.webkitRequestFullscreen === "function";
+}
+/** Fullscreen on, landscape locked where the phone allows it; or off again. */
+export async function toggleFullscreen(): Promise<boolean> {
+  const d = document as FsDoc;
+  if (fullscreenElement()) {
+    await (d.exitFullscreen?.() ?? d.webkitExitFullscreen?.());
+    return false;
+  }
+  const el = document.documentElement as FsEl;
+  try {
+    if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: "hide" });
+    else await el.webkitRequestFullscreen?.();
+  } catch {
+    return false;
+  }
+  try {
+    const o = screen.orientation as ScreenOrientation & { lock?: (o: "landscape") => Promise<void> };
+    await o.lock?.("landscape");
+  } catch {
+    /* Not every phone allows the lock; the game still works upright. */
+  }
+  return true;
+}
+export function useFullscreen(): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const sync = () => setOn(Boolean(fullscreenElement()));
+    sync();
+    document.addEventListener("fullscreenchange", sync);
+    document.addEventListener("webkitfullscreenchange", sync);
+    return () => {
+      document.removeEventListener("fullscreenchange", sync);
+      document.removeEventListener("webkitfullscreenchange", sync);
+    };
+  }, []);
+  return on;
+}
+
+/** A small corner button on touch screens: fullscreen in, fullscreen out. */
+function FullscreenCorner() {
+  const on = useFullscreen();
+  const [show, setShow] = useState(false);
+  useEffect(() => setShow(canFullscreen() && window.matchMedia("(pointer: coarse)").matches), []);
+  if (!show) return null;
+  return (
+    <button
+      type="button"
+      className="fullscreen-corner"
+      aria-label={on ? "Leave fullscreen" : "Play fullscreen"}
+      title={on ? "Leave fullscreen" : "Play fullscreen"}
+      onClick={() => void toggleFullscreen()}
+    >
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+        {on ? <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /> : <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />}
+      </svg>
+    </button>
+  );
+}
+
 export function RotatePrompt() {
+  return (
+    <>
+      <FullscreenCorner />
+      <RotateCard />
+    </>
+  );
+}
+
+function RotateCard() {
   const [upright, setUpright] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [first, setFirst] = useState(false);
@@ -356,6 +438,20 @@ export function RotatePrompt() {
       </div>
       <h2>{first ? "Best played sideways" : "Turn your phone sideways"}</h2>
       <p>Hold your phone in landscape: the joystick sits under your left thumb and the action buttons under your right, with the whole scene in between.</p>
+      {canFullscreen() ? (
+        <button
+          type="button"
+          className="btn btn-gold"
+          onClick={() => {
+            void toggleFullscreen();
+            close();
+          }}
+        >
+          Play fullscreen
+        </button>
+      ) : (
+        <p className="muted small">For fullscreen on iPhone: Share, then Add to Home Screen, and open the game from there.</p>
+      )}
       <button type="button" className="btn btn-small" onClick={close}>
         Keep playing upright
       </button>

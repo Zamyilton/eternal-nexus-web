@@ -106,20 +106,32 @@ export type AudioZone = "site" | "menu" | "creator" | "capital" | "forest" | "pl
 
 // The theme song for the site and menus; the earlier theme for the wilds; the capital its own calm score;
 // Terra and duels the driving battle score. Add new scores here as supplied.
-export function scoreFor(zone: AudioZone, _night: boolean, _tier: number, _boss: boolean): string {
+/**
+ * Each place's playlist: one track, a pause (scoreSilenceMs), then the next.
+ * "Legends Unbound" opens the capital so every Legend hears the theme on
+ * arrival, and comes round again everywhere else. The old Pixabay theme is
+ * kept on disk (credits) but no longer played.
+ */
+export function scorePlaylist(zone: AudioZone, _night: boolean, _tier: number, boss: boolean): readonly string[] {
   switch (zone) {
     case "capital":
+      return [audioAssets.theme, audioAssets.capitalScore];
     case "arcadia":
-      return audioAssets.capitalScore;
-    case "dungeon":
-    case "duel":
-      return audioAssets.battleScore;
     case "forest":
     case "plains":
-      return audioAssets.classicTheme;
+      return [audioAssets.capitalScore, audioAssets.theme];
+    case "dungeon":
+      return boss ? [audioAssets.battleScore] : [audioAssets.battleScore, audioAssets.theme];
+    case "duel":
+      return [audioAssets.battleScore];
     default:
-      return audioAssets.theme;
+      return [audioAssets.theme];
   }
+}
+/** The track for a place on turn `turn` of its playlist. */
+export function scoreFor(zone: AudioZone, night: boolean, tier: number, boss: boolean, turn = 0): string {
+  const list = scorePlaylist(zone, night, tier, boss);
+  return list[Math.abs(turn) % list.length]!;
 }
 export function ambienceFor(zone: AudioZone, night: boolean): string | null {
   switch (zone) {

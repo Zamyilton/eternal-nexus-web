@@ -210,3 +210,6 @@ h1 .age-18 {
 .book.rarity-legendary { border-color: rgba(232, 196, 106, 0.8); box-shadow: 0 0 14px rgba(232, 196, 106, 0.18); }
 .book p { margin: 0.25rem 0; }
 .book-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.35rem; }
+
+/* Portal Gate destinations */
+.portal-tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0 0 0.75rem; }

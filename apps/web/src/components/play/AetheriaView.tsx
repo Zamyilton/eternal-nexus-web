@@ -607,7 +607,7 @@ export function AetheriaView() {
     if (!new URLSearchParams(window.location.search).has("from"))
       notify({
         title: "PLANET AETHERIA",
-        text: `Welcome, ${legendRef.current.name}. Train with your class's master, stock up at the Market, or head for the Portal Gate.`,
+        text: `Welcome, ${legendRef.current.name}. Train with your class's master, stock up at the Market, or head for the Portal Gate: Terra's dungeon, and the other worlds.`,
         weight: "info",
         ms: 6000,
       });

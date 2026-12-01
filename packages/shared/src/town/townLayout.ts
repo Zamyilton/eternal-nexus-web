@@ -452,7 +452,7 @@ export function buildTown(): TownLayout {
       model: "wall_straight_gate",
       faces: [-3, 0],
       footprint: 0.55,
-      landmark: { id: "portal-gate", name: "Portal Gate", subtitle: "To Planet Terra", height: 1.5 },
+      landmark: { id: "portal-gate", name: "Portal Gate", subtitle: "To Terra · Arcadia", height: 1.5 },
     },
     { hex: [-5, 4], model: "building_windmill_yellow", faces: [-4, 4], footprint: 0.6, height: 2.4 },
     { hex: [0, -3], model: "building_home_A_blue", faces: [0, -2], footprint: 0.45, dressing: [["bucket_water", 0.5, 0.4]] },

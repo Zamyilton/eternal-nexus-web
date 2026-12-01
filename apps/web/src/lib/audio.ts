@@ -57,6 +57,8 @@ function bufferFor(name: SampleName): Promise<AudioBuffer | null> {
 let combatStop: ReturnType<typeof setTimeout> | null = null;
 const MAX_EFFECTS = 22;
 let resumeScoreAt = 0;
+/** Which track of the place's playlist is up (moves on each time one finishes). */
+let scoreTurn = 0;
 
 function prefs(): AudioPrefs {
   return normalizeAudioPrefs(getControlPrefs().audio ?? DEFAULT_AUDIO_PREFS);
@@ -75,14 +77,14 @@ function volume(kind: Bed): number {
   const p = prefs();
   const master = scene.zone === "site" ? 0.6 : p.master;
   if (muted()) return 0;
-  if (kind === "music") return master * (scene.zone === "site" ? 0.4 : p.music) * (scene.combat || scene.boss ? 1.18 : 1);
+  if (kind === "music") return master * (scene.zone === "site" ? 0.55 : p.music) * (scene.combat || scene.boss ? 1.18 : 1);
   return master * p.ambience * (kind === "rain" ? scene.rain : kind === "fire" ? scene.fire : 1);
 }
 function isActive() { return listeners > 0 && unlocked && !muted(); }
 /** Shared, gesture-unlocked audio graph for procedural ambience and thunder. */
 export function activeAudioContext(): AudioContext | null { return isActive() ? context : null; }
 function deckSource(kind: Bed): string | null {
-  if (kind === "music") return scoreFor(scene.zone, scene.night, scene.tier, scene.boss);
+  if (kind === "music") return scoreFor(scene.zone, scene.night, scene.tier, scene.boss, scoreTurn);
   if (kind === "ambience") return ambienceFor(scene.zone, scene.night);
   if (kind === "rain") return scene.rain > 0.015 ? audioAssets.rain : null;
   return scene.fire > 0.015 ? audioAssets.fire : null;
@@ -98,7 +100,10 @@ function makeDeck(kind: Bed, src: string) {
   if (kind === "music") {
     // Music is a non-looping score, not a continuous ambience. The delay is
     // scheduled only when a recording naturally finishes, not on mute/seek.
-    el.addEventListener("ended", () => { resumeScoreAt = performance.now() + scoreSilenceMs(); });
+    el.addEventListener("ended", () => {
+      resumeScoreAt = performance.now() + scoreSilenceMs();
+      scoreTurn++;
+    });
   }
   el.volume = 0;
   const deck: Deck = { el, kind, src, volume: 0, goal: 0 };
@@ -124,7 +129,14 @@ function tick() {
     deck.el.volume = Math.min(1, Math.max(0, deck.volume));
     if (deck.goal > 0 && deck.el.paused && isActive() &&
         (deck.kind !== "music" || performance.now() >= resumeScoreAt)) {
-      if (deck.kind === "music" && deck.el.ended) deck.el.currentTime = 0;
+      if (deck.kind === "music" && deck.el.ended) {
+        // The pause is over: the next track of the playlist, or this one again if it's the only one.
+        if (deckSource("music") !== deck.src) {
+          refresh();
+          continue;
+        }
+        deck.el.currentTime = 0;
+      }
       void deck.el.play().catch(() => {});
     }
     if (deck.goal === 0 && deck.volume < 0.002) {
@@ -220,6 +232,11 @@ export function installAudio(): () => void {
   };
 }
 export function setAudioScene(change: Partial<Scene>) {
+  // A new place starts its playlist from the top (the capital opens with the theme song).
+  if (change.zone !== undefined && change.zone !== scene.zone) {
+    scoreTurn = 0;
+    resumeScoreAt = 0;
+  }
   scene = { ...scene, ...change };
   refresh();
 }

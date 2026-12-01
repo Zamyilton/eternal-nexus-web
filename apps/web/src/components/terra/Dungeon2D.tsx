@@ -1105,12 +1105,13 @@ export function drawDuelBubble(ctx: CanvasRenderingContext2D, x: number, y: numb
 }
 
 // The top-down fallback has no rigged bones; this marks the actual state
-// replicated by the server: unsheathed in front, holstered at the hip/back,
-// and a Mage staff that appears only during combat.
+// replicated by the server: drawn in front; put away, a Merchant's gadget
+// holsters while a sword or Mage staff appears only in combat.
 function drawCombatWeapon2D(
   ctx: CanvasRenderingContext2D, x: number, y: number, rot: number, drawn: boolean, classId: string, ppm: number,
 ) {
-  if (!drawn && classId === "mage") return;
+  // Put away, swords and staffs aren't carried (owner's request); only Merchant gadgets holster.
+  if (!drawn && (classId === "mage" || classId === "swordsman")) return;
   ctx.save();
   const angle = drawn ? rot : rot + Math.PI * 0.5;
   const reach = drawn ? 0.98 * ppm : 0.5 * ppm;

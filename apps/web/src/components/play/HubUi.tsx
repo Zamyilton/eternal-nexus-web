@@ -751,15 +751,41 @@ export function PlacesPanel({
 
 /* ---------- The Portal Gate ---------- */
 
-export function PortalPanel({
+/** The capital's Portal Gate (canon: gates connect the galaxy's capitals): Terra, or another world. */
+export function PortalPanel(props: Parameters<typeof TerraPortal>[0]) {
+  const [dest, setDest] = useState<"terra" | "worlds">("terra");
+  const tabs = props.onPlanet ? (
+    <div className="portal-tabs" role="tablist" aria-label="Destination">
+      <button type="button" role="tab" aria-selected={dest === "terra"} className={`btn btn-small${dest === "terra" ? " btn-gold" : ""}`} onClick={() => setDest("terra")}>
+        Planet Terra
+      </button>
+      <button type="button" role="tab" aria-selected={dest === "worlds"} className={`btn btn-small${dest === "worlds" ? " btn-gold" : ""}`} onClick={() => setDest("worlds")}>
+        Other worlds · Arcadia
+      </button>
+    </div>
+  ) : null;
+  if (dest === "worlds" && props.onPlanet)
+    return (
+      <Panel title="Portal Gate" kicker="To the other worlds" onClose={props.onClose}>
+        {tabs}
+        <OtherWorlds progress={props.progress} online={props.online} onPlanet={props.onPlanet} />
+      </Panel>
+    );
+  return <TerraPortal {...props} tabs={tabs} />;
+}
+
+function TerraPortal({
   progress,
   online,
   onClose,
   onEnter,
   social,
   ownName,
-  onPlanet,
+  onPlanet: _onPlanet,
+  tabs,
 }: {
+  /** The destination tabs, shown at the top. */
+  tabs?: ReactNode;
   progress: ProgressDoc;
   online: boolean;
   onClose: () => void;
@@ -775,6 +801,7 @@ export function PortalPanel({
   if (party && party.members.length > 1 && social) {
     return (
       <PartyPortal
+        tabs={tabs}
         party={party}
         social={social}
         ownName={ownName ?? ""}
@@ -794,6 +821,7 @@ export function PortalPanel({
   const potions = healing + mana;
   return (
     <Panel title="Portal Gate" kicker="To Planet Terra" onClose={onClose}>
+      {tabs}
       <p>
         Beyond the veil lies Terra and the Architect&apos;s dungeon: {DUNGEON_FLOORS} floors, a guardian every ten. The crossing costs{" "}
         <strong>{fee} Nexium</strong>
@@ -825,7 +853,6 @@ export function PortalPanel({
           ))}
         </div>
       )}
-      {onPlanet && <OtherWorlds progress={progress} online={online} onPlanet={onPlanet} />}
     </Panel>
   );
 }
@@ -855,6 +882,11 @@ function OtherWorlds({ progress, online, onPlanet }: { progress: ProgressDoc; on
             enough. A Contested Zone. Crossing: ◈ {PORTAL_FEE_ARCADIA}.
           </div>
           {low && <div className="hub-row-meta hub-msg-err">Recommended from level {ARCADIA_RECOMMENDED_LEVEL}. You are level {progress.level}.</div>}
+          {progress.nexium < PORTAL_FEE_ARCADIA && (
+            <div className="hub-row-meta hub-msg-err">
+              The crossing costs ◈ {PORTAL_FEE_ARCADIA}; you have ◈ {progress.nexium.toLocaleString()}. Earn more in Terra first.
+            </div>
+          )}
         </div>
         <button
           type="button"
@@ -883,6 +915,7 @@ function OtherWorlds({ progress, online, onPlanet }: { progress: ProgressDoc; on
 
 /** The Portal Gate for a Legend in a party: the leader leads everyone in Aetheria through; others can still go alone. */
 function PartyPortal({
+  tabs,
   party,
   social,
   ownName,
@@ -891,6 +924,7 @@ function PartyPortal({
   onClose,
   onEnter,
 }: {
+  tabs?: ReactNode;
   party: PartyView;
   social: SocialClient;
   ownName: string;
@@ -914,6 +948,7 @@ function PartyPortal({
   };
   return (
     <Panel title="Portal Gate" kicker="To Planet Terra, with your party" onClose={onClose}>
+      {tabs}
       {party.run ? (
         <p>Your party already has a run going. {party.run.members.includes(ownName) ? "Rejoin it from the party panel." : ""}</p>
       ) : iLead ? (

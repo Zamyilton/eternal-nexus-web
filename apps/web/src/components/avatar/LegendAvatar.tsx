@@ -287,13 +287,13 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout, classId: ClassI
     if (index === 0) {
       weaponHand = holder;
       // This is a real second copy of the same model, using its existing materials.
-      // Sword on hip/back; Merchant gadgets in a holster. Mage staffs disappear.
-      if (classId !== "mage") {
+      // Merchant gadgets ride in a holster. Swords and Mage staffs aren't worn
+      // when put away: they're called into the hand and dismissed (owner's request).
+      if (classId === "merchant") {
         const sheath = new THREE.Group();
         sheath.name = "holstered-weapon";
-        const back = classId === "swordsman" && /great|large|twohand/i.test(g.node);
-        sheath.position.set(back ? -0.28 : 0.53, back ? 1.08 : 0.77, back ? -0.40 : -0.15);
-        sheath.rotation.set(back ? -0.20 : 0.20, 0, back ? 0.75 : -0.72);
+        sheath.position.set(0.53, 0.77, -0.15);
+        sheath.rotation.set(0.20, 0, -0.72);
         const prop = item.clone(true);
         sheath.add(prop);
         root.add(sheath);
@@ -760,9 +760,9 @@ export function LegendAvatar({
     if (shown) {
       const drawn = typeof weaponDrawn === "function" ? weaponDrawn() : weaponDrawn;
       const now = performance.now();
-      // Drawing a staff conjures it from mana; dismissing it leaves a tiny magic glyph.
+      // Drawing a staff or sword calls it into the hand; putting it away leaves a brief glint.
       if (lastDrawn.current !== null && lastDrawn.current !== drawn) {
-        if (classId === "mage") {
+        if (classId === "mage" || classId === "swordsman") {
           setStaffGlint(now);
           swapAt.current = 0;
         } else if (animationRef.current === "idle" && !move.current && shown.actions.interact) {
@@ -814,7 +814,9 @@ export function LegendAvatar({
       </group>
       {levelUpAt > 0 && <LevelUpAura at={levelUpAt} />}
       {rankUpAt > 0 && <LevelUpAura at={rankUpAt} rank />}
-      {classId === "mage" && staffGlint > 0 && <StaffSheathGlint at={staffGlint} />}
+      {(classId === "mage" || classId === "swordsman") && staffGlint > 0 && (
+        <StaffSheathGlint at={staffGlint} color={classId === "mage" ? "#AB83FF" : "#E8C46A"} light={classId === "mage" ? "#B29AFF" : "#FFE2A0"} />
+      )}
       {layout.aura && auraOutput > 0 && <PathAura color={layout.aura} output={auraOutput} />}
       {!layoutOverride && !unarmed && (
         <PowerAura color={auraColorFor(classId, gear?.br, auraAffinity)} level={auraLevel} strength={auraStrength} output={auraOutput} />
@@ -823,8 +825,8 @@ export function LegendAvatar({
   );
 }
 
-/** A brief violet flash when the Mage summons or dismisses a staff. */
-function StaffSheathGlint({ at }: { at: number }) {
+/** A brief flash when a Mage's staff or a Swordsman's blade is called or dismissed (violet for staffs, steel-gold for swords). */
+function StaffSheathGlint({ at, color = "#AB83FF", light = "#B29AFF" }: { at: number; color?: string; light?: string }) {
   const glow = useRef<THREE.Group>(null);
   useFrame(() => {
     if (!glow.current) return;
@@ -835,9 +837,9 @@ function StaffSheathGlint({ at }: { at: number }) {
   return <group ref={glow} position={[0.32, 1.0, 0.24]}>
     <mesh rotation={[-Math.PI/2, 0, 0]}>
       <torusGeometry args={[0.38, 0.035, 6, 22]} />
-      <meshBasicMaterial color="#AB83FF" transparent opacity={0.75} depthWrite={false} />
+      <meshBasicMaterial color={color} transparent opacity={0.75} depthWrite={false} />
     </mesh>
-    <pointLight color="#B29AFF" intensity={1} distance={2} />
+    <pointLight color={light} intensity={1} distance={2} />
   </group>;
 }
 

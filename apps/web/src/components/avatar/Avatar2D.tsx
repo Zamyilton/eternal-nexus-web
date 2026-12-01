@@ -40,7 +40,7 @@ interface Avatar2DProps {
   /** Checking stats (others see a small glowing panel held up). */
   statsPanel?: PanelState;
   className?: string;
-  /** Live combat state: swords go onto the hip, gadgets into holsters, staffs vanish. */
+  /** Live combat state: gadgets go into holsters; swords and staffs vanish when put away. */
   weaponDrawn?: boolean;
   /** Accessible description; defaults to a summary of the class. */
   title?: string;
@@ -119,7 +119,7 @@ export function Avatar2D({ recipe, classId, className, title, gear, statsPanel =
           <circle cy="44" r="11" fill={p.skin} />
         </g>
       ))}
-      {!weaponDrawn && classId !== "mage" && <g transform="translate(102 88) rotate(75 100 150) scale(.7)">
+      {!weaponDrawn && classId === "merchant" && <g transform="translate(102 88) rotate(75 100 150) scale(.7)">
         {(weapons.some((w) => w.startsWith("sword_"))) && <Sword x={100 - shoulder - 6} />}
         {(weapons.some((w) => w.startsWith("crossbow_"))) && <Crossbow x={100 - shoulder - 6} />}
         {(weapons.includes("smokebomb")) && <SmokeBomb x={100 + shoulder + 6} />}

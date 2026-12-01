@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "tsx --test src/*.test.ts",
     "close-account": "tsx src/admin/close-account.ts",
-    "set-admin": "tsx src/admin/set-admin.ts"
+    "set-admin": "tsx src/admin/set-admin.ts",
+    "reset-world": "tsx src/admin/reset-world.ts"
   },
   "dependencies": {
     "@colyseus/core": "^0.18.30",

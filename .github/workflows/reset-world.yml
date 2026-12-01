@@ -1,0 +1,59 @@
+# Owner-only: start the world over. Closes and deletes every account that
+# isn't an admin, resets every admin to a fresh start (their Legend's name,
+# look and class stay), and clears guilds, server firsts and transfer
+# records. Paystack payment records, the admin log and under-18 sign-up
+# blocks are kept. Run it from GitHub: Actions → "Reset the world" → Run
+# workflow. Only people with write access to this repository can run it, and
+# it needs the FIREBASE_SERVICE_ACCOUNT repository secret.
+#
+# Run it once with the box empty to see the counts (nothing changes), then
+# again with RESET typed in. This repository is public, so the logs show
+# counts only: no emails, names or UIDs.
+
+name: Reset the world
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type RESET to delete every non-admin account and reset progress. Anything else only shows what would happen."
+        required: false
+        type: string
+        default: ""
+      include_paid:
+        description: "Also delete accounts that bought Nexium with real money (tick only if those were test payments)."
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reset-world
+  cancel-in-progress: false
+
+jobs:
+  reset:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Reset the world
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          CONFIRM: ${{ inputs.confirm }}
+          INCLUDE_PAID: ${{ inputs.include_paid }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::error::Add the FIREBASE_SERVICE_ACCOUNT repository secret first (docs/setup.md)."
+            exit 1
+          fi
+          set -- 
+          if [ "$CONFIRM" = "RESET" ]; then set -- --yes; fi
+          if [ "$INCLUDE_PAID" = "true" ]; then set -- "$@" --include-paid; fi
+          npm run reset-world -w @eternal-nexus/server -- "$@"

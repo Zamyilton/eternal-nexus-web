@@ -68,11 +68,11 @@ try {
     assert.match(await toggle.textContent() ?? "", /Music off/, `${name}: mute persisted after reload`);
     await toggle.click();
     assert.match(await toggle.textContent() ?? "", /Music on/, `${name}: unmute works`);
-    await page.waitForFunction(() => window.__musicElements.some(e => e.src.includes("eternal-nexus-main-theme.mp3")), { timeout: 8000 });
-    const music = await page.evaluate(() => window.__musicElements.filter(e => e.src.includes("eternal-nexus-main-theme.mp3")).map(e => ({ src: e.src, preload: e.preload })));
+    await page.waitForFunction(() => window.__musicElements.some(e => e.src.includes("legends-unbound.mp3")), { timeout: 8000 });
+    const music = await page.evaluate(() => window.__musicElements.filter(e => e.src.includes("legends-unbound.mp3")).map(e => ({ src: e.src, preload: e.preload })));
     assert.ok(music.length > 0, `${name}: real score assigned to audio element on gesture`);
     assert.equal(music[0].preload, "auto", `${name}: website score can prebuffer`);
-    const head = await page.request.head(origin + "/audio/pixabay/eternal-nexus-main-theme.mp3");
+    const head = await page.request.head(origin + "/audio/music/legends-unbound.mp3");
     assert.equal(head.status(), 200, `${name}: real main theme is served`);
     assert.match(head.headers()["content-type"] ?? "", /audio|mpeg|octet-stream/i, `${name}: MP3 MIME`);
     if (!isMobile) {

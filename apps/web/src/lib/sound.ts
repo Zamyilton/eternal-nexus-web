@@ -123,11 +123,20 @@ export function playThunder(delay: number, loudness: number) {
       const loud = Math.max(0.68, Math.min(1, loudness));
       // The shorter clap measures roughly 3x the RMS level of thunder2.mp3.
       // Let it lead the storm, followed by a quieter distant rolling tail.
-      const played = playSample("thunder", { volume: Math.max(0.82, loud) });
-      if (!played) playSample("lightning", { volume: loud * 0.8 });
-      if (loudness > 0.55) window.setTimeout(() => {
-        playSample("thunderLong", { volume: Math.min(0.58, loud * 0.5) });
-      }, 280);
+      const near = delay < 1.4;
+      const pick = <T,>(a: T, b: T) => (Math.random() < 0.6 ? a : b);
+      if (near) {
+        // Close: the strike's crack, then the clap right on top of it.
+        playSample("lightningStrike", { volume: Math.max(0.75, loud) });
+        const played = playSample(pick("thunderClose", "thunder"), { volume: Math.max(0.82, loud) });
+        if (!played) playSample("lightning", { volume: loud * 0.8 });
+      } else {
+        // Further off: a rolling rumble, softer the further it is.
+        playSample(pick("thunderFar", "thunderLong"), { volume: Math.max(0.45, Math.min(0.9, loud)) });
+      }
+      if (near && loudness > 0.55) window.setTimeout(() => {
+        playSample(pick("thunderFar", "thunderLong"), { volume: Math.min(0.58, loud * 0.5) });
+      }, 420);
       thunderQuake(loud);
     }, Math.max(0, delay) * 1000);
     return;
@@ -194,10 +203,11 @@ export function playSpell(kind: SpellSound, volume = 1) {
   const t = a.currentTime + 0.01;
   const v = Math.max(0, Math.min(1, volume));
   const file = {
-    fire: "fireSpell", ice: "iceSpell", lightning: "lightningSpell",
-    earth: "earthSpell", water: "magic", wind: "magic",
-    dark: "magic", holy: "holySpell", light: "sparkle",
-    steel: "impact", gadget: "magic",
+    // Played as a spell lands (its cast has its own sound: gameAudioEvents.ts).
+    fire: "fireImpact", ice: "iceImpact", lightning: "lightningImpact",
+    earth: "earthImpact", water: "waterImpact", wind: "windImpact",
+    dark: "darkImpact", holy: "heal", light: "lightImpact",
+    steel: "swordClash", gadget: "trapGadget",
   } as const;
   if (playSample(file[kind], { volume: v })) return;
   switch (kind) {

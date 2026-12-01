@@ -1,6 +1,6 @@
 "use client";
 
-import { skillElement, type CombatEvent } from "@eternal-nexus/shared";
+import { POWER_OF_ABILITY, POWERS, skillElement, type CombatEvent } from "@eternal-nexus/shared";
 import { playNexium, playSample, setAudioScene, type AudioPoint } from "./audio";
 import { playBladeHit, playSwordClash, playSwordSwing } from "./sound";
 import { creatureVoice, ELEMENT_SOUNDS, type SampleName } from "./audioCatalog";
@@ -38,7 +38,9 @@ export function soundForCombatEvent(e: CombatEvent, listener?: AudioPoint, creat
   }
   if (e.t === "swing") {
     const el = skillElement(e.attack);
-    if (el && ELEMENT_SOUNDS[el]) playSample(ELEMENT_SOUNDS[el]!.cast, { volume: 0.4 });
+    const power = POWER_OF_ABILITY[e.attack];
+    if (power) playSample(POWERS[power].sound as SampleName, { volume: 0.6 });
+    else if (el && ELEMENT_SOUNDS[el]) playSample(ELEMENT_SOUNDS[el]!.cast, { volume: 0.4 });
     else if (/fire|flame/i.test(e.attack)) playSample("fireCast", { volume: 0.4 });
     else if (BLADE.test(e.attack)) {
       if (!playSample("swordSwing", { volume: 0.42 })) playSwordSwing(/heavy|cleave|whirl|crush|rising|wide/i.test(e.attack));

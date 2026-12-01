@@ -76,6 +76,7 @@ import {
   HUB_MESSAGES,
   INTERACT_RADIUS,
   PORTAL_FEE_ARCADIA,
+  POWER_MESSAGES,
   ITEMS,
   MATERIALS,
   NPCS,
@@ -207,6 +208,7 @@ import { redeemRule } from "../economy/standing";
 import { hireApprenticeRule, renameApprenticeRule } from "../economy/apprentices";
 import { civicQuestRule } from "../economy/civicQuests";
 import { dragonTool, worldEvents, type WorldListener } from "../world/events";
+import { attuneRule } from "../economy/powers";
 import { issueTicket } from "../world/travel";
 import { beginTrialRule, ceremonySeenRule, choosePathRule } from "../economy/ranks";
 import { issueTrialTicket } from "../trials/tickets";
@@ -756,6 +758,13 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     this.onMessage(SOCIAL_MESSAGES.partyRun, (client, message: PartyRunRequest) => this.handlePartyRun(client, message));
 
     // Out to the wilds through the Forest Gate; the Enforcers' Bureau beside it.
+    // Canon's Special Powers: attune Power Shards into the next ability (economy/powers.ts).
+    this.onMessage(POWER_MESSAGES.attune, (client, m: { power?: unknown; requestId?: unknown }) =>
+      this.economy(client, async (s) => {
+        if (!validRequestId(m?.requestId)) return { ok: false, error: "Bad request." };
+        return getServices().store.mutate(s.uid, `power-${m.requestId}`, attuneRule(m?.power));
+      }),
+    );
     this.onMessage(WILDS_MESSAGES.gate, (client, m: GateRequest) =>
       m?.gateId === "arcadia" ? this.portalToArcadia(client) : this.handleGate(client, m),
     );

@@ -6,6 +6,7 @@
 // gadgets/traps/luck crits per CLAUDE.md) and that skills cost mana; every
 // number here is a placeholder to tune (docs/decisions.md).
 
+import { POWER_COMBAT } from "../powers";
 import type { ClassId } from "../classes";
 import type { ElementId } from "../magic";
 import type { StatBlock } from "../stats";
@@ -613,6 +614,8 @@ export const SKILL_COMBAT: Record<string, SkillCombat> = {
   "restoring-touch": { skillId: "restoring-touch", cooldown: 14, effect: { kind: "heal", target: "ally", amount: 70, radius: 7 } },
   sanctuary: { skillId: "sanctuary", cooldown: 22, effect: { kind: "heal", target: "area", amount: 40, radius: 5 } },
   "light-orb": { skillId: "light-orb", cooldown: 2, effect: { kind: "light" } },
+  // Canon's Special Powers (powers.ts): open to every class, earned from bosses.
+  ...POWER_COMBAT,
 };
 
 /** The element a skill belongs to, if any. */

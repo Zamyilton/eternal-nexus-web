@@ -49,6 +49,7 @@ import { FriendsPanel } from "./Friends";
 import { MissionsPanel } from "./Missions";
 import { DailyRewardPanel } from "./DailyReward";
 import { GuildPanel } from "./GuildPanel";
+import { PowersPanel, canAttuneAny } from "./PowersPanel";
 import { LeaderboardPanel } from "./LeaderboardPanel";
 import { PartyPanel, PlayerCard, SocialToasts, useSocial, type CardTarget } from "./Social";
 import { createControls, isTouchPrimary } from "./controls";
@@ -84,6 +85,7 @@ type OpenPanel =
   | { kind: "missions" }
   | { kind: "daily" }
   | { kind: "guild" }
+  | { kind: "powers" }
   | { kind: "admin" }
   | { kind: "aura" }
   | { kind: "stats" }
@@ -631,6 +633,7 @@ export function AetheriaView() {
     { key: "stats", label: "Stats", onSelect: () => togglePanel({ kind: "stats" }), dot: progress.statPoints > 0, active: panel?.kind === "stats" },
     { key: "friends", label: "Friends", onSelect: () => togglePanel({ kind: "friends" }), dot: friendAsks > 0, active: panel?.kind === "friends" },
     { key: "missions", label: "Missions", onSelect: () => togglePanel({ kind: "missions" }), active: panel?.kind === "missions" },
+    { key: "powers", label: "Powers", onSelect: () => togglePanel({ kind: "powers" }), dot: canAttuneAny(progress), active: panel?.kind === "powers" },
     { key: "guild", label: "Guild", onSelect: () => togglePanel({ kind: "guild" }), dot: (social?.guild?.invites.length ?? 0) > 0, active: panel?.kind === "guild" },
     { key: "daily", label: "Daily reward", onSelect: () => togglePanel({ kind: "daily" }), dot: social?.login?.canClaim === true, active: panel?.kind === "daily" },
     { key: "boards", label: "Leaderboards", onSelect: () => togglePanel({ kind: "boards" }), active: panel?.kind === "boards" },
@@ -866,6 +869,7 @@ export function AetheriaView() {
       {panel?.kind === "friends" && <FriendsPanel social={social} ownName={legend.name} onWhisper={whisperTo} onClose={() => setPanel(null)} />}
       {panel?.kind === "missions" && <MissionsPanel social={social} onClose={() => setPanel(null)} />}
       {panel?.kind === "daily" && <DailyRewardPanel social={social} onClose={() => setPanel(null)} />}
+      {panel?.kind === "powers" && <PowersPanel hub={hub} progress={progress} online={online} onClose={() => setPanel(null)} />}
       {panel?.kind === "guild" && <GuildPanel social={social} ownName={ownName} atHall={nearPlace === "guild-hall"} onClose={() => setPanel(null)} />}
       {panel?.kind === "admin" && social?.isAdmin && (
         <AdminPanel

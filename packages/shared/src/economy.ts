@@ -12,6 +12,7 @@
 // market gear: everything marked `placeholder: true` is a stand-in for the
 // owner to replace (see docs/decisions.md).
 
+import { POWER_LIST, type PowerId } from "./powers";
 import type { AppearanceRecipe } from "./appearance";
 import { CLASSES, type BranchId, type ClassId, type SubclassId } from "./classes";
 import { getMartialRank, type MartialRankTier } from "./ranks";
@@ -164,6 +165,8 @@ export interface SkillDefinition {
   retired?: true;
   /** Canon names the ability; numbers and descriptions are still placeholders. */
   canon?: true;
+  /** A Special Power's ability (powers.ts): never taught or sold, awakened by attuning Power Shards. */
+  power?: PowerId;
   placeholder: true;
 }
 
@@ -555,6 +558,12 @@ export const SKILLS: Record<string, SkillDefinition> = Object.fromEntries(
       manaCost: 4,
       description: "A floating orb of light that follows you and lights up the dark: nights, fog, the dungeon. Others see it too.",
     }),
+    // Canon's Special Powers: not tied to any class, never taught (powers.ts).
+    ...POWER_LIST.flatMap((pw) =>
+      pw.abilities.map((a) =>
+        skill({ id: a.id, name: a.name, classId: "any", trainer: "reallocator", price: 0, manaCost: a.manaCost, description: a.description, power: pw.id, canon: true }),
+      ),
+    ),
   ].map((s) => [s.id, s]),
 );
 
@@ -562,7 +571,7 @@ export const SKILL_LIST: SkillDefinition[] = Object.values(SKILLS);
 
 /** Skills a Denizen still teaches (retired ones aren't). */
 export function skillsTaughtBy(npc: NpcId): SkillDefinition[] {
-  return SKILL_LIST.filter((s) => s.trainer === npc && !s.retired);
+  return SKILL_LIST.filter((s) => s.trainer === npc && !s.retired && !s.power);
 }
 
 /** Can this class use this skill (its own class's, or the Church's)? */
@@ -589,6 +598,7 @@ export function learnBlock(
   p: Pick<ProgressDoc, "skills" | "level" | "magic"> & Partial<Pick<ProgressDoc, "martialRank" | "subclass" | "branch">>,
 ): string | null {
   if (skill.retired) return "That skill isn't taught any more.";
+  if (skill.power) return "Special Powers can't be taught or bought. Attune Power Shards won from powerful bosses.";
   if (!skillForClass(skill, classId)) return "Your mana circuit rejects skills from another class.";
   if (p.skills.includes(skill.id)) return "You already know this skill.";
   if (skill.rank && (p.martialRank ?? 1) < skill.rank) return `Reach the rank of ${getMartialRank(skill.rank)?.name ?? skill.rank} first.`;

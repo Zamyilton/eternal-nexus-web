@@ -59,6 +59,7 @@ import {
   type LootDrop,
   type ProgressDoc,
   type StatId,
+  POWERS,
 } from "@eternal-nexus/shared";
 import type { Outcome } from "./rules";
 
@@ -362,6 +363,12 @@ export function addLoot(p: ProgressDoc, drops: LootDrop[]): number {
       }
       inst.id = newGearId(p);
       p.gear.push(inst);
+    } else if (d.kind === "shard") {
+      // Bound Power Shards: kept with the Legend's powers, never sold or stacked away.
+      if (!POWERS[d.power]) continue;
+      p.powers ??= {};
+      const cur = p.powers[d.power] ?? { shards: 0, unlocked: 0 };
+      p.powers[d.power] = { ...cur, shards: cur.shards + Math.max(0, Math.floor(d.count)) };
     } else {
       const max = ITEMS[d.id]?.maxStack ?? Number.MAX_SAFE_INTEGER;
       if (!ITEMS[d.id] && !MATERIALS[d.id]) continue;

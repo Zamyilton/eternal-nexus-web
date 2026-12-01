@@ -9,6 +9,7 @@ import { speak } from "./voice";
 import type { Room } from "@colyseus/sdk";
 import type { User } from "firebase/auth";
 import {
+  POWER_MESSAGES,
   AETHERIA_ROOM,
   INVASION_MESSAGES,
   type InvasionStrikeResponse,
@@ -699,6 +700,11 @@ export class HubConnection {
 
   upgradeDisintegration() {
     return this.ask(GROWTH_MESSAGES.disintegrationUpgrade, { requestId: newRequestId() });
+  }
+
+  /** Canon's Special Powers: attune Power Shards into the next ability. */
+  attunePower(power: string) {
+    return this.ask(POWER_MESSAGES.attune, { power, requestId: newRequestId() });
   }
 
   learn(skillId: string) {

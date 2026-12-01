@@ -994,3 +994,27 @@ their race or strong enough."
   (Tempest, Elysium, Celestia, Infernus, Nexus, Abyss), not open yet.
 Placeholders: the fee, levels, monster names and stats, the glade's layout.
 Arcadia's elves, fairies and giants (canon) aren't Denizens yet.
+
+## Special Powers (December 2026, canon "Special Powers — Quest & Boss Rewards")
+All ten manipulations with canon's three abilities each (`packages/shared/src/powers.ts`),
+open to every class ("not tied to any class"), each with its own colours, cast
+sound and body motion. They are won, never taught or sold:
+- **Power Shards** fall from powerful bosses (canon: "defeating powerful
+  bosses"), bound to the Legend: never sold, traded or given (canon's rule for
+  Legendary Skills). Each Legend present has a 12% chance at the power's boss,
+  the killing blow another 10%, and a Legend's first win over a dungeon boss
+  always yields one. Shards ride in the run bag, so falling loses them (canon).
+- **Attuning** (the Powers panel in the capital): 1, then 2, then 3 shards awaken
+  the abilities in order. Ledgered (kind `power`), no Nexium moves.
+- Which boss holds which power (placeholders): Glass, the Warden (10); Shadow,
+  the Bone Marshal (20); Illusion, the Weeping Herald (30); Crystal, the Forge
+  Engine (40); Storm, the Storm Conduit (50); Nature, the Grafted (60); Magma,
+  the Titan (70); Aether, the Veil Render (80); Soul, the Lich Sovereign (90);
+  Celestial, the Warden of the World Tree (Arcadia).
+- Adaptations to existing combat: reflection (Crystal Armor, Diamond Skin) is
+  damage reduction; Prism Refraction is a wall that stops projectiles; Warp
+  Rift moves the caster only; Call of the Wild and Spirit Projection are
+  summoned attackers that fight from where they're cast; Cosmic Rebirth fully
+  heals allies nearby but doesn't yet raise the fallen. Quest-based powers
+  ("epic quests", "ancient secrets") come with the quest system. Numbers are
+  placeholders for a balance pass.

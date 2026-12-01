@@ -90,6 +90,9 @@ import {
   weightOf,
   type AimTarget,
   type ReactionKind,
+  POWERS,
+  POWER_OF_BOSS,
+  SHARD_DROP,
 } from "@eternal-nexus/shared";
 import { BossDirector, hasBossScript } from "./bosses";
 
@@ -1810,6 +1813,8 @@ export class DungeonSim {
         this.emit({ t: "loot", amount: drop, x: m.x, z: m.z, id: p.id });
         if (def.ai !== "boss" && def.ai !== "anchor") this.giveLoot(p, source, m.x, m.z);
       }
+      // A power's guardian that isn't a dungeon boss (the World Tree's Warden).
+      if (def.ai !== "boss") this.powerShards(m);
     }
   }
 
@@ -2873,6 +2878,7 @@ export class DungeonSim {
     // The party's highest Luck helps everyone present (growth/loot.ts BOSS_LUCK).
     const luck = this.partyBossLuck(this.alivePlayers());
     for (const p of this.alivePlayers()) this.giveLoot(p, "boss", m.x, m.z, this.floor, luck);
+    this.powerShards(m);
     const killer = m.lastHitBy ? this.players.get(m.lastHitBy) : undefined;
     if (killer?.alive && !killer.away) {
       const bonus = Math.max(1, Math.round(this.plan.killingBlowBonus * (0.5 + this.rand()) * killer.fx.nexiumGain));
@@ -2934,6 +2940,36 @@ export class DungeonSim {
     return awards;
   }
 
+  /**
+   * Canon's Special Powers: a power's boss can yield its bound Power Shard to
+   * each Legend who stood against it (the killing blow rolls again; a Legend's
+   * first win over a dungeon boss always yields one). Into the run bag, so
+   * falling still loses it (canon).
+   */
+  private shardRand = (() => {
+    let x = (Date.now() ^ 0x9e3779b9) >>> 0 || 1;
+    return () => {
+      x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+      return x / 4294967296;
+    };
+  })();
+
+  protected powerShards(m: SimMonster) {
+    const power = POWER_OF_BOSS[m.kind];
+    if (!power) return;
+    const present = this.alivePlayers().filter((p) => this.floors || Math.hypot(p.x - m.x, p.z - m.z) < 25);
+    // Its own random draws, so a power's boss never shifts the fight's own luck.
+    const roll = this.shardRand;
+    for (const p of present) {
+      const first = this.floors && this.floor > p.deepestFloor;
+      let count = first || roll() < SHARD_DROP.chance ? 1 : 0;
+      if (m.lastHitBy === p.id && roll() < SHARD_DROP.killingBlow) count++;
+      if (!count) continue;
+      p.loot.push({ kind: "shard", power, count });
+      this.emit({ t: "drop", id: p.id, x: m.x, z: m.z, items: [{ kind: "shard", name: `${POWERS[power].name.split(" ")[0]} Shard`, count, rarity: "legendary" }] });
+    }
+  }
+
   /** Rolls one Legend's loot (growth/loot.ts) into their run bag and shows the find. */
   protected giveLoot(p: SimPlayer, source: LootSource, x: number, z: number, floor = this.floor, bossLuck = 0): DropView[] {
     const tilt = Math.min(1, p.fx.rarityTilt + this.might().rarityTilt);
@@ -2947,7 +2983,9 @@ export class DungeonSim {
     const items: DropView[] = drops.map((d) =>
       d.kind === "gear"
         ? { kind: "gear", name: gearName(d.item), count: 1, rarity: d.item.rarity }
-        : { kind: d.kind, name: d.kind === "material" ? (MATERIALS[d.id]?.name ?? d.id) : (ITEMS[d.id]?.name ?? d.id), count: d.count },
+        : d.kind === "shard"
+          ? { kind: "shard", name: `${POWERS[d.power].name.split(" ")[0]} Shard`, count: d.count, rarity: "legendary" as const }
+          : { kind: d.kind, name: d.kind === "material" ? (MATERIALS[d.id]?.name ?? d.id) : (ITEMS[d.id]?.name ?? d.id), count: d.count },
     );
     this.emit({ t: "drop", id: p.id, x, z, items });
     return items;

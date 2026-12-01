@@ -27,6 +27,7 @@ import { normalizeApprentice } from "./apprentices";
 import { isCivilianId } from "./town/civilians";
 import { normalizeDaily, type DailyMissions } from "./missions";
 import { normalizeLogin, type LoginState } from "./dailyLogin";
+import { normalizePowers, type PowerProgress } from "./powers";
 import { normalizeMagic, type MagicProgress } from "./magic";
 import { normalizeSkillBar } from "./skillBar";
 import { normalizePurchaseLots, normalizeTransferDay, type PurchaseLot, type TransferDay } from "./transfers";
@@ -151,6 +152,8 @@ export interface ProgressDoc {
   daily?: DailyMissions;
   /** Daily sign-in rewards (dailyLogin.ts); written by the server only. */
   login?: LoginState;
+  /** Special Powers (powers.ts): shards held and abilities awakened; written by the server only. */
+  powers?: PowerProgress;
   /** One independent resident commission, not part of the daily board. */
   civicQuest?: import("./civicQuests").CivicQuestState;
   /** Last claimed time for each resident, prevents repeated instant payouts. */
@@ -291,7 +294,9 @@ export interface LedgerEntry {
     /** The daily sign-in reward (dailyLogin.ts). */
     | "login"
     /** A guild's registration fee (guilds.ts). */
-    | "guild";
+    | "guild"
+    /** Power Shards attuned into an ability (powers.ts; no Nexium moves). */
+    | "power";
   /** Grant name, skill id, item id, portal route or run id. */
   ref: string;
   quantity: number;
@@ -396,6 +401,7 @@ export function normalizeProgress(data: unknown): ProgressDoc {
   const grants = (d.grants && typeof d.grants === "object" ? d.grants : {}) as Record<string, unknown>;
   const daily = normalizeDaily(d.daily);
   const login = normalizeLogin(d.login);
+  const powers = normalizePowers(d.powers);
   const transfers = normalizeTransferDay(d.transfers);
   const purchaseLots = normalizePurchaseLots(d.purchaseLots);
   const magic = normalizeMagic(d.magic);
@@ -447,6 +453,7 @@ export function normalizeProgress(data: unknown): ProgressDoc {
     ...(nonNegativeInt(d.bagSlots, 0) > 0 ? { bagSlots: Math.min(BAG_UPGRADE.maxExtra, nonNegativeInt(d.bagSlots, 0)) } : {}),
     ...(daily ? { daily } : {}),
     ...(login ? { login } : {}),
+    ...(powers ? { powers } : {}),
     ...(d.civicQuest && typeof d.civicQuest === "object" &&
       typeof (d.civicQuest as Record<string, unknown>).id === "string" &&
       isCivilianId((d.civicQuest as Record<string, unknown>).id) &&

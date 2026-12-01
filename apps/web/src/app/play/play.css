@@ -6395,3 +6395,29 @@ body.nexus-aim-locked::after {
 .power-abilities li.is-awake { opacity: 1; }
 .power-abilities li span { display: block; }
 @media (prefers-reduced-motion: reduce) { .power.is-known .power-sigil { animation: none; } }
+
+/* XP Multiplier Events badge (GameHud.tsx). */
+.xp-event {
+  position: fixed;
+  top: max(8px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 55;
+  display: flex;
+  gap: 6px;
+  pointer-events: none;
+}
+.xp-event-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  letter-spacing: 0.02em;
+  background: rgba(14, 11, 26, 0.72);
+  border: 1px solid rgba(232, 196, 106, 0.5);
+  color: var(--gold);
+  white-space: nowrap;
+}
+.xp-event-pill.is-surge { border-color: var(--void); color: #e6d9ff; box-shadow: 0 0 14px rgba(169, 139, 255, 0.45); animation: xp-surge 2.4s ease-in-out infinite; }
+.xp-event-pill.is-soon { opacity: 0.85; }
+@keyframes xp-surge { 50% { box-shadow: 0 0 22px rgba(169, 139, 255, 0.7); } }
+@media (prefers-reduced-motion: reduce) { .xp-event-pill.is-surge { animation: none; } }

@@ -579,6 +579,23 @@ export function skillForClass(skill: SkillDefinition, classId: ClassId): boolean
   return skill.classId === "any" || skill.classId === classId;
 }
 
+/**
+ * Canon "The Grace of the Boundless": a Legend so blessed "may learn every
+ * skill across all classes, but only after fully mastering every skill within
+ * their own class first". So: their own class's skills, plus any class's once
+ * every skill their class's trainers teach (not path-, rank- or element-gated
+ * ones they can't reach yet) is learned.
+ */
+export function ownClassMastered(classId: ClassId, learned: readonly string[]): boolean {
+  const own = SKILL_LIST.filter((s) => s.classId === classId && !s.retired && !s.power && !s.subclass && !s.branch && !s.element && !s.rank);
+  return own.every((s) => learned.includes(s.id));
+}
+export function skillAllowed(skill: SkillDefinition, classId: ClassId, p: { grace?: boolean; skills: readonly string[] }): boolean {
+  return skillForClass(skill, classId) || (p.grace === true && ownClassMastered(classId, p.skills));
+}
+/** Roughly how rare the Grace is (canon: "only to an infinitesimal number"). Placeholder. */
+export const GRACE_CHANCE = 1 / 5000;
+
 /** The skills of an element, in the order they're taught. */
 export function elementSpells(element: ElementId): SkillDefinition[] {
   return SKILL_LIST.filter((s) => s.element === element).sort((a, b) => (a.tier ?? 0) - (b.tier ?? 0));
@@ -595,11 +612,14 @@ const branchLabel = (classId: ClassId, id: BranchId) =>
 export function learnBlock(
   skill: SkillDefinition,
   classId: ClassId,
-  p: Pick<ProgressDoc, "skills" | "level" | "magic"> & Partial<Pick<ProgressDoc, "martialRank" | "subclass" | "branch">>,
+  p: Pick<ProgressDoc, "skills" | "level" | "magic"> & Partial<Pick<ProgressDoc, "martialRank" | "subclass" | "branch" | "grace">>,
 ): string | null {
   if (skill.retired) return "That skill isn't taught any more.";
   if (skill.power) return "Special Powers can't be taught or bought. Attune Power Shards won from powerful bosses.";
-  if (!skillForClass(skill, classId)) return "Your mana circuit rejects skills from another class.";
+  if (!skillAllowed(skill, classId, p))
+    return (p as { grace?: boolean }).grace
+      ? "The Grace of the Boundless opens other classes' skills only once you have mastered your own."
+      : "Your mana circuit rejects skills from another class.";
   if (p.skills.includes(skill.id)) return "You already know this skill.";
   if (skill.rank && (p.martialRank ?? 1) < skill.rank) return `Reach the rank of ${getMartialRank(skill.rank)?.name ?? skill.rank} first.`;
   if (skill.subclass && p.subclass !== skill.subclass) return `Only Legends on the ${subclassLabel(classId, skill.subclass)} path learn this.`;

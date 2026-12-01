@@ -105,7 +105,7 @@ import {
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin } from "../admin/tools";
 import { trackMissions } from "../missions";
 import { bankRun, chargePortal, consumePotion, masteryRule, readOnly, refundRevive, reviveRule, setSkillBar } from "../economy/rules";
-import { allocatePoints, awardXp, grantLevels } from "../economy/growth";
+import { allocatePoints, awardXp, grantLevels, recordBestiary } from "../economy/growth";
 import { progressListeners, type ProgressListener } from "./live";
 import { allowBurst, checkMove, newMoveTracker, resetMoveTracker, type MoveTracker } from "../movement";
 import { loadControls, registerControlsHandlers } from "../prefs";
@@ -511,7 +511,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       if (!p?.alive) return { ok: false, error: s.classId === "mage" ? "You can't cast now." : "You can't do that now." };
       const def = SKILL_COMBAT[m.skillId];
       const info = SKILLS[m.skillId];
-      if (!def || !info || !p.skills.has(m.skillId) || (info.classId !== "any" && info.classId !== s.classId))
+      if (!def || !info || !p.skills.has(m.skillId) || (info.classId !== "any" && info.classId !== s.classId && !s.welcome?.progress?.grace))
         return { ok: false, error: `You haven't learned that ${word}.` };
       const dist = typeof m.dist === "number" && Number.isFinite(m.dist) ? m.dist : undefined;
       const required = s.classId === "mage" ? mageChantMs(m.skillId, p.stats.intelligence) : 0;
@@ -755,6 +755,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       power: build.power,
       level: progress.level,
       deepestFloor: progress.deepestFloor,
+      bestiary: new Set(progress.bestiary ?? []),
+      grace: progress.grace === true,
       skills: new Set(progress.skills),
       path: progress,
       affinities: progress.magic?.affinities ?? [],
@@ -1498,8 +1500,10 @@ export class TerraRoom extends Room<{ state: TerraState }> {
         // The guild's perk: more XP from dungeon runs (guilds.ts guildPerks).
         const earned = Math.round(a.xp * (1 + guilds().dungeonXpBonus(s.uid)));
         let xp = earned;
+        const kinds = a.player.newKinds?.splice(0) ?? [];
         const out = await getServices().store.mutate(s.uid, null, (cur) => {
           const r = awardXp(cur, earned, a.floor);
+          if (r.ok && kinds.length) recordBestiary(r.progress, kinds);
           if (r.ok) {
             levelsGained = r.levelsGained ?? 0;
             xp = r.xp ?? earned;

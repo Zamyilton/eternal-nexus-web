@@ -1018,3 +1018,23 @@ sound and body motion. They are won, never taught or sold:
   heals allies nearby but doesn't yet raise the fallen. Quest-based powers
   ("epic quests", "ancient secrets") come with the quest system. Numbers are
   placeholders for a balance pass.
+
+## Canon systems filled in (December 2026)
+- **XP Multiplier Events** (canon): **Nexus Surge**, ×2 XP everywhere for 24 hours,
+  in roughly one week in four on a seeded day, announced a day ahead; and
+  **Festivals** on Aetheria (1–2 January, 20–22 June, 24–26 December) boosting
+  quest and mission XP ×1.5. The schedule is computed from the calendar
+  (`packages/shared/src/xpEvents.ts`), so servers and clients agree; a badge at
+  the top of every game screen shows a running event or a coming Surge.
+  First Blood (server-wide first clears) needs a server-wide record and isn't built.
+- **First-kill bonuses and the bestiary** (canon: "first-kill bonuses apply for
+  new monster types"): the first kill of each type pays three times its XP and
+  enters the Legend's bestiary.
+- **Exploration & Discovery** (canon ×1.2): the first arrival in each wilds zone
+  and on Arcadia pays a third of a level's XP ×1.2, once.
+- **The Grace of the Boundless** (canon): about 1 in 5,000 new Legends are born
+  with it; they may learn any class's skills once every skill their own class's
+  trainers teach is learned. Placeholder rarity.
+Still to come from canon: skill levelling by use, Skill Books and Scrolls,
+monster skill drops and Legendary Skills, side ranks (Regional Chief, Gods),
+space travel, guild territory and wars, the banking system and exchange rates.

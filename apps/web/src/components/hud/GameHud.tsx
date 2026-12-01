@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { announcedSurge, xpEventsAt } from "@eternal-nexus/shared";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { dismiss, useCurrentNotice } from "@/lib/notices";
 
@@ -386,10 +387,38 @@ function FullscreenCorner() {
   );
 }
 
+/** XP Multiplier Events (canon): the one running now, or a Nexus Surge announced for the next day. */
+function XpEventBadge() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+  const running = xpEventsAt(now);
+  const next = announcedSurge(now);
+  const soon = next && next.startsAt > now ? next : null;
+  if (!running.length && !soon) return null;
+  const left = (t: number) => {
+    const h = Math.max(0, Math.round((t - now) / 3_600_000));
+    return h >= 1 ? `${h} h` : `${Math.max(1, Math.round((t - now) / 60_000))} min`;
+  };
+  return (
+    <div className="xp-event" role="status">
+      {running.map((e) => (
+        <span key={e.kind} className={`xp-event-pill is-${e.kind}`}>
+          {e.name} · ×{e.multiplier} {e.applies === "all" ? "XP" : "quest XP"} · {left(e.endsAt)} left
+        </span>
+      ))}
+      {soon && <span className="xp-event-pill is-soon">Nexus Surge in {left(soon.startsAt)} · ×2 XP for a day</span>}
+    </div>
+  );
+}
+
 export function RotatePrompt() {
   return (
     <>
       <FullscreenCorner />
+      <XpEventBadge />
       <RotateCard />
     </>
   );

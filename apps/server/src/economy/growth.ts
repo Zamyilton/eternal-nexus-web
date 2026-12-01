@@ -8,6 +8,7 @@
 // affinities make them go further (canon). The Stat Reallocator releases every
 // placed point for a fee that grows with level (canon).
 
+import { combatXpNow } from "../world/xpEvents";
 import {
   BAG_UPGRADE,
   ECONOMY_TUNING,
@@ -94,7 +95,8 @@ export function awardXp(current: ProgressDoc, amount: number, deepestFloor = 0, 
   if (!Number.isInteger(amount) || amount < 0) return refuse("Bad amount.");
   if (amount === 0 && deepestFloor <= current.deepestFloor) return unchanged(current);
   const p = clone(current);
-  const xp = amount + Math.floor(amount * restedNow(current.homeBuffs, now));
+  // Well rested at home adds a share; a Nexus Surge doubles the lot (xpEvents.ts).
+  const xp = Math.floor((amount + Math.floor(amount * restedNow(current.homeBuffs, now))) * combatXpNow(now));
   const levelsGained = applyXp(p, xp);
   p.deepestFloor = Math.max(p.deepestFloor, deepestFloor);
   return { ok: true, progress: p, changed: true, levelsGained, xp };
@@ -341,6 +343,12 @@ export function equipGear(current: ProgressDoc, classId: ClassId, request: { gea
   const p = clone(current);
   p.equipped[base.slot] = inst.id;
   return { ok: true, progress: p, changed: true };
+}
+
+/** Adds monster kinds to the bestiary, in place (first kills). */
+export function recordBestiary(p: ProgressDoc, kinds: readonly string[]) {
+  if (!kinds.length) return;
+  p.bestiary = [...new Set([...(p.bestiary ?? []), ...kinds])].slice(0, 500);
 }
 
 /* ---------- Run loot ---------- */

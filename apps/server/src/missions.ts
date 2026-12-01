@@ -4,6 +4,7 @@
 // straight into the bank, with a ledger entry, the moment a mission is done.
 // The client only shows MissionsState.
 
+import { questXpNow } from "./world/xpEvents";
 import {
   GROWTH_MESSAGES,
   MISSION_MESSAGES,
@@ -64,7 +65,8 @@ export function missionRule(uid: string, events: MissionEvent[], now: number, co
     const reward = out.completed.reduce((n, m) => n + m.reward, 0);
     p.nexium += reward;
     for (let i = 0; i < out.completed.length; i++) {
-      const xp = missionXp(p.level);
+      // Festivals and Surges boost quest XP (xpEvents.ts).
+      const xp = Math.round(missionXp(p.level) * questXpNow(now));
       gained.xp += xp;
       gained.levels += applyXp(p, xp);
     }

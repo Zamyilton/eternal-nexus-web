@@ -108,6 +108,9 @@ const TAU = Math.PI * 2;
  * HP, boss HP, how many come, how hard they hit) and pays every member more
  * (Nexium from kills and chests, and a better tilt towards rare finds).
  */
+/** A first kill of a new monster type pays this many times its kill XP (canon: first-kill bonuses). */
+export const FIRST_KILL_XP = 3;
+
 export const PARTY_SCALING = {
   monsterHp: 0.5,
   bossHp: 0.6,
@@ -197,6 +200,11 @@ export interface SimPlayer {
   floorTaken: number;
   /** Loot found this run, not yet banked. Lost on death. */
   loot: LootDrop[];
+  /** Monster kinds this Legend has defeated before (the bestiary), when the room tracks it; and kinds first defeated now, to save. */
+  bestiary?: Set<string>;
+  /** Canon's Grace of the Boundless: other classes' skills may be used (once learned). */
+  grace?: boolean;
+  newKinds?: string[];
   skills: Set<string>;
   x: number;
   z: number;
@@ -1062,7 +1070,7 @@ export class DungeonSim {
     const def = SKILL_COMBAT[skillId];
     const info = SKILLS[skillId];
     if (!p || !p.alive || !def || !info || !Number.isFinite(aim)) return "Can't use that now.";
-    if (!skillForClass(info, p.classId)) return "That skill belongs to another class.";
+    if (!skillForClass(info, p.classId) && !p.grace) return "That skill belongs to another class.";
     if (!p.skills.has(skillId)) return "You haven't learned that skill.";
     if (!this.ready(p, skillId)) return "Still recovering.";
     const e = def.effect;
@@ -1810,6 +1818,13 @@ export class DungeonSim {
         const drop = Math.max(1, Math.round(base * p.fx.nexiumGain * this.might().nexium));
         p.uncollected += drop;
         p.xpPending += xp;
+        // Canon: "First-kill bonuses apply for new monster types."
+        if (p.bestiary && !p.bestiary.has(m.kind)) {
+          p.bestiary.add(m.kind);
+          (p.newKinds ??= []).push(m.kind);
+          p.xpPending += Math.round(killXp(Math.max(1, this.floor), m.kind) * FIRST_KILL_XP);
+          this.emit({ t: "bestiary", id: p.id, kind: m.kind, name: def.name });
+        }
         this.emit({ t: "loot", amount: drop, x: m.x, z: m.z, id: p.id });
         if (def.ai !== "boss" && def.ai !== "anchor") this.giveLoot(p, source, m.x, m.z);
       }

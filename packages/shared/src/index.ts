@@ -33,6 +33,7 @@ export * from "./dailyLogin";
 export * from "./guilds";
 export * from "./voices";
 export * from "./powers";
+export * from "./xpEvents";
 export * from "./transfers";
 export * from "./npcTalk";
 export * from "./dialogue/index";

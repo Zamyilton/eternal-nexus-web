@@ -28,6 +28,8 @@ import {
   type ProgressDoc,
   DECOR_RULES,
   studyPerk,
+  GRACE_CHANCE,
+  skillAllowed,
 } from "@eternal-nexus/shared";
 import { addLoot, buyStackable } from "./growth";
 
@@ -44,6 +46,8 @@ export function grantStartingNexium(current: ProgressDoc): Outcome {
   const p = clone(current);
   p.nexium += STARTING_NEXIUM;
   p.grants.initialSpawn = true;
+  // Canon: the Grace of the Boundless is bestowed by the Nexus itself, seemingly at random.
+  if (Math.random() < GRACE_CHANCE) p.grace = true;
   // A brand-new Legend: show the controls card on this first visit, until they close it.
   p.grants.controlsCard = false;
   return {
@@ -267,7 +271,7 @@ export function masteryRule(points: Partial<Record<ElementId, number>>, reached:
 /** Arrange the skill bar: only learned skills and the potion slots, each once. */
 export function setSkillBar(current: ProgressDoc, classId: ClassId, bar: unknown): Outcome {
   if (!Array.isArray(bar) || bar.length > SKILL_BAR_SLOTS) return refuse("Bad request.");
-  const usable = current.skills.filter((id) => SKILLS[id] && skillForClass(SKILLS[id]!, classId));
+  const usable = current.skills.filter((id) => SKILLS[id] && skillAllowed(SKILLS[id]!, classId, current));
   const clean = normalizeSkillBar(bar, usable);
   if (!clean) return refuse("Bad request.");
   if (JSON.stringify(clean) !== JSON.stringify(bar.map((x) => (typeof x === "string" ? x : "")).concat(Array(SKILL_BAR_SLOTS).fill("")).slice(0, SKILL_BAR_SLOTS)))

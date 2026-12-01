@@ -154,6 +154,12 @@ export interface ProgressDoc {
   login?: LoginState;
   /** Special Powers (powers.ts): shards held and abilities awakened; written by the server only. */
   powers?: PowerProgress;
+  /** Canon's Grace of the Boundless (economy.ts skillAllowed): bestowed at random, never bought. Server only. */
+  grace?: true;
+  /** Monster kinds this Legend has defeated (the bestiary); written by the server only. */
+  bestiary?: string[];
+  /** Zones and planets discovered (a one-time exploration bonus each); written by the server only. */
+  discovered?: string[];
   /** One independent resident commission, not part of the daily board. */
   civicQuest?: import("./civicQuests").CivicQuestState;
   /** Last claimed time for each resident, prevents repeated instant payouts. */
@@ -402,6 +408,9 @@ export function normalizeProgress(data: unknown): ProgressDoc {
   const daily = normalizeDaily(d.daily);
   const login = normalizeLogin(d.login);
   const powers = normalizePowers(d.powers);
+  const strList = (v: unknown, max: number) => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && x.length <= 40))].slice(0, max) : undefined);
+  const bestiary = strList(d.bestiary, 500);
+  const discovered = strList(d.discovered, 100);
   const transfers = normalizeTransferDay(d.transfers);
   const purchaseLots = normalizePurchaseLots(d.purchaseLots);
   const magic = normalizeMagic(d.magic);
@@ -454,6 +463,9 @@ export function normalizeProgress(data: unknown): ProgressDoc {
     ...(daily ? { daily } : {}),
     ...(login ? { login } : {}),
     ...(powers ? { powers } : {}),
+    ...(bestiary?.length ? { bestiary } : {}),
+    ...(d.grace === true ? { grace: true as const } : {}),
+    ...(discovered?.length ? { discovered } : {}),
     ...(d.civicQuest && typeof d.civicQuest === "object" &&
       typeof (d.civicQuest as Record<string, unknown>).id === "string" &&
       isCivilianId((d.civicQuest as Record<string, unknown>).id) &&

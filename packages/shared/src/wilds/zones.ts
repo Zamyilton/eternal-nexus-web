@@ -20,9 +20,11 @@ import type { Blocker, Placement } from "../town/townLayout";
 import { TOWN_SCALE } from "../town/townLayout";
 import { PLOT_RADIUS, makePlot, type Plot } from "../housing/plots";
 
-export type WildsZoneId = "forest" | "plains";
-export const WILDS_ZONES: readonly WildsZoneId[] = ["forest", "plains"];
-export const isWildsZone = (v: unknown): v is WildsZoneId => v === "forest" || v === "plains";
+export type WildsZoneId = "forest" | "plains" | "arcadia";
+export const WILDS_ZONES: readonly WildsZoneId[] = ["forest", "plains", "arcadia"];
+export const isWildsZone = (v: unknown): v is WildsZoneId => v === "forest" || v === "plains" || v === "arcadia";
+/** Zones on another planet (reached by the capital's Portal Gate, not by walking). */
+export const PLANET_ZONES: readonly WildsZoneId[] = ["arcadia"];
 
 /** Forest pack units → metres (its trees are 4–5 units tall: 7–9 m beside a 1.8 m Legend). */
 export const FOREST_SCALE = 1.8;
@@ -565,13 +567,140 @@ function buildPlains(): WildsLayout {
   );
 }
 
+/* ---------- Planet Arcadia (canon "Galactic Map") ---------- */
+//
+// Canon: "Arcadia, the fairy kingdom, houses fairytale races like elves,
+// fairies, and giants. The planet has great mana aptitude but it is evenly
+// diffused, allowing other races to survive in it. Just do not get close to
+// the world trees if you are not of their race or strong enough." Reached by
+// the capital's Portal Gate. The glade, camps, levels and the World Tree's
+// warden are placeholders (docs/decisions.md → "Planet Arcadia").
+
+const ARCADIA_W = 150;
+const ARCADIA_D = 56;
+/** The World Tree, near the far end: its wardens punish the unready. */
+export const WORLD_TREE = { x: 104, z: 0, r: 16 } as const;
+
+function buildArcadia(): WildsLayout {
+  const rand = rng(97);
+  const halfW = ARCADIA_W;
+  const halfD = ARCADIA_D;
+  const pick = <T>(list: readonly T[]) => list[Math.floor(rand() * list.length)]!;
+  const objects: Placement[] = [];
+  const blockers: Blocker[] = [];
+  const trailZ = (x: number) => Math.sin(x / 31) * 16 + Math.sin(x / 13) * 3;
+  const trail: Array<{ x: number; z: number }> = [];
+  for (let x = -halfW; x <= WORLD_TREE.x - WORLD_TREE.r - 4; x += 10) trail.push({ x, z: trailZ(x) });
+  trail.push({ x: WORLD_TREE.x - WORLD_TREE.r - 2, z: 0 });
+  const gates = [edgeGate("to-aetheria", "aetheria", -1, halfW, trailZ(-halfW), "Portal Gate · back to Aetheria")];
+  for (const g of gates) gateDressing(g, objects, blockers, halfD);
+
+  const camps: SpawnCamp[] = [];
+  const keepClear: Array<{ x: number; z: number; r: number }> = [{ x: WORLD_TREE.x, z: WORLD_TREE.z, r: WORLD_TREE.r }];
+  const camp = (id: string, x: number, z: number, r: number, level: number, kinds: SpawnCamp["kinds"], count: number, respawn = 45) => {
+    keepClear.push({ x, z, r: r + 1 });
+    camps.push({ id, x, z, r, level, kinds, count, respawn });
+  };
+  camp("a-glade-1", -110, 28, 10, 20, [["glimmer-wisp", 2], ["bloom-sprite", 1]], 5);
+  camp("a-glade-2", -84, -30, 11, 22, [["thornback-stag", 1], ["glimmer-wisp", 1]], 4);
+  camp("a-ring-1", -40, 32, 10, 24, [["bloom-sprite", 2], ["glimmer-wisp", 1]], 5);
+  camp("a-pack-1", -6, -34, 11, 27, [["moonhound", 2], ["thornback-stag", 1]], 5);
+  camp("a-stones-1", 36, 34, 11, 30, [["grove-golem", 1], ["bloom-sprite", 2]], 4, 55);
+  camp("a-pack-2", 56, -36, 11, 33, [["moonhound", 3]], 5);
+  camp("a-stones-2", 76, 30, 10, 36, [["grove-golem", 1], ["moonhound", 1]], 4, 60);
+  // Canon: don't go near the world trees unless strong enough.
+  camp("a-world-tree", WORLD_TREE.x, WORLD_TREE.z, WORLD_TREE.r - 3, 42, [["tree-warden", 1], ["glimmer-wisp", 2]], 4, 90);
+
+  const free = (x: number, z: number, pad: number) =>
+    distanceToTrail(trail, x, z) > 3 + pad &&
+    keepClear.every((c) => Math.hypot(x - c.x, z - c.z) > c.r + pad) &&
+    gates.every((g) => Math.hypot(x - g.stand.x, z - g.stand.z) > 10 + pad);
+
+  // A fairy-tale glade: blossoming copses, mossy stones, standing-stone rings.
+  for (let i = 0; i < 260; i++) {
+    const x = -halfW + rand() * halfW * 2;
+    const z = -halfD + rand() * halfD * 2;
+    if (!free(x, z, 2)) continue;
+    const roll = rand();
+    if (roll < 0.55) {
+      objects.push({ model: pick(TREES_LIGHT), x, z, rotY: rand() * 6.28, scale: FOREST_SCALE * (1.05 + rand() * 0.45) });
+      blockers.push({ x, z, r: 0.65, h: 7 });
+    } else if (roll < 0.75) {
+      objects.push({ model: pick(BUSHES), x, z, rotY: rand() * 6.28, scale: FOREST_SCALE * (2.2 + rand()) });
+    } else if (roll < 0.9) {
+      const model = pick(["rock_single_A", "rock_single_B", "rock_single_C", "rock_single_D", "rock_single_E"]);
+      objects.push({ model, x, z, rotY: rand() * 6.28, scale: HEX_SCALE * (0.9 + rand() * 0.5) });
+      blockers.push({ x, z, r: 0.3 * HEX_SCALE, h: 0.4 * HEX_SCALE });
+    } else {
+      // A ring of standing stones.
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        const sx = x + Math.cos(a) * 3.2;
+        const sz = z + Math.sin(a) * 3.2;
+        if (!free(sx, sz, 0)) continue;
+        objects.push({ model: "rock_single_E", x: sx, z: sz, rotY: a, scale: HEX_SCALE * 1.3 });
+        blockers.push({ x: sx, z: sz, r: 0.35 * HEX_SCALE, h: 0.8 * HEX_SCALE });
+      }
+    }
+  }
+  for (let i = 0; i < 900; i++) {
+    const x = -halfW + rand() * halfW * 2;
+    const z = -halfD + rand() * halfD * 2;
+    if (distanceToTrail(trail, x, z) < 2) continue;
+    objects.push({ model: pick(GRASS), x, z, rotY: rand() * 6.28, scale: FOREST_SCALE * (1.3 + rand() * 0.9) });
+  }
+  // The World Tree: one vast tree, its crown far above the glade, and a ring of old trees around it.
+  objects.push({ model: "Tree_1_A", x: WORLD_TREE.x, z: WORLD_TREE.z, rotY: 0.6, scale: FOREST_SCALE * 6.5 });
+  blockers.push({ x: WORLD_TREE.x, z: WORLD_TREE.z, r: 3.6, h: 40 });
+  for (let k = 0; k < 10; k++) {
+    const a = (k / 10) * Math.PI * 2;
+    const x = WORLD_TREE.x + Math.cos(a) * (WORLD_TREE.r + 2);
+    const z = WORLD_TREE.z + Math.sin(a) * (WORLD_TREE.r + 2) * 0.85;
+    if (Math.abs(z) > halfD - 3 || x > halfW - 3 || (Math.abs(a - Math.PI) < 0.45)) continue; // the way in faces the trail
+    objects.push({ model: pick(TREES_LIGHT), x, z, rotY: a, scale: FOREST_SCALE * 1.9 });
+    blockers.push({ x, z, r: 0.9, h: 10 });
+  }
+  // The rim: tall old trees all round.
+  for (let x = -halfW - 12; x <= halfW + 12; x += 6) {
+    for (const side of [-1, 1]) {
+      objects.push({ model: pick(TREES_LIGHT), x: x + rand() * 3, z: side * (halfD + 4 + rand() * 4), rotY: rand() * 6.28, scale: FOREST_SCALE * 1.5 });
+    }
+  }
+  for (const side of [-1, 1]) {
+    for (let z = -halfD - 6; z <= halfD + 6; z += 6) {
+      if (side < 0 && Math.abs(z - gates[0]!.z) < 10) continue;
+      objects.push({ model: pick(TREES_LIGHT), x: side * (halfW + 5 + rand() * 3), z, rotY: rand() * 6.28, scale: FOREST_SCALE * 1.5 });
+    }
+  }
+  const ground = hexGround(halfW, halfD, 30, rand);
+  return finish(
+    {
+      zone: "arcadia",
+      name: "Planet Arcadia · the Fairy Glades",
+      tagline: "The fairy kingdom · mana everywhere, evenly spread · stay away from the World Tree unless you are strong enough",
+      halfW,
+      halfD,
+      ground,
+      objects,
+      blockers,
+      gates,
+      camps,
+      trail,
+      landing: null,
+      levels: [20, 42],
+      plots: [],
+    },
+    (x, z) => (distanceToTrail(trail, x, z) < 2 || Math.hypot(x - WORLD_TREE.x, z - WORLD_TREE.z) < WORLD_TREE.r + 4 ? FUEL.none : FUEL.grass),
+  );
+}
+
 /* ---------- Shared access ---------- */
 
 const built = new Map<WildsZoneId, WildsLayout>();
 /** A zone's layout, built once (the same for everyone). */
 export function wildsLayout(zone: WildsZoneId): WildsLayout {
   let l = built.get(zone);
-  if (!l) built.set(zone, (l = zone === "forest" ? buildForest() : buildPlains()));
+  if (!l) built.set(zone, (l = zone === "forest" ? buildForest() : zone === "plains" ? buildPlains() : buildArcadia()));
   return l;
 }
 

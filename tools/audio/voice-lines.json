@@ -1,0 +1,33 @@
+{
+  "note": "Legend voice lines generated with ElevenLabs (via Higgsfield). One call per voice; split on silence by tools/audio/split-voices.mjs. Order matters: it is the clip order.",
+  "lines": [
+    ["attack1", "Hah!"],
+    ["attack2", "Hyaah!"],
+    ["attack3", "Rraagh!"],
+    ["hurt1", "Ugh!"],
+    ["hurt2", "Argh!"],
+    ["death", "Not like this."],
+    ["levelup", "I feel stronger."],
+    ["victory", "Victory is ours!"],
+    ["lowhp", "I need to fall back!"],
+    ["revive", "I'm not done yet."],
+    ["cp1", "The Nexus remembers my name."],
+    ["cp2", "Steel first, questions later."],
+    ["cp3", "I didn't come this far to kneel."],
+    ["cp4", "Every floor, deeper."],
+    ["cp5", "Fortune favours the bold."],
+    ["cp6", "Stand with me or stand aside."],
+    ["cp7", "I was summoned for this."],
+    ["cp8", "Watch closely, legends are made here."]
+  ],
+  "voices": [
+    ["m1", "male", "Barrett", "d603a8cd-3fe1-55e0-9245-617a2589131e"],
+    ["m2", "male", "Knox", "195e386a-cb61-5c1b-a53b-0e2f0669c408"],
+    ["m3", "male", "Desmond", "563f728c-e249-5a85-97ab-8461e8c09da6"],
+    ["m4", "male", "Callum", "858499d9-fef5-40e1-bc29-b4dc661dc283"],
+    ["f1", "female", "Maeve", "64cf4f1a-61c8-5938-9aea-83d12b2e1d13"],
+    ["f2", "female", "Soraya", "5c1d2f7f-cdb4-5b1d-bca9-156439e3275e"],
+    ["f3", "female", "Helena", "3c2b83c0-2e0a-5ae8-998a-a5fe71b7eccd"],
+    ["f4", "female", "Raina", "1c3a4775-9afb-52c1-a2bf-b6543231a9a1"]
+  ]
+}

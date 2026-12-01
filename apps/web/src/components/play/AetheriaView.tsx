@@ -1,5 +1,6 @@
 "use client";
 
+import { speak } from "@/lib/voice";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -46,6 +47,8 @@ import { useAuth } from "./AuthProvider";
 import { ChatPanel, loadMuted, saveMuted } from "./ChatPanel";
 import { FriendsPanel } from "./Friends";
 import { MissionsPanel } from "./Missions";
+import { DailyRewardPanel } from "./DailyReward";
+import { GuildPanel } from "./GuildPanel";
 import { LeaderboardPanel } from "./LeaderboardPanel";
 import { PartyPanel, PlayerCard, SocialToasts, useSocial, type CardTarget } from "./Social";
 import { createControls, isTouchPrimary } from "./controls";
@@ -79,6 +82,8 @@ type OpenPanel =
   | { kind: "settings"; focus?: "controls" }
   | { kind: "friends" }
   | { kind: "missions" }
+  | { kind: "daily" }
+  | { kind: "guild" }
   | { kind: "admin" }
   | { kind: "aura" }
   | { kind: "stats" }
@@ -155,6 +160,21 @@ export function AetheriaView() {
   const preview3d = useMemo(() => typeof window !== "undefined" && detectWebGL().ok, []);
   const lastLevel = useRef(0);
   const friendAsks = social?.state.friendRequests.incoming.length ?? 0;
+  // Today's sign-in reward: ask once online, and open it by itself once a day (per browser) if it's waiting.
+  useEffect(() => {
+    if (!online || !social) return;
+    let gone = false;
+    void social.refreshLogin().then((st) => {
+      if (gone || !st?.canClaim) return;
+      const key = "en.dailyShown";
+      if (localStorage.getItem(key) === st.day) return;
+      localStorage.setItem(key, st.day);
+      setPanel((p) => p ?? { kind: "daily" });
+    });
+    return () => {
+      gone = true;
+    };
+  }, [online, social]);
   // Light Orb (seen by everyone) and a Mage's elemental affinity, both decided by the server.
   const [lightOn, setLightOn] = useState(false);
   const [affinityBusy, setAffinityBusy] = useState(false);
@@ -385,7 +405,7 @@ export function AetheriaView() {
     } else if (nearPortal) {
       setPanel({ kind: "portal" });
     } else if (nearPlace) {
-      setPanel({ kind: nearPlace === "forest-gate" ? "forest" : "bureau" });
+      setPanel({ kind: nearPlace === "forest-gate" ? "forest" : nearPlace === "guild-hall" ? "guild" : "bureau" });
     } else if (nearBoard) {
       setPanel({ kind: "boards", board: nearBoard.board, title: nearBoard.title });
     } else if (controls.seat || nearSeat) void sitOrStand();
@@ -449,17 +469,20 @@ export function AetheriaView() {
     [router],
   );
 
-  /** Out through the Forest Gate, with the ticket the server gave. */
-  const enterForest = useCallback(
-    (ticket: string) => {
+  /** Out through the Forest Gate (or the Portal Gate to another planet), with the ticket the server gave. */
+  const [leavingTo, setLeavingTo] = useState<"forest" | "arcadia">("forest");
+  const enterZone = useCallback(
+    (zone: "forest" | "arcadia", ticket: string) => {
       setPanel(null);
+      setLeavingTo(zone);
       setLeaving(true);
-      markTravel("forest");
+      markTravel(zone);
       playSample("warp");
-      router.push(`/play/wilds?zone=forest&ticket=${encodeURIComponent(ticket)}`);
+      router.push(`/play/wilds?zone=${zone}&ticket=${encodeURIComponent(ticket)}`);
     },
     [router],
   );
+  const enterForest = useCallback((ticket: string) => enterZone("forest", ticket), [enterZone]);
 
   // Getting up by walking off (the controller clears the seat): the prompt follows.
   useEffect(() => {
@@ -475,6 +498,7 @@ export function AetheriaView() {
       setWheelOpen(false);
       if (controls.seat) return;
       controls.emote = { id, seq: ++emoteSeq.current };
+      if (id === "rally") speak("me", legendRef.current?.appearance, "catchphrase", undefined, true);
       if (!hub || !online) return;
       void hub.emote(id).then((res) => {
         if (res.ok) return;
@@ -607,6 +631,8 @@ export function AetheriaView() {
     { key: "stats", label: "Stats", onSelect: () => togglePanel({ kind: "stats" }), dot: progress.statPoints > 0, active: panel?.kind === "stats" },
     { key: "friends", label: "Friends", onSelect: () => togglePanel({ kind: "friends" }), dot: friendAsks > 0, active: panel?.kind === "friends" },
     { key: "missions", label: "Missions", onSelect: () => togglePanel({ kind: "missions" }), active: panel?.kind === "missions" },
+    { key: "guild", label: "Guild", onSelect: () => togglePanel({ kind: "guild" }), dot: (social?.guild?.invites.length ?? 0) > 0, active: panel?.kind === "guild" },
+    { key: "daily", label: "Daily reward", onSelect: () => togglePanel({ kind: "daily" }), dot: social?.login?.canClaim === true, active: panel?.kind === "daily" },
     { key: "boards", label: "Leaderboards", onSelect: () => togglePanel({ kind: "boards" }), active: panel?.kind === "boards" },
     { key: "store", label: "Store", href: "/store", newTab: true, tone: "gold" },
     { key: "settings", label: "Settings", onSelect: () => togglePanel({ kind: "settings" }), active: panel?.kind === "settings" && !panel.focus },
@@ -723,6 +749,8 @@ export function AetheriaView() {
                     ? "Forest Gate"
                     : nearPlace === "enforcers-bureau"
                       ? "Bounty board"
+                      : nearPlace === "guild-hall"
+                        ? "Guild Hall"
                       : nearBoard
                         ? "Read the board"
                         : seated
@@ -781,7 +809,7 @@ export function AetheriaView() {
       )}
       {!touch && !nearNpc && !nearPortal && nearPlace && !panel && (
         <button type="button" className={`btn talk-prompt ${nearPlace === "forest-gate" ? "btn-danger" : "btn-gold"}`} onClick={talk}>
-          {nearPlace === "forest-gate" ? "The Forest Gate · PvP Zone beyond" : "The Enforcers' Bureau · bounty board"} <KeyLabel action="talk" />
+          {nearPlace === "forest-gate" ? "The Forest Gate · PvP Zone beyond" : nearPlace === "guild-hall" ? "The Guild Hall · found a guild" : "The Enforcers' Bureau · bounty board"} <KeyLabel action="talk" />
         </button>
       )}
       {!touch && !nearHouse && !nearNpc && !nearPortal && !nearPlace && nearBoard && !panel && (
@@ -837,6 +865,8 @@ export function AetheriaView() {
       {panel?.kind === "settings" && <SettingsPanel touch={touch} focus={panel.focus} onClose={() => setPanel(null)} />}
       {panel?.kind === "friends" && <FriendsPanel social={social} ownName={legend.name} onWhisper={whisperTo} onClose={() => setPanel(null)} />}
       {panel?.kind === "missions" && <MissionsPanel social={social} onClose={() => setPanel(null)} />}
+      {panel?.kind === "daily" && <DailyRewardPanel social={social} onClose={() => setPanel(null)} />}
+      {panel?.kind === "guild" && <GuildPanel social={social} ownName={ownName} atHall={nearPlace === "guild-hall"} onClose={() => setPanel(null)} />}
       {panel?.kind === "admin" && social?.isAdmin && (
         <AdminPanel
           social={social}
@@ -906,13 +936,20 @@ export function AetheriaView() {
           onEnter={(start) => { playSample("warp"); router.push(`/play/terra?start=${start}`); }}
           social={social}
           ownName={legend.name}
+          onPlanet={async (planet) => {
+            if (!hub) return "Not connected to the game server.";
+            const res = await hub.portalTo(planet);
+            if (!res.ok) return res.error;
+            enterZone(planet, res.ticket);
+            return null;
+          }}
         />
       )}
       {panel?.kind === "forest" && (
         <ForestGatePanel hub={hub} online={online} progress={progress} onLeave={enterForest} onClose={() => setPanel(null)} />
       )}
       {panel?.kind === "bureau" && <BureauPanel hub={hub} online={online} progress={progress} onClose={() => setPanel(null)} />}
-      {(leaving || arriving) && <ZoneTransition to={leaving ? "forest" : "aetheria"} instant={arriving && !leaving} />}
+      {(leaving || arriving) && <ZoneTransition to={leaving ? leavingTo : "aetheria"} instant={arriving && !leaving} />}
       {!panel && hub?.houses.inside && <HouseQuickDecor client={hub.houses}
         onManage={() => setPanel({ kind: "house", plotId: hub.houses.inside })} />}
       {panel?.kind === "house" && hub && (
@@ -958,7 +995,7 @@ export function AetheriaView() {
           onBoards={() => setPanel({ kind: "boards", board: "floor" })}
           onPortal={() => setPanel({ kind: "portal" })}
           onPlace={(place) => {
-            setPanel({ kind: place === "forest-gate" ? "forest" : "bureau" });
+            setPanel({ kind: place === "forest-gate" ? "forest" : place === "guild-hall" ? "guild" : "bureau" });
           }}
           hub={hub}
           online={online}

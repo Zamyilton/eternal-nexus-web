@@ -76,3 +76,20 @@ All 39 source recordings were uploaded by the owner under `tools/Pixabay` on 14 
 The supplied recordings are already MP3 compressed. They are **not decoded during initial page load** or bundled in JavaScript. Longer tracks loop via `HTMLAudioElement` with `preload=none`, are streamed on first interaction, and crossfade in the browser. No destructive transcoding was performed on the owner's source media: verify whether an additional 64–128 kbps music encode is desirable with the original audio before a mobile-release optimisation. User-provided assets sum to approximately 26.5 MiB in the static content directory, but are **not fetched as a single bundle**.
 
 Manual QA before a public launch: desktop Chrome/Safari/Firefox, actual Android and iPhone devices, transitions in and out of combat, first-click unlocking, mute-before-first-click, two-tab volume persistence, long loops, headphones, low-bandwidth requests and mono/accessibility sound settings.
+
+## Generated for the game (November 2026)
+
+Generated with ElevenLabs models through the owner's Higgsfield account, for
+this game. Check the ElevenLabs/Higgsfield terms on the owner's plan for
+commercial use before release. Source recordings are kept in
+`tools/audio/source/Higgsfield`; the web copies are re-encoded.
+
+| File | Role | Model | Notes |
+| --- | --- | --- | --- |
+| `audio/music/legends-unbound.mp3` | Main theme (site, menus, creator) | ElevenLabs Music v2 | Original lyrics: `tools/audio/theme-lyrics.txt`. 110 s. |
+| `audio/music/capital-theme.mp3` | Aetheria score | ElevenLabs Music v2.5 | Instrumental, 120 s. |
+| `audio/music/dungeon-battle.mp3` | Terra and duel score | ElevenLabs Music v2.5 | Instrumental, 120 s. |
+| `audio/voices/<voice>-<line>.mp3` (144 clips) | Legend voices: grunts, battle barks, 8 catchphrases | ElevenLabs v4 Turbo | 8 preset voices (`tools/audio/voice-lines.json`), one recording each, split by `tools/audio/split_voices.py`. |
+
+Sword swings, blade hits and parry clashes are synthesised in the browser
+(`apps/web/src/lib/sound.ts`), so they carry no licence.

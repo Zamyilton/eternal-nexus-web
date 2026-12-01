@@ -154,12 +154,20 @@ function onClick(ev: MouseEvent) {
   const target = ev.target;
   if (target instanceof Element && target.closest("button,a,[role=button],select")) playUiClick();
 }
-/** Buffer the existing 6.4 MiB theme as soon as the landing page mounts.
+/** Phones on mobile data shouldn't pay for a song nobody asked to hear yet. */
+function cheapToPrefetch(): boolean {
+  const c = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string; type?: string } }).connection;
+  if (!c) return !window.matchMedia?.("(pointer: coarse)").matches;
+  if (c.saveData || c.type === "cellular") return false;
+  return c.effectiveType === undefined || c.effectiveType === "4g";
+}
+
+/** Buffer the theme song (about 1.5 MiB) as soon as the landing page mounts, on fast
+ * connections only; elsewhere it streams on the first tap of the music toggle.
  * Reuses the SAME media element on the first gesture to avoid a second download.
- * Mobile browsers may ignore preload under data-saving policies.
  */
 export function prewarmWebsiteTheme(): () => void {
-  if (typeof window === "undefined" || websiteMuted()) return () => {};
+  if (typeof window === "undefined" || websiteMuted() || !cheapToPrefetch()) return () => {};
   if (!prewarmedTheme && !decks.some(d => d.src === audioAssets.theme)) {
     const audio = new Audio();
     audio.preload = "auto";
@@ -289,6 +297,99 @@ export function playSample(name: SampleName, options: SoundPosition = {}): boole
   }
   return playFallbackSample(name, loud, pan);
 }
+/** The effects mix level right now (0 when audio is off), for procedural sounds (sound.ts). */
+export function effectsLevel(): number {
+  if (typeof window === "undefined" || !isActive()) return 0;
+  const p = prefs();
+  return (scene.zone === "site" ? 0.6 : p.master) * p.effects;
+}
+
+/* ---------- Voice clips (voice.ts): any URL, positional, muffled by distance ---------- */
+
+const clipBuffers = new Map<string, Promise<AudioBuffer | null>>();
+function clipBuffer(url: string): Promise<AudioBuffer | null> {
+  const known = clipBuffers.get(url);
+  if (known) {
+    // Most recently used last, so the oldest falls out first.
+    clipBuffers.delete(url);
+    clipBuffers.set(url, known);
+    return known;
+  }
+  const ctx = context;
+  if (!ctx) return Promise.resolve(null);
+  const loading = fetch(url, { cache: "force-cache" })
+    .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
+    .then((b) => ctx.decodeAudioData(b))
+    .catch((error) => {
+      clipBuffers.delete(url);
+      console.warn(`[audio] voice clip ${url} failed`, error);
+      return null;
+    });
+  clipBuffers.set(url, loading);
+  if (clipBuffers.size > 96) clipBuffers.delete(clipBuffers.keys().next().value!);
+  return loading;
+}
+
+let activeClips = 0;
+const MAX_CLIPS = 5;
+
+/**
+ * Plays a short clip (a Legend's voice) through the effects mix. Positional:
+ * quieter with distance, panned left/right, and duller the further away it is
+ * (high frequencies fade over distance, as in air). Returns false if skipped.
+ */
+export function playClip(url: string, options: SoundPosition = {}): boolean {
+  if (typeof window === "undefined" || !isActive() || !context || activeClips >= MAX_CLIPS) return false;
+  const p = prefs();
+  let loud = p.master * p.effects * Math.max(0, Math.min(1.4, options.volume ?? 1));
+  let pan = 0;
+  let distance = 0;
+  if (options.source && options.listener) {
+    const dx = options.source.x - options.listener.x;
+    const dz = options.source.z - options.listener.z;
+    distance = Math.hypot(dx, dz);
+    loud *= 1 / (1 + (distance / (options.reach ?? 14)) ** 2);
+    pan = Math.max(-1, Math.min(1, dx / Math.max(5, distance)));
+    if (loud < 0.004) return false;
+  }
+  const target = context;
+  activeClips++;
+  void clipBuffer(url).then((buffer) => {
+    if (!buffer || !isActive() || context !== target) {
+      activeClips = Math.max(0, activeClips - 1);
+      return;
+    }
+    try {
+      if (target.state === "suspended") void target.resume();
+      const source = target.createBufferSource();
+      source.buffer = buffer;
+      // Slight pitch variety so repeated grunts don't sound copy-pasted.
+      source.playbackRate.value = 0.97 + Math.random() * 0.06;
+      const gain = target.createGain();
+      gain.gain.value = loud;
+      const air = target.createBiquadFilter();
+      air.type = "lowpass";
+      air.frequency.value = Math.max(1800, 18000 / (1 + distance / 6));
+      let node: AudioNode = source.connect(air).connect(gain);
+      if (pan && typeof target.createStereoPanner === "function") {
+        const panner = target.createStereoPanner();
+        panner.pan.value = pan;
+        node = node.connect(panner);
+      }
+      node.connect(target.destination);
+      source.onended = () => {
+        activeClips = Math.max(0, activeClips - 1);
+        source.disconnect();
+      };
+      source.start();
+    } catch (error) {
+      activeClips = Math.max(0, activeClips - 1);
+      console.warn("[audio] voice clip failed to play", error);
+    }
+  });
+  return true;
+}
+
 /** Last-resort HTMLAudioElement playback for browsers unable to decode MP3. */
 function playFallbackSample(name: SampleName, loud: number, pan: number): boolean {
   const el = new Audio(audioAssets[name]);

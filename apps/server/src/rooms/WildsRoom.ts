@@ -136,6 +136,7 @@ import { getServices, type LegendIdentity } from "../services";
 import { sky, type SkyListener } from "../world/sky";
 import { pickOne, socialHub } from "../social/hub";
 import { RoomChat, registerSocialHandlers } from "../social/rooms";
+import { guilds } from "../social/guilds";
 import { monitorSessions } from "../security/sessions";
 import { ABUSE_ERROR, allowSocial } from "../security/limits";
 import { serial } from "../security/serial";
@@ -1735,6 +1736,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
         return k.ok ? { ...k, changed: r.changed || k.changed } : r;
       });
       if (!out.ok) throw new Error(out.error);
+      guilds().contribute(s.uid, gained);
       this.syncProgress(s, out.progress, { xp: gained, levelsGained });
     } catch (e) {
       console.error("wilds XP save failed", e);

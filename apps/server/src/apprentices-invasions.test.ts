@@ -117,7 +117,12 @@ test("30 percent of apprentice kill XP belongs to owner; remainder trains and he
   assert.deepEqual(apprenticeXpSplit(1000), { owner: 300, apprentice: 700 });
   assert.deepEqual(apprenticeXpSplit(13), { owner: 3, apprentice: 10 });
   assert.ok(apprenticeVitals(3, 4000).hp > apprenticeVitals(3, 0).hp);
-  assert.ok(apprenticePrice(8, 10, createBaseStats()) > 10_000_000);
+  // About a day's play at the hiring rank: affordable early, a real cost late.
+  const day1 = apprenticePrice(1, 1, createBaseStats());
+  assert.ok(day1 >= 150 && day1 <= 200, `rank 1 for a day: ${day1}`);
+  const day10 = apprenticePrice(10, 1, createBaseStats());
+  assert.ok(day10 > 20_000 && day10 < 40_000, `rank 10 for a day: ${day10}`);
+  assert.ok(apprenticePrice(8, 10, createBaseStats()) > 100_000);
 });
 
 test("wilds: one server-synced guard follows a Legend, hits a monster and leaves on logout", () => {

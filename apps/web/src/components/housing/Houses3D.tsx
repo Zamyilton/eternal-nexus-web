@@ -29,6 +29,7 @@ import {
   type Plot,
 } from "@eternal-nexus/shared";
 import type { HouseClient } from "@/lib/housing";
+import { playDoor, playFurnitureSettle, playLampSwitch } from "@/lib/sound";
 import { loadGLTF } from "../three/gltf";
 import { NamePlate } from "../three/NamePlate";
 import { buildInstances } from "../town/AetheriaTown";
@@ -323,18 +324,10 @@ function DecorModels({ client, decor, body, origin }: { client: HouseClient; dec
         );
       })}
       <FurnitureLights decor={decor} body={body} origin={origin} drag={client.decorDrag} />
-      {decor.doors.map((idx) => {
-        const d = interiorLayout(decor.type).doorways[idx];
-        if (!d) return null;
-        const width = Math.max(d.x1 - d.x0, 0.14), depth = Math.max(d.z1 - d.z0, 0.14);
-        return (
-          <mesh key={idx} position={[(d.x0 + d.x1) / 2, 1.05, (d.z0 + d.z1) / 2]} castShadow
-            onClick={(e) => { if (e.delta > 6 || e.nativeEvent.button !== 0) return; e.stopPropagation(); void client.decorOp({ op: "door", door: idx }); }}>
-            <boxGeometry args={[width, 2.1, depth]} />
-            <meshLambertMaterial color="#61412D" />
-          </mesh>
-        );
-      })}
+      {interiorLayout(decor.type).doorways.map((d, idx) => (
+        <SwingDoor key={idx} d={d} shut={decor.doors.includes(idx)} onToggle={() => void client.decorOp({ op: "door", door: idx })} />
+      ))}
+      <SettleFx decor={decor} />
     </>
   );
 }
@@ -674,23 +667,142 @@ function FurnitureLights({ decor, body, origin, drag }: {
     });
   }, [decor, drag?.id, drag?.x, drag?.z, drag?.r]);
   const lamps = useRef<Array<THREE.PointLight | null>>([]);
-  useFrame(() => {
+  const warmth = useMemo(() => new THREE.Color(), []);
+  const hsl = useMemo(() => ({ h: 0, s: 0, l: 0 }), []);
+  useFrame(({ clock }, dt) => {
+    const t = clock.elapsedTime;
     const px = (body.current?.position.x ?? origin.x) - origin.x;
     const pz = (body.current?.position.z ?? origin.z) - origin.z;
     const nearest = [...sources].sort((a, b) => (a.x - px) ** 2 + (a.z - pz) ** 2 - ((b.x - px) ** 2 + (b.z - pz) ** 2)).slice(0, 4);
     lamps.current.forEach((lamp, i) => {
       if (!lamp) return;
       const source = nearest[i];
-      if (!source) { lamp.intensity = 0; return; }
+      if (!source) { lamp.intensity += (0 - lamp.intensity) * Math.min(1, dt * 6); return; }
       lamp.position.set(source.x, source.y, source.z);
       lamp.color.set(source.color);
       lamp.distance = source.radius;
-      lamp.intensity = source.intensity * 6;
+      // Warm flames (candles, torches, hearths) flicker; every light eases on and off.
+      warmth.set(source.color).getHSL(hsl);
+      const warm = hsl.h < 0.14 && hsl.s > 0.3;
+      const flicker = warm ? 0.9 + 0.1 * Math.sin(t * 13 + i * 2.1) * Math.sin(t * 7.3 + i) : 1;
+      const want = source.intensity * 6 * flicker;
+      lamp.intensity += (want - lamp.intensity) * Math.min(1, dt * 6);
     });
   });
   return <>
     {Array.from({ length: 4 }, (_, i) => <pointLight key={i} ref={(lamp) => { lamps.current[i] = lamp; }} intensity={0} decay={2} />)}
   </>;
+}
+
+/** An interior door on its hinge: swings open and shut (eased), with a creak and a thud. */
+function SwingDoor({ d, shut, onToggle }: { d: ReturnType<typeof interiorLayout>["doorways"][number]; shut: boolean; onToggle: () => void }) {
+  const hinge = useRef<THREE.Group>(null);
+  const first = useRef(true);
+  const alongX = d.along === "x";
+  const width = Math.max(alongX ? d.x1 - d.x0 : d.z1 - d.z0, 0.5);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      if (hinge.current) hinge.current.rotation.y = shut ? 0 : -Math.PI * 0.48;
+      return;
+    }
+    playDoor(!shut);
+  }, [shut]);
+  useFrame((_, dt) => {
+    const g = hinge.current;
+    if (!g) return;
+    const want = shut ? 0 : -Math.PI * 0.48;
+    // A door swings quickly, then slows as it reaches the wall or the frame.
+    g.rotation.y += (want - g.rotation.y) * Math.min(1, dt * 7);
+  });
+  const hx = alongX ? d.x0 : (d.x0 + d.x1) / 2;
+  const hz = alongX ? (d.z0 + d.z1) / 2 : d.z0;
+  return (
+    <group position={[hx, 0, hz]}>
+      <group ref={hinge}>
+        <mesh
+          position={alongX ? [width / 2, 1.05, 0] : [0, 1.05, width / 2]}
+          castShadow
+          onClick={(e) => { if (e.delta > 6 || e.nativeEvent.button !== 0) return; e.stopPropagation(); onToggle(); }}
+          onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = "pointer"; }}
+          onPointerOut={() => { document.body.style.cursor = ""; }}
+        >
+          <boxGeometry args={alongX ? [width, 2.1, 0.08] : [0.08, 2.1, width]} />
+          <meshLambertMaterial color="#61412D" />
+        </mesh>
+        {/* Iron ring handle on the far edge. */}
+        <mesh position={alongX ? [width * 0.86, 1.0, 0.06] : [0.06, 1.0, width * 0.86]} rotation={alongX ? [0, 0, 0] : [0, Math.PI / 2, 0]}>
+          <torusGeometry args={[0.06, 0.012, 6, 14]} />
+          <meshStandardMaterial color="#3A3530" metalness={0.7} roughness={0.4} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+/** Where furniture was just placed or moved: a ring of dust spreading over the planks, and a thud. */
+function SettleFx({ decor }: { decor: DecorView }) {
+  const seen = useRef<Map<string, string> | null>(null);
+  const lit = useRef<Map<string, boolean> | null>(null);
+  const [puffs, setPuffs] = useState<Array<{ key: string; x: number; z: number; r: number; at: number }>>([]);
+  useEffect(() => {
+    const now = new Map(decor.items.map((i) => [i.id, `${i.x.toFixed(2)},${i.z.toFixed(2)},${i.r}`]));
+    const before = seen.current;
+    seen.current = now;
+    // A lamp switched on or off (same place, different state): its click.
+    const litNow = new Map(decor.items.map((i) => [i.id, i.on !== false]));
+    const litBefore = lit.current;
+    lit.current = litNow;
+    if (!before) return; // the first view: everything was already there
+    const switched = decor.items.find((i) => litBefore?.has(i.id) && litBefore.get(i.id) !== litNow.get(i.id));
+    if (switched) playLampSwitch(switched.on !== false);
+    const changed = decor.items.filter((i) => before.get(i.id) !== now.get(i.id));
+    if (!changed.length || changed.length > 6) return;
+    const at = performance.now();
+    let heavy = false;
+    setPuffs((p) => [
+      ...p.filter((x) => at - x.at < 900),
+      ...changed.map((i) => {
+        const def = DECOR[i.kind];
+        const r = def ? Math.max(def.w, def.d) * 0.6 + 0.2 : 0.6;
+        if (r > 1) heavy = true;
+        return { key: `${i.id}:${at}`, x: i.x, z: i.z, r, at };
+      }),
+    ]);
+    playFurnitureSettle(heavy);
+  }, [decor]);
+  return (
+    <>
+      {puffs.map((p) => (
+        <DustRing key={p.key} x={p.x} z={p.z} r={p.r} at={p.at} onDone={() => setPuffs((all) => all.filter((x) => x.key !== p.key))} />
+      ))}
+    </>
+  );
+}
+
+function DustRing({ x, z, r, at, onDone }: { x: number; z: number; r: number; at: number; onDone: () => void }) {
+  const ring = useRef<THREE.Mesh>(null);
+  const mat = useRef<THREE.MeshBasicMaterial>(null);
+  const done = useRef(false);
+  useFrame(() => {
+    const k = (performance.now() - at) / 700;
+    if (k >= 1) {
+      if (!done.current) {
+        done.current = true;
+        onDone();
+      }
+      return;
+    }
+    const e = 1 - (1 - k) ** 3;
+    ring.current?.scale.setScalar(0.6 + e * 0.8);
+    if (mat.current) mat.current.opacity = 0.45 * (1 - k);
+  });
+  return (
+    <mesh ref={ring} position={[x, 0.04, z]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null}>
+      <ringGeometry args={[r * 0.7, r, 28]} />
+      <meshBasicMaterial ref={mat} color="#D9C8A8" transparent opacity={0.45} depthWrite={false} />
+    </mesh>
+  );
 }
 
 /** Plank floors (a canvas texture, tiled per room). */

@@ -75,6 +75,7 @@ import {
   GROWTH_MESSAGES,
   HUB_MESSAGES,
   INTERACT_RADIUS,
+  PORTAL_FEE_ARCADIA,
   ITEMS,
   MATERIALS,
   NPCS,
@@ -186,7 +187,7 @@ import {
 } from "@eternal-nexus/shared";
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin, testKit } from "../admin/tools";
 import { trackMissions } from "../missions";
-import { buyItem, chooseAffinity, grantStartingNexium, learnSkill, markControlsSeen, readOnly, setSkillBar } from "../economy/rules";
+import { buyItem, chargePortal, chooseAffinity, grantStartingNexium, learnSkill, markControlsSeen, readOnly, setSkillBar } from "../economy/rules";
 import { applyXp } from "../economy/growth";
 import { killApprenticeRule } from "../economy/apprentices";
 import { capitalInvasions, type CapitalInvasion } from "../world/capitalInvasions";
@@ -720,7 +721,14 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
       HUB_MESSAGES.report,
       (client, message: ReportRequest): Promise<ReportResponse> => this.chat.report(client, message?.messageId, message?.reason),
     );
-    registerSocialHandlers(this, (client) => this.sessions.get(client.sessionId)?.uid);
+    registerSocialHandlers(
+      this,
+      (client) => this.sessions.get(client.sessionId)?.uid,
+      (client) => {
+        const p = this.state.legends.get(client.sessionId);
+        return !!p && Math.hypot(p.x - town.guildHall.stand.x, p.z - town.guildHall.stand.z) < INTERACT_RADIUS + 1;
+      },
+    );
     // Duels (canon: anywhere, Safe Zones included). The capital has no fighting, so an accepted duel forms a bubble (DuelRoom) at the spot.
     this.duels = new Duels({
       body: (uid) => {
@@ -748,7 +756,9 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     this.onMessage(SOCIAL_MESSAGES.partyRun, (client, message: PartyRunRequest) => this.handlePartyRun(client, message));
 
     // Out to the wilds through the Forest Gate; the Enforcers' Bureau beside it.
-    this.onMessage(WILDS_MESSAGES.gate, (client, m: GateRequest) => this.handleGate(client, m));
+    this.onMessage(WILDS_MESSAGES.gate, (client, m: GateRequest) =>
+      m?.gateId === "arcadia" ? this.portalToArcadia(client) : this.handleGate(client, m),
+    );
     this.onMessage(WILDS_MESSAGES.board, (client): BoardResponse => {
       const s = this.sessions.get(client.sessionId);
       if (!s) return { ok: false, error: "Not in Aetheria." };
@@ -1644,7 +1654,11 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const stand = typeof m?.npcId === "string" && m.npcId in NPCS ? npcStand(m.npcId) : undefined;
     if (!s || !p) return { ok: false, error: "Not in Aetheria." };
     const plot = typeof m?.plot === "string" ? town.plots.find((p) => p.id === m.plot) : undefined;
-    const place = m?.place === "forest-gate" ? town.forestGate.stand : m?.place === "enforcers-bureau" ? town.bureau.stand : plot ? { ...plot.sign, rotY: plot.rotY + Math.PI } : null;
+    const place =
+      m?.place === "forest-gate" ? town.forestGate.stand
+        : m?.place === "enforcers-bureau" ? town.bureau.stand
+          : m?.place === "guild-hall" ? town.guildHall.stand
+            : plot ? { ...plot.sign, rotY: plot.rotY + Math.PI } : null;
     if (!stand && !place) return { ok: false, error: "Unknown place." };
     const now = Date.now();
     if (now - s.lastTravelAt < TRAVEL_COOLDOWN_MS) return { ok: false, error: "Catch your breath first." };
@@ -1674,7 +1688,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     // Background citizens wander locally and offer no rewards directly, so
     // proximity is validated by client on click; trainer services still use
     // the existing authoritative fixed NPC collision/proximity rule.
-    if (!isCivilianId(npcId) && !this.isNear(client, npcId)) return { ok: false, error: "Walk closer to the Denizen to talk." };
+    if (!isCivilianId(npcId) && !this.isNear(client, npcId)) return { ok: false, error: `Walk over to ${NPCS[npcId as keyof typeof NPCS].name} to talk.` };
     if (wanted(s)) return { ok: false, error: "The Denizen retreats warily. Your reputation precedes you." };
     try {
       return await talk(s, m, async () => (await getServices().store.mutate(s.uid, null, readOnly)).progress);
@@ -1702,6 +1716,25 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     if (Math.hypot(p.x - stand.x, p.z - stand.z) > INTERACT_RADIUS + 1.5) return { ok: false, error: "Walk up to the Forest Gate first." };
     this.saveSpot(s, p, true);
     return { ok: true, to: "forest", ticket: issueTicket(s.uid, "aetheria", "forest") };
+  }
+
+  /** Canon "Galactic Map": the Portal Gate to Planet Arcadia, for its fee (paid before the ticket is issued). */
+  private async portalToArcadia(client: Client): Promise<GateResponse> {
+    const s = this.sessions.get(client.sessionId);
+    const p = this.state.legends.get(client.sessionId);
+    if (!s || !p) return { ok: false, error: "Not in Aetheria." };
+    if (!allowEconomy(s.uid)) return { ok: false, error: ABUSE_ERROR };
+    const { stand } = town.portal;
+    if (Math.hypot(p.x - stand.x, p.z - stand.z) > INTERACT_RADIUS + 1.5) return { ok: false, error: "Walk up to the Portal Gate first." };
+    const out = await getServices().store.mutate(s.uid, null, (cur) =>
+      cur.nexium < PORTAL_FEE_ARCADIA
+        ? { ok: false, error: `The Portal Gate to Arcadia costs ${PORTAL_FEE_ARCADIA} Nexium.` }
+        : chargePortal(cur, "aetheria-arcadia", PORTAL_FEE_ARCADIA),
+    );
+    if (!out.ok) return { ok: false, error: out.error };
+    this.saveSpot(s, p, true);
+    socialHub().sendTo(s.uid, GROWTH_MESSAGES.progress, { progress: out.progress });
+    return { ok: true, to: "arcadia", ticket: issueTicket(s.uid, "aetheria", "arcadia") };
   }
 
   /** Canon: the Redemption Fee at the Enforcers' Bureau clears a bounty (and gets the Denizens serving them again). */

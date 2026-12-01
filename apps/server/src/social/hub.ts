@@ -45,7 +45,7 @@ import { filterChat } from "../chat/filter";
 import { CHAT_LIMITS, RateLimiter } from "../chat/limits";
 import { getServices, type FriendEntry, type FriendsDoc } from "../services";
 
-export type RoomKind = "aetheria" | "terra" | "forest" | "plains";
+export type RoomKind = "aetheria" | "terra" | "forest" | "plains" | "arcadia";
 
 /** A player's connection and live status, as the room they're in reports it. */
 export interface Attachment {
@@ -791,6 +791,23 @@ export class SocialHub {
       );
     }
     this.pushParty(party.id);
+  }
+
+  /** A Legend's line in a group channel (guild chat), filtered like all chat, sent to `to` and back to the speaker. */
+  channelLine(uid: string, raw: unknown, channel: "guild", to: string[], prefix?: string): SocialResponse {
+    const checked = this.check(uid, raw, channel[0]!);
+    if (!checked.ok) return checked;
+    const name = prefix ? `${prefix} ${this.nameOf(uid)}` : this.nameOf(uid);
+    const line = this.record({ kind: "say", channel, name, text: checked.text }, uid, String(raw), to);
+    this.send(uid, "chatLine", line);
+    for (const m of to) this.send(m, "chatLine", line);
+    return { ok: true };
+  }
+
+  /** A system line in a group channel, to these Legends. */
+  systemTo(uids: string[], channel: "guild", text: string) {
+    const line: ChatLine = { id: `p-${Date.now().toString(36)}-${++this.seq}`, kind: "system", channel, text, at: Date.now() };
+    for (const m of uids) this.send(m, "chatLine", line);
   }
 
   /** A system line in the party tab. */

@@ -42,7 +42,7 @@ service cloud.firestore {
 
     function validAppearance(a) {
       let required = ['v', 'hd', 'fc', 'hs', 'hc', 'sk', 'bd', 'of', 'oc'];
-      let allowed = ['v', 'hd', 'fc', 'hs', 'hc', 'sk', 'bd', 'of', 'oc', 'showArmor'];
+      let allowed = ['v', 'hd', 'fc', 'hs', 'hc', 'sk', 'bd', 'of', 'oc', 'showArmor', 'gd', 'vc', 'cp'];
       return a is map
         && a.keys().hasOnly(allowed)
         && a.keys().hasAll(required)
@@ -55,7 +55,11 @@ service cloud.firestore {
         && inRange(a.bd, 3)
         && inRange(a.of, 15)
         && inRange(a.oc, 16)
-        && a.get('showArmor', true) is bool;
+        && a.get('showArmor', true) is bool
+        // Voice (voices.ts): gender, voice and preset catchphrase, all three or none.
+        && (a.keys().hasAny(['gd', 'vc', 'cp'])
+          ? (a.keys().hasAll(['gd', 'vc', 'cp']) && inRange(a.gd, 2) && inRange(a.vc, 4) && inRange(a.cp, 8))
+          : true);
     }
 
     function legendPath(uid) {

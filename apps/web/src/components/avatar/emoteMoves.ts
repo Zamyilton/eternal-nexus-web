@@ -12,6 +12,8 @@ export const EMOTE_MOVE: Partial<Record<EmoteId, MoveName>> = {
   bow: "bow",
   beckon: "beckon",
   taunt: "taunt",
+  // Battle cry: fists up while the catchphrase rings out (voice.ts).
+  rally: "taunt",
 };
 /** The roll each direction plays. */
 export const DODGE_MOVE: Record<DodgeKind, MoveName> = { forward: "dodge", back: "dodgeBack", left: "dodgeLeft", right: "dodgeRight" };

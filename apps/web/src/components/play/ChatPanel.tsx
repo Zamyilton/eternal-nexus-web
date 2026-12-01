@@ -26,11 +26,12 @@ const SHOW = 50;
 const TABS: Array<{ id: ChatTab; label: string }> = [
   { id: "all", label: "All" },
   { id: "party", label: "Party" },
+  { id: "guild", label: "Guild" },
   { id: "whispers", label: "Whispers" },
 ];
 
 const inTab = (l: ChatLine, tab: ChatTab) =>
-  tab === "all" || (tab === "party" && l.channel === "party") || (tab === "whispers" && l.channel === "whisper");
+  tab === "all" || (tab === "party" && l.channel === "party") || (tab === "guild" && l.channel === "guild") || (tab === "whispers" && l.channel === "whisper");
 
 export function ChatPanel({
   social,
@@ -58,7 +59,7 @@ export function ChatPanel({
 }) {
   const version = useSocial(social);
   const [tab, setTab] = useState<ChatTab>("all");
-  const [seen, setSeen] = useState<Record<ChatTab, number>>({ all: 0, party: 0, whispers: 0 });
+  const [seen, setSeen] = useState<Record<ChatTab, number>>({ all: 0, party: 0, guild: 0, whispers: 0 });
   const all = (social?.lines ?? []).filter((l) => !(l.name && l.name !== ownName && muted.has(l.name.toLowerCase())));
   const lines = all.filter((l) => inTab(l, tab)).slice(-SHOW);
   const [text, setText] = useState("");
@@ -168,6 +169,10 @@ export function ChatPanel({
       ? social?.state.party
         ? "Talk to your party…"
         : "Not in a party: /invite Name"
+      : tab === "guild"
+        ? social?.guild?.guild
+          ? `Talk to ${social.guild.guild.name}…`
+          : "Not in a guild"
       : tab === "whispers"
         ? social?.replyTo
           ? `Reply to ${social.replyTo}… (or /w Name message)`
@@ -196,6 +201,8 @@ export function ChatPanel({
           <div className="chat-line chat-system">
             {tab === "party"
               ? "Party chat: everyone in your party sees it, wherever they are."
+              : tab === "guild"
+                ? "Guild chat: your guild's members see it, wherever they are. /g message works from any tab."
               : tab === "whispers"
                 ? "Whispers: click a Legend's name or type /w Name message."
                 : "Say hello! Press Enter or / to chat. /help lists the commands."}
@@ -261,13 +268,14 @@ function Line({
 }) {
   const channel = l.channel ?? "room";
   if (l.kind === "system") {
-    return <div className={`chat-line chat-system${channel === "party" ? " chat-party" : ""}`}>{l.text}</div>;
+    return <div className={`chat-line chat-system${channel === "party" ? " chat-party" : channel === "guild" ? " chat-guild" : ""}`}>{l.text}</div>;
   }
   const mine = l.name === ownName;
   const other = channel === "whisper" ? (mine ? l.to : l.name) : l.name;
   return (
     <div className={`chat-line chat-${channel}`}>
       {channel === "party" && <span className="chat-tag">[Party]</span>}
+      {channel === "guild" && <span className="chat-tag chat-tag-guild">[Guild]</span>}
       {channel === "whisper" &&
         (mine ? (
           <span className="chat-tag">

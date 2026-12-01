@@ -3,6 +3,8 @@
 
 import {
   emptyWhereabouts,
+  guildNameKey,
+  type GuildDoc,
   normalizeControlPrefs,
   normalizeProgress,
   normalizeWhereabouts,
@@ -60,6 +62,9 @@ export interface MemoryServices extends Services {
   createdAt: Map<string, number>;
   /** whereabouts/{uid}. */
   whereabouts: Map<string, Whereabouts>;
+  guilds: Map<string, GuildDoc>;
+  guildMembers: Map<string, string>;
+  guildNames: Map<string, string>;
 }
 
 /** Tokens look like "test:<uid>"; the account's email is "<uid>@test.example". */
@@ -85,6 +90,9 @@ export function memoryServices(): MemoryServices {
   const decorGiftTransactions = new Map<string, { from: string; to: string; kind: string }>();
   const payments = new Map<string, PaymentRecord>();
   const createdAt = new Map<string, number>();
+  const guilds = new Map<string, GuildDoc>();
+  const guildMembers = new Map<string, string>();
+  const guildNames = new Map<string, string>();
   const writeEntry = (uid: string, opId: string, entry: LedgerDraft) => {
     const list = ledgerEntries.get(uid) ?? [];
     list.push({ ...entry, opId });
@@ -268,6 +276,43 @@ export function memoryServices(): MemoryServices {
       if (out.entry) writeEntry(uid, opId, out.entry);
       return { ok: true, progress: out.progress, from };
     },
+    async loadGuild(id) {
+      const g = guilds.get(id);
+      return g ? structuredClone(g) : null;
+    },
+    async guildIdOf(uid) {
+      return guildMembers.get(uid) ?? null;
+    },
+    async createGuild(guild, founderUid, opId, charge) {
+      const key = guildNameKey(guild.name);
+      if (guildNames.has(key)) return { ok: false, error: "A guild already has that name." };
+      const taken = guild.members.find((m) => guildMembers.has(m.uid));
+      if (taken) return { ok: false, error: `${taken.name} is already in a guild.` };
+      const out = await store.mutate(founderUid, opId, charge);
+      if (!out.ok) return { ok: false, error: out.error };
+      if (out.duplicate) return { ok: false, error: "That guild was already registered." };
+      guilds.set(guild.id, structuredClone(guild));
+      guildNames.set(key, guild.id);
+      for (const m of guild.members) guildMembers.set(m.uid, guild.id);
+      return { ok: true, progress: out.progress };
+    },
+    async updateGuild(id, change) {
+      const g = guilds.get(id);
+      if (!g) return { ok: false, error: "That guild no longer exists." };
+      const out = change(structuredClone(g));
+      if (!out || !out.ok) return out;
+      const before = new Set(g.members.map((m) => m.uid));
+      for (const m of out.guild.members) if (!before.has(m.uid)) {
+        if (guildMembers.has(m.uid) && guildMembers.get(m.uid) !== id) return { ok: false, error: `${m.name} is already in a guild.` };
+        guildMembers.set(m.uid, id);
+      }
+      for (const uid of out.removed ?? []) if (guildMembers.get(uid) === id) guildMembers.delete(uid);
+      if (out.disband) {
+        guilds.delete(id);
+        guildNames.delete(guildNameKey(g.name));
+      } else guilds.set(id, structuredClone(out.guild));
+      return out;
+    },
     async mutate(uid, opId, rule): Promise<MutationResult> {
       const current = normalizeProgress(progress.get(uid));
       const done = ledger.get(uid) ?? new Set<string>();
@@ -354,6 +399,9 @@ export function memoryServices(): MemoryServices {
     payments,
     createdAt,
     whereabouts,
+    guilds,
+    guildMembers,
+    guildNames,
     store,
     accounts,
     async verifyToken(token) {

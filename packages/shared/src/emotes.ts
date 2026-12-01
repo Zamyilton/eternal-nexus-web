@@ -9,7 +9,7 @@
 /** A held pose with a way in and a way out. "sitChair" is only for seats (benches); the others are emotes. */
 export type PostureId = "sitFloor" | "sitChair" | "lie" | "pushUps" | "sitUps";
 
-export type EmoteId = "wave" | "cheer" | "salute" | "bow" | "beckon" | "taunt" | "sit" | "lie" | "pushUps" | "sitUps";
+export type EmoteId = "wave" | "cheer" | "salute" | "bow" | "beckon" | "taunt" | "rally" | "sit" | "lie" | "pushUps" | "sitUps";
 
 export interface EmoteDef {
   id: EmoteId;
@@ -28,6 +28,8 @@ export const EMOTES: Record<EmoteId, EmoteDef> = {
   bow: { id: "bow", name: "Bow", kind: "once", seconds: 1.9 },
   beckon: { id: "beckon", name: "Beckon", kind: "once", seconds: 1.4 },
   taunt: { id: "taunt", name: "Taunt", kind: "once", seconds: 1.1 },
+  /** Battle cry: a raised fist while the Legend calls out their catchphrase (voices.ts), heard by those nearby. */
+  rally: { id: "rally", name: "Battle cry", kind: "once", seconds: 2.4 },
   sit: { id: "sit", name: "Sit", kind: "hold", seconds: 0, posture: "sitFloor" },
   lie: { id: "lie", name: "Lie down", kind: "hold", seconds: 0, posture: "lie" },
   pushUps: { id: "pushUps", name: "Push-ups", kind: "hold", seconds: 0, posture: "pushUps" },
@@ -35,7 +37,7 @@ export const EMOTES: Record<EmoteId, EmoteDef> = {
 };
 
 /** Order around the emote wheel (clockwise from the top). */
-export const EMOTE_WHEEL: EmoteId[] = ["wave", "cheer", "salute", "bow", "beckon", "taunt", "sit", "lie", "pushUps", "sitUps"];
+export const EMOTE_WHEEL: EmoteId[] = ["wave", "cheer", "salute", "bow", "beckon", "taunt", "rally", "sit", "lie", "pushUps", "sitUps"];
 
 export const isEmoteId = (v: unknown): v is EmoteId => typeof v === "string" && Object.prototype.hasOwnProperty.call(EMOTES, v);
 

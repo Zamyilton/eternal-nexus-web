@@ -1,5 +1,6 @@
 "use client";
 
+import { setVoiceListener } from "@/lib/voice";
 import { WorldBoards } from "./WorldBoards";
 import type { BoardSpot } from "@eternal-nexus/shared";
 import { Canvas, useFrame } from "@react-three/fiber";
@@ -190,6 +191,8 @@ function NpcProximity({
   useFrame(() => {
     const b = body.current;
     if (!b) return;
+    // Voices of Legends nearby are heard from here (voice.ts).
+    setVoiceListener(b.position.x, b.position.z);
     const { stand } = layout.portal;
     const nearPortal = Math.hypot(stand.x - b.position.x, stand.z - b.position.z) < 3.2;
     if (nearPortal !== atPortal.current) {
@@ -202,7 +205,9 @@ function NpcProximity({
       ? "forest-gate"
       : within(layout.bureau.stand, INTERACT_RADIUS + 0.5)
         ? "enforcers-bureau"
-        : null;
+        : within(layout.guildHall.stand, INTERACT_RADIUS + 0.5)
+          ? "guild-hall"
+          : null;
     if (place !== atPlace.current) {
       atPlace.current = place;
       onNearPlace?.(place);

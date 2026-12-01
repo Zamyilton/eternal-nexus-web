@@ -2,6 +2,7 @@
 
 import type { CombatEvent } from "@eternal-nexus/shared";
 import { playNexium, playSample, setAudioScene, type AudioPoint } from "./audio";
+import { playBladeHit, playSwordClash, playSwordSwing } from "./sound";
 import { creatureVoice, type SampleName } from "./audioCatalog";
 
 /** Creature family chooses its own actual recording rather than one generic
@@ -13,16 +14,31 @@ const elementHit: Record<string, SampleName> = {
   dark: "magic", light: "magic",
 };
 
+/** Attacks that swing a blade (Swordsmen's moves and basic sword strikes). */
+const BLADE = /slash|blade|sword|strike|cut|thrust|cleave|whirl|lunge|riposte|parry|pierce|edge|duel|knight|guard/i;
+
 /** Server-confirmed actions only: no sound for a failed attack or predicted kill. */
 export function soundForCombatEvent(e: CombatEvent, listener?: AudioPoint, creature?: (id: string) => ({ kind: string; x: number; z: number } | undefined)) {
   const where = "x" in e && "z" in e ? { source: { x: e.x, z: e.z }, listener, volume: 0.5 } : { volume: 0.55 };
+  const at = "x" in e && "z" in e ? { x: e.x, z: e.z } : undefined;
   if (e.t === "dmg") {
     if (e.el) playSample(elementHit[e.el] ?? "magic", where);
-    else if (e.amount >= 50) playSample("impact", where);
+    else {
+      // A physical blow: a blade biting in (heavier for big hits), plus the boom for the biggest.
+      playBladeHit(e.amount >= 50 || e.crit, at, listener);
+      if (e.amount >= 120) playSample("impact", { ...where, volume: 0.4 });
+    }
+    return;
+  }
+  if (e.t === "parry") {
+    playSwordClash(at, listener);
     return;
   }
   if (e.t === "swing") {
-    playSample(/fire|flame/i.test(e.attack) ? "fireSpell" : "magic", { volume: 0.24 });
+    if (/fire|flame/i.test(e.attack)) playSample("fireSpell", { volume: 0.24 });
+    else if (BLADE.test(e.attack)) playSwordSwing(/heavy|cleave|whirl|crush|rising|wide/i.test(e.attack));
+    else if (/bolt|orb|spell|mana|arcane|lance|beam/i.test(e.attack)) playSample("magic", { volume: 0.24 });
+    else playSwordSwing(false);
   } else if (e.t === "mattack") {
     const m = creature?.(e.id);
     const now = performance.now();

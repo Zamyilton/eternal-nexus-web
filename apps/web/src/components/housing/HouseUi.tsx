@@ -38,7 +38,7 @@ import { useHouses, type HouseSpotNear } from "./Houses3D";
 // down), and the rooms of the house the Legend is in (walking to one is how
 // the 2D views go round). Every action is a request the server checks.
 
-const PLACE_NAME: Record<HousingZone, string> = { aetheria: "The Hearthward", forest: "The Old Forest", plains: "The Open Plains" };
+const PLACE_NAME: Record<HousingZone, string> = { aetheria: "The Hearthward", forest: "The Old Forest", plains: "The Open Plains", arcadia: "Planet Arcadia" };
 const fmt = (n: number) => n.toLocaleString();
 
 /** The prompt for what the Legend stands at (null: nothing to say). */

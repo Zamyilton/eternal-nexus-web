@@ -116,6 +116,7 @@ import { killApprenticeRule, awardApprenticeXpRule } from "../economy/apprentice
 import { sky, type SkyListener } from "../world/sky";
 import { socialHub, type RunTicket } from "../social/hub";
 import { RoomChat, registerSocialHandlers } from "../social/rooms";
+import { guilds } from "../social/guilds";
 import { monitorSessions } from "../security/sessions";
 import { serial } from "../security/serial";
 import { Duels, registerDuelHandlers } from "../pvp/duels";
@@ -505,11 +506,13 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       if (!s?.ready || s.done || typeof m?.skillId !== "string" || !Number.isFinite(m.aim))
         return { ok: false, error: "Bad request." };
       const p = this.sim.players.get(s.playerId);
-      if (!p?.alive) return { ok: false, error: "You can't cast now." };
+      // Mages cast spells; Swordsmen and Merchants use skills.
+      const word = s.classId === "mage" ? "spell" : "skill";
+      if (!p?.alive) return { ok: false, error: s.classId === "mage" ? "You can't cast now." : "You can't do that now." };
       const def = SKILL_COMBAT[m.skillId];
       const info = SKILLS[m.skillId];
       if (!def || !info || !p.skills.has(m.skillId) || (info.classId !== "any" && info.classId !== s.classId))
-        return { ok: false, error: "You haven't learned that spell." };
+        return { ok: false, error: `You haven't learned that ${word}.` };
       const dist = typeof m.dist === "number" && Number.isFinite(m.dist) ? m.dist : undefined;
       const required = s.classId === "mage" ? mageChantMs(m.skillId, p.stats.intelligence) : 0;
       if (m.phase === "begin") {
@@ -1492,16 +1495,19 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       if (!s) continue;
       try {
         let levelsGained = 0;
-        let xp = a.xp;
+        // The guild's perk: more XP from dungeon runs (guilds.ts guildPerks).
+        const earned = Math.round(a.xp * (1 + guilds().dungeonXpBonus(s.uid)));
+        let xp = earned;
         const out = await getServices().store.mutate(s.uid, null, (cur) => {
-          const r = awardXp(cur, a.xp, a.floor);
+          const r = awardXp(cur, earned, a.floor);
           if (r.ok) {
             levelsGained = r.levelsGained ?? 0;
-            xp = r.xp ?? a.xp;
+            xp = r.xp ?? earned;
           }
           return r;
         });
         if (!out.ok) throw new Error(out.error);
+        guilds().contribute(s.uid, xp);
         this.syncProgress(s, out.progress, { xp, levelsGained });
       } catch (e) {
         console.error("floor XP save failed", e);

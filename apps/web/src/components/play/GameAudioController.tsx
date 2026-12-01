@@ -12,7 +12,7 @@ export function GameAudioController() {
   useEffect(() => installAudio(), []);
   useEffect(() => {
     const zone: AudioZone = path.includes("/wilds")
-      ? new URLSearchParams(window.location.search).get("zone") === "plains" ? "plains" : "forest"
+      ? (({ plains: "plains", arcadia: "arcadia" } as const)[new URLSearchParams(window.location.search).get("zone") ?? ""] ?? "forest")
       : path.includes("/terra") ? "dungeon"
       : path.includes("/duel") || path.includes("/trial") ? "duel"
       : path.includes("/aetheria") ? "capital"
@@ -20,7 +20,7 @@ export function GameAudioController() {
     setAudioScene({ zone, combat: false, boss: false, fire: 0, rain: 0 });
     const id = window.setInterval(() => {
       const frame = activeSky.frame;
-      if (!frame || (zone !== "capital" && zone !== "forest" && zone !== "plains")) return;
+      if (!frame || (zone !== "capital" && zone !== "forest" && zone !== "plains" && zone !== "arcadia")) return;
       setAudioScene({ night: frame.night > 0.5, rain: frame.rain });
     }, 1200);
     return () => window.clearInterval(id);

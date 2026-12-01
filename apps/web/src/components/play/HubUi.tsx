@@ -19,6 +19,8 @@ import {
   NPC_LIST,
   NPCS,
   SKILLS,
+  ARCADIA_RECOMMENDED_LEVEL,
+  PORTAL_FEE_ARCADIA,
   PORTAL_FEE_TERRA,
   allowedStartFloors,
   partyStartFloors,
@@ -693,6 +695,7 @@ export function PlacesPanel({
             [
               ["forest-gate", "Forest Gate", "Out to the Old Forest · a PvP Zone"],
               ["enforcers-bureau", "Enforcers' Bureau", "The bounty board · the Redemption Fee"],
+              ["guild-hall", "Guild Hall", "Found a guild · the registry"],
             ] as const
           ).map(([place, name, meta]) => (
             <li key={place} className="hub-row">
@@ -755,6 +758,7 @@ export function PortalPanel({
   onEnter,
   social,
   ownName,
+  onPlanet,
 }: {
   progress: ProgressDoc;
   online: boolean;
@@ -763,6 +767,8 @@ export function PortalPanel({
   /** Party runs: the leader takes everyone in Aetheria through together. */
   social?: SocialClient | null;
   ownName?: string;
+  /** Another planet: Arcadia (paid at the gate). */
+  onPlanet?: (planet: "arcadia") => Promise<string | null>;
 }) {
   useSocial(social ?? null);
   const party = social?.state.party ?? null;
@@ -819,7 +825,59 @@ export function PortalPanel({
           ))}
         </div>
       )}
+      {onPlanet && <OtherWorlds progress={progress} online={online} onPlanet={onPlanet} />}
     </Panel>
+  );
+}
+
+/** Canon "Galactic Map": the core planets the Portal Gate knows. Arcadia is open; the rest keep their canon rules for now. */
+const SEALED_WORLDS: ReadonlyArray<[string, string]> = [
+  ["Planet Tempest", "Choking mana, raging seas and volcanoes; wyverns and dragons. Not yet open."],
+  ["Planet Elysium", "No conflict within its borders; every power is weakened. Not yet open."],
+  ["Planet Celestia", "Closed to low-level humans, demons and Legends of bad reputation."],
+  ["Planet Infernus", "The demon realm: a Legend who becomes a Demon is taken there."],
+  ["Planet Nexus", "Mana ten times denser than the demon realm. Lethal below the Gog."],
+  ["Planet Abyss", "Its story will be written by Legends themselves."],
+];
+
+function OtherWorlds({ progress, online, onPlanet }: { progress: ProgressDoc; online: boolean; onPlanet: (planet: "arcadia") => Promise<string | null> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const low = progress.level < ARCADIA_RECOMMENDED_LEVEL;
+  return (
+    <div className="portal-worlds">
+      <h3>Other worlds</h3>
+      <div className="hub-row">
+        <div className="hub-row-main">
+          <div className="hub-row-name">Planet Arcadia · the fairy kingdom</div>
+          <div className="hub-row-meta">
+            Mana everywhere, evenly spread, so humans survive. Monsters level {ARCADIA_RECOMMENDED_LEVEL}–42; keep away from the World Tree unless you are strong
+            enough. A Contested Zone. Crossing: ◈ {PORTAL_FEE_ARCADIA}.
+          </div>
+          {low && <div className="hub-row-meta hub-msg-err">Recommended from level {ARCADIA_RECOMMENDED_LEVEL}. You are level {progress.level}.</div>}
+        </div>
+        <button
+          type="button"
+          className="btn btn-small btn-gold"
+          disabled={!online || busy || progress.nexium < PORTAL_FEE_ARCADIA}
+          onClick={async () => {
+            setBusy(true);
+            setError(await onPlanet("arcadia"));
+            setBusy(false);
+          }}
+        >
+          {busy ? "Opening…" : "Travel"}
+        </button>
+      </div>
+      {error && <p className="hub-msg hub-msg-err">{error}</p>}
+      <ul className="portal-sealed">
+        {SEALED_WORLDS.map(([name, rule]) => (
+          <li key={name}>
+            <b>{name}</b> <span className="muted small">{rule}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

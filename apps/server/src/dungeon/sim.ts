@@ -55,7 +55,6 @@ import {
   nexiumGainOf,
   rarityLuckOf,
   rollLoot,
-  rollGear,
   trapReductionOf,
   type AppearanceRecipe,
   type Build,
@@ -101,7 +100,33 @@ const TAU = Math.PI * 2;
  * past the first adds this share of a monster's health, of a boss's health,
  * and of each wave's monsters.
  */
-export const PARTY_SCALING = { monsterHp: 0.5, bossHp: 0.6, monsterCount: 0.35, maxWave: 14 } as const;
+/**
+ * Party might: every Legend past the first makes the floor harder (monster
+ * HP, boss HP, how many come, how hard they hit) and pays every member more
+ * (Nexium from kills and chests, and a better tilt towards rare finds).
+ */
+export const PARTY_SCALING = {
+  monsterHp: 0.5,
+  bossHp: 0.6,
+  monsterCount: 0.35,
+  maxWave: 14,
+  damage: 0.1,
+  nexium: 0.08,
+  rarityTilt: 0.05,
+} as const;
+
+/** What a party of `size` does to a floor, for the floor banner and the sim. */
+export function partyMight(size: number) {
+  const extra = Math.max(0, Math.min(4, size - 1));
+  return {
+    extra,
+    hp: PARTY_SCALING.monsterHp * extra,
+    damage: PARTY_SCALING.damage * extra,
+    count: PARTY_SCALING.monsterCount * extra,
+    nexium: 1 + PARTY_SCALING.nexium * extra,
+    rarityTilt: PARTY_SCALING.rarityTilt * extra,
+  };
+}
 /** The Warden's leap: telegraph time (seconds) and the circle it lands in (metres). */
 const SLAM_TIME = 1.3;
 const SLAM_RADIUS = 2.8;
@@ -707,9 +732,28 @@ export class DungeonSim {
         : this.plan.boss
           ? `Floor ${floor} · ${this.plan.tier} · Checkpoint`
           : `${this.plan.tier} · ${this.plan.band.name} · ${this.plan.intro}`,
-      ...(this.night && !this.plan.sealed ? { note: "Night: the monsters are stronger, the rewards richer" } : {}),
+      ...(this.floorNote() ? { note: this.floorNote()! } : {}),
     });
     if (isCheckpointFloor(floor)) this.hooks.onCheckpoint?.(floor);
+  }
+
+  /** The floor banner's note: night, and what the party's size does to the floor. */
+  /** Party might for this floor: Terra only (a wilds zone holds strangers, not a party). */
+  protected might() {
+    return partyMight(this.floors ? this.partySize() : 1);
+  }
+
+  private floorNote(): string | null {
+    if (this.plan.sealed) return null;
+    const notes: string[] = [];
+    if (this.night) notes.push("Night: the monsters are stronger, the rewards richer");
+    const might = this.might();
+    if (might.extra > 0)
+      notes.push(
+        `Party of ${might.extra + 1}: monsters +${Math.round(might.hp * 100)}% HP, hit +${Math.round(might.damage * 100)}% harder · ` +
+          `everyone's Nexium +${Math.round((might.nexium - 1) * 100)}%, rarer finds`,
+      );
+    return notes.length ? notes.join(" · ") : null;
   }
 
   private placeAtStart(p: SimPlayer, index: number) {
@@ -1760,7 +1804,7 @@ export class DungeonSim {
       const xp = def.ai === "boss" ? 0 : killXp(this.floor, m.kind) * killShare(this.partySize());
       const source: LootSource = def.ai === "heavy" || def.ai === "summoner" ? "heavy" : "kill";
       for (const p of this.alivePlayers()) {
-        const drop = Math.max(1, Math.round(base * p.fx.nexiumGain));
+        const drop = Math.max(1, Math.round(base * p.fx.nexiumGain * this.might().nexium));
         p.uncollected += drop;
         p.xpPending += xp;
         this.emit({ t: "loot", amount: drop, x: m.x, z: m.z, id: p.id });
@@ -2053,7 +2097,7 @@ export class DungeonSim {
       rotY: 0,
       hp,
       maxHp: hp,
-      damage: def.damage * (custom ? custom.damage : this.plan.damageScale),
+      damage: def.damage * (custom ? custom.damage : this.plan.damageScale * (1 + this.might().damage)),
       radius: def.radius,
       speed: def.speed,
       anim: "spawn",
@@ -2829,22 +2873,6 @@ export class DungeonSim {
     // The party's highest Luck helps everyone present (growth/loot.ts BOSS_LUCK).
     const luck = this.partyBossLuck(this.alivePlayers());
     for (const p of this.alivePlayers()) this.giveLoot(p, "boss", m.x, m.z, this.floor, luck);
-    if (m.kind === "nexus-arbiter" && this.floor === 100) {
-      // Victory rewards are run-bag prizes, NOT instant account credits.
-      // They bank through the existing transactional return path; leaving
-      // mid-fight or falling still forfeits uncollected rewards.
-      for (const p of this.alivePlayers()) {
-        const nexium = 250000;
-        const gear = { ...rollGear(100, p.classId, 1, true, this.rand), rarity: "legendary" as const, plus: 2 };
-        p.uncollected += nexium;
-        p.loot.push({ kind: "gear", item: gear }, { kind: "material", id: "eternium-ingot", count: 4 });
-        this.emit({ t: "loot", id: p.id, amount: nexium, x: m.x, z: m.z });
-        this.emit({ t: "drop", id: p.id, x: m.x, z: m.z, items: [
-          { kind: "gear", name: gearName(gear), count: 1, rarity: "legendary" },
-          { kind: "material", name: MATERIALS["eternium-ingot"]?.name ?? "Eternium Ingot", count: 4 },
-        ] });
-      }
-    }
     const killer = m.lastHitBy ? this.players.get(m.lastHitBy) : undefined;
     if (killer?.alive && !killer.away) {
       const bonus = Math.max(1, Math.round(this.plan.killingBlowBonus * (0.5 + this.rand()) * killer.fx.nexiumGain));
@@ -2864,10 +2892,9 @@ export class DungeonSim {
     this.emit({
       t: "banner",
       title: this.floor === 10 ? "The Warden falls" : `${name} falls`,
-      sub: this.floor === 100 ? "The verdict ends · 250,000 Nexium, 4 Eternium & Legendary +2 gear for every survivor · The sealed door waits"
-        : this.floor === 10 ? "The first gate stands open" : `Floor ${this.floor} · Checkpoint reached · The way down is open`,
+      sub: this.floor === 10 ? "The first gate stands open" : `Floor ${this.floor} · Checkpoint reached · The way down is open`,
     });
-    this.phase = this.floor === 100 ? "sealed" : "cleared";
+    this.phase = "cleared";
     this.exitOpen = true;
     this.addChest(true);
     this.floorDone(true);
@@ -2909,7 +2936,8 @@ export class DungeonSim {
 
   /** Rolls one Legend's loot (growth/loot.ts) into their run bag and shows the find. */
   protected giveLoot(p: SimPlayer, source: LootSource, x: number, z: number, floor = this.floor, bossLuck = 0): DropView[] {
-    const drops = rollLoot(source, floor, p.classId, p.fx.rarityTilt, this.rand, {
+    const tilt = Math.min(1, p.fx.rarityTilt + this.might().rarityTilt);
+    const drops = rollLoot(source, floor, p.classId, tilt, this.rand, {
       hiddenFind: source === "chest" ? p.fx.hiddenLoot : 0,
       bossLuck,
       terra: this.hooks.terra ?? false,
@@ -3356,7 +3384,7 @@ export class DungeonSim {
       if (!opener) continue;
       c.opened = true;
       for (const p of this.alivePlayers()) {
-        const amount = Math.round(c.nexium * p.fx.nexiumGain);
+        const amount = Math.round(c.nexium * p.fx.nexiumGain * this.might().nexium);
         p.uncollected += amount;
         this.emit({ t: "loot", amount, x: c.x, z: c.z, id: p.id });
         // Each Legend rolls their own chest loot; Perception may spot a hidden extra find.

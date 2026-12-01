@@ -12,6 +12,8 @@ import {
   normalizeProgress,
   normalizeWhereabouts,
   parseAppearance,
+  guildNameKey,
+  parseGuild,
 } from "@eternal-nexus/shared";
 import { firestoreAccounts } from "./firebaseAccounts";
 import { adminAuth, adminDb } from "./firebaseAdmin";
@@ -402,6 +404,65 @@ function firestoreStore(): LegendStore {
       });
     },
 
+    async loadGuild(id) {
+      if (!id || id.includes("/")) return null;
+      return parseGuild((await db.collection(COLLECTIONS.guilds).doc(id).get()).data());
+    },
+    async guildIdOf(uid) {
+      const d = (await db.collection(COLLECTIONS.guildMembers).doc(uid).get()).data();
+      return typeof d?.guildId === "string" ? d.guildId : null;
+    },
+    async createGuild(guild, founderUid, opId, charge) {
+      const guildRef = db.collection(COLLECTIONS.guilds).doc(guild.id);
+      const nameRef = db.collection(COLLECTIONS.guildNames).doc(guildNameKey(guild.name));
+      const memberRefs = guild.members.map((m) => db.collection(COLLECTIONS.guildMembers).doc(m.uid));
+      const progressRef = db.collection(COLLECTIONS.progress).doc(founderUid);
+      const ledgerRef = progressRef.collection(COLLECTIONS.ledger).doc(opId);
+      const legendRef = db.collection(COLLECTIONS.legends).doc(founderUid);
+      return db.runTransaction(async (tx) => {
+        const [name, done, snap, legend, ...members] = await Promise.all([
+          tx.get(nameRef), tx.get(ledgerRef), tx.get(progressRef), tx.get(legendRef), ...memberRefs.map((r) => tx.get(r)),
+        ]);
+        if (name.exists) return { ok: false as const, error: "A guild already has that name." };
+        if (done.exists) return { ok: false as const, error: "That guild was already registered." };
+        if (!legend.exists) return { ok: false as const, error: "This account has been closed." };
+        const taken = members.findIndex((m) => m.exists);
+        if (taken >= 0) return { ok: false as const, error: `${guild.members[taken]!.name} is already in a guild.` };
+        const out = charge(normalizeProgress(snap.data()));
+        if (!out.ok) return { ok: false as const, error: out.error };
+        tx.set(progressRef, { ...out.progress, updatedAt: FieldValue.serverTimestamp() });
+        tx.create(ledgerRef, { ...(out.entry ?? { marker: true }), at: FieldValue.serverTimestamp() });
+        tx.create(guildRef, { ...guild, updatedAt: FieldValue.serverTimestamp() });
+        tx.create(nameRef, { guildId: guild.id });
+        memberRefs.forEach((r) => tx.set(r, { guildId: guild.id }));
+        return { ok: true as const, progress: out.progress };
+      });
+    },
+    async updateGuild(id, change) {
+      const ref = db.collection(COLLECTIONS.guilds).doc(id);
+      return db.runTransaction(async (tx) => {
+        const g = parseGuild((await tx.get(ref)).data());
+        if (!g) return { ok: false as const, error: "That guild no longer exists." };
+        const out = change(g);
+        if (!out || !out.ok) return out;
+        const before = new Set(g.members.map((m) => m.uid));
+        const added = out.guild.members.filter((m) => !before.has(m.uid));
+        const addedRefs = added.map((m) => db.collection(COLLECTIONS.guildMembers).doc(m.uid));
+        const removedRefs = (out.removed ?? []).map((uid) => db.collection(COLLECTIONS.guildMembers).doc(uid));
+        const [addedSnaps, removedSnaps] = await Promise.all([Promise.all(addedRefs.map((r) => tx.get(r))), Promise.all(removedRefs.map((r) => tx.get(r)))]);
+        const clash = addedSnaps.findIndex((s) => s.exists && s.data()?.guildId !== id);
+        if (clash >= 0) return { ok: false as const, error: `${added[clash]!.name} is already in a guild.` };
+        addedRefs.forEach((r) => tx.set(r, { guildId: id }));
+        removedRefs.forEach((r, i) => {
+          if (removedSnaps[i]!.data()?.guildId === id) tx.delete(r);
+        });
+        if (out.disband) {
+          tx.delete(ref);
+          tx.delete(db.collection(COLLECTIONS.guildNames).doc(guildNameKey(g.name)));
+        } else tx.set(ref, { ...out.guild, updatedAt: FieldValue.serverTimestamp() });
+        return out;
+      });
+    },
     async mutate(uid, opId, rule): Promise<MutationResult> {
       const ref = db.collection(COLLECTIONS.progress).doc(uid);
       const ledgerRef = opId ? ref.collection(COLLECTIONS.ledger).doc(opId) : null;

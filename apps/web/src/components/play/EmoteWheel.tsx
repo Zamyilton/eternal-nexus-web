@@ -23,6 +23,8 @@ const ICONS: Record<EmoteId, string> = {
   beckon: "M7 21v-8a2 2 0 0 1 4 0V7a2 2 0 0 1 4 0v3M15 10a2 2 0 0 1 4 1v3c0 4-2 7-6 7M3 9h3M4 5l2 2",
   // Fists up, chin out.
   taunt: "M5 8h4v4H5zM15 8h4v4h-4zM9 10h6M12 14v7M9 21l3-7 3 7M10 4l2 2 2-2",
+  // A raised fist and a shout.
+  rally: "M10 21v-7M14 21l-4-7M10 14V8M7 8h6V4a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1zM16 6l3-2M16 9h4M16 12l3 2",
   // Sitting on the ground.
   sit: "M10 4a2 2 0 1 1 0 .01M10 8v6h6l2 6M10 14l-4 6M3 21h18",
   // Lying flat.

@@ -33,6 +33,7 @@ import { MomentBars } from "../fx/MomentBars";
 import { playLevelUp, playRareFind } from "@/lib/sound";
 import { pulseCombatAudio, setAudioScene, playSample } from "@/lib/audio";
 import { soundForCombatEvent } from "@/lib/gameAudioEvents";
+import { setVoiceListener, voiceForCombatEvent } from "@/lib/voice";
 import { playChatNotification } from "@/lib/audio";
 import { StatsPanel } from "../play/Growth";
 import { TerraConnection, type TerraStatus } from "@/lib/terra";
@@ -52,6 +53,7 @@ import { Scene3D } from "../three/Scene3D";
 import { createCombatInput } from "./combatInput";
 import { CastingStylesEditor } from "../play/CastingStylesEditor";
 import { SEALED_DOOR_TRANSLATION } from "./glyphs";
+import { ArchitectLetter } from "./ArchitectLetter";
 
 import { SkillBarEditor } from "../play/Magic";
 import { Dungeon2D } from "./Dungeon2D";
@@ -110,6 +112,7 @@ export function TerraView() {
   const [fell, setFell] = useState<Fell | null>(null);
   /** A Revival Charm on offer since falling (and until when). */
   const [offer, setOffer] = useState<(RevivalOffer & { until: number }) | null>(null);
+  const [readingDoor, setReadingDoor] = useState(false);
   const [reviving, setReviving] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [confirmAbandon, setConfirmAbandon] = useState(false);
@@ -247,6 +250,8 @@ export function TerraView() {
     const onFx = (events: CombatEvent[]) => {
       const mine = conn.welcome?.playerId;
       for (const e of events) {
+        if (conn.me) setVoiceListener(conn.me.x, conn.me.z);
+        voiceForCombatEvent(e, (id) => conn.state?.legends.get(id), conn.welcome?.playerId);
         soundForCombatEvent(e, conn.me ? { x: conn.me.x, z: conn.me.z } : undefined,
           (id) => { const m = conn.state?.monsters.get(id); return m ? { kind: m.kind, x: m.x, z: m.z } : undefined; });
         if (e.t === "dmg" || e.t === "swing") pulseCombatAudio();
@@ -824,7 +829,7 @@ export function TerraView() {
               <>
                 <div className="kicker">FLOOR {floor} · CHECKPOINT</div>
                 <h2>The end of the way down</h2>
-                <p>The Nexus Arbiter has fallen. Claim the guardian chest and approach the Architect&apos;s sealed door, or return to Aetheria to bank your hard-won rewards.</p>
+                <p>Nothing stirs here. Walk up the hall to the door, or return to Aetheria.</p>
               </>
             ) : isBossFloor(floor) ? (
               <>
@@ -882,11 +887,17 @@ export function TerraView() {
             </p>
             <blockquote className="terra-inscription">“{SEALED_DOOR_TRANSLATION}”</blockquote>
             <p className="muted small">It does not open.</p>
-            <button type="button" className="btn btn-gold btn-small" disabled={leaving} onClick={leave}>
-              {leaving ? "Banking…" : "Return to Aetheria"}
-            </button>
+            <div className="terra-sealed-actions">
+              <button type="button" className="btn btn-gold btn-small" onClick={() => setReadingDoor(true)}>
+                Lay a hand on the door
+              </button>
+              <button type="button" className="btn btn-small" disabled={leaving} onClick={leave}>
+                {leaving ? "Banking…" : "Return to Aetheria"}
+              </button>
+            </div>
           </div>
         )}
+        {readingDoor && <ArchitectLetter onClose={() => setReadingDoor(false)} />}
         {fell && spectating && (
           <div className="terra-panel terra-fell is-spectating" role="status" aria-label="You fell">
             <div className="kicker">FLOOR {fell.floor} · YOU FELL</div>

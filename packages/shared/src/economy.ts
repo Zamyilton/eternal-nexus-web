@@ -508,7 +508,7 @@ export const SKILLS: Record<string, SkillDefinition> = Object.fromEntries(
       name: "Disintegration",
       classId: "mage",
       trainer: "thalorin",
-      price: 500000,
+      price: 75000,
       manaCost: 100,
       level: 60,
       rank: 6,

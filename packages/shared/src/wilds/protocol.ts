@@ -13,7 +13,7 @@ import type { GateTarget, WildsZoneId } from "./zones";
 export const WILDS_ROOM = "wilds";
 
 /** Players in one copy of a zone (another copy opens when it's full). Placeholders. */
-export const WILDS_PLAYER_CAP: Record<WildsZoneId, number> = { forest: 40, plains: 40 };
+export const WILDS_PLAYER_CAP: Record<WildsZoneId, number> = { forest: 40, plains: 40, arcadia: 40 };
 
 export interface WildsJoinOptions {
   zone: WildsZoneId;
@@ -23,8 +23,8 @@ export interface WildsJoinOptions {
 
 /** Safe or not: the capital is a Safe Zone, the wilds are Contested Zones (canon). */
 export type ZoneKind = "safe" | "contested";
-export const ZONE_KIND: Record<GateTarget, ZoneKind> = { aetheria: "safe", forest: "contested", plains: "contested" };
-export const ZONE_NAME: Record<GateTarget, string> = { aetheria: "The Capital", forest: "The Old Forest", plains: "The Open Plains" };
+export const ZONE_KIND: Record<GateTarget, ZoneKind> = { aetheria: "safe", forest: "contested", plains: "contested", arcadia: "contested" };
+export const ZONE_NAME: Record<GateTarget, string> = { aetheria: "The Capital", forest: "The Old Forest", plains: "The Open Plains", arcadia: "Planet Arcadia" };
 
 export const WILDS_MESSAGES = {
   /** Client → server (request), in the capital or the wilds: use the gate you stand at (GateRequest → GateResponse). */

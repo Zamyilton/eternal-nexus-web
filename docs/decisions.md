@@ -816,18 +816,21 @@ Read from canon: "PvP Zones, Karma & Bounty System" (duels), "Stats System" (Luc
 - Concealment is not physical invisibility and does not protect against attacks or tracking by ordinary line of sight. Public elemental aura metadata is removed during concealment. Terra party visuals respect the saved veil, but active manual sensing is currently Aetheria-only. Wilds, duel and Terra sensing need separate implementations.
 - No new elemental affinity or Special Power is created by this adaptation.
 
-## Floor 100 final trial (web-edition adaptation, October 2026)
-The original floor 100 was the Architect's sealed door with no fight. The web
-edition now places **The Nexus Arbiter** (an independent construct guardian,
-NOT the Architect) before that door. This is an intentional gameplay expansion.
-On defeating the Arbiter, the room becomes the existing sealed-door state;
-the door still does not open. Encounter is server-authoritative and has
-telegraphed multi-phase attacks, shield phylacteries, summons, high boss HP
-and higher damage. Each surviving Legend receives a **run-bag** reward of
-250,000 Nexium, four Eternium ingots, and one Legendary +2 gear item, alongside
-the normal boss and killing-blow rolls. Rewards are banked using the existing
-transactional dungeon-leave flow, not on damage or spawn. All figures are
-provisional and will need a deep-run balance and economy review.
+## Floor 100: back to canon (owner's decision, November 2026)
+The Nexus Arbiter (an invented floor 100 guardian added in October) is removed
+at the owner's request. Floor 100 is canon again: the deepest floor, a
+checkpoint with no fight, and the Architect's sealed door, which never opens.
+Its 250,000 Nexium / Eternium / Legendary +2 run-bag reward went with it.
+Floor 90 (the Lich Sovereign) is the last boss.
+
+**The Architect's letter (owner's request).** Laying a hand on the sealed door
+plays a slow, scrolling message from the previous Gog, ending on the canon
+inscription and "It does not open." Canon says the Architect left "no final
+message to the galaxy"; this one was left for a single reader at the door.
+It is written only from canon facts and never says what is behind the door,
+what the test was for, why the Architect left or where they are. The text is
+ours, a placeholder the owner can rewrite in
+`apps/web/src/components/terra/architectLetter.ts`.
 
 ## House decorating, interactions and rest (web-edition adaptation, October 2026)
 
@@ -869,7 +872,7 @@ provisional and will need a deep-run balance and economy review.
 ## Apprentice identity, training and social Denizens (October 2026 web adaptation)
 
 - Apprentice recruitment now requires a Legend at **Martial Arts tier 2 or above**; only ranks *strictly below* the owner's rank may be hired. The earlier all-rank rule is superseded. The client filters ranks for clarity, but the server's idempotent economy transaction is authoritative.
-- Fees are deliberately high and provisional: **300,000 Nexium per day × apprentice rank ^ 2.5**, multiplied by actual contract days, the existing 5/10-day discounts and stat-derived Charisma discount. The 1-day rank-1 starting price is approximately 300,000 before Charisma. Hiring stays one-at-a-time, real-time even when offline, permanent death and no refunds. This supersedes the earlier 120 × tier² fee and should be evaluated for balance.
+- Fees (rebalanced November 2026, see "Economy audit"): **200 Nexium per day × apprentice rank ^ 2.2**, multiplied by contract days, the 5/10-day discounts and the Charisma discount: about 200 a day at rank 1 and 31,700 a day at rank 10, roughly a day of play at that rank. Hiring stays one-at-a-time, real-time even when offline, permanent death and no refunds.
 - Owners may set or later change a hired apprentice's display name (2–22 Unicode letters and permitted punctuation); names are persisted, sanitized and can never alter the random server-issued ID or account ownership. Replacing a dead apprentice starts a new contract.
 - Apprentice **killing blows** divide that monster's kill XP between owner (30%, rounded down) and the apprentice (70%, remainder). Other Legends' contributions stay unchanged. The apprentice's training XP persists inside its hire, grants bounded **training levels** and raises its maximum HP/damage but does **not** alter Martial Arts rank. A successful kill fully heals the apprentice. In Terra the owner's kill XP remains subject to the ordinary floor-clear/banking flow; the apprentice's training portion is granted once for a verified kill via an idempotent server transaction.
 - The original Sanctuary area healing now targets the caster's living hired apprentice in range, without PvP allowing the caster to heal an unrelated hostile guard. Apprentice healing and training remain authoritative simulation outcomes.
@@ -878,3 +881,116 @@ provisional and will need a deep-run balance and economy review.
 - Civilian backgrounds (Mara, Bren, Edda etc.) now have separately written temperaments, moods, livelihoods, reactions, suggestions and typed/read-only dialogue. Named trainers retain their established personalities and canonical history. NPC news uses **public stored leaderboard statistics only**, never invents a player or claims someone killed the dragon solo without a solo-kill record. The public boards may lag server progress by their normal cache refresh; rumors are attributed to recorded feats, not unverified combat gossip.
 - Capital background civilians may briefly stop, greet and gesture toward one another using browser-local crowd animation. **Two live hired escorts may socialize** while distinct owners are nearby, idle and the area is peaceful; their approach, rotations and dialogue are checked/synchronized by the server in the capital and wilds, with strict limits and no interference with combat targeting. There is currently **no autonomous language model** running NPC conversations, only individually scripted, safety-filtered, server-served behavior. Full-body collision physics and bespoke voice acting are beyond this adaptation; movement respects existing walkability/collision primitives.
 - No new production secrets, Firebase client write permissions, migrations or commerce provider changes; merge requires web **and** game-server deploys and authenticated 3D/mobile verification.
+
+## Economy audit (November 2026)
+Measured with the game's own bot on simulated runs (expected level and gear
+per floor): a floor pays about 26 Nexium at floor 1, 170 at the floor-10 boss,
+640 at floor 30, 1,200 at floor 50, 2,500 at floor 70 and 4,800 at floor 90.
+A full first descent of floors 1–90 earns roughly 60–70k. Merchants earn
+15–20% more (canon: their economic edge). Fixed where the numbers didn't add up:
+- **Apprentices** cost 300,000 Nexium a day at rank 1 and about 95 million a day
+  at rank 10, out of reach for any player, paid or free. Now 200 × rank^2.2 a day.
+- **Disintegration** cost 500,000, nearly 28× the dearest skill of any other class
+  (18,000) and about 8 full descents. Now 75,000: the biggest skill purchase,
+  about one full descent at the level it unlocks.
+- **Daily missions** paid a flat 30–120 Nexium, less than a tenth of one floor late
+  in the game. Rewards now scale with the checkpoint (`missionReward`, ×1 before
+  floor 10, +0.75 per ten floors, ×7.75 at floor 90).
+Checked and left as they are: gear buy/sell (best buy 65% of price, best sell
+37.5%: no loop), materials, shop rarities (Common and Rare only: money can't buy
+Elite or Legendary), Nexium bundles (about 1 Nexium per naira, fixed amounts),
+transfer tax and limits, rank fees, revival charm, houses.
+
+## Party might (November 2026, owner's request)
+A bigger party meets a harder floor and every member is paid more for it
+(`partyMight` in `apps/server/src/dungeon/sim.ts`). For each Legend past the
+first (up to five): monsters +50% HP (bosses +60%), +35% more of them, and
+**+10% damage**; every member gets **+8% Nexium** from kills and chests and a
+slightly better tilt towards rare finds. A party of five: monsters hit 40%
+harder, everyone's Nexium +32%. The floor banner says so. Chests already paid
+every standing member, whoever walked up to them; that stays, and each member
+rolls their own chest loot. Fallen members still forfeit their run (canon).
+Terra only: a wilds zone holds strangers, not a party. Numbers are placeholders.
+
+## Daily sign-in (November 2026, owner's request)
+A seven-day reward track that repeats (`packages/shared/src/dailyLogin.ts`),
+claimed once per WAT day from the Main Menu's **Daily reward** (it opens by
+itself the first time a Legend reaches Aetheria each day). Fixed rewards,
+shown in full before claiming, never sold, never random: Nexium on days 1, 3,
+5 and 7 (scaled with the checkpoint like missions), potions (better ones
+deeper down) and upgrade materials. Missing a day only restarts the week;
+nothing is taken away. A Legend back after seven days or more gets a
+welcome-back gift (twice the day's Nexium, at least 300 before scaling).
+Server-authoritative, idempotent by request id, ledger kind `login`.
+Amounts are placeholders.
+
+## Guilds (November 2026, canon "Guild System")
+Built (`packages/shared/src/guilds.ts`, `apps/server/src/social/guilds.ts`):
+- **Founding** at the new **Guild Hall** in the capital (a registry pavilion
+  beside the west road; canon: guilds register "at any Guild Hall"). The
+  founder must be a **Trium Ascendant** (Martial rank 4; the Alchemy path's
+  Runic Binder isn't in the web edition), opens a charter, gets **four
+  co-signatures** (five names in all) and pays the fee. Co-signers become
+  founding Veterans, not demotable below Veteran (or removable) for 30 days.
+- **Hierarchy and permissions** as canon: one Guild Master; up to five Officers
+  appointed and removed only by the Master; Veterans invite Recruits; Officers
+  and Veterans promote Recruits to Members; Officers remove Members and
+  Recruits; leadership passes to an Officer or Veteran. Adaptation: Officers
+  and the Master promote Members to Veteran (canon doesn't say who does).
+- **Recruits inactive more than 7 days** are removed when the guild next sees a member online.
+- **Guild XP**: 10% of the XP members earn in Terra and the wilds feeds the
+  pool. Levels raise the member cap (20, +5 a level) and a perk of +1% dungeon
+  XP per level (up to +15%). Guild chat: the Guild tab or `/g`.
+Placeholders: the 5,000 Nexium fee (canon: "significant"), the XP share, the
+level curve, the cap step and the perk size.
+Not built yet: the shared resource vault (it needs the same limits and tax as
+transfers, or it becomes a way to sell Nexium off-platform), the unanimous
+vote to remove a Master, cheaper Guild Hall services and guild-tier quests,
+territory and guild wars.
+
+## Legend voices, catchphrases and the Battle cry (November 2026, owner's request)
+- The character creator has a **Voice** step (gender, one of four voices,
+  and one of eight preset catchphrases, each previewed). The choice lives in
+  the appearance recipe (`gd`, `vc`, `cp`, all three or none), so it syncs like
+  the look. Older Legends have no voice until they choose one under Edit look
+  (we don't guess a Legend's gender).
+- Voices speak in combat (grunts on attacks, pain, low HP, falling, getting up,
+  level-ups, the floor's top fighter calling victory) and with the new
+  **Battle cry** emote, which calls out the catchphrase. Others hear it from
+  where the Legend stands: quieter, panned and duller with distance.
+- Custom catchphrases (the player's own words, voiced live by ElevenLabs) are
+  the planned second step: it needs the owner's ElevenLabs API key on the game
+  server, matching ElevenLabs voice ids, moderation through the chat filter
+  and a Nexium price per change. Not built yet.
+- Gender changes the voice only; gendered body models are for the owner's
+  Blender pass (the pack's bodies are shared).
+- Music: the main theme is now the original song "Legends Unbound"; Aetheria
+  and Terra each have their own score; the wilds keep the earlier theme.
+- Sword swings, blade hits and parries are synthesised steel sounds; a
+  Swordsman's swing no longer plays the magic sample.
+
+## House polish (November 2026, owner's request)
+Interior doors now swing on their hinges (eased, with an iron ring handle, a
+creak opening and a thud closing) instead of popping in and out; open doors
+stand swung back against the room. Lamps fade on and off and warm flames
+(candles, torches, hearths) flicker. Placing or moving furniture raises a ring
+of dust on the planks with a settling thud; a lamp's switch clicks. All
+client-side feel: the server still decides doors, placement and lighting.
+
+## Planet Arcadia (November 2026, owner's request: "more parts of the game")
+The first planet beyond Aetheria and Terra, from canon's Galactic Map: "the
+fairy kingdom… great mana aptitude but evenly diffused, allowing other races
+to survive in it. Just do not get close to the world trees if you are not of
+their race or strong enough."
+- Reached from the capital's **Portal Gate** (Other worlds), for a 120 Nexium
+  crossing; recommended from level 20. Back through Arcadia's Portal Gate,
+  Legends arrive at the capital's Portal Gate.
+- One zone, the Fairy Glades, built on the wilds engine: blossoming copses,
+  standing-stone rings, a winding trail, camps of Glimmer Wisps, Bloom Sprites,
+  Thornback Stags, Moonhounds and Grove Golems (levels 20–36), and the **World
+  Tree** at the far end, guarded by its Wardens (level 42, the zone's deadliest).
+  A Contested Zone like the wilds; no house plots; the dragon doesn't fly there.
+- The Portal Gate lists the other core planets with their canon access rules
+  (Tempest, Elysium, Celestia, Infernus, Nexus, Abyss), not open yet.
+Placeholders: the fee, levels, monster names and stats, the glade's layout.
+Arcadia's elves, fairies and giants (canon) aren't Denizens yet.

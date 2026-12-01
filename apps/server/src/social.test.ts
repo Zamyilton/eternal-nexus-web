@@ -32,7 +32,7 @@ import {
   type SocialResponse,
   type SocialState,
 } from "@eternal-nexus/shared";
-import { DungeonSim, PARTY_SCALING } from "./dungeon/sim";
+import { DungeonSim, PARTY_SCALING, partyMight } from "./dungeon/sim";
 import { memoryServices } from "./memoryStore";
 import type { AetheriaRoom } from "./rooms/AetheriaRoom";
 import type { TerraRoom } from "./rooms/TerraRoom";
@@ -554,10 +554,12 @@ test("Boss loot goes to every Legend present; the killing blow gets a bonus roll
       `${id}'s gear waits in their run bag`,
     );
   }
-  const drop = Math.round(monsterDef("bone-marshal").nexium * floorPlan(20).rewardScale);
+  // Party might: three Legends each get 16% more.
+  const dropFor = (id: string) =>
+    Math.max(1, Math.round(monsterDef("bone-marshal").nexium * floorPlan(20).rewardScale * sim.players.get(id)!.fx.nexiumGain * partyMight(3).nexium));
   for (const id of ids)
     assert.ok(
-      loot.some((e) => e.id === id && e.amount === drop && !e.bonus),
+      loot.some((e) => e.id === id && e.amount === dropFor(id) && !e.bonus),
       `${id} gets the boss drop`,
     );
   const bonus = loot.filter((e) => e.bonus);

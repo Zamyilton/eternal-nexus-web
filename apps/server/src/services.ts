@@ -7,6 +7,8 @@ import type {
   AppearanceRecipe,
   ClassId,
   ControlPrefs,
+  GuildChange,
+  GuildDoc,
   NpcId,
   ProgressDoc,
   PurchaseStatus,
@@ -39,7 +41,7 @@ export interface ChatReport {
   sentAt: number;
   roomId: string;
   /** "room" (said aloud), "whisper" or "party". */
-  channel: "room" | "whisper" | "party";
+  channel: "room" | "whisper" | "party" | "guild";
 }
 
 /** A Legend found by name: who, their class and level. */
@@ -195,6 +197,22 @@ export interface LegendStore {
    * repeated opId is a no-op that returns the current progress.
    */
   mutate(uid: string, opId: string | null, rule: (current: ProgressDoc) => Outcome): Promise<MutationResult>;
+  /* ---------- Guilds (guilds/{id}, guildMembers/{uid}, guildNames/{key}: server only) ---------- */
+  loadGuild(id: string): Promise<GuildDoc | null>;
+  /** The guild a Legend is in, or null. */
+  guildIdOf(uid: string): Promise<string | null>;
+  /**
+   * Registers a guild atomically: reserves its name, writes it and every
+   * member's index, and charges the founder through `charge` (ledgered under
+   * `opId`). Refused if the name is taken or any member is already in a guild.
+   */
+  createGuild(guild: GuildDoc, founderUid: string, opId: string, charge: (p: ProgressDoc) => Outcome): Promise<{ ok: true; progress: ProgressDoc } | { ok: false; error: string }>;
+  /**
+   * Changes a guild atomically. Members added get an index pointing here;
+   * those in `removed` lose theirs; `disband` deletes the guild and frees its
+   * name. `change` returning null changes nothing.
+   */
+  updateGuild(id: string, change: (g: GuildDoc) => (GuildChange & { disband?: boolean }) | null): Promise<GuildChange | null>;
   /**
    * Owner tool: sets the Legend's class (legends/{uid}.classId) and applies
    * `rule` to their progress in the same transaction, with its ledger entry

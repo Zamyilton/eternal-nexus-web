@@ -128,7 +128,7 @@ import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin } fro
 import { killApprenticeRule, awardApprenticeXpRule } from "../economy/apprentices";
 import { trackMissions } from "../missions";
 import { consumePotion, masteryRule, setSkillBar } from "../economy/rules";
-import { allocatePoints, awardXp, grantLevels, recordBestiary } from "../economy/growth";
+import { allocatePoints, awardXp, grantLevels, recordBestiary, recordSkillUses } from "../economy/growth";
 
 /** Share of a level's XP a first discovery pays (before canon's x1.2 exploration multiplier). */
 const DISCOVERY_SHARE = 0.3;
@@ -741,6 +741,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
       deepestFloor: progress.deepestFloor,
       bestiary: new Set(progress.bestiary ?? []),
       grace: progress.grace === true,
+      skillUses: { ...(progress.skillUses ?? {}) },
       skills: new Set(progress.skills),
       path: progress,
       affinities: progress.magic?.affinities ?? [],
@@ -1752,17 +1753,24 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     s.karmaPending = 0;
     this.flushMissions(s.playerId);
     void this.flushMastery(s.playerId);
-    const kinds = this.sim.players.get(s.playerId)?.newKinds?.splice(0) ?? [];
-    if (xp <= 0 && karma <= 0 && !kinds.length) return;
+    const sp = this.sim.players.get(s.playerId);
+    const kinds = sp?.newKinds?.splice(0) ?? [];
+    const uses = sp?.usesPending ?? {};
+    if (sp) {
+      sp.usesPending = {};
+      if (sp.skillUses) for (const [k, n] of Object.entries(uses)) sp.skillUses[k] = (sp.skillUses[k] ?? 0) + n;
+    }
+    if (xp <= 0 && karma <= 0 && !kinds.length && !Object.keys(uses).length) return;
     try {
       let levelsGained = 0;
       let gained = xp;
       const out = await getServices().store.mutate(s.uid, null, (cur) => {
         const r = awardXp(cur, xp);
         if (!r.ok) return r;
-        if (kinds.length) {
+        if (kinds.length || Object.keys(uses).length) {
           if (!r.changed) r.progress = structuredClone(r.progress);
           recordBestiary(r.progress, kinds);
+          recordSkillUses(r.progress, uses);
           r.changed = true;
         }
         levelsGained = r.levelsGained ?? 0;

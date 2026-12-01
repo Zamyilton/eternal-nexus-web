@@ -48,3 +48,29 @@ test("XP events are off on in-memory (test) services", () => {
   memoryServices();
   assert.equal(combatXpNow(Date.now()), 1);
 });
+
+import { MAX_SKILL_LEVEL, skillLevel, skillLevelBonus, usesToNext } from "@eternal-nexus/shared";
+import { recordSkillUses } from "./economy/growth";
+
+test("skill levels grow with use: more potency, less mana and cooldown; bosses count double", () => {
+  assert.equal(skillLevel(0), 1);
+  assert.equal(skillLevel(15), 2);
+  assert.equal(skillLevel(1e6), MAX_SKILL_LEVEL);
+  assert.equal(usesToNext(1e6), null);
+  const top = skillLevelBonus(MAX_SKILL_LEVEL);
+  assert.ok(top.potency > 1.3 && top.mana < 0.85 && top.cooldown < 0.9);
+  // In the fight: a tracked Legend's uses accrue, a boss's presence doubles them.
+  const sim = new DungeonSim({}, 9);
+  const stats = defaultProgress().stats;
+  const v = maxVitals(stats);
+  sim.addPlayer({ id: "p", name: "P", classId: "swordsman", appearance: DEFAULT_APPEARANCE, stats, skills: new Set(["rising-slash"]), hp: v.hp, maxHp: v.hp, mana: 200, maxMana: 200, skillUses: {} });
+  sim.startFloor(1);
+  for (let i = 0; i < 30 * 3; i++) sim.step(1 / 30);
+  assert.equal(sim.skill("p", "rising-slash", 0), null);
+  const p = sim.players.get("p")!;
+  assert.equal(p.usesPending?.["rising-slash"], 1);
+  // Saved only for skills the Legend knows.
+  const prog = { ...defaultProgress(), skills: ["rising-slash"] };
+  recordSkillUses(prog, { "rising-slash": 3, "not-mine": 9 });
+  assert.deepEqual(prog.skillUses, { "rising-slash": 3 });
+});

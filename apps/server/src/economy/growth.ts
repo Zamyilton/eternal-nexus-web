@@ -351,6 +351,15 @@ export function recordBestiary(p: ProgressDoc, kinds: readonly string[]) {
   p.bestiary = [...new Set([...(p.bestiary ?? []), ...kinds])].slice(0, 500);
 }
 
+/** Adds skill uses (skill levels grow with use), in place. */
+export function recordSkillUses(p: ProgressDoc, uses: Readonly<Record<string, number>>) {
+  const keys = Object.keys(uses);
+  if (!keys.length) return;
+  const next = { ...(p.skillUses ?? {}) };
+  for (const k of keys) if (p.skills.includes(k)) next[k] = Math.round(((next[k] ?? 0) + uses[k]!) * 10) / 10;
+  p.skillUses = next;
+}
+
 /* ---------- Run loot ---------- */
 
 /**

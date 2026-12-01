@@ -93,6 +93,10 @@ import {
   POWERS,
   POWER_OF_BOSS,
   SHARD_DROP,
+  skillLevel,
+  skillLevelBonus,
+  skillUseWeight,
+  TIER_INDEX,
 } from "@eternal-nexus/shared";
 import { BossDirector, hasBossScript } from "./bosses";
 
@@ -204,6 +208,9 @@ export interface SimPlayer {
   bestiary?: Set<string>;
   /** Canon's Grace of the Boundless: other classes' skills may be used (once learned). */
   grace?: boolean;
+  /** Skill levels (skillLevels.ts), when the room tracks them: saved uses, and uses since, to save. */
+  skillUses?: Record<string, number>;
+  usesPending?: Record<string, number>;
   newKinds?: string[];
   skills: Set<string>;
   x: number;
@@ -1075,8 +1082,11 @@ export class DungeonSim {
     if (!this.ready(p, skillId)) return "Still recovering.";
     const e = def.effect;
     // The server computes charge; malformed multipliers cannot raise damage.
-    const powerCharge = p.classId === "mage" && skillId !== "disintegration"
+    const charge = p.classId === "mage" && skillId !== "disintegration"
       ? Math.max(1, Math.min(1.45, Number.isFinite(chargeMultiplier) ? chargeMultiplier : 1)) : 1;
+    // Canon: a skill's own level grows with use (skillLevels.ts).
+    const lv = p.skillUses ? skillLevelBonus(skillLevel((p.skillUses[skillId] ?? 0) + (p.usesPending?.[skillId] ?? 0))) : null;
+    const powerCharge = charge * (lv?.potency ?? 1);
     // The Church's healing: other classes heal less, less often, for more mana (combat.ts HEALING_BY_CLASS).
     const heal = e.kind === "heal" ? HEALING_BY_CLASS[p.classId] : null;
     // Stamina: skills cost less mana. Turning the light off is free.
@@ -1085,9 +1095,9 @@ export class DungeonSim {
     // Stamina, enormous reserves, and potion tricks cannot turn it into spam.
     const cost = skillId === "disintegration"
       ? disintegrationManaCost(info.manaCost, p.maxMana)
-      : free ? 0 : Math.max(1, Math.round(info.manaCost * p.fx.manaCost * (heal?.mana ?? 1)));
-    const charging = powerCharge > 1 && (e.kind === "attack" || e.kind === "line" || e.kind === "zone" || e.kind === "chain");
-    const totalCost = charging ? Math.ceil(cost * (1 + (powerCharge - 1) * 1.4)) : cost;
+      : free ? 0 : Math.max(1, Math.round(info.manaCost * p.fx.manaCost * (heal?.mana ?? 1) * (lv?.mana ?? 1)));
+    const charging = charge > 1 && (e.kind === "attack" || e.kind === "line" || e.kind === "zone" || e.kind === "chain");
+    const totalCost = charging ? Math.ceil(cost * (1 + (charge - 1) * 1.4)) : cost;
     if (p.mana < totalCost) return "Not enough mana.";
     // Healing an ally needs someone (or yourself) to heal; check before spending anything.
     if (e.kind === "heal" && !this.healTargets(p, e.target, e.radius).length) return "No one here needs healing.";
@@ -1103,7 +1113,11 @@ export class DungeonSim {
       }
     }
     if (e.kind !== "light" && e.kind !== "heal" && e.kind !== "guard" && e.kind !== "ward" && e.kind !== "buff") p.shieldUntil = 0;
-    this.startCooldown(p, skillId, skillId === "disintegration" ? 180 : (def.cooldown * (heal?.cooldown ?? 1)) / this.haste(p));
+    this.startCooldown(p, skillId, skillId === "disintegration" ? 180 : (def.cooldown * (heal?.cooldown ?? 1) * (lv?.cooldown ?? 1)) / this.haste(p));
+    if (p.skillUses) {
+      const w = skillUseWeight({ boss: Boolean(this.bossId), tier: this.floors ? TIER_INDEX[this.plan.tier] : 0 });
+      (p.usesPending ??= {})[skillId] = (p.usesPending[skillId] ?? 0) + w;
+    }
     const reach = (max: number) => Math.max(0, Math.min(max, Number.isFinite(dist) ? (dist as number) : max * 0.6));
     switch (e.kind) {
       case "attack":

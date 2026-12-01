@@ -198,3 +198,6 @@ h1 .age-18 {
 .doc .adults-only {
   justify-content: flex-start;
 }
+
+/* A skill's own level, grown through use */
+.skill-lv { font-size: 0.75em; color: var(--gold, #e8c46a); opacity: 0.85; letter-spacing: 0.02em; }

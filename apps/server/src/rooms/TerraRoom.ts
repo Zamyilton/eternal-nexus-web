@@ -105,7 +105,7 @@ import {
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin } from "../admin/tools";
 import { trackMissions } from "../missions";
 import { bankRun, chargePortal, consumePotion, masteryRule, readOnly, refundRevive, reviveRule, setSkillBar } from "../economy/rules";
-import { allocatePoints, awardXp, grantLevels, recordBestiary } from "../economy/growth";
+import { allocatePoints, awardXp, grantLevels, recordBestiary, recordSkillUses } from "../economy/growth";
 import { progressListeners, type ProgressListener } from "./live";
 import { allowBurst, checkMove, newMoveTracker, resetMoveTracker, type MoveTracker } from "../movement";
 import { loadControls, registerControlsHandlers } from "../prefs";
@@ -757,6 +757,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       deepestFloor: progress.deepestFloor,
       bestiary: new Set(progress.bestiary ?? []),
       grace: progress.grace === true,
+      skillUses: { ...(progress.skillUses ?? {}) },
       skills: new Set(progress.skills),
       path: progress,
       affinities: progress.magic?.affinities ?? [],
@@ -1501,9 +1502,14 @@ export class TerraRoom extends Room<{ state: TerraState }> {
         const earned = Math.round(a.xp * (1 + guilds().dungeonXpBonus(s.uid)));
         let xp = earned;
         const kinds = a.player.newKinds?.splice(0) ?? [];
+        const uses = a.player.usesPending ?? {};
+        a.player.usesPending = {};
+        // The fight keeps the level it reached (saved uses now include these).
+        if (a.player.skillUses) for (const [k, n] of Object.entries(uses)) a.player.skillUses[k] = (a.player.skillUses[k] ?? 0) + n;
         const out = await getServices().store.mutate(s.uid, null, (cur) => {
           const r = awardXp(cur, earned, a.floor);
           if (r.ok && kinds.length) recordBestiary(r.progress, kinds);
+          if (r.ok) recordSkillUses(r.progress, uses);
           if (r.ok) {
             levelsGained = r.levelsGained ?? 0;
             xp = r.xp ?? earned;

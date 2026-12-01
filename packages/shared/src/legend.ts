@@ -28,6 +28,7 @@ import { isCivilianId } from "./town/civilians";
 import { normalizeDaily, type DailyMissions } from "./missions";
 import { normalizeLogin, type LoginState } from "./dailyLogin";
 import { normalizePowers, type PowerProgress } from "./powers";
+import { normalizeSkillUses } from "./skillLevels";
 import { normalizeMagic, type MagicProgress } from "./magic";
 import { normalizeSkillBar } from "./skillBar";
 import { normalizePurchaseLots, normalizeTransferDay, type PurchaseLot, type TransferDay } from "./transfers";
@@ -156,6 +157,8 @@ export interface ProgressDoc {
   powers?: PowerProgress;
   /** Canon's Grace of the Boundless (economy.ts skillAllowed): bestowed at random, never bought. Server only. */
   grace?: true;
+  /** Uses of each skill (skillLevels.ts: a skill's level grows with use); written by the server only. */
+  skillUses?: Record<string, number>;
   /** Monster kinds this Legend has defeated (the bestiary); written by the server only. */
   bestiary?: string[];
   /** Zones and planets discovered (a one-time exploration bonus each); written by the server only. */
@@ -408,6 +411,7 @@ export function normalizeProgress(data: unknown): ProgressDoc {
   const daily = normalizeDaily(d.daily);
   const login = normalizeLogin(d.login);
   const powers = normalizePowers(d.powers);
+  const skillUses = normalizeSkillUses(d.skillUses);
   const strList = (v: unknown, max: number) => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && x.length <= 40))].slice(0, max) : undefined);
   const bestiary = strList(d.bestiary, 500);
   const discovered = strList(d.discovered, 100);
@@ -463,6 +467,7 @@ export function normalizeProgress(data: unknown): ProgressDoc {
     ...(daily ? { daily } : {}),
     ...(login ? { login } : {}),
     ...(powers ? { powers } : {}),
+    ...(skillUses ? { skillUses } : {}),
     ...(bestiary?.length ? { bestiary } : {}),
     ...(d.grace === true ? { grace: true as const } : {}),
     ...(discovered?.length ? { discovered } : {}),

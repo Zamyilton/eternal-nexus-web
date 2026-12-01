@@ -1035,6 +1035,13 @@ sound and body motion. They are won, never taught or sold:
 - **The Grace of the Boundless** (canon): about 1 in 5,000 new Legends are born
   with it; they may learn any class's skills once every skill their own class's
   trainers teach is learned. Placeholder rarity.
-Still to come from canon: skill levelling by use, Skill Books and Scrolls,
+- **Skill levelling** (canon "Skill Leveling": "purely a product of use and
+  repetition"): every skill has its own level, 1–10, from how often it's used
+  (15, 40, 80 … 800 uses; placeholders). Each level adds 4% potency and takes
+  2% off its mana cost and 1.5% off its cooldown. A use against a boss or in
+  PvP counts double, and on Elite/Legendary floors ×1.5 ("the Nexus rewards
+  risk"). Nothing sells or skips it. `packages/shared/src/skillLevels.ts`;
+  the skill bar editor shows each skill's level.
+Still to come from canon: Skill Books and Scrolls,
 monster skill drops and Legendary Skills, side ranks (Regional Chief, Gods),
 space travel, guild territory and wars, the banking system and exchange rates.

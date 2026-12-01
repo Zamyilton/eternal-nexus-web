@@ -432,6 +432,24 @@ out and in. To see the log: Firestore Database → `adminLog` (newest have the
 latest `at`); the same lines are in Render → your service → **Logs**,
 starting `[admin]`.
 
+### 7d. Start the world over (delete every account except the admins)
+
+Closes and deletes every account that isn't an admin, and resets every admin
+to a fresh start (your Legend's name, look and class stay; level, Nexium,
+gear, skills, house and friends go). Guilds, server firsts (First Blood and
+Legendary Skill holders) and transfer records are cleared. Paystack payment
+records, the admin log and under-18 sign-up blocks are kept. It can't be undone.
+
+1. Make sure your own account is an admin (7c). If no account is, the reset refuses to run.
+2. GitHub → the repository → **Actions** → **Reset the world** → **Run workflow**,
+   leave the box empty → **Run workflow**. Open the run and read the counts:
+   nothing has changed yet.
+3. Run it again with `RESET` typed in the box. If anyone has bought Nexium with
+   real money, it stops and says so; tick the "include paid" box only if those
+   were test payments.
+4. Render → the game server → **Manual Deploy → Restart service**, so nobody's
+   old progress is still held in memory.
+
 ## 8. Paystack: the Nexium store
 
 The store stays closed ("Coming soon") until the game server has a Paystack

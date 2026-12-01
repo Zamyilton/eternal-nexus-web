@@ -61,7 +61,7 @@ const NOW = 1_800_000_000_000;
 /** A Legend with enough XP and Nexium for rank 2's trial, knowing two class skills. */
 function ready(classId: ClassId, over: Partial<ProgressDoc> = {}): ProgressDoc {
   const p = defaultProgress();
-  const two = SKILL_LIST.filter((s) => s.classId === classId && !s.retired && !s.rank && !s.subclass && !s.branch && !s.element)
+  const two = SKILL_LIST.filter((s) => s.classId === classId && !s.retired && !s.rare && !s.rank && !s.subclass && !s.branch && !s.element)
     .slice(0, 2)
     .map((s) => s.id);
   if (classId === "mage") two.splice(1, 1, "fireball");
@@ -257,6 +257,7 @@ function botTrial(classId: ClassId, tier: MartialRankTier, seed: number, levelDo
     (s) =>
       s.classId === classId &&
       !s.retired &&
+      !s.rare &&
       (!s.element || s.element === element) &&
       (!s.rank || s.rank < tier) &&
       (!s.subclass || s.subclass === path.subclass) &&

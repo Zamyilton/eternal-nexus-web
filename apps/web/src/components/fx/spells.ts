@@ -5,7 +5,7 @@ import type { MoveName } from "../avatar/moves";
 import { MOVES } from "../avatar/moves";
 import type { FxApi } from "./FxLayer";
 import type { CircleStyle } from "./MagicCircle";
-import { SKILL_COMBAT, skillElement, type ElementId } from "@eternal-nexus/shared";
+import { POWER_OF_ABILITY, POWERS, SKILL_COMBAT, skillElement, type ElementId } from "@eternal-nexus/shared";
 import { playSpell, type SpellSound } from "@/lib/sound";
 import { getCastingStyle } from "@/lib/castingStyles";
 import { screenFlash } from "./screen";
@@ -136,8 +136,19 @@ export function moveFor(attackId: string, combo = 0): MoveName {
       return "fanShot";
     case "flash-kick":
       return "kickHard";
-    default:
+    default: {
+      // Special Powers: the body follows what the power does.
+      if (POWER_OF_ABILITY[attackId]) {
+        const e = SKILL_COMBAT[attackId]?.effect;
+        if (!e) return "conjure";
+        if (e.kind === "attack") return e.attack.shape.kind === "shot" ? "magicShoot" : "magicRaise";
+        if (e.kind === "dash") return e.look === "blink" ? "conjure" : "leap";
+        if (e.kind === "guard" || e.kind === "ward" || e.kind === "buff" || e.kind === "heal") return "ward";
+        if (e.kind === "line") return "magicRaise";
+        return "conjure";
+      }
       return "attack";
+    }
   }
 }
 
@@ -348,7 +359,11 @@ function skillFx(
   const e = SKILL_COMBAT[skillId]?.effect;
   if (!e) return;
   const el = skillElement(skillId);
-  const look = elementLook(el ?? (e.kind === "heal" ? "holy" : e.kind === "light" ? "light" : undefined));
+  // A Special Power wears its own colours (powers.ts).
+  const power = POWER_OF_ABILITY[skillId];
+  const look = power
+    ? { style: { color: POWERS[power].color, accent: POWERS[power].accent, points: 7, step: 3, runes: 26, spin: 1.7 }, color: POWERS[power].color, accent: POWERS[power].accent }
+    : elementLook(el ?? (e.kind === "heal" ? "holy" : e.kind === "light" ? "light" : undefined));
   const ground = v(c.x, 0.05, c.z);
   const tint = (alpha: number) => {
     const col = new THREE.Color(look.color);

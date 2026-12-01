@@ -21,6 +21,10 @@ import {
   disintegrationManaCost,
   disintegrationManaPower,
   SKILLS,
+  bandOf,
+  bookName,
+  bookRarity,
+  rollSkillDrop,
   STATUS_BOSS_SHARE,
   masteryPerHit,
   skillForClass,
@@ -90,6 +94,13 @@ import {
   weightOf,
   type AimTarget,
   type ReactionKind,
+  POWERS,
+  POWER_OF_BOSS,
+  SHARD_DROP,
+  skillLevel,
+  skillLevelBonus,
+  skillUseWeight,
+  TIER_INDEX,
 } from "@eternal-nexus/shared";
 import { BossDirector, hasBossScript } from "./bosses";
 
@@ -105,6 +116,11 @@ const TAU = Math.PI * 2;
  * HP, boss HP, how many come, how hard they hit) and pays every member more
  * (Nexium from kills and chests, and a better tilt towards rare finds).
  */
+/** A first kill of a new monster type pays this many times its kill XP (canon: first-kill bonuses). */
+export const FIRST_KILL_XP = 3;
+/** Canon First Blood: "a permanent x1.2 XP bonus for that dungeon or boss type going forward". */
+export const FIRST_BLOOD_XP = 1.2;
+
 export const PARTY_SCALING = {
   monsterHp: 0.5,
   bossHp: 0.6,
@@ -194,6 +210,16 @@ export interface SimPlayer {
   floorTaken: number;
   /** Loot found this run, not yet banked. Lost on death. */
   loot: LootDrop[];
+  /** Monster kinds this Legend has defeated before (the bestiary), when the room tracks it; and kinds first defeated now, to save. */
+  bestiary?: Set<string>;
+  /** Bosses whose first server-wide fall this Legend shared (canon First Blood: ×1.2 XP on their floors). */
+  firstBlood?: Set<string>;
+  /** Canon's Grace of the Boundless: other classes' skills may be used (once learned). */
+  grace?: boolean;
+  /** Skill levels (skillLevels.ts), when the room tracks them: saved uses, and uses since, to save. */
+  skillUses?: Record<string, number>;
+  usesPending?: Record<string, number>;
+  newKinds?: string[];
   skills: Set<string>;
   x: number;
   z: number;
@@ -567,6 +593,10 @@ export interface SimHooks {
   onWindFire?(x: number, z: number, r: number): void;
   /** The Terra floors (the Eternium Ingot drops only there, from floor 50). */
   terra?: boolean;
+  /** Skill Books, Scrolls and skill cores can drop (skillBooks.ts); rooms turn it on, balance sims leave it off. */
+  skillDrops?: boolean;
+  /** A dungeon boss fell: who struck the killing blow and who stood there (Legendary Skills, First Blood). */
+  onBossDown?(kind: MonsterKind, killer: SimPlayer | undefined, present: SimPlayer[]): void;
 }
 
 export type PvpConsent = "fight" | "spar" | "bubble" | null;
@@ -1059,13 +1089,16 @@ export class DungeonSim {
     const def = SKILL_COMBAT[skillId];
     const info = SKILLS[skillId];
     if (!p || !p.alive || !def || !info || !Number.isFinite(aim)) return "Can't use that now.";
-    if (!skillForClass(info, p.classId)) return "That skill belongs to another class.";
+    if (!skillForClass(info, p.classId) && !p.grace) return "That skill belongs to another class.";
     if (!p.skills.has(skillId)) return "You haven't learned that skill.";
     if (!this.ready(p, skillId)) return "Still recovering.";
     const e = def.effect;
     // The server computes charge; malformed multipliers cannot raise damage.
-    const powerCharge = p.classId === "mage" && skillId !== "disintegration"
+    const charge = p.classId === "mage" && skillId !== "disintegration"
       ? Math.max(1, Math.min(1.45, Number.isFinite(chargeMultiplier) ? chargeMultiplier : 1)) : 1;
+    // Canon: a skill's own level grows with use (skillLevels.ts).
+    const lv = p.skillUses ? skillLevelBonus(skillLevel((p.skillUses[skillId] ?? 0) + (p.usesPending?.[skillId] ?? 0))) : null;
+    const powerCharge = charge * (lv?.potency ?? 1);
     // The Church's healing: other classes heal less, less often, for more mana (combat.ts HEALING_BY_CLASS).
     const heal = e.kind === "heal" ? HEALING_BY_CLASS[p.classId] : null;
     // Stamina: skills cost less mana. Turning the light off is free.
@@ -1074,9 +1107,9 @@ export class DungeonSim {
     // Stamina, enormous reserves, and potion tricks cannot turn it into spam.
     const cost = skillId === "disintegration"
       ? disintegrationManaCost(info.manaCost, p.maxMana)
-      : free ? 0 : Math.max(1, Math.round(info.manaCost * p.fx.manaCost * (heal?.mana ?? 1)));
-    const charging = powerCharge > 1 && (e.kind === "attack" || e.kind === "line" || e.kind === "zone" || e.kind === "chain");
-    const totalCost = charging ? Math.ceil(cost * (1 + (powerCharge - 1) * 1.4)) : cost;
+      : free ? 0 : Math.max(1, Math.round(info.manaCost * p.fx.manaCost * (heal?.mana ?? 1) * (lv?.mana ?? 1)));
+    const charging = charge > 1 && (e.kind === "attack" || e.kind === "line" || e.kind === "zone" || e.kind === "chain");
+    const totalCost = charging ? Math.ceil(cost * (1 + (charge - 1) * 1.4)) : cost;
     if (p.mana < totalCost) return "Not enough mana.";
     // Healing an ally needs someone (or yourself) to heal; check before spending anything.
     if (e.kind === "heal" && !this.healTargets(p, e.target, e.radius).length) return "No one here needs healing.";
@@ -1092,7 +1125,11 @@ export class DungeonSim {
       }
     }
     if (e.kind !== "light" && e.kind !== "heal" && e.kind !== "guard" && e.kind !== "ward" && e.kind !== "buff") p.shieldUntil = 0;
-    this.startCooldown(p, skillId, skillId === "disintegration" ? 180 : (def.cooldown * (heal?.cooldown ?? 1)) / this.haste(p));
+    this.startCooldown(p, skillId, skillId === "disintegration" ? 180 : (def.cooldown * (heal?.cooldown ?? 1) * (lv?.cooldown ?? 1)) / this.haste(p));
+    if (p.skillUses) {
+      const w = skillUseWeight({ boss: Boolean(this.bossId), tier: this.floors ? TIER_INDEX[this.plan.tier] : 0 });
+      (p.usesPending ??= {})[skillId] = (p.usesPending[skillId] ?? 0) + w;
+    }
     const reach = (max: number) => Math.max(0, Math.min(max, Number.isFinite(dist) ? (dist as number) : max * 0.6));
     switch (e.kind) {
       case "attack":
@@ -1807,9 +1844,18 @@ export class DungeonSim {
         const drop = Math.max(1, Math.round(base * p.fx.nexiumGain * this.might().nexium));
         p.uncollected += drop;
         p.xpPending += xp;
+        // Canon: "First-kill bonuses apply for new monster types."
+        if (p.bestiary && !p.bestiary.has(m.kind)) {
+          p.bestiary.add(m.kind);
+          (p.newKinds ??= []).push(m.kind);
+          p.xpPending += Math.round(killXp(Math.max(1, this.floor), m.kind) * FIRST_KILL_XP);
+          this.emit({ t: "bestiary", id: p.id, kind: m.kind, name: def.name });
+        }
         this.emit({ t: "loot", amount: drop, x: m.x, z: m.z, id: p.id });
         if (def.ai !== "boss" && def.ai !== "anchor") this.giveLoot(p, source, m.x, m.z);
       }
+      // A power's guardian that isn't a dungeon boss (the World Tree's Warden).
+      if (def.ai !== "boss") this.powerShards(m);
     }
   }
 
@@ -2873,7 +2919,9 @@ export class DungeonSim {
     // The party's highest Luck helps everyone present (growth/loot.ts BOSS_LUCK).
     const luck = this.partyBossLuck(this.alivePlayers());
     for (const p of this.alivePlayers()) this.giveLoot(p, "boss", m.x, m.z, this.floor, luck);
+    this.powerShards(m);
     const killer = m.lastHitBy ? this.players.get(m.lastHitBy) : undefined;
+    this.hooks.onBossDown?.(m.kind, killer?.alive && !killer.away ? killer : undefined, this.alivePlayers());
     if (killer?.alive && !killer.away) {
       const bonus = Math.max(1, Math.round(this.plan.killingBlowBonus * (0.5 + this.rand()) * killer.fx.nexiumGain));
       killer.uncollected += bonus;
@@ -2924,7 +2972,9 @@ export class DungeonSim {
     for (const p of this.alivePlayers()) {
       const first = this.floor > p.deepestFloor;
       const base = p.xpPending + (boss ? bossXp(this.floor) : clearXp(this.floor)) + (first ? discoveryXp(this.floor) : 0);
-      const raw = this.night ? Math.round(base * NIGHT_BONUS.xp) : base;
+      const night = this.night ? Math.round(base * NIGHT_BONUS.xp) : base;
+      // Canon First Blood: a Legend who shared a boss's first server-wide fall gains ×1.2 on its floors for good.
+      const raw = p.firstBlood?.has(bandOf(this.floor).boss ?? "") ? Math.round(night * FIRST_BLOOD_XP) : night;
       const xp = floorAward(raw, p.level, this.floor, contributionFactor(work(p), total, team.length), boss);
       p.xpPending = 0;
       if (first) p.deepestFloor = this.floor;
@@ -2932,6 +2982,36 @@ export class DungeonSim {
       if (xp > 0) this.emit({ t: "xp", id: p.id, amount: xp });
     }
     return awards;
+  }
+
+  /**
+   * Canon's Special Powers: a power's boss can yield its bound Power Shard to
+   * each Legend who stood against it (the killing blow rolls again; a Legend's
+   * first win over a dungeon boss always yields one). Into the run bag, so
+   * falling still loses it (canon).
+   */
+  private shardRand = (() => {
+    let x = (Date.now() ^ 0x9e3779b9) >>> 0 || 1;
+    return () => {
+      x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+      return x / 4294967296;
+    };
+  })();
+
+  protected powerShards(m: SimMonster) {
+    const power = POWER_OF_BOSS[m.kind];
+    if (!power) return;
+    const present = this.alivePlayers().filter((p) => this.floors || Math.hypot(p.x - m.x, p.z - m.z) < 25);
+    // Its own random draws, so a power's boss never shifts the fight's own luck.
+    const roll = this.shardRand;
+    for (const p of present) {
+      const first = this.floors && this.floor > p.deepestFloor;
+      let count = first || roll() < SHARD_DROP.chance ? 1 : 0;
+      if (m.lastHitBy === p.id && roll() < SHARD_DROP.killingBlow) count++;
+      if (!count) continue;
+      p.loot.push({ kind: "shard", power, count });
+      this.emit({ t: "drop", id: p.id, x: m.x, z: m.z, items: [{ kind: "shard", name: `${POWERS[power].name.split(" ")[0]} Shard`, count, rarity: "legendary" }] });
+    }
   }
 
   /** Rolls one Legend's loot (growth/loot.ts) into their run bag and shows the find. */
@@ -2942,12 +3022,21 @@ export class DungeonSim {
       bossLuck,
       terra: this.hooks.terra ?? false,
     });
+    if (this.hooks.skillDrops) {
+      // Its own random draws, so books never shift the fight's other luck.
+      const book = rollSkillDrop(source, floor, p.classId, tilt, this.shardRand);
+      if (book) drops.push({ kind: "book", skill: book, count: 1 });
+    }
     if (!drops.length) return [];
     p.loot.push(...drops);
     const items: DropView[] = drops.map((d) =>
       d.kind === "gear"
         ? { kind: "gear", name: gearName(d.item), count: 1, rarity: d.item.rarity }
-        : { kind: d.kind, name: d.kind === "material" ? (MATERIALS[d.id]?.name ?? d.id) : (ITEMS[d.id]?.name ?? d.id), count: d.count },
+        : d.kind === "shard"
+          ? { kind: "shard", name: `${POWERS[d.power].name.split(" ")[0]} Shard`, count: d.count, rarity: "legendary" as const }
+          : d.kind === "book"
+            ? { kind: "book", name: bookName(d.skill), count: d.count, rarity: SKILLS[d.skill] ? bookRarity(SKILLS[d.skill]!) : ("rare" as const) }
+            : { kind: d.kind, name: d.kind === "material" ? (MATERIALS[d.id]?.name ?? d.id) : (ITEMS[d.id]?.name ?? d.id), count: d.count },
     );
     this.emit({ t: "drop", id: p.id, x, z, items });
     return items;

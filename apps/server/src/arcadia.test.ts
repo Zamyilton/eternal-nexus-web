@@ -73,6 +73,10 @@ test("the Portal Gate to Arcadia: only at the gate, only if paid, and the fee is
   wilds.onMessage("*", () => {});
   const welcome = (await wilds.request(DUNGEON_MESSAGES.hello)) as { zone: string };
   assert.equal(welcome.zone, "arcadia");
+  // Canon "Exploration & Discovery": a one-time bonus on first arrival.
+  for (let i = 0; i < 40 && !mem.progress.get("ari")!.discovered?.includes("arcadia"); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(mem.progress.get("ari")!.discovered?.includes("arcadia"));
+  assert.ok(mem.progress.get("ari")!.xp > 0, "discovery XP paid");
   await wilds.leave();
 
   const poor = await join("poor");

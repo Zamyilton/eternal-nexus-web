@@ -201,6 +201,8 @@ export type CombatEvent =
   | { t: "xp"; id: string; amount: number }
   /** A Legend levelled up: HP and mana refilled (everyone sees the moment). */
   | { t: "levelup"; id: string; level: number }
+  /** A Legend defeated a monster type for the first time (the bestiary; a first-kill bonus). */
+  | { t: "bestiary"; id: string; kind: string; name: string }
   /** Rewards were banked (checkpoint reached). */
   | { t: "banked"; id: string; amount: number; checkpoint: number }
   /** The floor was cleared: who did how much (most damage first). */
@@ -216,7 +218,7 @@ export type CombatEvent =
 
 /** One found item, for the pickup feed. */
 export interface DropView {
-  kind: "gear" | "material" | "potion";
+  kind: "gear" | "material" | "potion" | "shard" | "book";
   name: string;
   count: number;
   /** Gear only. */

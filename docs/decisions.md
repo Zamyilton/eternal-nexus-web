@@ -994,3 +994,86 @@ their race or strong enough."
   (Tempest, Elysium, Celestia, Infernus, Nexus, Abyss), not open yet.
 Placeholders: the fee, levels, monster names and stats, the glade's layout.
 Arcadia's elves, fairies and giants (canon) aren't Denizens yet.
+
+## Special Powers (December 2026, canon "Special Powers — Quest & Boss Rewards")
+All ten manipulations with canon's three abilities each (`packages/shared/src/powers.ts`),
+open to every class ("not tied to any class"), each with its own colours, cast
+sound and body motion. They are won, never taught or sold:
+- **Power Shards** fall from powerful bosses (canon: "defeating powerful
+  bosses"), bound to the Legend: never sold, traded or given (canon's rule for
+  Legendary Skills). Each Legend present has a 12% chance at the power's boss,
+  the killing blow another 10%, and a Legend's first win over a dungeon boss
+  always yields one. Shards ride in the run bag, so falling loses them (canon).
+- **Attuning** (the Powers panel in the capital): 1, then 2, then 3 shards awaken
+  the abilities in order. Ledgered (kind `power`), no Nexium moves.
+- Which boss holds which power (placeholders): Glass, the Warden (10); Shadow,
+  the Bone Marshal (20); Illusion, the Weeping Herald (30); Crystal, the Forge
+  Engine (40); Storm, the Storm Conduit (50); Nature, the Grafted (60); Magma,
+  the Titan (70); Aether, the Veil Render (80); Soul, the Lich Sovereign (90);
+  Celestial, the Warden of the World Tree (Arcadia).
+- Adaptations to existing combat: reflection (Crystal Armor, Diamond Skin) is
+  damage reduction; Prism Refraction is a wall that stops projectiles; Warp
+  Rift moves the caster only; Call of the Wild and Spirit Projection are
+  summoned attackers that fight from where they're cast; Cosmic Rebirth fully
+  heals allies nearby but doesn't yet raise the fallen. Quest-based powers
+  ("epic quests", "ancient secrets") come with the quest system. Numbers are
+  placeholders for a balance pass.
+
+## Canon systems filled in (December 2026)
+- **XP Multiplier Events** (canon): **Nexus Surge**, ×2 XP everywhere for 24 hours,
+  in roughly one week in four on a seeded day, announced a day ahead; and
+  **Festivals** on Aetheria (1–2 January, 20–22 June, 24–26 December) boosting
+  quest and mission XP ×1.5. The schedule is computed from the calendar
+  (`packages/shared/src/xpEvents.ts`), so servers and clients agree; a badge at
+  the top of every game screen shows a running event or a coming Surge.
+  First Blood (server-wide first clears) needs a server-wide record and isn't built.
+- **First-kill bonuses and the bestiary** (canon: "first-kill bonuses apply for
+  new monster types"): the first kill of each type pays three times its XP and
+  enters the Legend's bestiary.
+- **Exploration & Discovery** (canon ×1.2): the first arrival in each wilds zone
+  and on Arcadia pays a third of a level's XP ×1.2, once.
+- **The Grace of the Boundless** (canon): about 1 in 5,000 new Legends are born
+  with it; they may learn any class's skills once every skill their own class's
+  trainers teach is learned. Placeholder rarity.
+- **Skill levelling** (canon "Skill Leveling": "purely a product of use and
+  repetition"): every skill has its own level, 1–10, from how often it's used
+  (15, 40, 80 … 800 uses; placeholders). Each level adds 4% potency and takes
+  2% off its mana cost and 1.5% off its cooldown. A use against a boss or in
+  PvP counts double, and on Elite/Legendary floors ×1.5 ("the Nexus rewards
+  risk"). Nothing sells or skips it. `packages/shared/src/skillLevels.ts`;
+  the skill bar editor shows each skill's level.
+Still to come from canon: side ranks (Regional Chief, Gods),
+space travel, guild territory and wars, the banking system and exchange rates.
+
+## Skill books, cores and Legendary Skills (December 2026, canon "Skills & Abilities Acquisition")
+- **Skill Books & Scrolls** (canon): found in chests (about 6%), on bosses (15%)
+  and the killing blow's bonus roll (25%), rarely on elite monsters; Luck raises
+  the chance by up to half and lifts the rarity. A book's rarity follows its
+  skill's training fee (Common up to 600, Rare up to 2,500, Elite up to 12,000,
+  Legendary above). Three in four are for the finder's class; the rest are
+  another class's. Reading one teaches the skill at once if the Legend meets its
+  requirements; another class's is "rejected by the mana circuit" and kept.
+  Books ride in the run bag (lost on death, banked with the run), stack to 9,
+  sell to the Grand Library for 30% of the training fee, and can be given to a
+  friend or party member with the existing item-gift fee and daily limits
+  (canon: "traded between Legends"). Adaptation: merchants don't sell books
+  yet, because the trainers already teach every Common skill for a fee; a
+  book shop can come with the player market.
+- **Skill cores** (canon "Monster Skill Drops": "abilities that cannot be
+  learned anywhere else"): six skills, two per class, no trainer teaches.
+  Their cores drop from elite monsters and bosses below set floors, only for
+  the finder's own class, and are bound (never given).
+- **Legendary Skills** (canon): six, two per class, one each from the two
+  legendary-tier bosses (the Veil Render, floor 80; the Lich Sovereign, floor
+  90). The first killing blow by a Legend of a class wins that class's skill
+  from that boss, and only that Legend ever holds it ("the Nexus itself limits
+  how many Legends can hold them"). Granted straight to the Legend, never in
+  the run bag, so it can't be lost even on death; announced galaxy-wide.
+  Recorded in `firsts/{key}` (server only).
+- **First Blood** (canon): a boss's first fall on the server gives everyone
+  standing there ×1.2 XP on that boss's floors for good, announced galaxy-wide.
+  Adaptation: "that dungeon or boss type" is read as the boss's band of ten
+  floors. World bosses in the wilds don't award it yet.
+- Every name, number and effect of the twelve new skills is a placeholder the
+  owner can rename (`packages/shared/src/rareSkills.ts`). The hidden
+  legendary quest chains and ancient relics canon also mentions aren't built.

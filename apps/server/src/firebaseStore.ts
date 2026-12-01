@@ -404,6 +404,23 @@ function firestoreStore(): LegendStore {
       });
     },
 
+    async claimFirst(key, holder) {
+      if (!/^[a-z0-9:-]{1,80}$/.test(key)) return false;
+      try {
+        // create() fails if the document exists: exactly one claim wins.
+        await db.collection(COLLECTIONS.firsts).doc(key).create({ uid: holder.uid, name: holder.name, party: holder.party ?? [], at: Date.now() });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async loadFirsts() {
+      const snap = await db.collection(COLLECTIONS.firsts).limit(200).get();
+      return snap.docs.map((d) => {
+        const v = d.data() as { uid?: unknown; name?: unknown; at?: unknown };
+        return { key: d.id, uid: String(v.uid ?? ""), name: String(v.name ?? ""), at: typeof v.at === "number" ? v.at : 0 };
+      });
+    },
     async loadGuild(id) {
       if (!id || id.includes("/")) return null;
       return parseGuild((await db.collection(COLLECTIONS.guilds).doc(id).get()).data());

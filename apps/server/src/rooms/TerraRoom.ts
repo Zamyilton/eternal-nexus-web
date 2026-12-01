@@ -60,6 +60,8 @@ import {
   type ChatResponse,
   type ChatSendRequest,
   type CombatEvent,
+  monsterDef,
+  type MonsterKind,
   type CooldownMessage,
   type RevivalOffer,
   weaponOutInCombat,
@@ -105,7 +107,7 @@ import {
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin } from "../admin/tools";
 import { trackMissions } from "../missions";
 import { bankRun, chargePortal, consumePotion, masteryRule, readOnly, refundRevive, reviveRule, setSkillBar } from "../economy/rules";
-import { allocatePoints, awardXp, grantLevels } from "../economy/growth";
+import { allocatePoints, awardXp, grantLevels, recordBestiary, recordSkillUses } from "../economy/growth";
 import { progressListeners, type ProgressListener } from "./live";
 import { allowBurst, checkMove, newMoveTracker, resetMoveTracker, type MoveTracker } from "../movement";
 import { loadControls, registerControlsHandlers } from "../prefs";
@@ -114,6 +116,8 @@ import { DungeonSim, legendFx, monsterFx, type FloorXpAward, type SimPlayer } fr
 import { EscortDungeonSim } from "../dungeon/escorts";
 import { killApprenticeRule, awardApprenticeXpRule } from "../economy/apprentices";
 import { sky, type SkyListener } from "../world/sky";
+import { worldEvents } from "../world/events";
+import { bossDown } from "../economy/books";
 import { socialHub, type RunTicket } from "../social/hub";
 import { RoomChat, registerSocialHandlers } from "../social/rooms";
 import { guilds } from "../social/guilds";
@@ -430,6 +434,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
         isNight: () => sky().isNight(),
         // The Eternium Ingot drops only in Terra (from floor 50).
         terra: true,
+        skillDrops: true,
+        onBossDown: (kind, killer, present) => void this.bossDown(kind, killer, present),
         // Duels, then the party's friendly sparring: blows between Legends land only with consent here.
         pvp: (a, b) => {
           const ua = this.uidOfPlayer.get(a.id);
@@ -511,7 +517,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       if (!p?.alive) return { ok: false, error: s.classId === "mage" ? "You can't cast now." : "You can't do that now." };
       const def = SKILL_COMBAT[m.skillId];
       const info = SKILLS[m.skillId];
-      if (!def || !info || !p.skills.has(m.skillId) || (info.classId !== "any" && info.classId !== s.classId))
+      if (!def || !info || !p.skills.has(m.skillId) || (info.classId !== "any" && info.classId !== s.classId && !s.welcome?.progress?.grace))
         return { ok: false, error: `You haven't learned that ${word}.` };
       const dist = typeof m.dist === "number" && Number.isFinite(m.dist) ? m.dist : undefined;
       const required = s.classId === "mage" ? mageChantMs(m.skillId, p.stats.intelligence) : 0;
@@ -755,6 +761,10 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       power: build.power,
       level: progress.level,
       deepestFloor: progress.deepestFloor,
+      bestiary: new Set(progress.bestiary ?? []),
+      firstBlood: new Set(progress.firstBlood ?? []),
+      grace: progress.grace === true,
+      skillUses: { ...(progress.skillUses ?? {}) },
       skills: new Set(progress.skills),
       path: progress,
       affinities: progress.magic?.affinities ?? [],
@@ -926,6 +936,34 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       }).catch(error => console.error("Terra escort death persist failed", error));
     socialHub().notice(meta.uid, "Your apprentice fell in Terra. The contract has ended; there is no refund.");
     console.info(`[apprentice:terra-death] owner=${meta.uid} rank=${apprenticeRankName(meta.hire.rank)} id=${id}`);
+  }
+
+  /** Canon First Blood and Legendary Skills when a boss falls (economy/books.ts). */
+  private async bossDown(kind: MonsterKind, killer: SimPlayer | undefined, present: SimPlayer[]) {
+    const witness = (p: SimPlayer) => {
+      const uid = this.uidOfPlayer.get(p.id);
+      return uid ? { uid, name: p.name, classId: p.classId } : null;
+    };
+    const seen = present.map(witness).filter((w): w is NonNullable<typeof w> => w !== null);
+    try {
+      const out = await bossDown(kind, killer ? (witness(killer) ?? undefined) : undefined, seen);
+      const boss = monsterDef(kind).name;
+      if (out.firstBlood) {
+        for (const p of present) p.firstBlood?.add(kind);
+        const names = seen.map((w) => w.name).join(", ");
+        worldEvents().announce(`First Blood: ${names} brought down ${boss} for the first time in the Nexus. Their XP on its floors is raised for good.`);
+      }
+      if (out.legendary) {
+        const skill = SKILLS[out.legendary.skill]!;
+        const p = killer;
+        p?.skills.add(skill.id);
+        worldEvents().announce(`The Nexus has chosen: ${out.legendary.name} struck the killing blow on ${boss} and holds the Legendary Skill ${skill.name}. No other Legend can ever hold it.`);
+        if (p) this.sim.emit({ t: "banner", title: "Legendary Skill", sub: `${skill.name} binds itself to ${out.legendary.name}` });
+      }
+      for (const [uid, progress] of out.progress) this.syncProgressForOwner(uid, progress);
+    } catch (err) {
+      console.error("boss-down firsts failed", err);
+    }
   }
 
   private syncProgressForOwner(uid: string, progress: ProgressDoc) {
@@ -1498,8 +1536,15 @@ export class TerraRoom extends Room<{ state: TerraState }> {
         // The guild's perk: more XP from dungeon runs (guilds.ts guildPerks).
         const earned = Math.round(a.xp * (1 + guilds().dungeonXpBonus(s.uid)));
         let xp = earned;
+        const kinds = a.player.newKinds?.splice(0) ?? [];
+        const uses = a.player.usesPending ?? {};
+        a.player.usesPending = {};
+        // The fight keeps the level it reached (saved uses now include these).
+        if (a.player.skillUses) for (const [k, n] of Object.entries(uses)) a.player.skillUses[k] = (a.player.skillUses[k] ?? 0) + n;
         const out = await getServices().store.mutate(s.uid, null, (cur) => {
           const r = awardXp(cur, earned, a.floor);
+          if (r.ok && kinds.length) recordBestiary(r.progress, kinds);
+          if (r.ok) recordSkillUses(r.progress, uses);
           if (r.ok) {
             levelsGained = r.levelsGained ?? 0;
             xp = r.xp ?? earned;

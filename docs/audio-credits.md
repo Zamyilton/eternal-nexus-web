@@ -93,3 +93,13 @@ commercial use before release. Source recordings are kept in
 
 Sword swings, blade hits and parry clashes are synthesised in the browser
 (`apps/web/src/lib/sound.ts`), so they carry no licence.
+
+### Sound effects (December 2026)
+40 effects generated with Mirelo through the owner's Higgsfield account
+(`tools/audio/sfx-plan.json` lists each prompt; sources in
+`tools/audio/source/Higgsfield/sfx`, web copies in `apps/web/public/audio/sfx`,
+loudness-matched, mono 96 kbps): rain (a seamless 9 s loop), close and distant
+thunder, a lightning strike, wind; a cast and an impact for each element;
+healing, arcane bolts, wards; sword clash, swing, blade hit, heavy impact,
+traps, crossbow bolts; and one sound for each of canon's ten Special Powers.
+The older Pixabay thunder and rain stay as variations.

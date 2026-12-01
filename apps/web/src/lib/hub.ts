@@ -9,6 +9,8 @@ import { speak } from "./voice";
 import type { Room } from "@colyseus/sdk";
 import type { User } from "firebase/auth";
 import {
+  POWER_MESSAGES,
+  BOOK_MESSAGES,
   AETHERIA_ROOM,
   INVASION_MESSAGES,
   type InvasionStrikeResponse,
@@ -699,6 +701,21 @@ export class HubConnection {
 
   upgradeDisintegration() {
     return this.ask(GROWTH_MESSAGES.disintegrationUpgrade, { requestId: newRequestId() });
+  }
+
+  /** Canon's Special Powers: attune Power Shards into the next ability. */
+  attunePower(power: string) {
+    return this.ask(POWER_MESSAGES.attune, { power, requestId: newRequestId() });
+  }
+
+  /** Read a Skill Book or Scroll, or absorb a skill core (skillBooks.ts). */
+  readBook(skill: string) {
+    return this.ask(BOOK_MESSAGES.read, { skill, requestId: newRequestId() }) as Promise<HubResponse & { note?: string }>;
+  }
+
+  /** Sell a book to the Grand Library. */
+  sellBook(skill: string) {
+    return this.ask(BOOK_MESSAGES.sell, { skill, requestId: newRequestId() }) as Promise<HubResponse & { note?: string }>;
   }
 
   learn(skillId: string) {

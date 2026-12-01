@@ -1,6 +1,7 @@
 // In-memory LegendStore and token check, for automated tests only.
 // Never wired up by index.ts, so a deployed server can't fall back to it.
 
+import { setXpEventsEnabled } from "./world/xpEvents";
 import {
   emptyWhereabouts,
   guildNameKey,
@@ -14,6 +15,7 @@ import {
   type Whereabouts,
 } from "@eternal-nexus/shared";
 import {
+  type FirstRecord,
   emptyFriends,
   type AccountStore,
   type AdminLogEntry,
@@ -69,6 +71,8 @@ export interface MemoryServices extends Services {
 
 /** Tokens look like "test:<uid>"; the account's email is "<uid>@test.example". */
 export function memoryServices(): MemoryServices {
+  // Tests: XP sums mustn't depend on whether today is a Nexus Surge.
+  setXpEventsEnabled(false);
   const legends = new Map<string, LegendIdentity>();
   const progress = new Map<string, ProgressDoc>();
   const ledger = new Map<string, Set<string>>();
@@ -91,6 +95,7 @@ export function memoryServices(): MemoryServices {
   const payments = new Map<string, PaymentRecord>();
   const createdAt = new Map<string, number>();
   const guilds = new Map<string, GuildDoc>();
+  const firsts = new Map<string, FirstRecord>();
   const guildMembers = new Map<string, string>();
   const guildNames = new Map<string, string>();
   const writeEntry = (uid: string, opId: string, entry: LedgerDraft) => {
@@ -275,6 +280,14 @@ export function memoryServices(): MemoryServices {
       ledger.set(uid, done);
       if (out.entry) writeEntry(uid, opId, out.entry);
       return { ok: true, progress: out.progress, from };
+    },
+    async claimFirst(key, holder) {
+      if (firsts.has(key)) return false;
+      firsts.set(key, { key, uid: holder.uid, name: holder.name, at: Date.now() });
+      return true;
+    },
+    async loadFirsts() {
+      return [...firsts.values()].map((f) => ({ ...f }));
     },
     async loadGuild(id) {
       const g = guilds.get(id);

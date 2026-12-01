@@ -34,7 +34,7 @@ const activeEffects = new Set<HTMLAudioElement>();
 // that was resumed by the user's first gesture, then schedule buffer sources.
 const decoded = new Map<SampleName, Promise<AudioBuffer | null>>();
 let activeBuffers = 0;
-const priorityEffects: SampleName[] = ["thunder", "thunderLong", "dragonRoarLong", "dragonRoar", "dragonWing", "dragonFire"];
+const priorityEffects: SampleName[] = ["thunder", "thunderLong", "thunderClose", "thunderFar", "lightningStrike", "dragonRoarLong", "dragonRoar", "dragonWing", "dragonFire"];
 function bufferFor(name: SampleName): Promise<AudioBuffer | null> {
   const previous = decoded.get(name);
   if (previous) return previous;
@@ -279,7 +279,7 @@ export function playSample(name: SampleName, options: SoundPosition = {}): boole
         dynamics.attack.value = 0.002;
         dynamics.release.value = 0.26;
         const gain = target.createGain();
-        const critical = name === "thunder" || name === "thunderLong"
+        const critical = name === "thunder" || name === "thunderLong" || name === "thunderClose" || name === "thunderFar" || name === "lightningStrike"
           ? 2.3 : name.startsWith("dragon") ? 1.45 : 1;
         gain.gain.value = desiredLoud * critical;
         source.connect(gain).connect(dynamics);

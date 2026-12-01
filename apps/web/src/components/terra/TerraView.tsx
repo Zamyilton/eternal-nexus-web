@@ -250,6 +250,8 @@ export function TerraView() {
     const onFx = (events: CombatEvent[]) => {
       const mine = conn.welcome?.playerId;
       for (const e of events) {
+        // The bestiary (canon: first-kill bonuses for new monster types).
+        if (e.t === "bestiary" && e.id === conn.welcome?.playerId) notify({ title: "BESTIARY", text: `First ${e.name} defeated · first-kill bonus XP` });
         if (conn.me) setVoiceListener(conn.me.x, conn.me.z);
         voiceForCombatEvent(e, (id) => conn.state?.legends.get(id), conn.welcome?.playerId);
         soundForCombatEvent(e, conn.me ? { x: conn.me.x, z: conn.me.z } : undefined,

@@ -19,6 +19,8 @@ export const metadata: Metadata = {
   title: SHARE.title,
   description: SHARE.description,
   applicationName: SITE_INFO.siteName,
+  // Home Screen launches open fullscreen on iPhone (manifest.ts does the same elsewhere).
+  appleWebApp: { capable: true, title: "Eternal Nexus", statusBarStyle: "black-translucent" },
   openGraph: {
     type: "website",
     siteName: SITE_INFO.siteName,

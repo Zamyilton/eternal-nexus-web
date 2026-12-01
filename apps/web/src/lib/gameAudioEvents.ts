@@ -1,17 +1,17 @@
 "use client";
 
-import type { CombatEvent } from "@eternal-nexus/shared";
+import { POWER_OF_ABILITY, POWERS, skillElement, type CombatEvent } from "@eternal-nexus/shared";
 import { playNexium, playSample, setAudioScene, type AudioPoint } from "./audio";
 import { playBladeHit, playSwordClash, playSwordSwing } from "./sound";
-import { creatureVoice, type SampleName } from "./audioCatalog";
+import { creatureVoice, ELEMENT_SOUNDS, type SampleName } from "./audioCatalog";
 
 /** Creature family chooses its own actual recording rather than one generic
  * 25%-volume growl for wolves, skeletons, slimes and undead alike. */
 const lastVoice = new Map<string, number>();
 const elementHit: Record<string, SampleName> = {
-  fire: "fireSpell", ice: "iceSpell", lightning: "lightningSpell",
-  earth: "earthSpell", holy: "holySpell", water: "magic", wind: "magic",
-  dark: "magic", light: "magic",
+  fire: "fireImpact", ice: "iceImpact", lightning: "lightningImpact",
+  earth: "earthImpact", holy: "lightImpact", water: "waterImpact", wind: "windImpact",
+  dark: "darkImpact", light: "lightImpact",
 };
 
 /** Attacks that swing a blade (Swordsmen's moves and basic sword strikes). */
@@ -25,20 +25,29 @@ export function soundForCombatEvent(e: CombatEvent, listener?: AudioPoint, creat
     if (e.el) playSample(elementHit[e.el] ?? "magic", where);
     else {
       // A physical blow: a blade biting in (heavier for big hits), plus the boom for the biggest.
-      playBladeHit(e.amount >= 50 || e.crit, at, listener);
+      // The recorded blade first; the synthesised one if the mix is full.
+      const heavy = e.amount >= 50 || e.crit;
+      if (!playSample(heavy ? "heavyImpact" : "bladeHit", { ...where, volume: heavy ? 0.6 : 0.5 })) playBladeHit(heavy, at, listener);
       if (e.amount >= 120) playSample("impact", { ...where, volume: 0.4 });
     }
     return;
   }
   if (e.t === "parry") {
-    playSwordClash(at, listener);
+    if (!playSample("swordClash", { ...where, volume: 0.7 })) playSwordClash(at, listener);
     return;
   }
   if (e.t === "swing") {
-    if (/fire|flame/i.test(e.attack)) playSample("fireSpell", { volume: 0.24 });
-    else if (BLADE.test(e.attack)) playSwordSwing(/heavy|cleave|whirl|crush|rising|wide/i.test(e.attack));
-    else if (/bolt|orb|spell|mana|arcane|lance|beam/i.test(e.attack)) playSample("magic", { volume: 0.24 });
-    else playSwordSwing(false);
+    const el = skillElement(e.attack);
+    const power = POWER_OF_ABILITY[e.attack];
+    if (power) playSample(POWERS[power].sound as SampleName, { volume: 0.6 });
+    else if (el && ELEMENT_SOUNDS[el]) playSample(ELEMENT_SOUNDS[el]!.cast, { volume: 0.4 });
+    else if (/fire|flame/i.test(e.attack)) playSample("fireCast", { volume: 0.4 });
+    else if (BLADE.test(e.attack)) {
+      if (!playSample("swordSwing", { volume: 0.42 })) playSwordSwing(/heavy|cleave|whirl|crush|rising|wide/i.test(e.attack));
+    } else if (/bolt|orb|spell|mana|arcane|lance|beam/i.test(e.attack)) playSample("arcaneBolt", { volume: 0.4 });
+    else if (/shot|crossbow|dart|bolt/i.test(e.attack)) playSample("boltShot", { volume: 0.4 });
+    else if (/trap|gadget|bomb|mine|turret/i.test(e.attack)) playSample("trapGadget", { volume: 0.4 });
+    else if (!playSample("swordSwing", { volume: 0.36 })) playSwordSwing(false);
   } else if (e.t === "mattack") {
     const m = creature?.(e.id);
     const now = performance.now();
@@ -60,7 +69,7 @@ export function soundForCombatEvent(e: CombatEvent, listener?: AudioPoint, creat
       volume: 0.72,
     });
   }
-  else if (e.t === "heal") playSample("holySpell", { volume: 0.35 });
+  else if (e.t === "heal") playSample("heal", { volume: 0.45 });
   else if (e.t === "drop") playSample("sparkle", where);
   else if (e.t === "loot" || e.t === "banked") playNexium();
   else if (e.t === "levelup") playSample("levelUp", { volume: 0.65 });

@@ -12,6 +12,8 @@
 // market gear: everything marked `placeholder: true` is a stand-in for the
 // owner to replace (see docs/decisions.md).
 
+import { POWER_LIST, type PowerId } from "./powers";
+import { RARE_SKILL_LIST } from "./rareSkills";
 import type { AppearanceRecipe } from "./appearance";
 import { CLASSES, type BranchId, type ClassId, type SubclassId } from "./classes";
 import { getMartialRank, type MartialRankTier } from "./ranks";
@@ -164,6 +166,10 @@ export interface SkillDefinition {
   retired?: true;
   /** Canon names the ability; numbers and descriptions are still placeholders. */
   canon?: true;
+  /** A Special Power's ability (powers.ts): never taught or sold, awakened by attuning Power Shards. */
+  power?: PowerId;
+  /** Taught by no one (rareSkills.ts): a skill core from strong monsters, or a Legendary Skill. */
+  rare?: "core" | "legendary";
   placeholder: true;
 }
 
@@ -555,6 +561,16 @@ export const SKILLS: Record<string, SkillDefinition> = Object.fromEntries(
       manaCost: 4,
       description: "A floating orb of light that follows you and lights up the dark: nights, fog, the dungeon. Others see it too.",
     }),
+    // Canon's Special Powers: not tied to any class, never taught (powers.ts).
+    ...POWER_LIST.flatMap((pw) =>
+      pw.abilities.map((a) =>
+        skill({ id: a.id, name: a.name, classId: "any", trainer: "reallocator", price: 0, manaCost: a.manaCost, description: a.description, power: pw.id, canon: true }),
+      ),
+    ),
+    // Skill cores and Legendary Skills: no trainer teaches them (rareSkills.ts).
+    ...RARE_SKILL_LIST.map((r) =>
+      skill({ id: r.id, name: r.name, classId: r.classId, trainer: "reallocator", price: 0, manaCost: r.manaCost, description: r.description, rare: r.kind }),
+    ),
   ].map((s) => [s.id, s]),
 );
 
@@ -562,13 +578,30 @@ export const SKILL_LIST: SkillDefinition[] = Object.values(SKILLS);
 
 /** Skills a Denizen still teaches (retired ones aren't). */
 export function skillsTaughtBy(npc: NpcId): SkillDefinition[] {
-  return SKILL_LIST.filter((s) => s.trainer === npc && !s.retired);
+  return SKILL_LIST.filter((s) => s.trainer === npc && !s.retired && !s.power && !s.rare);
 }
 
 /** Can this class use this skill (its own class's, or the Church's)? */
 export function skillForClass(skill: SkillDefinition, classId: ClassId): boolean {
   return skill.classId === "any" || skill.classId === classId;
 }
+
+/**
+ * Canon "The Grace of the Boundless": a Legend so blessed "may learn every
+ * skill across all classes, but only after fully mastering every skill within
+ * their own class first". So: their own class's skills, plus any class's once
+ * every skill their class's trainers teach (not path-, rank- or element-gated
+ * ones they can't reach yet) is learned.
+ */
+export function ownClassMastered(classId: ClassId, learned: readonly string[]): boolean {
+  const own = SKILL_LIST.filter((s) => s.classId === classId && !s.retired && !s.power && !s.rare && !s.subclass && !s.branch && !s.element && !s.rank);
+  return own.every((s) => learned.includes(s.id));
+}
+export function skillAllowed(skill: SkillDefinition, classId: ClassId, p: { grace?: boolean; skills: readonly string[] }): boolean {
+  return skillForClass(skill, classId) || (p.grace === true && ownClassMastered(classId, p.skills));
+}
+/** Roughly how rare the Grace is (canon: "only to an infinitesimal number"). Placeholder. */
+export const GRACE_CHANCE = 1 / 5000;
 
 /** The skills of an element, in the order they're taught. */
 export function elementSpells(element: ElementId): SkillDefinition[] {
@@ -586,10 +619,18 @@ const branchLabel = (classId: ClassId, id: BranchId) =>
 export function learnBlock(
   skill: SkillDefinition,
   classId: ClassId,
-  p: Pick<ProgressDoc, "skills" | "level" | "magic"> & Partial<Pick<ProgressDoc, "martialRank" | "subclass" | "branch">>,
+  p: Pick<ProgressDoc, "skills" | "level" | "magic"> & Partial<Pick<ProgressDoc, "martialRank" | "subclass" | "branch" | "grace">>,
+  /** How it's learned: from a trainer, or by reading a Skill Book / absorbing a skill core (skillBooks.ts). */
+  via: "trainer" | "book" = "trainer",
 ): string | null {
   if (skill.retired) return "That skill isn't taught any more.";
-  if (!skillForClass(skill, classId)) return "Your mana circuit rejects skills from another class.";
+  if (skill.power) return "Special Powers can't be taught or bought. Attune Power Shards won from powerful bosses.";
+  if (skill.rare === "legendary") return "Legendary Skills can't be taught, bought or read. The Nexus grants them to one Legend alone.";
+  if (skill.rare === "core" && via !== "book") return "No one teaches this. Its core drops from strong monsters.";
+  if (!skillAllowed(skill, classId, p))
+    return (p as { grace?: boolean }).grace
+      ? "The Grace of the Boundless opens other classes' skills only once you have mastered your own."
+      : "Your mana circuit rejects skills from another class.";
   if (p.skills.includes(skill.id)) return "You already know this skill.";
   if (skill.rank && (p.martialRank ?? 1) < skill.rank) return `Reach the rank of ${getMartialRank(skill.rank)?.name ?? skill.rank} first.`;
   if (skill.subclass && p.subclass !== skill.subclass) return `Only Legends on the ${subclassLabel(classId, skill.subclass)} path learn this.`;

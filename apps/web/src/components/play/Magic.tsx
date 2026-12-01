@@ -19,7 +19,9 @@ import {
   magicOf,
   masteryProgress,
   skillBarOf,
-  skillForClass,
+  skillAllowed,
+  skillLevel,
+  usesToNext,
   type ActionId,
   type ClassId,
   type ElementId,
@@ -194,6 +196,18 @@ export function slotLabel(entry: string): string {
   return SKILLS[entry]?.name ?? "";
 }
 
+/** A skill's own level (canon: grows only through use). */
+export function SkillLevelTag({ uses }: { uses: number }) {
+  const lv = skillLevel(uses);
+  const next = usesToNext(uses);
+  return (
+    <span className="skill-lv" title={next === null ? "Mastered through use" : `About ${Math.ceil(next)} more uses to the next level`}>
+      {" "}
+      Lv {lv}
+    </span>
+  );
+}
+
 /** Choose which learned skills (and potions) sit on keys 1–8. */
 export function SkillBarEditor({
   classId,
@@ -209,7 +223,7 @@ export function SkillBarEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pool = [
-    ...progress.skills.filter((id) => SKILLS[id] && !SKILLS[id]!.retired && skillForClass(SKILLS[id]!, classId)),
+    ...progress.skills.filter((id) => SKILLS[id] && !SKILLS[id]!.retired && skillAllowed(SKILLS[id]!, classId, progress)),
     POTION_HP,
     POTION_MANA,
   ];
@@ -251,6 +265,7 @@ export function SkillBarEditor({
           <li key={id}>
             <button type="button" className={`btn btn-small${bar.includes(id) ? " is-on-bar" : ""}`} disabled={!save || busy} onClick={() => void put(id)}>
               {slotLabel(id)}
+              {SKILLS[id] && <SkillLevelTag uses={progress.skillUses?.[id] ?? 0} />}
               {bar.includes(id) && <span className="muted"> · {bar.indexOf(id) + 1}</span>}
             </button>
           </li>

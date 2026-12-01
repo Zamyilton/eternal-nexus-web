@@ -117,6 +117,7 @@ import {
   type DuelReplyRequest,
   type SocialResponse,
   homeMods,
+  xpToNext,
 } from "@eternal-nexus/shared";
 
 import { HouseHost } from "../housing/host";
@@ -127,7 +128,10 @@ import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin } fro
 import { killApprenticeRule, awardApprenticeXpRule } from "../economy/apprentices";
 import { trackMissions } from "../missions";
 import { consumePotion, masteryRule, setSkillBar } from "../economy/rules";
-import { allocatePoints, awardXp, grantLevels } from "../economy/growth";
+import { allocatePoints, awardXp, grantLevels, recordBestiary, recordSkillUses } from "../economy/growth";
+
+/** Share of a level's XP a first discovery pays (before canon's x1.2 exploration multiplier). */
+const DISCOVERY_SHARE = 0.3;
 import { bankWilds, bountyClaimedRule, judgeKill, karmaGainRule, killerRule, type KillVerdict } from "../economy/standing";
 import { progressListeners, type ProgressListener } from "./live";
 import { allowBurst, checkMove, newMoveTracker, resetMoveTracker, type MoveTracker } from "../movement";
@@ -385,6 +389,7 @@ export class WildsRoom extends Room<{ state: WildsState }> {
       this.zone,
       {
         isNight: () => sky().isNight(),
+        skillDrops: true,
         onCooldown: (playerId, id, seconds) => this.sendTo(playerId, DUNGEON_MESSAGES.cooldown, { id, seconds } satisfies CooldownMessage),
         // A dash moved them: their client goes there too, and the movement check starts afresh.
         onMoved: (p) => {
@@ -735,6 +740,9 @@ export class WildsRoom extends Room<{ state: WildsState }> {
       power: build.power,
       level: progress.level,
       deepestFloor: progress.deepestFloor,
+      bestiary: new Set(progress.bestiary ?? []),
+      grace: progress.grace === true,
+      skillUses: { ...(progress.skillUses ?? {}) },
       skills: new Set(progress.skills),
       path: progress,
       affinities: progress.magic?.affinities ?? [],
@@ -850,6 +858,8 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     });
     // Saved positions: in the wilds now. Unless they come back through the forest's gate, the capital puts them at the plaza.
     void this.markWhereabouts(auth.uid, { zone: this.zone, leftBy: null });
+    // Canon "Exploration & Discovery" (x1.2): a one-time bonus the first time a Legend reaches a place.
+    if (!progress.discovered?.includes(this.zone)) void this.discover(auth.uid, playerId);
     this.missionEvent(playerId, { kind: "zoneEntered", zone: this.zone });
     this.flushMissions(playerId);
     if (l.bounty > 0) this.chat.system(`${auth.legend.name} has a bounty of ${l.bounty.toLocaleString()} Nexium on their head.`);
@@ -1715,6 +1725,27 @@ export class WildsRoom extends Room<{ state: WildsState }> {
 
   /* ---------- Saving as they go ---------- */
 
+  private async discover(uid: string, playerId: string) {
+    const zone = this.zone;
+    let bonus = 0;
+    try {
+      const out = await getServices().store.mutate(uid, `discover-${zone}`, (cur) => {
+        if (cur.discovered?.includes(zone)) return { ok: true, progress: cur, changed: false };
+        bonus = Math.round(xpToNext(cur.level) * DISCOVERY_SHARE * 1.2);
+        const r = awardXp(cur, bonus);
+        if (!r.ok) return r;
+        r.progress.discovered = [...(r.progress.discovered ?? []), zone];
+        return { ...r, changed: true };
+      });
+      if (!out.ok || out.duplicate || !bonus) return;
+      const s = [...this.sessions.values()].find((x) => x.playerId === playerId);
+      if (s) this.syncProgress(s, out.progress, { xp: bonus });
+      socialHub().notice(uid, `Discovered: ${this.sim.layout.name}. +${bonus.toLocaleString()} XP for exploring.`);
+    } catch (e) {
+      console.error("discovery bonus failed", e);
+    }
+  }
+
   /** XP, karma, mastery and missions so far. */
   private async flushPlayer(s: Session) {
     const xp = s.xpPending;
@@ -1723,13 +1754,26 @@ export class WildsRoom extends Room<{ state: WildsState }> {
     s.karmaPending = 0;
     this.flushMissions(s.playerId);
     void this.flushMastery(s.playerId);
-    if (xp <= 0 && karma <= 0) return;
+    const sp = this.sim.players.get(s.playerId);
+    const kinds = sp?.newKinds?.splice(0) ?? [];
+    const uses = sp?.usesPending ?? {};
+    if (sp) {
+      sp.usesPending = {};
+      if (sp.skillUses) for (const [k, n] of Object.entries(uses)) sp.skillUses[k] = (sp.skillUses[k] ?? 0) + n;
+    }
+    if (xp <= 0 && karma <= 0 && !kinds.length && !Object.keys(uses).length) return;
     try {
       let levelsGained = 0;
       let gained = xp;
       const out = await getServices().store.mutate(s.uid, null, (cur) => {
         const r = awardXp(cur, xp);
         if (!r.ok) return r;
+        if (kinds.length || Object.keys(uses).length) {
+          if (!r.changed) r.progress = structuredClone(r.progress);
+          recordBestiary(r.progress, kinds);
+          recordSkillUses(r.progress, uses);
+          r.changed = true;
+        }
         levelsGained = r.levelsGained ?? 0;
         gained = r.xp ?? xp;
         const k = karmaGainRule(r.progress, karma, Date.now());

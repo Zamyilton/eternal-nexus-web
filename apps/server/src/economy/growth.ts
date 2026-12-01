@@ -8,6 +8,7 @@
 // affinities make them go further (canon). The Stat Reallocator releases every
 // placed point for a fee that grows with level (canon).
 
+import { combatXpNow } from "../world/xpEvents";
 import {
   BAG_UPGRADE,
   ECONOMY_TUNING,
@@ -22,6 +23,9 @@ import {
   MAX_UPGRADE,
   RARITY,
   SKILLS,
+  BOOK_MAX_STACK,
+  bookSellPrice,
+  canBeBook,
   STAT_TUNING,
   allocGain,
   allocTotal,
@@ -59,6 +63,7 @@ import {
   type LootDrop,
   type ProgressDoc,
   type StatId,
+  POWERS,
 } from "@eternal-nexus/shared";
 import type { Outcome } from "./rules";
 
@@ -93,7 +98,8 @@ export function awardXp(current: ProgressDoc, amount: number, deepestFloor = 0, 
   if (!Number.isInteger(amount) || amount < 0) return refuse("Bad amount.");
   if (amount === 0 && deepestFloor <= current.deepestFloor) return unchanged(current);
   const p = clone(current);
-  const xp = amount + Math.floor(amount * restedNow(current.homeBuffs, now));
+  // Well rested at home adds a share; a Nexus Surge doubles the lot (xpEvents.ts).
+  const xp = Math.floor((amount + Math.floor(amount * restedNow(current.homeBuffs, now))) * combatXpNow(now));
   const levelsGained = applyXp(p, xp);
   p.deepestFloor = Math.max(p.deepestFloor, deepestFloor);
   return { ok: true, progress: p, changed: true, levelsGained, xp };
@@ -342,6 +348,21 @@ export function equipGear(current: ProgressDoc, classId: ClassId, request: { gea
   return { ok: true, progress: p, changed: true };
 }
 
+/** Adds monster kinds to the bestiary, in place (first kills). */
+export function recordBestiary(p: ProgressDoc, kinds: readonly string[]) {
+  if (!kinds.length) return;
+  p.bestiary = [...new Set([...(p.bestiary ?? []), ...kinds])].slice(0, 500);
+}
+
+/** Adds skill uses (skill levels grow with use), in place. */
+export function recordSkillUses(p: ProgressDoc, uses: Readonly<Record<string, number>>) {
+  const keys = Object.keys(uses);
+  if (!keys.length) return;
+  const next = { ...(p.skillUses ?? {}) };
+  for (const k of keys) if (p.skills.includes(k)) next[k] = Math.round(((next[k] ?? 0) + uses[k]!) * 10) / 10;
+  p.skillUses = next;
+}
+
 /* ---------- Run loot ---------- */
 
 /**
@@ -362,6 +383,21 @@ export function addLoot(p: ProgressDoc, drops: LootDrop[]): number {
       }
       inst.id = newGearId(p);
       p.gear.push(inst);
+    } else if (d.kind === "book") {
+      // Books and cores keep (up to a stack); past that the Grand Library's price.
+      const skill = SKILLS[d.skill];
+      if (!skill || (!canBeBook(skill) && skill.rare !== "core")) continue;
+      p.books ??= {};
+      const owned = p.books[d.skill] ?? 0;
+      const keep = Math.max(0, Math.min(d.count, BOOK_MAX_STACK - owned));
+      if (keep > 0) p.books[d.skill] = owned + keep;
+      sold += Math.round(bookSellPrice(d.skill) * (d.count - keep));
+    } else if (d.kind === "shard") {
+      // Bound Power Shards: kept with the Legend's powers, never sold or stacked away.
+      if (!POWERS[d.power]) continue;
+      p.powers ??= {};
+      const cur = p.powers[d.power] ?? { shards: 0, unlocked: 0 };
+      p.powers[d.power] = { ...cur, shards: cur.shards + Math.max(0, Math.floor(d.count)) };
     } else {
       const max = ITEMS[d.id]?.maxStack ?? Number.MAX_SAFE_INTEGER;
       if (!ITEMS[d.id] && !MATERIALS[d.id]) continue;

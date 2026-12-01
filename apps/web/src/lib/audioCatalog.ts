@@ -1,6 +1,7 @@
 // Names are the verified, uploaded assets under tools/audio/source/Pixabay.
 // Served lazily by Next's static route. No music or SFX is bundled in JavaScript.
 const base = "/audio/pixabay/";
+const sfx = "/audio/sfx/";
 export const audioAssets = {
   /** "Legends Unbound", the game's own theme song (tools/audio/theme-lyrics.txt). */
   theme: "/audio/music/legends-unbound.mp3",
@@ -9,12 +10,54 @@ export const audioAssets = {
   /** Original scores generated for the game (tools/audio/source/Higgsfield/music). */
   capitalScore: "/audio/music/capital-theme.mp3",
   battleScore: "/audio/music/dungeon-battle.mp3",
+  /* Generated for the game (Mirelo SFX via Higgsfield; tools/audio/sfx-plan.json). */
+  rainLoop: sfx + "rain-loop.mp3",
+  thunderClose: sfx + "thunder-close.mp3",
+  thunderFar: sfx + "thunder-far.mp3",
+  lightningStrike: sfx + "lightning-strike.mp3",
+  windGust: sfx + "wind-gust.mp3",
+  fireCast: sfx + "fire-cast.mp3",
+  fireImpact: sfx + "fire-impact.mp3",
+  iceCast: sfx + "ice-cast.mp3",
+  iceImpact: sfx + "ice-impact.mp3",
+  lightningCast: sfx + "lightning-cast.mp3",
+  lightningImpact: sfx + "lightning-impact.mp3",
+  earthCast: sfx + "earth-cast.mp3",
+  earthImpact: sfx + "earth-impact.mp3",
+  waterCast: sfx + "water-cast.mp3",
+  waterImpact: sfx + "water-impact.mp3",
+  windCast: sfx + "wind-cast.mp3",
+  windImpact: sfx + "wind-impact.mp3",
+  lightCast: sfx + "light-cast.mp3",
+  lightImpact: sfx + "light-impact.mp3",
+  darkCast: sfx + "dark-cast.mp3",
+  darkImpact: sfx + "dark-impact.mp3",
+  heal: sfx + "heal.mp3",
+  arcaneBolt: sfx + "arcane-bolt.mp3",
+  wardUp: sfx + "ward-up.mp3",
+  swordClash: sfx + "sword-clash.mp3",
+  swordSwing: sfx + "sword-swing.mp3",
+  bladeHit: sfx + "blade-hit.mp3",
+  heavyImpact: sfx + "heavy-impact.mp3",
+  trapGadget: sfx + "trap-gadget.mp3",
+  boltShot: sfx + "bolt-shot.mp3",
+  powerGlass: sfx + "power-glass.mp3",
+  powerMagma: sfx + "power-magma.mp3",
+  powerCrystal: sfx + "power-crystal.mp3",
+  powerShadow: sfx + "power-shadow.mp3",
+  powerStorm: sfx + "power-storm.mp3",
+  powerAether: sfx + "power-aether.mp3",
+  powerNature: sfx + "power-nature.mp3",
+  powerSoul: sfx + "power-soul.mp3",
+  powerIllusion: sfx + "power-illusion.mp3",
+  powerCelestial: sfx + "power-celestial.mp3",
   village: base + "medieval_village_atmosphere.mp3",
   forest: base + "forest-ambiance-3mins32s.mp3",
   night: base + "night-atmosphere-with-crickets.mp3",
   wind: base + "soft-wind.mp3",
   cave: base + "cave-dripping.mp3",
-  rain: base + "calm-rain-1min48s.mp3",
+  rain: sfx + "rain-loop.mp3",
+  rainOld: base + "calm-rain-1min48s.mp3",
   fire: base + "fire-crackling-17s.mp3",
   dragonRoar: base + "dragon-roar.mp3",
   dragonRoarLong: base + "dragon-roar-long.mp3",
@@ -88,3 +131,16 @@ export function ambienceFor(zone: AudioZone, night: boolean): string | null {
     default: return null;
   }
 }
+
+/** The cast and the landing sound of each element's spells (generated SFX). */
+export const ELEMENT_SOUNDS: Record<string, { cast: SampleName; impact: SampleName }> = {
+  fire: { cast: "fireCast", impact: "fireImpact" },
+  ice: { cast: "iceCast", impact: "iceImpact" },
+  lightning: { cast: "lightningCast", impact: "lightningImpact" },
+  earth: { cast: "earthCast", impact: "earthImpact" },
+  water: { cast: "waterCast", impact: "waterImpact" },
+  wind: { cast: "windCast", impact: "windImpact" },
+  light: { cast: "lightCast", impact: "lightImpact" },
+  holy: { cast: "lightCast", impact: "heal" },
+  dark: { cast: "darkCast", impact: "darkImpact" },
+};

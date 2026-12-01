@@ -71,6 +71,7 @@ A browser-based, stylized ("caricature") version of **Eternal Nexus: Legends Unb
 - Development happens in **Claude Code on the web**. The owner tests through **Vercel preview deployments**, not a local dev server.
 - Keep dependencies lean. Don't require local tooling.
 - At the end of each task, list exactly which accounts, dashboard settings and environment variables the owner must set up, step by step, in plain language.
+- **Only the owner merges pull requests**, by tapping Merge on GitHub. Vercel's Hobby plan blocks production deploys of merges made by anyone else (including Claude through the GitHub app), so a merge Claude makes never reaches eternalnexus.app. After the owner merges, check the live site actually updated.
 
 ## Build phases
 Each phase ends with a pull request and a working Vercel preview.

@@ -65,16 +65,12 @@ async function waitFor(check: () => boolean, ms = 3000) {
 
 /**
  * A straight, open line from the welcome spot. Arrivals land at a random spot
- * around the plaza well, so try the four compass directions until one is clear.
+ * around the plaza well, so try directions around the compass until one is clear.
  */
 function path(start: { x: number; z: number }, metres: number) {
   const town = aetheriaTown();
-  for (const [dx, dz] of [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ] as const) {
+  // Sixteen directions: a random arrival spot can have a stall or bench to one side or two.
+  for (const [dx, dz] of Array.from({ length: 16 }, (_, i) => [Math.cos((i * Math.PI) / 8), Math.sin((i * Math.PI) / 8)] as const)) {
     let clear = true;
     for (let d = 0; d <= metres && clear; d += 0.25) clear = isWalkable(town, start.x + dx * d, start.z + dz * d, 0.35);
     if (clear) return { dx, dz, at: (s: number) => ({ x: start.x + dx * s, z: start.z + dz * s }) };

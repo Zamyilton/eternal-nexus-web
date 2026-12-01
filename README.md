@@ -272,3 +272,5 @@ npm run build
 ```
 
 **Deployment:** merge the PR, let **Render** deploy the game server and **Vercel** deploy the web client (according to your existing connection settings), then verify two or more Legends and one real mobile phone in a deployed preview. **No new secrets, Firestore rule changes, custom collections, manual schema migrations, or console setup is required.** Server documents are already the home for progress, apprentice state and Invasion Seals. In multi-process server deployments, replace the currently process-local event clock with a shared scheduler. All numerical and narrative gaps are logged in `docs/decisions.md`.
+
+updated December 2026

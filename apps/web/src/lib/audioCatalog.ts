@@ -4,7 +4,7 @@ const base = "/audio/pixabay/";
 const sfx = "/audio/sfx/";
 export const audioAssets = {
   /** "Legends Unbound", the game's own theme song (tools/audio/theme-lyrics.txt). */
-  theme: "/audio/music/legends-unbound.mp3",
+  theme: "/audio/music/legends-unbound-v2.mp3",
   /** The earlier Pixabay theme, now the wilds' score. */
   classicTheme: base + "eternal-nexus-main-theme.mp3",
   /** Original scores generated for the game (tools/audio/source/Higgsfield/music). */

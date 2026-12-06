@@ -86,10 +86,18 @@ commercial use before release. Source recordings are kept in
 
 | File | Role | Model | Notes |
 | --- | --- | --- | --- |
-| `audio/music/legends-unbound-v2.mp3` | Main theme (site, menus, creator) | ElevenLabs Music v2 | Original lyrics: `tools/audio/theme-lyrics.txt`. 110 s. Vocal remix (December 2026): see below. |
+| `audio/music/main-theme.mp3` | Main theme (site, menus, creator; opens the capital) | ElevenLabs Music v2.5 | Original orchestral instrumental, no vocals, 110 s. Owner's style reference: a sweeping orchestral game theme (piano, strings, horns); nothing of it is copied. |
+| `audio/music/arcadia-theme.mp3` | Planet Arcadia | ElevenLabs Music v2.5 | Original orchestral instrumental, 110 s. |
+| `audio/music/terra-theme.mp3` | Planet Terra, taking turns with the battle score | ElevenLabs Music v2.5 | Original orchestral instrumental, 110 s. |
+| `audio/music/legends-unbound-v2.mp3` | Second theme (Aetheria, Arcadia) | ElevenLabs Music v2 | Original lyrics: `tools/audio/theme-lyrics.txt`. 110 s. Vocal remix (December 2026): see below. |
 | `audio/music/capital-theme.mp3` | Aetheria score | ElevenLabs Music v2.5 | Instrumental, 120 s. |
 | `audio/music/dungeon-battle.mp3` | Terra and duel score | ElevenLabs Music v2.5 | Instrumental, 120 s. |
 | `audio/voices/<voice>-<line>.mp3` (144 clips) | Legend voices: grunts, battle barks, 8 catchphrases | ElevenLabs v4 Turbo | 8 preset voices (`tools/audio/voice-lines.json`), one recording each, split by `tools/audio/split_voices.py`. |
+
+The three orchestral themes were generated together; the owner chose which
+one is the main theme. All three were levelled to about -13 LUFS (two-pass
+loudnorm, -1 dBTP) to match the other scores; the source renders are kept
+under the same names in `tools/audio/source/Higgsfield/music`.
 
 The theme's vocals were buried in the first render, so it was remixed
 (December 2026): the original (`theme-legends-unbound.mp3`) was split into

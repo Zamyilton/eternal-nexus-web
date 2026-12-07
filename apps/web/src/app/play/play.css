@@ -1386,6 +1386,9 @@
 .play-center .terra-panel {
   position: static;
   transform: none;
+  /* In the page's flow, not centred by a shift: the plain upward entrance
+     (the shared one ends shifted half its width left, off the screen). */
+  animation-name: rise-c;
 }
 /* No panel ever runs off the screen: past this, it scrolls inside itself. */
 .terra-panel {
@@ -6498,3 +6501,84 @@ body.nexus-aim-locked::after {
 .xp-event-pill.is-soon { opacity: 0.85; }
 @keyframes xp-surge { 50% { box-shadow: 0 0 22px rgba(169, 139, 255, 0.7); } }
 @media (prefers-reduced-motion: reduce) { .xp-event-pill.is-surge { animation: none; } }
+
+/* ======================================================================
+   Phones held sideways (short screens). Last on purpose: these tighten the
+   rules above so the fight, the menu and every panel fit in ~360–460px of
+   height. useShortScreen() in GameHud.tsx uses the same height.
+   ====================================================================== */
+/* An open menu covers the fullscreen button instead of showing it through. */
+body:has(.hud-menu-button.is-open) .fullscreen-corner {
+  visibility: hidden;
+}
+@media (max-height: 500px) {
+  /* The menu: three columns, so every item fits without scrolling. */
+  .aetheria.is-touch .hud-menu-sheet {
+    width: min(640px, calc(100vw - var(--plate-w) - 3 * var(--edge) - var(--safe-l) - var(--safe-r)));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .aetheria.is-touch .hud-menu-item {
+    min-height: 44px;
+    padding: 4px 10px;
+  }
+  /* Panels: a slimmer head leaves more room for what's in them. */
+  .hub-panel-head {
+    padding: 8px 12px 6px;
+  }
+  .hub-panel-head h2 {
+    font-size: 1.3rem;
+  }
+  .hub-panel-head .kicker {
+    margin-bottom: 0;
+  }
+  .hub-panel-body {
+    padding: 6px 12px 10px;
+  }
+  /* The week of daily rewards in one row, the claim button in view. */
+  .daily-week {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .daily-day.is-big {
+    grid-column: auto;
+  }
+  .daily-day {
+    padding: 6px;
+    font-size: 0.78rem;
+  }
+  .daily-label {
+    font-size: 0.64rem;
+  }
+}
+/* The character creator, sideways: the Legend on the left, the choices on the
+   right (stacked, the choices got a sliver under the footer). */
+@media (orientation: landscape) and (max-height: 500px) {
+  .creator {
+    grid-template-columns: 1fr min(420px, 56vw);
+    grid-template-rows: 100svh;
+  }
+  .creator-panel {
+    border-top: none;
+    border-left: 1px solid var(--panel-line);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+  .creator-head {
+    padding: calc(10px + var(--safe-t)) 14px 0;
+  }
+  .creator-head .kicker {
+    margin-bottom: 6px;
+  }
+  .creator-body {
+    padding: 10px 14px;
+  }
+  .creator-body h2 {
+    font-size: 1.4rem;
+  }
+  .creator-foot {
+    padding: 8px 14px calc(8px + var(--safe-b));
+  }
+  .stage-tag {
+    left: calc(12px + env(safe-area-inset-left, 0px));
+    top: calc(10px + var(--safe-t));
+  }
+}

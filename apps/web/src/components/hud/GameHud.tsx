@@ -182,7 +182,10 @@ export function StatsPlate({
 }) {
   const [pinned, setPinned] = useState(false);
   const [hover, setHover] = useState(false);
-  const open = !hold && (pinned || hover || alert);
+  const short = useShortScreen();
+  // On a phone held sideways the full plate would cover half the fight: being
+  // hurt only lights the folded plate (its bars already show HP and mana).
+  const open = !hold && (pinned || hover || (alert && !short));
   const onClick = useCallback((e: React.MouseEvent) => {
     // Buttons and links inside work as themselves.
     if ((e.target as HTMLElement).closest("button, a, input, select")) return;
@@ -200,6 +203,21 @@ export function StatsPlate({
       {open && <div className="stats-plate-full">{children}</div>}
     </section>
   );
+}
+
+/** A short screen: a phone held sideways (the CSS uses the same height). */
+export const SHORT_SCREEN = "(max-height: 500px)";
+
+export function useShortScreen(): boolean {
+  const [short, setShort] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia(SHORT_SCREEN);
+    const on = () => setShort(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return short;
 }
 
 /** A thin HP or mana bar for the folded plate. */

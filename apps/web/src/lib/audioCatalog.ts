@@ -3,8 +3,13 @@
 const base = "/audio/pixabay/";
 const sfx = "/audio/sfx/";
 export const audioAssets = {
-  /** "Legends Unbound", the game's own theme song (tools/audio/theme-lyrics.txt). */
-  theme: "/audio/music/legends-unbound-v2.mp3",
+  /** The main theme: an original orchestral piece (site, menus, creator, and first in the capital). */
+  theme: "/audio/music/main-theme.mp3",
+  /** "Legends Unbound", the second theme, a song (tools/audio/theme-lyrics.txt). */
+  legendsUnbound: "/audio/music/legends-unbound-v2.mp3",
+  /** Orchestral themes for the other planets: Arcadia, and Terra between the fights. */
+  arcadiaTheme: "/audio/music/arcadia-theme.mp3",
+  terraTheme: "/audio/music/terra-theme.mp3",
   /** The earlier Pixabay theme, now the wilds' score. */
   classicTheme: base + "eternal-nexus-main-theme.mp3",
   /** Original scores generated for the game (tools/audio/source/Higgsfield/music). */
@@ -104,24 +109,26 @@ export function creatureVoice(kind: string): SampleName {
 }
 export type AudioZone = "site" | "menu" | "creator" | "capital" | "forest" | "plains" | "arcadia" | "dungeon" | "duel";
 
-// The theme song for the site and menus; the earlier theme for the wilds; the capital its own calm score;
-// Terra and duels the driving battle score. Add new scores here as supplied.
 /**
  * Each place's playlist: one track, a pause (scoreSilenceMs), then the next.
- * "Legends Unbound" opens the capital so every Legend hears the theme on
- * arrival, and comes round again everywhere else. The old Pixabay theme is
- * kept on disk (credits) but no longer played.
+ * The main theme plays on the site and menus and opens the capital, so every
+ * Legend hears it on arrival; "Legends Unbound" (the second theme) comes round
+ * in Aetheria and Arcadia. The other planets open with their own orchestral
+ * themes: Arcadia's, and Terra's, which takes turns with the battle score
+ * (boss floors play the battle score only). The old Pixabay theme is kept on
+ * disk (credits) but no longer played.
  */
 export function scorePlaylist(zone: AudioZone, _night: boolean, _tier: number, boss: boolean): readonly string[] {
   switch (zone) {
     case "capital":
-      return [audioAssets.theme, audioAssets.capitalScore];
-    case "arcadia":
+      return [audioAssets.theme, audioAssets.capitalScore, audioAssets.legendsUnbound];
     case "forest":
     case "plains":
-      return [audioAssets.capitalScore, audioAssets.theme];
+      return [audioAssets.capitalScore, audioAssets.legendsUnbound, audioAssets.theme];
+    case "arcadia":
+      return [audioAssets.arcadiaTheme, audioAssets.legendsUnbound];
     case "dungeon":
-      return boss ? [audioAssets.battleScore] : [audioAssets.battleScore, audioAssets.theme];
+      return boss ? [audioAssets.battleScore] : [audioAssets.terraTheme, audioAssets.battleScore];
     case "duel":
       return [audioAssets.battleScore];
     default:

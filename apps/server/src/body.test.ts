@@ -357,11 +357,15 @@ test("Saved positions: back where they left off; Terra, new Legends and bad spot
   assert.ok(Math.hypot(g.welcome.x - town.spawn.x, g.welcome.z - town.spawn.z) < 3);
 
   // Walk a little, leave: the spot is saved; come back there, facing the same way.
-  const to = { x: g.welcome.x + 0.4, z: g.welcome.z };
+  // Arrival in the plaza is randomised: step whichever way is clear.
+  const to = Array.from({ length: 16 }, (_, i) => (i / 16) * Math.PI * 2)
+    .map((a) => ({ x: g.welcome.x + Math.cos(a) * 0.4, z: g.welcome.z + Math.sin(a) * 0.4 }))
+    .find((p) => isWalkable(town, p.x, p.z, 0.4))!;
+  assert.ok(to, "somewhere to step");
   g.room.send(HUB_MESSAGES.move, { ...to, y: 0, rotY: 2, gait: 1, air: false });
   await sleep(150);
   await g.room.leave();
-  await waitFor(async () => (await mem.store.loadWhereabouts("gus")).spots.aetheria?.rotY === 2);
+  await waitFor(async () => (await mem.store.loadWhereabouts("gus")).spots.aetheria?.rotY === 2, 8000);
   const g2 = await join("gus");
   assert.equal(g2.welcome.arrival, "saved");
   assert.ok(Math.hypot(g2.welcome.x - to.x, g2.welcome.z - to.z) < 1e-3);

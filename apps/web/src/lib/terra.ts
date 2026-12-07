@@ -49,6 +49,7 @@ import {
 } from "@eternal-nexus/shared";
 import { applySkyState } from "./sky";
 import { getSettings } from "./settings";
+import { CORNER_GAP_MS, cornerToSend } from "./moveSend";
 import { connectControlPrefs, disconnectControlPrefs } from "./controlPrefs";
 import { GAME_SERVER_URL, newRequestId } from "./hub";
 import { SocialClient } from "./social";
@@ -254,6 +255,8 @@ export class TerraConnection {
   protected closed = false;
   private lastSent: MoveMessage | null = null;
   private lastSentAt = 0;
+  /** The position offered on the previous frame (sent or not): where a bend in the path was. */
+  private prevMove: MoveMessage | null = null;
 
   constructor(
     private user: User,
@@ -320,6 +323,7 @@ export class TerraConnection {
       room.onMessage(DUNGEON_MESSAGES.cooldown, (m: CooldownMessage) => this.readyAt.set(m.id, performance.now() + m.seconds * 1000));
       room.onMessage(DUNGEON_MESSAGES.snap, (m: SnapMessage) => {
         this.lastSent = null;
+        this.prevMove = null;
         this.onTeleport?.(m);
       });
       room.onMessage(DUNGEON_MESSAGES.sentHome, (m: SentHomeMessage) => this.onSentHome?.(m));
@@ -416,7 +420,17 @@ export class TerraConnection {
     // A little faster than the hub: dodging needs the server to know where you are.
     const rate = (m.air ? MOVE_SEND_RATE_AIR : MOVE_SEND_RATE) * 1.5;
     const minGap = stateChanged ? 40 : 1000 / rate;
-    if (!changed || now - this.lastSentAt < minGap) return;
+    if (!changed || now - this.lastSentAt < minGap) {
+      // Rounding a corner between sends: send the corner now, so the server sees the path taken (moveSend.ts).
+      const corner = changed && now - this.lastSentAt >= CORNER_GAP_MS ? cornerToSend(last, this.prevMove, m) : null;
+      this.prevMove = { ...m };
+      if (!corner) return;
+      this.lastSent = { ...corner };
+      this.lastSentAt = now;
+      this.room!.send(DUNGEON_MESSAGES.move, corner);
+      return;
+    }
+    this.prevMove = { ...m };
     this.lastSent = { ...m };
     this.lastSentAt = now;
     this.room!.send(DUNGEON_MESSAGES.move, m);

@@ -38,7 +38,7 @@ import { LightOrbs, type OrbSource } from "../fx/LightOrbs";
 import { DuelDomes } from "../fx/DuelDome";
 import { SpellFields } from "./SpellFields";
 import { ContextLossWatcher } from "../three/ContextLossWatcher";
-import type { Controls } from "../play/controls";
+import { aimLocked, cameraAim, lockFacing, type Controls } from "../play/controls";
 import { FollowCamera } from "../play/FollowCamera";
 import { WalkingLegend, type Teleport } from "../play/WalkingLegend";
 import { DODGE_MOVE } from "../avatar/emoteMoves";
@@ -238,7 +238,11 @@ function Floor({
       classId,
       input,
       pos: { x: b.position.x, z: b.position.z, rotY: b.rotation.y },
-      face: (aim) => (b.rotation.y = aim),
+      front: aimLocked() ? cameraAim(controls) : null,
+      face: (aim) => {
+        b.rotation.y = aim;
+        lockFacing(controls, aim);
+      },
       onAction: (_kind, aim, melee, attackId) => {
         const move = moveFor(attackId, combo.current++);
         play(move);

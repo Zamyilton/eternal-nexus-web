@@ -3,7 +3,7 @@
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import * as THREE from "three";
-import { CLASSES, EMOTES, GRAVITY, JUMP_VELOCITY } from "@eternal-nexus/shared";
+import { CLASSES, EMOTES, GRAVITY, JUMP_FALL_GRAVITY, JUMP_VELOCITY } from "@eternal-nexus/shared";
 import type { HubConnection, RemoteLegend } from "@/lib/hub";
 import { PartyCrest, usePartyNames } from "../three/PartyCrest";
 import { LegendAvatar } from "../avatar/LegendAvatar";
@@ -128,7 +128,7 @@ function OtherLegend({
       lift.current = Math.max(0, legend.y);
       vy.current = 0;
     } else if (legend.air) {
-      vy.current -= GRAVITY * dt;
+      vy.current -= GRAVITY * (vy.current < 0 ? JUMP_FALL_GRAVITY : 1) * dt;
       lift.current = Math.max(0, lift.current + vy.current * dt);
       lift.current += (legend.y - lift.current) * Math.min(1, dt * 3);
     } else {

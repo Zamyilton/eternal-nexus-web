@@ -27,6 +27,8 @@ export const JUMP_VELOCITY = 6.5;
 export const GRAVITY = 20;
 export const JUMP_HEIGHT = (JUMP_VELOCITY * JUMP_VELOCITY) / (2 * GRAVITY);
 export const JUMP_AIR_TIME = (2 * JUMP_VELOCITY) / GRAVITY;
+/** The fall of a jump is this much heavier than its rise (a snappier arc). It only shortens the time in the air, so the server's limits above still hold. */
+export const JUMP_FALL_GRAVITY = 1.45;
 
 /** How often the client sends its position while moving, per second (faster mid-jump). */
 export const MOVE_SEND_RATE = 10;

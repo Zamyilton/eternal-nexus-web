@@ -6,6 +6,7 @@
 // about joins, leaves, status changes and progress.
 
 import { speak } from "./voice";
+import { CORNER_GAP_MS, cornerToSend } from "./moveSend";
 import type { Room } from "@colyseus/sdk";
 import type { User } from "firebase/auth";
 import {
@@ -263,6 +264,8 @@ export class HubConnection {
   private retryMs = 2000;
   private lastSent: MoveMessage | null = null;
   private lastSentAt = 0;
+  /** The position offered on the previous frame (sent or not): where a bend in the path was. */
+  private prevMove: MoveMessage | null = null;
 
   /** Back from Terra: the first join puts the Legend at the Portal Gate. */
   constructor(
@@ -290,6 +293,7 @@ export class HubConnection {
     // In or out of a house: there at once, and the camera swings round behind them.
     this.houses.onMoved = (spot) => {
       this.lastSent = { x: spot.x, z: spot.z, y: 0, rotY: spot.rotY, gait: 0, air: false };
+      this.prevMove = null;
       this.onTeleport?.(spot, "travel");
     };
   }
@@ -471,7 +475,12 @@ export class HubConnection {
       room.onMessage(WILDS_MESSAGES.duelOffer, (o: DuelOffer) => this.onDuelOffer?.(o));
       room.onMessage(WILDS_MESSAGES.duelState, (d: DuelState) => this.onDuelState?.(d));
       room.onMessage(WILDS_MESSAGES.duelGo, (g: DuelGo) => this.onDuelGo?.(g));
-      room.onMessage(HUB_MESSAGES.snap, (m: SnapMessage) => this.onTeleport?.(m, "snap"));
+      room.onMessage(HUB_MESSAGES.snap, (m: SnapMessage) => {
+        // Put back by the server: the next move is measured from there.
+        this.lastSent = null;
+        this.prevMove = null;
+        this.onTeleport?.(m, "snap");
+      });
       // The dragon and other world events, in every zone at once.
       room.onMessage(WORLD_MESSAGES.event, (e: WorldEvent) => applyWorldEvent(e));
       room.onMessage(WORLD_MESSAGES.now, (m: WorldNow) => applyWorldNow(m));
@@ -583,7 +592,17 @@ export class HubConnection {
       Math.abs(last.rotY - m.rotY) > 0.05;
     const rate = m.air ? MOVE_SEND_RATE_AIR : MOVE_SEND_RATE;
     const minGap = stateChanged ? 40 : 1000 / rate;
-    if (!changed || now - this.lastSentAt < minGap) return;
+    if (!changed || now - this.lastSentAt < minGap) {
+      // Rounding a corner between sends: send the corner now, so the server sees the path taken (moveSend.ts).
+      const corner = changed && now - this.lastSentAt >= CORNER_GAP_MS ? cornerToSend(last, this.prevMove, m) : null;
+      this.prevMove = { ...m };
+      if (!corner) return;
+      this.lastSent = { ...corner };
+      this.lastSentAt = now;
+      this.room!.send(HUB_MESSAGES.move, corner);
+      return;
+    }
+    this.prevMove = { ...m };
     this.lastSent = { ...m };
     this.lastSentAt = now;
     this.room!.send(HUB_MESSAGES.move, m);
@@ -896,6 +915,7 @@ export class HubConnection {
         | { ok: false; error: string };
       if (res.ok) {
         this.lastSent = { x: res.x, z: res.z, y: 0, rotY: res.rotY, gait: 0, air: false };
+        this.prevMove = null;
         this.onTeleport?.(res, "travel");
       }
       return res.ok ? { ok: true } : res;

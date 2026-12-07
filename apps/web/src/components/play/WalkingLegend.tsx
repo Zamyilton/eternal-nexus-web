@@ -1,6 +1,6 @@
 "use client";
 
-import { useFrame, type ThreeEvent } from "@react-three/fiber";
+import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import * as THREE from "three";
 import {
@@ -8,6 +8,7 @@ import {
   DODGE,
   EMOTES,
   GRAVITY,
+  JUMP_FALL_GRAVITY,
   JUMP_VELOCITY,
   SPRINT_SPEED,
   WALK_SPEED,
@@ -29,8 +30,11 @@ import { getControlPrefs } from "@/lib/controlPrefs";
 import { playFootstep } from "@/lib/audio";
 import { addTypingCheck, held, installInput, onPress, releaseAll } from "@/lib/input";
 import { SpeechBubble } from "../three/SpeechBubble";
-import type { Controls } from "./controls";
+import { aimLocked, type Controls } from "./controls";
+import { tryMove, type Walkable } from "./slide";
 import { Follow, TAG_Y } from "./HubPeople";
+
+export type { Walkable };
 
 // The player's Legend in the capital (and in Terra), Roblox-style:
 //  - the move keys (WASD unless rebound, lib/input.ts) move relative to where
@@ -52,36 +56,16 @@ const DODGE_BUFFER_MS = 150;
 const JUMP_BUFFER_MS = 150;
 
 const step = new THREE.Vector3();
+const want = new THREE.Vector3();
+const ray = new THREE.Vector3();
 
-// When the way ahead is blocked, try veering off at these angles (radians) so
-// the Legend slides around buildings, trees and the well instead of stopping.
-const VEER = [0.45, -0.45, 0.9, -0.9, 1.35, -1.35];
+// Feel (placeholders, tuned by hand): how quickly the Legend gets up to speed
+// and comes to a stop (per second, exponential), and how fast they turn.
+const ACCEL = 16;
+const DECEL = 22;
+const TURN = 14;
+const TURN_ATTACK = 26;
 
-/** Moves `pos` by `step` if the way is clear, sliding around obstacles; returns false if fully blocked. */
-function tryMove(pos: THREE.Vector3, step: THREE.Vector3, walkable: Walkable): boolean {
-  // Never trap a Legend who somehow ended up inside an obstacle: let them walk out.
-  if (walkable(pos.x + step.x, pos.z + step.z) || !walkable(pos.x, pos.z)) {
-    pos.x += step.x;
-    pos.z += step.z;
-    return true;
-  }
-  for (const a of VEER) {
-    const c = Math.cos(a);
-    const s = Math.sin(a);
-    // Shorter the further we veer, so sliding feels like brushing past.
-    const k = Math.cos(a) * 0.9;
-    const dx = (step.x * c - step.z * s) * k;
-    const dz = (step.x * s + step.z * c) * k;
-    if (walkable(pos.x + dx, pos.z + dz)) {
-      pos.x += dx;
-      pos.z += dz;
-      return true;
-    }
-  }
-  return false;
-}
-
-export type Walkable = (x: number, z: number) => boolean;
 export type Teleport = (spot: { x: number; z: number; rotY?: number }) => void;
 
 /** How long a shove takes, seconds. */
@@ -172,6 +156,10 @@ export function WalkingLegend({
   onFurnitureStand?: () => void;
 }) {
   const destination = useRef<THREE.Vector3 | null>(null);
+  const camera = useThree((s) => s.camera);
+  /** Ground velocity (metres per second): eased toward what the keys or stick ask for. */
+  const vel = useRef(new THREE.Vector3());
+  const slideSide = useRef(0);
   const marker = useRef<THREE.Mesh>(null);
   const lift = useRef(0);
   const vy = useRef(0);
@@ -204,6 +192,7 @@ export function WalkingLegend({
       if (rotY !== undefined) body.rotation.y = rotY;
       lift.current = 0;
       vy.current = 0;
+      vel.current.set(0, 0, 0);
       destination.current = null;
       roll.current = null;
       rising.current = null;
@@ -335,7 +324,9 @@ export function WalkingLegend({
     }
     const still = Boolean(posture.current || rising.current);
 
-    step.set(0, 0, 0);
+    // The velocity the keys, stick or a tapped spot ask for…
+    want.set(0, 0, 0);
+    let arriving = Infinity;
     if (still) {
       // Holding a pose or getting up: no walking yet (a jump or roll pressed now still happens once up).
       if (posture.current) {
@@ -348,14 +339,25 @@ export function WalkingLegend({
       const { yaw } = controls.camera;
       const fx = -Math.sin(yaw);
       const fz = -Math.cos(yaw);
-      step.set(fx * iy + -fz * ix, 0, fz * iy + fx * ix);
-      step.setLength(speed * amount * dt);
+      want.set(fx * iy + -fz * ix, 0, fz * iy + fx * ix);
+      want.setLength(speed * Math.min(1, amount));
     } else if (destination.current) {
-      step.subVectors(destination.current, body.position).setY(0);
-      const dist = step.length();
-      if (dist < 0.05) destination.current = null;
-      else step.setLength(Math.min(dist, speed * dt));
+      want.subVectors(destination.current, body.position).setY(0);
+      arriving = want.length();
+      if (arriving < 0.05) {
+        destination.current = null;
+        want.set(0, 0, 0);
+      } else want.setLength(speed);
     }
+    // …reached smoothly: a quick push off and a short skid to a stop (in the air, much less grip).
+    const v = vel.current;
+    const grip = (want.lengthSq() > v.lengthSq() ? ACCEL : DECEL) * (lift.current > 0 ? 0.35 : 1);
+    if (still || dead) v.set(0, 0, 0);
+    else v.lerp(want, Math.min(1, grip * dt));
+    if (want.lengthSq() === 0 && v.lengthSq() < 0.04) v.set(0, 0, 0);
+    step.copy(v).multiplyScalar(dt);
+    // A tapped spot: never overshoot it.
+    if (step.length() > arriving) step.setLength(arriving);
 
     // The dodge roll: the way they're heading (or facing), a quick burst, a short cooldown.
     const grounded0 = lift.current <= 0 && vy.current <= 0;
@@ -364,6 +366,7 @@ export function WalkingLegend({
       const dir = step.lengthSq() > 0 ? Math.atan2(step.x, step.z) : body.rotation.y;
       const kind = dodgeKindOf(body.rotation.y, dir);
       roll.current = { dir, start: now };
+      vel.current.set(0, 0, 0);
       controls.dodgeReadyAt = now + DODGE.cooldown * 1000;
       controls.crouchToggle = false;
       destination.current = null;
@@ -393,18 +396,22 @@ export function WalkingLegend({
       }
     }
 
-    let isMoving = step.lengthSq() > 0;
-    if (isMoving && !tryMove(body.position, step, walkable)) {
-      // Walked into a wall: give up on the tapped destination.
+    let isMoving = step.lengthSq() > 1e-10;
+    if (isMoving && !tryMove(body.position, step, walkable, slideSide)) {
+      // Walked into a wall: give up on the tapped destination, and lose the speed.
       destination.current = null;
+      vel.current.set(0, 0, 0);
       isMoving = false;
     }
-    if (isMoving && !roll.current) {
-      // Turn smoothly toward the direction of travel (the model faces +Z).
-      const yaw = Math.atan2(step.x, step.z);
-      let diff = yaw - body.rotation.y;
+    // Facing: an attack's aim for a moment after striking (even while walking another way), else the way they're going.
+    const lock = controls.faceLock;
+    if (lock && now >= lock.until) controls.faceLock = null;
+    const faceYaw = dead || still ? null : controls.faceLock ? controls.faceLock.yaw : isMoving && !roll.current ? Math.atan2(step.x, step.z) : null;
+    if (faceYaw !== null) {
+      // Turn smoothly (the model faces +Z); toward a strike, much faster.
+      let diff = faceYaw - body.rotation.y;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-      body.rotation.y += diff * Math.min(1, dt * 12);
+      body.rotation.y += diff * Math.min(1, dt * (controls.faceLock ? TURN_ATTACK : TURN));
     }
 
     // Jumping: a simple arc with gravity. Landing is always on the ground (the town is flat).
@@ -415,7 +422,8 @@ export function WalkingLegend({
       onJump?.(isMoving);
     }
     if (!grounded || vy.current > 0) {
-      vy.current -= GRAVITY * dt;
+      // A heavier fall than rise: a snappier jump that lands sooner (never later) than the server allows.
+      vy.current -= GRAVITY * (vy.current < 0 ? JUMP_FALL_GRAVITY : 1) * dt;
       lift.current += vy.current * dt;
       if (lift.current <= 0) {
         lift.current = 0;
@@ -466,11 +474,35 @@ export function WalkingLegend({
     if (!dead && !onSeat) onMove?.({ x: body.position.x, z: body.position.z, y: lift.current, rotY: body.rotation.y, gait, air, crouch: crouching });
   });
 
+  /** Where the middle of the view meets the ground; looking level or up, a spot 6 m ahead along the view. */
+  const crosshairPoint = () => {
+    const body = bodyRef.current;
+    if (!body) return null;
+    camera.getWorldDirection(ray);
+    if (ray.y < -0.05) {
+      const t = -camera.position.y / ray.y;
+      const p = camera.position.clone().addScaledVector(ray, t).setY(0);
+      // Past the Legend, never behind them (the camera sits behind, looking over them).
+      if ((p.x - body.position.x) * ray.x + (p.z - body.position.z) * ray.z > 0.3) return p;
+    }
+    const flat = Math.hypot(ray.x, ray.z) || 1;
+    return new THREE.Vector3(body.position.x + (ray.x / flat) * 6, 0, body.position.z + (ray.z / flat) * 6);
+  };
+
   const onGround = (e: ThreeEvent<MouseEvent>) => {
     if (e.delta > 6) return; // a drag that turned the camera, not a tap
     if (e.nativeEvent.button !== 0) return; // only a left click (or a tap) walks
-    if (onGroundClick) onGroundClick(e.point.clone().setY(0));
-    else destination.current = e.point.clone().setY(0);
+    // Mouse captured for crosshair look: the pointer the click reports is frozen where it was
+    // captured, so a strike aims where the crosshair (the middle of the view) meets the ground,
+    // and a click doesn't walk anywhere (the move keys do that).
+    if (aimLocked()) {
+      const point = onGroundClick ? crosshairPoint() : null;
+      if (point) onGroundClick?.(point);
+      return;
+    }
+    const point = e.point.clone().setY(0);
+    if (onGroundClick) onGroundClick(point);
+    else destination.current = point;
   };
 
   return (

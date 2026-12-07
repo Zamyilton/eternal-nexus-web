@@ -12,6 +12,7 @@ import {
   arenaFor,
   bandOf,
   GRAVITY,
+  JUMP_FALL_GRAVITY,
   JUMP_VELOCITY,
   isClassId,
   isEmoteId,
@@ -413,7 +414,7 @@ function PartyLegend({
     if (housePose) { lift.current = Math.max(0, l.y); vy.current = 0; }
     if (!housePose && l.air && lift.current === 0 && vy.current === 0) vy.current = JUMP_VELOCITY;
     if (!housePose && (l.air || lift.current > 0)) {
-      vy.current -= GRAVITY * dt;
+      vy.current -= GRAVITY * (vy.current < 0 ? JUMP_FALL_GRAVITY : 1) * dt;
       lift.current = Math.max(0, lift.current + vy.current * dt);
       if (lift.current === 0) vy.current = 0;
     }
@@ -1083,7 +1084,8 @@ export function SwingArcs({ api }: { api: RefObject<SwingFx | null> }) {
             m.rotation.set(0, angle + Math.PI / 2, Math.PI / 2, "YXZ");
           } else {
             m.position.set(x, 0.85, z);
-            m.rotation.set(-Math.PI / 2, 0, angle - Math.PI / 2);
+            // The ring's middle is its +Y; after laying it flat that points along -Z, so turn by the aim less a half turn.
+            m.rotation.set(-Math.PI / 2, 0, angle - Math.PI);
           }
           mat.uniforms.uDir!.value = opts.dir ?? 1;
           (mat.uniforms.uColor!.value as THREE.Color).set(opts.color ?? "#FFF3D6");

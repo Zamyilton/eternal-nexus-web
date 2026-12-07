@@ -42,6 +42,8 @@ export interface Controls {
   /** True while the chat box has focus: movement keys type instead. */
   typing: boolean;
   camera: CameraState;
+  /** An attack or spell just went this way (world yaw): the Legend keeps facing it until `until` (performance.now), even while moving. */
+  faceLock: { yaw: number; until: number } | null;
 }
 
 export const CAMERA_LIMITS = {
@@ -66,9 +68,29 @@ export function createControls(): Controls {
     furniturePose: null,
     standQueued: false,
     typing: false,
+    faceLock: null,
     // First view: from the east-south-east, down the open avenues, so no building blocks it.
     camera: { yaw: 1.13, pitch: 0.42, distance: 11 },
   };
+}
+
+/** How long the Legend keeps facing an attack's aim after striking (seconds), even while walking another way. */
+export const FACE_LOCK_SECONDS = 0.45;
+
+/** Face this way (an attack's aim) for a moment, whatever direction the Legend is walking. */
+export function lockFacing(controls: Controls, yaw: number, seconds = FACE_LOCK_SECONDS) {
+  controls.faceLock = { yaw, until: performance.now() + seconds * 1000 };
+}
+
+/** True while the mouse is captured for crosshair look (FollowCamera): clicks aim at the crosshair, not the frozen pointer. */
+export function aimLocked(): boolean {
+  return typeof document !== "undefined" && Boolean(document.pointerLockElement);
+}
+
+/** The way the camera looks, along the ground, as a world yaw (0 = +z, the sim's convention). */
+export function cameraAim(controls: Controls): number {
+  const a = controls.camera.yaw + Math.PI;
+  return Math.atan2(Math.sin(a), Math.cos(a));
 }
 
 /**

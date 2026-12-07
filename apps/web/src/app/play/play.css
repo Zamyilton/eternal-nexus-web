@@ -1379,11 +1379,18 @@
   top: calc(64px + var(--safe-t));
   bottom: auto;
   transform: none;
+  /* Not centred, so not the centring entrance (it would end shifted half its width left). */
+  animation-name: rise-c;
   width: min(380px, calc(100% - 340px));
 }
 .play-center .terra-panel {
   position: static;
   transform: none;
+}
+/* No panel ever runs off the screen: past this, it scrolls inside itself. */
+.terra-panel {
+  max-height: calc(100dvh - 140px);
+  overflow-y: auto;
 }
 .terra-panel h2 {
   margin: 2px 0 6px;
@@ -1405,6 +1412,70 @@
   top: 50%;
   bottom: auto;
   transform: translate(-50%, -50%);
+}
+/* Centred panels need their own entrance: the shared `rise` animation (fill
+   mode both) ends on translate(-50%, 0) and so overrode the centring above,
+   leaving the card's top at the middle of the screen and its buttons below it.
+   Never taller than the screen either: on a short (landscape phone) screen the
+   card scrolls inside itself, so its buttons can always be reached. */
+@keyframes rise-mid {
+  from { opacity: 0; transform: translate(-50%, calc(-50% + 12px)); }
+  to { opacity: 1; transform: translate(-50%, -50%); }
+}
+.terra-fell,
+.terra-confirm {
+  animation-name: rise-mid;
+  max-height: calc(100dvh - 24px - var(--safe-t, 0px) - var(--safe-b, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  z-index: 30;
+}
+/* Phones held sideways: text on the left, the Revival Charm and the way home
+   on the right, so the whole card (buttons included) fits without scrolling. */
+@media (max-height: 520px) {
+  .terra-fell,
+  .terra-confirm {
+    width: min(760px, calc(100% - 24px));
+    padding: 10px 14px 12px;
+  }
+  .terra-fell:not(.is-spectating) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    column-gap: 16px;
+    align-items: center;
+    text-align: left;
+  }
+  .terra-fell:not(.is-spectating) > .kicker,
+  .terra-fell:not(.is-spectating) > h2,
+  .terra-fell:not(.is-spectating) > p {
+    grid-column: 1;
+  }
+  .terra-fell:not(.is-spectating) > .revival,
+  .terra-fell:not(.is-spectating) > .btn {
+    grid-column: 2;
+  }
+  .terra-fell:not(.is-spectating) > .revival {
+    grid-row: 1 / span 3;
+    margin: 0;
+  }
+  .terra-fell:not(.is-spectating) > .btn {
+    justify-self: stretch;
+    margin-top: 8px;
+  }
+  .terra-fell h2,
+  .terra-confirm h2 {
+    margin: 0 0 4px;
+    font-size: 1.5rem;
+  }
+  .terra-fell p,
+  .terra-confirm p {
+    font-size: 0.92rem;
+    line-height: 1.35;
+    margin-bottom: 6px;
+  }
+  .terra-fell .revival-text {
+    font-size: 0.85rem;
+  }
 }
 .terra-confirm-buttons {
   display: flex;
@@ -1585,6 +1656,8 @@
     right: 14px;
     transform: none;
     width: min(380px, 50%);
+    animation-name: rise-c;
+    max-height: calc(100dvh - 20px - var(--safe-t, 0px));
   }
 }
 @media (max-width: 640px) {
@@ -2133,6 +2206,8 @@
   z-index: 5;
 }
 .terra-fell.is-spectating {
+  /* Placed from the top (or bottom), not centred: the plain entrance. */
+  animation-name: rise;
   top: calc(64px + var(--safe-t));
   bottom: auto;
   width: min(420px, calc(100% - 32px));
@@ -6362,14 +6437,16 @@ body.nexus-aim-locked::after {
 .portal-sealed { list-style: none; padding: 0; margin: 0.6rem 0 0; display: grid; gap: 4px; }
 .portal-sealed li { opacity: 0.75; font-size: 0.85rem; }
 
-/* Fullscreen corner button (GameHud.tsx), touch screens only. */
+/* Fullscreen corner button (GameHud.tsx), touch screens only. It sits just
+   under the Menu button (top right, 44px tall), never on top of it, and below
+   the menu sheet and panels in the stacking order so they cover it. */
 .fullscreen-corner {
   position: fixed;
-  top: max(8px, env(safe-area-inset-top));
-  right: max(8px, env(safe-area-inset-right));
-  z-index: 60;
-  width: 34px;
-  height: 34px;
+  top: calc(14px + env(safe-area-inset-top, 0px) + 44px + 8px);
+  right: calc(14px + env(safe-area-inset-right, 0px));
+  z-index: 15;
+  width: 40px;
+  height: 40px;
   display: grid;
   place-items: center;
   border: 1px solid rgba(232, 196, 106, 0.4);

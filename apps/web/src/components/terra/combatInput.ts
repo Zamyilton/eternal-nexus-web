@@ -68,13 +68,17 @@ export const isActive = (m: MonsterState) => m.anim !== "dead" && m.anim !== "sp
 /**
  * Where to aim (radians, 0 = +z): a recent click wins; otherwise the nearest
  * monster in reach, preferring ones in front; otherwise straight ahead.
+ * "In front" is `front` when given (the crosshair's way, with the mouse
+ * captured), else the way the Legend faces.
  */
 export function chooseAim(
   state: TerraStateView | null,
   me: { x: number; z: number; rotY: number },
   reach: number,
   input: CombatInput,
+  front: number | null = null,
 ): number {
+  const ahead = front ?? me.rotY;
   const now = performance.now();
   if (input.clickAim && now - input.clickAim.at < 350) {
     return Math.atan2(input.clickAim.x - me.x, input.clickAim.z - me.z);
@@ -86,14 +90,16 @@ export function chooseAim(
     const d = Math.hypot(m.x - me.x, m.z - me.z);
     if (d > reach + 2.5) return;
     const a = Math.atan2(m.x - me.x, m.z - me.z);
-    const turn = Math.abs(Math.atan2(Math.sin(a - me.rotY), Math.cos(a - me.rotY)));
+    const turn = Math.abs(Math.atan2(Math.sin(a - ahead), Math.cos(a - ahead)));
+    // With the crosshair, only monsters near where it points (no swinging round at one behind).
+    if (front !== null && turn > 1.1) return;
     const score = d + turn * 1.5; // closer and more in front is better
     if (score < bestScore) {
       bestScore = score;
       best = a;
     }
   });
-  return best ?? me.rotY;
+  return best ?? ahead;
 }
 
 /**
@@ -106,6 +112,8 @@ export function runCombatFrame(opts: {
   classId: ClassId;
   input: CombatInput;
   pos: { x: number; z: number; rotY: number };
+  /** The crosshair's way along the ground while the mouse is captured (else null): aim there, not where the Legend faces. */
+  front?: number | null;
   /** Turn the Legend to face the aim. */
   face: (aim: number) => void;
   /** Play an attack/cast on the Legend; `melee` says where to draw the swing; `attackId` is the basic attack's or the skill's id. */
@@ -114,6 +122,7 @@ export function runCombatFrame(opts: {
   lastDescendAt: { current: number };
 }) {
   const { conn, classId, input, pos, face, onAction, onSkillError, lastDescendAt } = opts;
+  const front = opts.front ?? null;
   const st = conn.state;
   const me = conn.me;
   if (!me?.alive || !conn.online) return;
@@ -122,7 +131,7 @@ export function runCombatFrame(opts: {
   const basic = BASIC_ATTACKS[classId];
   if ((input.attackHeld || now - input.attackQueuedAt < 250) && conn.isReady(basic.id)) {
     input.attackQueuedAt = -Infinity;
-    const aim = chooseAim(st, pos, reachOf(classId), input);
+    const aim = chooseAim(st, pos, reachOf(classId), input, front);
     conn.readyAt.set(basic.id, now + basic.cooldown * 1000);
     conn.attack(aim);
     face(aim);
@@ -134,7 +143,7 @@ export function runCombatFrame(opts: {
     input.skillQueued = null;
     const def = SKILL_COMBAT[skillId];
     if (def && conn.isReady(skillId)) {
-      const aim = chooseAim(st, pos, skillReach(skillId) || reachOf(classId), input);
+      const aim = chooseAim(st, pos, skillReach(skillId) || reachOf(classId), input, front);
       const e = def.effect;
       if (e.kind === "attack" || e.kind === "chain" || e.kind === "line" || e.kind === "zone" || e.kind === "wall") face(aim);
       const dist = e.kind === "zone" && e.castRange > 0 ? aimDistance(st, pos, aim, e.castRange, input) : e.kind === "wall" // between the Legend and what's coming

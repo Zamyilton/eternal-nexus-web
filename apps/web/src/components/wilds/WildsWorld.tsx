@@ -27,7 +27,7 @@ import { screenFlash } from "../fx/screen";
 import { SkySystem } from "../sky/SkySystem";
 import { activeSky } from "../sky/activeSky";
 import { ContextLossWatcher } from "../three/ContextLossWatcher";
-import type { Controls } from "../play/controls";
+import { aimLocked, cameraAim, lockFacing, type Controls } from "../play/controls";
 import { FollowCamera } from "../play/FollowCamera";
 import { WalkingLegend, type Teleport } from "../play/WalkingLegend";
 import {
@@ -253,13 +253,19 @@ function Wilds({
       classId,
       input,
       pos: { x: b.position.x, z: b.position.z, rotY: b.rotation.y },
-      face: (aim) => (b.rotation.y = aim),
+      front: aimLocked() ? cameraAim(controls) : null,
+      face: (aim) => {
+        b.rotation.y = aim;
+        lockFacing(controls, aim);
+      },
       onAction: (_kind, aim, melee, attackId) => {
         const move = moveFor(attackId, combo.current++);
         play(move);
         const p = body.current?.position;
         if (!p) return;
-        // Mage skill circles come once from server-confirmed swing events.\n        if (classId !== "mage" || attackId === "staff-bolt")\n          castFx(fxApi.current, attackId, move, { x: p.x, z: p.z, aim, lift: (body.current?.userData.lift as number) ?? 0, hand: handPos }, floatLayer.current, true);
+        // Mage skill circles come once from server-confirmed swing events.
+        if (classId !== "mage" || attackId === "staff-bolt")
+          castFx(fxApi.current, attackId, move, { x: p.x, z: p.z, aim, lift: (body.current?.userData.lift as number) ?? 0, hand: handPos }, floatLayer.current, true);
         if (melee)
           swing.current?.show(p.x, p.z, aim, melee.range, melee.arc, {
             dir: move === "slashBack" ? -1 : 1,

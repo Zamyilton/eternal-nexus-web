@@ -28,7 +28,7 @@ import { SkySystem } from "../sky/SkySystem";
 import { ContextLossWatcher } from "../three/ContextLossWatcher";
 import { NamePlate } from "../three/NamePlate";
 import { AetheriaTown } from "../town/AetheriaTown";
-import type { Controls } from "../play/controls";
+import { aimLocked, cameraAim, lockFacing, type Controls } from "../play/controls";
 import { FollowCamera, type Clearance } from "../play/FollowCamera";
 import { WalkingLegend, type Teleport } from "../play/WalkingLegend";
 import { FloatingText, FxRegistry, Marks, Monsters, PartyLegends, Shields, Shots, SwingArcs, Traps, type FloatApi, type SwingFx } from "../terra/CombatActors";
@@ -178,7 +178,11 @@ function Trial({ conn, ring, trainer, over, recipe, classId, controls, input, fl
       classId,
       input,
       pos: { x: b.position.x, z: b.position.z, rotY: b.rotation.y },
-      face: (aim) => (b.rotation.y = aim),
+      front: aimLocked() ? cameraAim(controls) : null,
+      face: (aim) => {
+        b.rotation.y = aim;
+        lockFacing(controls, aim);
+      },
       onAction: (_kind, aim, melee, attackId) => {
         const move = moveFor(attackId, combo.current++);
         play(move);

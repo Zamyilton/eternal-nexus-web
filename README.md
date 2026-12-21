@@ -136,6 +136,16 @@ one-time ticket and sends every member in Aetheria there. `TerraRoom` handles
 gathering, scaling, the run leader, fallen members watching, and members who
 drop out and come back. See `docs/decisions.md` (Phase 4) for the numbers.
 
+**Shared floors.** With "Share the floor with other Legends" on at the Portal
+Gate (the default; `lib/sharedFloors.ts` remembers the choice per device), a
+lone Legend (`HUB_MESSAGES.terraShared`) or a party (`partyRun` with
+`shared: true`) is placed by `placeOnSharedFloor` in `rooms/TerraRoom.ts` on
+an open floor other Legends are fighting, or a new one. A monster's drops go to
+the killing blow's group (`DungeonSim.creditFor`), and each group's leader
+readies the way down (`SHARED_FLOOR` in `packages/shared/src/dungeon/protocol.ts`
+holds the cap and timings). Tests: `apps/server/src/shared-floors.test.ts`. See
+`docs/decisions.md` ("Shared Terra floors").
+
 ## Friends, party extras, daily missions and owner tools
 
 Friends live in the social hub too (`social/hub.ts`, `friends/{uid}` in
@@ -167,8 +177,8 @@ sealed door, which never opens.
   whole fight runs on the server at 30 ticks a second (hits, AI, telegraphs,
   pools and beams, spike traps, the bosses' scripts, drops, deaths). Uncollected
   Nexium is banked in a Firestore transaction when the Legend leaves a cleared
-  floor or reaches a checkpoint floor (which also saves the checkpoint); a fall or an abandoned run forfeits it. One room per run, with a
-  member list ready for Phase 4 parties.
+  floor or reaches a checkpoint floor (which also saves the checkpoint); a fall or an abandoned run forfeits it. One room per run: a
+  private run (solo or one party) or a shared floor holding several parties.
 - **Client** (`apps/web/src/components/terra/`): `DungeonWorld.tsx` (3D),
   `Dungeon2D.tsx` (top-down fallback for devices without 3D), `TerraView.tsx`
   and `TerraHud.tsx` (HUD, action bar, panels), `lib/terra.ts` (connection).

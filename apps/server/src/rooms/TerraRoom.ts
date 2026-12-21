@@ -23,6 +23,7 @@
 //   Architect's sealed door (canon), which never opens here.
 // - Getting here costs the Portal Gate fee once per run (waived if the Legend can't pay).
 
+import { count, countFall, countPlayer } from "../insights";
 import { CloseCode, Room, type AuthContext, type Client } from "@colyseus/core";
 import { schema, t, type SchemaType } from "@colyseus/schema";
 import {
@@ -413,7 +414,11 @@ export class TerraRoom extends Room<{ state: TerraState }> {
           void getServices().store.mutate(uid, `ap-xp-terra-${this.runId}-${killId}`, awardApprenticeXpRule(hireId, amount))
             .catch(e => console.error("[apprentice] dungeon XP persistence failed", e));
         },
-        onFell: (p) => this.sim.escorts.has(p.id) ? this.escortDied(p.id) : this.offerRevival(p),
+        onFell: (p) => {
+          if (this.sim.escorts.has(p.id)) return this.escortDied(p.id);
+          countFall(this.sim.floor);
+          return this.offerRevival(p);
+        },
         onCooldown: (playerId, id, seconds) => this.sendTo(playerId, DUNGEON_MESSAGES.cooldown, { id, seconds } satisfies CooldownMessage),
         // A dash moved them: their client goes there too, and the movement check starts afresh.
         onMoved: (p) => {
@@ -452,6 +457,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
           for (const x of this.sessions.values()) if (x.playerId === p.id) allowBurst(x.move, distance, 900);
         },
         onFloorCleared: (boss, standing) => {
+          count("floorsCleared", standing.filter((p) => !p.id.startsWith("ap-")).length);
           for (const x of this.sessions.values()) void this.flushMastery(x.playerId, x.uid);
           const party = this.sim.partySize() > 1;
           for (const p of standing) {
@@ -694,6 +700,9 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     const other = activeRuns.get(auth.uid);
     if (other && other !== this) other.endRunFor(auth.uid, "You entered Terra from another tab.");
     activeRuns.set(auth.uid, this);
+    // Insights: a run begun (not a reconnection to one), and a player seen today.
+    if (!this.members.has(auth.uid)) count("runs");
+    countPlayer(auth.uid);
     this.members.add(auth.uid);
     // Saved positions: they're in Terra now. Unless they come back through the gate (or fall), the capital puts them at the plaza.
     this.markWhereabouts(auth.uid, { zone: "terra", leftBy: null });
@@ -940,6 +949,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
 
   /** Canon First Blood and Legendary Skills when a boss falls (economy/books.ts). */
   private async bossDown(kind: MonsterKind, killer: SimPlayer | undefined, present: SimPlayer[]) {
+    count("bosses");
     const witness = (p: SimPlayer) => {
       const uid = this.uidOfPlayer.get(p.id);
       return uid ? { uid, name: p.name, classId: p.classId } : null;

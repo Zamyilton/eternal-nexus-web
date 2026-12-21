@@ -775,6 +775,10 @@ export class HubConnection {
     return this.ask(HUB_MESSAGES.controlsSeen, {});
   }
 
+  guideDone() {
+    return this.ask(HUB_MESSAGES.guideDone, {});
+  }
+
   reallocate() {
     return this.ask(GROWTH_MESSAGES.reallocate, { requestId: newRequestId() });
   }
@@ -940,6 +944,7 @@ function safeJson(s: string): unknown {
 function friendlyError(message: string): string {
   if (/No Legend/i.test(message)) return "The server couldn't find your Legend yet.";
   if (/Confirm your age/i.test(message)) return "Confirm your age to play: reload the page.";
+  if (/\b50[234]\b|Bad Gateway|Service Unavailable|Gateway Timeout|timed? ?out/i.test(message)) return "The game server is waking up. Retrying…";
   if (/fetch|network|ECONN|Failed/i.test(message)) return "Can't reach the Aetheria server. Retrying…";
   return message;
 }

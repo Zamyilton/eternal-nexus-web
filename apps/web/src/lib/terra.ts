@@ -526,6 +526,7 @@ function friendlyError(message: string): string {
   if (/another floor|start on that floor/i.test(message)) return "You can't start on that floor yet.";
   if (/No Legend/i.test(message)) return "The server couldn't find your Legend yet.";
   if (/Confirm your age/i.test(message)) return "Confirm your age to play: reload the page.";
+  if (/\b50[234]\b|Bad Gateway|Service Unavailable|Gateway Timeout|timed? ?out/i.test(message)) return "The game server is waking up. Try again in a moment.";
   if (/fetch|network|ECONN|Failed/i.test(message)) return "Can't reach the game server.";
   return message;
 }

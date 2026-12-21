@@ -31,6 +31,9 @@ import { FloorPlan, HousePanel, PlotsPanel, housePrompt, houseTalkLabel } from "
 import { HouseQuickDecor } from "../housing/HouseQuickDecor";
 import { useHouses, type HouseSpotNear } from "../housing/Houses3D";
 import { MainMenu, NoticeHost, RotatePrompt, type MenuItem } from "../hud/GameHud";
+import { FirstSteps } from "../hud/FirstSteps";
+import { PanelTabsContext, type PanelTab } from "./panelTabs";
+import { classTrainerOf } from "@eternal-nexus/shared";
 import { clearNotices, notify, type NoticeWeight } from "@/lib/notices";
 import { useDuelUi } from "./DuelUi";
 import { ZoneBadge, ZoneTransition, markTravel, takeTravel } from "../wilds/ZoneUi";
@@ -74,7 +77,7 @@ import { AuraPanel } from "./AuraPanel";
 import { auraSignal } from "@eternal-nexus/shared";
 
 type OpenPanel =
-  | { kind: "npc"; id: NpcId }
+  | { kind: "npc"; id: NpcId; tab?: "train" }
   | { kind: "civilian"; id: CivilianId }
   | { kind: "bag"; sendTo?: string }
   | { kind: "places" }
@@ -96,6 +99,22 @@ type OpenPanel =
   | { kind: "plots" }
   | { kind: "boards"; board?: BoardId; title?: string }
   | null;
+
+/** The main menu's groups: one entry each, a tab per panel inside (panelTabs.tsx). */
+type GroupKind = "stats" | "powers" | "books" | "aura" | "friends" | "guild" | "boards" | "missions" | "daily" | "settings" | "controls";
+interface PanelGroup {
+  key: "legend" | "social" | "today" | "settings";
+  label: string;
+  tabs: { kind: GroupKind; label: string }[];
+}
+const PANEL_GROUPS: PanelGroup[] = [
+  { key: "legend", label: "Legend", tabs: [{ kind: "stats", label: "Stats" }, { kind: "powers", label: "Powers" }, { kind: "books", label: "Books" }, { kind: "aura", label: "Aura" }] },
+  { key: "social", label: "Social", tabs: [{ kind: "friends", label: "Friends" }, { kind: "guild", label: "Guild" }, { kind: "boards", label: "Leaderboards" }] },
+  { key: "today", label: "Daily", tabs: [{ kind: "missions", label: "Missions" }, { kind: "daily", label: "Daily reward" }] },
+  { key: "settings", label: "Settings", tabs: [{ kind: "settings", label: "Settings" }, { kind: "controls", label: "Controls" }] },
+];
+/** The group tab an open panel is (Settings opened on its controls is the Controls tab). */
+const groupKindOf = (p: OpenPanel): string | null => (!p ? null : p.kind === "settings" && p.focus === "controls" ? "controls" : p.kind);
 
 // Owner tools: only downloaded by accounts the server says are admins.
 const AdminPanel = dynamic(() => import("./AdminPanel"), { ssr: false });
@@ -627,30 +646,43 @@ export function AetheriaView() {
     setPanel((p) =>
       p?.kind === next.kind && (next.kind !== "settings" || (p as { focus?: string }).focus === (next as { focus?: string }).focus) ? null : next,
     );
+  // Which group tab is open, and what's new behind each (menu dots, tab dots).
+  const lastTab = useRef<Partial<Record<PanelGroup["key"], GroupKind>>>({});
+  const tabDot = (kind: GroupKind): boolean =>
+    kind === "stats" ? progress.statPoints > 0
+    : kind === "powers" ? canAttuneAny(progress)
+    : kind === "books" ? hasBooks(progress)
+    : kind === "friends" ? friendAsks > 0
+    : kind === "guild" ? (social?.guild?.invites.length ?? 0) > 0
+    : kind === "daily" ? social?.login?.canClaim === true
+    : false;
+  const openTab = (kind: GroupKind) => setPanel(kind === "controls" ? { kind: "settings", focus: "controls" } : { kind });
+  const openGroup = (g: PanelGroup) => {
+    if (panel && g.tabs.some((t) => t.kind === groupKindOf(panel))) return setPanel(null);
+    openTab(lastTab.current[g.key] ?? g.tabs[0]!.kind);
+  };
+  const openGroupOf = panel ? PANEL_GROUPS.find((g) => g.tabs.some((t) => t.kind === groupKindOf(panel))) : undefined;
+  if (openGroupOf && panel) lastTab.current[openGroupOf.key] = groupKindOf(panel) as GroupKind;
+  const panelTabs: PanelTab[] | null = openGroupOf
+    ? openGroupOf.tabs.map((t) => ({ key: t.kind, label: t.label, active: t.kind === groupKindOf(panel), dot: tabDot(t.kind), onSelect: () => openTab(t.kind) }))
+    : null;
+
   const menuItems: MenuItem[] = [
     ...(hub?.houses.inside ? [{ key: "house", label: "House", onSelect: () => togglePanel({ kind: "house", plotId: hub.houses.inside }), active: panel?.kind === "house" }] : []),
     { key: "places", label: "Places", onSelect: () => togglePanel({ kind: "places" }), active: panel?.kind === "places" },
     { key: "bag", label: "Bag", onSelect: () => togglePanel({ kind: "bag" }), active: panel?.kind === "bag" },
-    { key: "aura", label: "Aura", onSelect: () => togglePanel({ kind: "aura" }), active: panel?.kind === "aura" },
-    { key: "stats", label: "Stats", onSelect: () => togglePanel({ kind: "stats" }), dot: progress.statPoints > 0, active: panel?.kind === "stats" },
-    { key: "friends", label: "Friends", onSelect: () => togglePanel({ kind: "friends" }), dot: friendAsks > 0, active: panel?.kind === "friends" },
-    { key: "missions", label: "Missions", onSelect: () => togglePanel({ kind: "missions" }), active: panel?.kind === "missions" },
-    { key: "powers", label: "Powers", onSelect: () => togglePanel({ kind: "powers" }), dot: canAttuneAny(progress), active: panel?.kind === "powers" },
-    { key: "books", label: "Books", onSelect: () => togglePanel({ kind: "books" }), dot: hasBooks(progress), active: panel?.kind === "books" },
-    { key: "guild", label: "Guild", onSelect: () => togglePanel({ kind: "guild" }), dot: (social?.guild?.invites.length ?? 0) > 0, active: panel?.kind === "guild" },
-    { key: "daily", label: "Daily reward", onSelect: () => togglePanel({ kind: "daily" }), dot: social?.login?.canClaim === true, active: panel?.kind === "daily" },
-    { key: "boards", label: "Leaderboards", onSelect: () => togglePanel({ kind: "boards" }), active: panel?.kind === "boards" },
+    // Related panels share one entry each; tabs inside switch between them (panelTabs.tsx).
+    ...PANEL_GROUPS.map((g) => ({
+      key: g.key,
+      label: g.label,
+      onSelect: () => openGroup(g),
+      dot: g.tabs.some((t) => tabDot(t.kind)),
+      active: !!panel && g.tabs.some((t) => t.kind === groupKindOf(panel)),
+      hint: g.key === "settings" && !touch ? <KeyLabel action="controls" className="btn-key" /> : undefined,
+    })),
     { key: "store", label: "Store", href: "/store", newTab: true, tone: "gold" },
-    { key: "settings", label: "Settings", onSelect: () => togglePanel({ kind: "settings" }), active: panel?.kind === "settings" && !panel.focus },
-    {
-      key: "controls",
-      label: "Controls",
-      onSelect: () => togglePanel({ kind: "settings", focus: "controls" }),
-      hint: !touch ? <KeyLabel action="controls" className="btn-key" /> : undefined,
-    },
     ...(social?.isAdmin ? [{ key: "admin", label: "Admin", onSelect: () => togglePanel({ kind: "admin" }), tone: "admin" as const }] : []),
     { key: "look", label: "Change look", href: "/play/create?edit=1" },
-    { key: "site", label: "Site", href: "/" },
     {
       key: "signout",
       label: "Sign out",
@@ -669,6 +701,8 @@ export function AetheriaView() {
   return (
     <div
       className={`aetheria${touch ? " is-touch" : ""}${chatOpen ? " chat-is-open" : ""}${menuOpen ? " menu-is-open" : ""}${
+        !needsAffinity && progress.grants.controlsCard === false && !controlsClosed ? " controls-card-open" : ""
+      }${
         panel || card || chooser ? " has-panel" : ""
       }`}
     >
@@ -788,6 +822,23 @@ export function AetheriaView() {
           onRejoin={(roomId, start) => router.push(`/play/terra?run=${encodeURIComponent(roomId)}&start=${start}`)}
           compact={touch}
         />
+        {!(touch && panel !== null) && (
+          <FirstSteps
+            progress={progress}
+            classId={legend.classId}
+            onShow={async (step) => {
+              if (step.id === "floor") setPanel({ kind: "portal" });
+              else if (step.id === "stats") setPanel({ kind: "stats" });
+              else if (hub && online) {
+                const trainer = classTrainerOf(legend.classId);
+                const r = await hub.travel(trainer);
+                if (r.ok) setPanel({ kind: "npc", id: trainer, tab: "train" });
+                else flash(r.error);
+              } else setPanel({ kind: "places" });
+            }}
+            onPutAway={() => void hub?.guideDone()}
+          />
+        )}
       </div>
       <div className="hud-top-center">
         <NoticeHost />
@@ -846,9 +897,19 @@ export function AetheriaView() {
         </div>
       )}
 
+      {/* The free game server sleeps when nobody's playing: say why the capital is still empty. */}
+      {status.kind === "connecting" && status.slow && (
+        <div className="terra-connecting" role="status">
+          Waking the game server… it naps when nobody&apos;s playing, so this can take up to a minute.
+        </div>
+      )}
+
+      <PanelTabsContext.Provider value={panelTabs}>
       {panel?.kind === "npc" && (
         <NpcPanel
+          key={`${panel.id}-${panel.tab ?? ""}`}
           npcId={panel.id}
+          {...(panel.tab ? { startTab: panel.tab } : {})}
           classId={legend.classId}
           progress={progress}
           hub={hub}
@@ -868,7 +929,7 @@ export function AetheriaView() {
         </Panel>
       )}
       {panel?.kind === "aura" && <AuraPanel progress={progress} hub={online ? hub : null} onClose={() => setPanel(null)} />}
-      {panel?.kind === "settings" && <SettingsPanel touch={touch} focus={panel.focus} onClose={() => setPanel(null)} />}
+      {panel?.kind === "settings" && <SettingsPanel key={panel.focus ?? "all"} touch={touch} focus={panel.focus} onClose={() => setPanel(null)} />}
       {panel?.kind === "friends" && <FriendsPanel social={social} ownName={legend.name} onWhisper={whisperTo} onClose={() => setPanel(null)} />}
       {panel?.kind === "missions" && <MissionsPanel social={social} onClose={() => setPanel(null)} />}
       {panel?.kind === "daily" && <DailyRewardPanel social={social} onClose={() => setPanel(null)} />}
@@ -1015,6 +1076,7 @@ export function AetheriaView() {
           }}
         />
       )}
+      </PanelTabsContext.Provider>
 
       {(
         <ChatPanel

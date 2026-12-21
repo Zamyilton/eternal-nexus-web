@@ -235,10 +235,10 @@ export function ControlsCard({ touch, onClose }: { touch: boolean; onClose: (sho
       )}
       <p className="muted small">
         {touch ? (
-          "Find them again any time in Menu → Controls."
+          "Find them again any time in Menu → Settings."
         ) : (
           <>
-            Change any key in Settings. Find them again any time: press <KeyLabel action="controls" />, or Menu → Controls.
+            Change any key in Settings. Find them again any time: press <KeyLabel action="controls" />, or Menu → Settings.
           </>
         )}
       </p>

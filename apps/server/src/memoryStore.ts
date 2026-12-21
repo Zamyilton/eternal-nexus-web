@@ -32,6 +32,7 @@ import {
 } from "./services";
 import type { LedgerDraft } from "./economy/rules";
 import { sameTransfer } from "./security/transfers";
+import { memoryOps } from "./insights";
 
 export interface MemoryServices extends Services {
   legends: Map<string, LegendIdentity>;
@@ -417,6 +418,7 @@ export function memoryServices(): MemoryServices {
     guildNames,
     store,
     accounts,
+    ops: memoryOps(),
     async verifyToken(token) {
       if (!token.startsWith("test:")) throw new Error("Invalid token");
       const uid = token.slice(5);

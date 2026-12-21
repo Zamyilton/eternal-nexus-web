@@ -73,6 +73,10 @@ export const COLLECTIONS = {
   prefs: "prefs",
   /** whereabouts/{uid}: the zone a Legend was last in and their saved spot in the capital (server only, world/zones.ts). */
   whereabouts: "whereabouts",
+  /** insights/{YYYY-MM-DD}: the day's counters for the owner (server only, insights.ts). */
+  insights: "insights",
+  /** clientErrors/{fingerprint}: crashes on players' devices, merged by kind (server only). */
+  clientErrors: "clientErrors",
 } as const;
 
 /** 3–16 characters, starts with a letter, then letters, digits, _ or -. Mirrored in firestore.rules. */
@@ -144,8 +148,11 @@ export interface ProgressDoc {
    * first-visit controls card is still to be closed, true once it has been
    * (absent for Legends from before the card existed: they never see it).
    * firstPurchase: true once a store purchase has been credited (the first one is doubled: store.ts FIRST_PURCHASE).
+   * guide: false while a brand-new Legend's First Steps guide (firstSteps.ts) is
+   * still showing, true once finished or put away (absent: Legends from before it).
+   * firstBank: a run's finds were banked while the guide was showing.
    */
-  grants: { initialSpawn?: boolean; levelGrant?: boolean; controlsCard?: boolean; firstPurchase?: boolean };
+  grants: { initialSpawn?: boolean; levelGrant?: boolean; controlsCard?: boolean; firstPurchase?: boolean; guide?: boolean; firstBank?: boolean };
   /** Extra gear bag slots bought with Nexium (economy.ts BAG_UPGRADE). */
   bagSlots?: number;
   /** A Mage's elemental affinities and mastery (magic.ts). */
@@ -469,6 +476,8 @@ export function normalizeProgress(data: unknown): ProgressDoc {
       ...(grants.levelGrant === true ? { levelGrant: true } : {}),
       ...(typeof grants.controlsCard === "boolean" ? { controlsCard: grants.controlsCard } : {}),
       ...(grants.firstPurchase === true ? { firstPurchase: true } : {}),
+      ...(typeof grants.guide === "boolean" ? { guide: grants.guide } : {}),
+      ...(grants.firstBank === true ? { firstBank: true } : {}),
     },
     ...(magic ? { magic } : {}),
     ...(d.focusForm === "wand" ? { focusForm: "wand" as const } : {}),

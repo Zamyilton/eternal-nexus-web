@@ -1,5 +1,6 @@
 "use client";
 
+import { FirstSteps } from "../hud/FirstSteps";
 import { auraSignal } from "@eternal-nexus/shared";
 
 import dynamic from "next/dynamic";
@@ -805,6 +806,7 @@ export function TerraView() {
           hold={touch && (statsOpen || settingsOpen || side !== null)}
         />
         <PartyPanel social={social} ownName={legend.name} onSelect={(name) => setCard({ name })} compact={touch} damage={snap?.damage} />
+        {!(touch && (statsOpen || settingsOpen || side !== null)) && <FirstSteps progress={progress} classId={legend.classId} />}
       </div>
       <div className="hud-top-center">
         <NoticeHost />

@@ -9,6 +9,8 @@ export * from "./civicQuests";
 export * from "./invasions";
 export * from "./aura";
 export * from "./economy";
+export * from "./firstSteps";
+export * from "./insights";
 export * from "./magic";
 export * from "./skillBar";
 export * from "./town/townLayout";

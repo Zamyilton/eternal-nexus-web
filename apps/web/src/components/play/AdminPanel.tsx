@@ -28,6 +28,7 @@ import {
 import { newRequestId } from "@/lib/hub";
 import type { SocialClient } from "@/lib/social";
 import { Panel } from "./HubUi";
+import { InsightsSection } from "./InsightsSection";
 
 // Owner tools, shown only to accounts the game server says hold the `admin`
 // claim. The server checks the claim again on every request and logs each use;
@@ -145,6 +146,7 @@ export default function AdminPanel({
       <p className="muted small">
         Only your account sees this. The server checks your admin claim on every use and logs who, what and when.
       </p>
+      <InsightsSection social={social} />
       {(where === "aetheria" || where === "terra") && (
       <form className="admin-row" onSubmit={jump}>
         <label>

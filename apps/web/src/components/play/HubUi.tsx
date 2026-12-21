@@ -49,6 +49,7 @@ import {
   type ProgressDoc,
 } from "@eternal-nexus/shared";
 import { SkyClock } from "../sky/SkyClock";
+import { PanelTabsStrip } from "./panelTabs";
 import { ForgePanel, GearShop, Inventory, ReallocTab, SellList, StackShop } from "./Growth";
 import type { SocialClient } from "@/lib/social";
 import { NexiumHistoryList, SendNexium } from "./Nexium";
@@ -199,6 +200,7 @@ export function Panel({ title, kicker, onClose, children }: { title: string; kic
           ✕
         </button>
       </div>
+      <PanelTabsStrip />
       <div className="hub-panel-body">{children}</div>
     </div>
   );

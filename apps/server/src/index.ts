@@ -1,3 +1,4 @@
+import { flushInsights } from "./insights";
 import { purgeExpiredAgeBlocks } from "./firebaseAccounts";
 import { firebaseServices } from "./firebaseStore";
 import { isFirebaseConfigured } from "./firebaseAdmin";
@@ -22,3 +23,6 @@ if (isFirebaseConfigured()) {
   void purge();
   setInterval(purge, 12 * 60 * 60 * 1000).unref();
 }
+
+// The host stops the server when it sleeps or redeploys: save the insights counted since the last minute's write.
+server.onBeforeShutdown(() => flushInsights());

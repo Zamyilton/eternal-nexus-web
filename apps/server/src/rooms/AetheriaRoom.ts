@@ -36,6 +36,7 @@
 // - World events (world/events.ts): the dragon's flights cross the capital's
 //   sky too, and world announcements reach its chat.
 
+import { count, countPlayer } from "../insights";
 import { upgradeDisintegration } from "../economy/rules";
 
 import { CloseCode, Room, matchMaker, type AuthContext, type Client } from "@colyseus/core";
@@ -191,7 +192,7 @@ import {
 } from "@eternal-nexus/shared";
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin, testKit } from "../admin/tools";
 import { trackMissions } from "../missions";
-import { buyItem, chargePortal, chooseAffinity, grantStartingNexium, learnSkill, markControlsSeen, readOnly, setSkillBar } from "../economy/rules";
+import { buyItem, chargePortal, chooseAffinity, grantStartingNexium, learnSkill, markControlsSeen, markGuideDone, readOnly, setSkillBar } from "../economy/rules";
 import { applyXp } from "../economy/growth";
 import { killApprenticeRule } from "../economy/apprentices";
 import { capitalInvasions, type CapitalInvasion } from "../world/capitalInvasions";
@@ -646,6 +647,9 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
 
     this.onMessage(HUB_MESSAGES.controlsSeen, (client) =>
       this.economy(client, (s) => getServices().store.mutate(s.uid, null, markControlsSeen)),
+    );
+    this.onMessage(HUB_MESSAGES.guideDone, (client) =>
+      this.economy(client, (s) => getServices().store.mutate(s.uid, null, markGuideDone)),
     );
 
     this.onMessage(HUB_MESSAGES.equip, (client, message: EquipRequest) =>
@@ -1284,7 +1288,13 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const legend = await store.loadLegend(uid);
     if (!legend) throw new Error("No Legend for this account yet");
     // Canon "Initial Spawn": paid once per Legend, new or existing, by the server.
-    await store.mutate(uid, "initial-spawn", grantStartingNexium);
+    let newLegend = false;
+    await store.mutate(uid, "initial-spawn", (cur) => {
+      const out = grantStartingNexium(cur);
+      if (out.ok && out.changed) newLegend = true;
+      return out;
+    });
+    if (newLegend) count("newLegends");
     // Levels for checkpoints reached before levels existed, once.
     const granted = await store.mutate(uid, "level-grant", grantLevels);
     await socialHub().prepare(uid, admin);
@@ -1301,6 +1311,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   }
 
   override async onJoin(client: Client, options: HubJoinOptions | undefined, auth: AuthData) {
+    countPlayer(auth.uid);
     // One body per Legend: a second tab replaces the first, and takes over where the first one stood.
     let takeOver: { x: number; z: number; rotY: number } | null = null;
     for (const [sessionId, other] of this.sessions) {

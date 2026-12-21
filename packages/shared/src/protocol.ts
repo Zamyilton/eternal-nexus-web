@@ -162,6 +162,8 @@ export const HUB_MESSAGES = {
   report: "report",
   /** A new Legend closed their first-visit controls card: never show it again. */
   controlsSeen: "controlsSeen",
+  /** A new Legend finished or put away the First Steps guide (firstSteps.ts): never show it again. */
+  guideDone: "guideDone",
   /** Start an emote (emotes.ts EmoteRequest). */
   emote: "emote",
   /** Sit on a bench seat (SitRequest), or get up ("stand"). */

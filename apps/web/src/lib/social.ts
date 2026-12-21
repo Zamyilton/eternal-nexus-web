@@ -326,8 +326,8 @@ export class SocialClient {
     return null;
   }
   /** Aetheria only: the leader takes the party through the Portal Gate. */
-  partyRun(start: number) {
-    return this.ask(SOCIAL_MESSAGES.partyRun, { start });
+  partyRun(start: number, shared = false) {
+    return this.ask(SOCIAL_MESSAGES.partyRun, { start, shared });
   }
   report(messageId: string, reason?: string) {
     return this.hooks.report(messageId, reason);

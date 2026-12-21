@@ -57,6 +57,10 @@ import { SocialClient } from "./social";
 /* What the server's TerraState looks like once decoded (apps/server/src/rooms/TerraRoom.ts). */
 export interface LegendState {
   name: string;
+  /** Shared floors: their party's (or their own) short label. */
+  group?: string;
+  /** Leads their party (or themselves) down the stairs. */
+  leads?: boolean;
   classId: string;
   appearance: string;
   x: number;
@@ -216,6 +220,10 @@ export interface TerraStateView {
   leaderId: string;
   /** Party runs: members still on their way (the fight waits for them). */
   gathering: number;
+  /** Several parties and lone Legends share this floor. */
+  shared?: boolean;
+  /** Shared floors: seconds until the way down opens for everyone (0: nobody is ready yet). */
+  descendIn?: number;
 }
 
 export type TerraStatus =
@@ -370,14 +378,15 @@ export class TerraConnection {
   /** What the page says when the room is gone. */
   protected endedStatus(reason: string | undefined): TerraStatus {
     const party = this.welcome?.party ?? false;
+    const keeps = party || this.welcome?.shared === true;
     return {
       kind: "ended",
       reason: reason?.includes("another tab")
         ? reason
-        : party
-          ? `The connection to Terra was lost. Your party keeps your place for ${REJOIN_SECONDS} seconds: rejoin to carry on.`
+        : keeps
+          ? `The connection to Terra was lost. ${party ? "Your party keeps" : "The floor keeps"} your place for ${REJOIN_SECONDS} seconds: rejoin to carry on.`
           : "The connection to Terra was lost. Your run's uncollected Nexium is forfeit.",
-      rejoin: party && !reason?.includes("another tab"),
+      rejoin: keeps && !reason?.includes("another tab"),
     };
   }
 
@@ -526,6 +535,7 @@ function friendlyError(message: string): string {
   if (/another floor|start on that floor/i.test(message)) return "You can't start on that floor yet.";
   if (/No Legend/i.test(message)) return "The server couldn't find your Legend yet.";
   if (/Confirm your age/i.test(message)) return "Confirm your age to play: reload the page.";
+  if (/\b50[234]\b|Bad Gateway|Service Unavailable|Gateway Timeout|timed? ?out/i.test(message)) return "The game server is waking up. Try again in a moment.";
   if (/fetch|network|ECONN|Failed/i.test(message)) return "Can't reach the game server.";
   return message;
 }

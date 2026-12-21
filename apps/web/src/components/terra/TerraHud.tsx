@@ -20,7 +20,7 @@ import {
   type ProgressDoc,
 } from "@eternal-nexus/shared";
 import { SkyClock } from "../sky/SkyClock";
-import type { TerraConnection, TerraStatus } from "@/lib/terra";
+import type { LegendState, TerraConnection, TerraStatus } from "@/lib/terra";
 import { KeyLabel } from "../play/KeyLabel";
 import { MiniBar, StatsPlate, useVitalsAlert } from "../hud/GameHud";
 import { GetNexium } from "../play/GetNexium";
@@ -50,6 +50,10 @@ export interface TerraSnapshot {
   leaderName: string;
   /** Party runs: members still on their way through the gate. */
   gathering: number;
+  /** A shared floor, how many other Legends (not in my party) stand here, and the way-down countdown. */
+  shared: boolean;
+  strangers: number;
+  descendIn: number;
   /** Other Legends in the run who are still standing (for spectating). */
   othersStanding: string[];
   /** Damage dealt this run, by Legend name (everyone in the run). */
@@ -89,13 +93,35 @@ export function readSnapshot(conn: TerraConnection | null): TerraSnapshot | null
     monstersLeft: left,
     nearChest,
     atDoor: st.phase === "sealed" && atSealedDoor(arenaFor(st.floor), me.x, me.z),
-    leading: st.leaderId === conn?.welcome?.playerId,
-    leaderName: st.legends.get(st.leaderId)?.name ?? "",
+    ...leadOf(st, me, conn?.welcome?.playerId),
     gathering: st.gathering ?? 0,
+    shared: st.shared === true,
+    strangers: strangersOf(st, me),
+    descendIn: st.descendIn ?? 0,
     othersStanding: standing(st, conn?.welcome?.playerId),
     damage: damageByName(st),
     loot: me.loot ?? 0,
   };
+}
+
+/** Who leads my party down: on a shared floor, the leader of my group; otherwise the run's leader. */
+function leadOf(st: NonNullable<TerraConnection["state"]>, me: LegendState, mine: string | undefined): { leading: boolean; leaderName: string } {
+  if (!st.shared) return { leading: st.leaderId === mine, leaderName: st.legends.get(st.leaderId)?.name ?? "" };
+  let leaderName = "";
+  st.legends.forEach((l, id) => {
+    if (id !== mine && l.leads && l.group === me.group) leaderName = l.name;
+  });
+  return { leading: me.leads === true, leaderName };
+}
+
+/** Other Legends on a shared floor who aren't with me. */
+function strangersOf(st: NonNullable<TerraConnection["state"]>, me: LegendState): number {
+  if (!st.shared) return 0;
+  let n = 0;
+  st.legends.forEach((l, id) => {
+    if (!id.startsWith("ap-") && l.group !== me.group && !l.away) n++;
+  });
+  return n;
 }
 
 function damageByName(st: NonNullable<TerraConnection["state"]>): Map<string, number> {

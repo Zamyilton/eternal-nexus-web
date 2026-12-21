@@ -23,6 +23,7 @@ import {
   type ChatReport,
   type LegendStore,
   type MutationResult,
+  type OpsStore,
   type PaymentRecord,
   type Services,
   type TransferRecord,
@@ -47,6 +48,65 @@ export function firebaseServices(): Services {
     },
     store: firestoreStore(),
     accounts: firestoreAccounts(),
+    ops: firestoreOps(),
+  };
+}
+
+/** The owner's insights (insights.ts): insights/{day} counters and clientErrors/{fingerprint}. Server only. */
+function firestoreOps(): OpsStore {
+  const db = adminDb();
+  return {
+    async bump(day, counts, fellAt) {
+      const update: Record<string, unknown> = { day, updatedAt: FieldValue.serverTimestamp() };
+      for (const [k, n] of Object.entries(counts)) if (n) update[`counts.${k}`] = FieldValue.increment(n);
+      for (const [f, n] of Object.entries(fellAt)) if (n) update[`fellAt.${f}`] = FieldValue.increment(n);
+      const ref = db.collection(COLLECTIONS.insights).doc(day);
+      // update() keeps the dotted paths as nested fields; a new day is created first.
+      await ref.set({ day }, { merge: true });
+      await ref.update(update);
+    },
+    async readDays(days) {
+      const snaps = await db.getAll(...days.map((d) => db.collection(COLLECTIONS.insights).doc(d)));
+      return snaps.map((snap, i) => {
+        const d = snap.data() ?? {};
+        const num = (o: unknown) =>
+          Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([, v]) => typeof v === "number")) as Record<string, number>;
+        return { day: days[i]!, counts: num(d.counts), fellAt: num(d.fellAt) };
+      });
+    },
+    async recordError(id, r, at) {
+      const ref = db.collection(COLLECTIONS.clientErrors).doc(id);
+      await db.runTransaction(async (tx) => {
+        const prev = (await tx.get(ref)).data();
+        tx.set(ref, {
+          message: r.message,
+          stack: r.stack ?? prev?.stack ?? "",
+          page: r.page,
+          kind: r.kind,
+          agent: r.agent ?? prev?.agent ?? "",
+          count: (typeof prev?.count === "number" ? prev.count : 0) + 1,
+          firstAt: typeof prev?.firstAt === "number" ? prev.firstAt : at,
+          lastAt: at,
+        });
+      });
+    },
+    async listErrors(limit) {
+      const snap = await db.collection(COLLECTIONS.clientErrors).orderBy("lastAt", "desc").limit(limit).get();
+      return snap.docs.map((doc) => {
+        const d = doc.data();
+        return {
+          id: doc.id,
+          message: String(d.message ?? ""),
+          stack: String(d.stack ?? ""),
+          page: String(d.page ?? ""),
+          kind: d.kind === "rejection" || d.kind === "boundary" ? d.kind : "error",
+          agent: String(d.agent ?? ""),
+          count: Number(d.count) || 0,
+          firstAt: Number(d.firstAt) || 0,
+          lastAt: Number(d.lastAt) || 0,
+        };
+      });
+    },
   };
 }
 

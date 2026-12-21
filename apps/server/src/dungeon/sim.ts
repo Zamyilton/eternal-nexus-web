@@ -5,7 +5,8 @@
 // Everything that decides an outcome happens here, on the server: hits,
 // damage, deaths, drops, floor clears. Built for several Legends in one floor
 // (Phase 4 parties): monsters chase the nearest Legend, drops go to every
-// Legend still standing, and a boss's killing blow earns a bonus.
+// Legend still standing (on a shared floor, the killing blow's party), and a
+// boss's killing blow earns a bonus.
 
 import {
   BASIC_ATTACKS,
@@ -597,6 +598,12 @@ export interface SimHooks {
   skillDrops?: boolean;
   /** A dungeon boss fell: who struck the killing blow and who stood there (Legendary Skills, First Blood). */
   onBossDown?(kind: MonsterKind, killer: SimPlayer | undefined, present: SimPlayer[]): void;
+  /**
+   * Shared floors: which group (a party, or a lone Legend) a Legend belongs to.
+   * A monster's drops and kill XP go to the killing blow's group (canon:
+   * rivalry and stolen kills); without it, everyone on the floor is one group.
+   */
+  groupOf?(p: SimPlayer): string;
 }
 
 export type PvpConsent = "fight" | "spar" | "bubble" | null;
@@ -969,6 +976,23 @@ export class DungeonSim {
   /** Legends standing and connected (an away Legend is out of the fight until they rejoin). */
   alivePlayers() {
     return [...this.players.values()].filter((p) => p.alive && !p.away);
+  }
+
+  /** The Legend's group on a shared floor ("" when the floor holds one party). */
+  groupOf(p: SimPlayer): string {
+    return this.hooks.groupOf?.(p) ?? "";
+  }
+
+  /** Standing Legends in the same group as this one (themselves included). */
+  teamOf(p: SimPlayer): SimPlayer[] {
+    const g = this.groupOf(p);
+    return this.alivePlayers().filter((q) => this.groupOf(q) === g);
+  }
+
+  /** Who a kill pays: the killing blow's group if they're standing, else everyone standing. */
+  creditFor(m: SimMonster): SimPlayer[] {
+    const killer = m.lastHitBy ? this.players.get(m.lastHitBy) : undefined;
+    return killer?.alive && !killer.away ? this.teamOf(killer) : this.alivePlayers();
   }
 
   /** Legends in the fight (standing, fallen, but not away): monster health and numbers scale with it. */
@@ -1830,17 +1854,19 @@ export class DungeonSim {
     if (m.ownerId) this.monsters.get(m.ownerId)?.director?.onMinionDown(m);
   }
 
-  /** What a kill gives, and to whom (Terra: every Legend standing on the floor). */
+  /** What a kill gives, and to whom (Terra: every Legend of the killing blow's group standing on the floor). */
   protected rewardKill(m: SimMonster, def: MonsterDef) {
-    if (!m.summoned) this.hooks.onKill?.(m.kind, this.alivePlayers());
-    // Drops go to every Legend still standing (party-friendly), more deeper down; Charisma finds more Nexium.
+    // On a shared floor the killing blow's party (or the lone Legend) takes the kill; otherwise the whole floor does.
+    const credited = this.creditFor(m);
+    if (!m.summoned) this.hooks.onKill?.(m.kind, credited);
+    // Drops go to every Legend of that group still standing (party-friendly), more deeper down; Charisma finds more Nexium.
     // Summoned monsters drop nothing and give no XP (no farming a summoner).
     if (!m.summoned) {
       const base = def.nexium * this.plan.rewardScale;
-      // Kill XP, shared by the party on the floor (growth/xp.ts), awarded when the floor is cleared.
-      const xp = def.ai === "boss" ? 0 : killXp(this.floor, m.kind) * killShare(this.partySize());
+      // Kill XP, shared by the group on the floor (growth/xp.ts), awarded when the floor is cleared.
+      const xp = def.ai === "boss" ? 0 : killXp(this.floor, m.kind) * killShare(this.hooks.groupOf ? Math.max(1, credited.length) : this.partySize());
       const source: LootSource = def.ai === "heavy" || def.ai === "summoner" ? "heavy" : "kill";
-      for (const p of this.alivePlayers()) {
+      for (const p of credited) {
         const drop = Math.max(1, Math.round(base * p.fx.nexiumGain * this.might().nexium));
         p.uncollected += drop;
         p.xpPending += xp;
@@ -2916,9 +2942,8 @@ export class DungeonSim {
     this.hazards.clear();
     this.pending = [];
     // Canon: boss loot goes to every Legend present; the killing blow gets a bonus drop roll.
-    // The party's highest Luck helps everyone present (growth/loot.ts BOSS_LUCK).
-    const luck = this.partyBossLuck(this.alivePlayers());
-    for (const p of this.alivePlayers()) this.giveLoot(p, "boss", m.x, m.z, this.floor, luck);
+    // The party's highest Luck helps everyone present in that party (growth/loot.ts BOSS_LUCK).
+    for (const p of this.alivePlayers()) this.giveLoot(p, "boss", m.x, m.z, this.floor, this.partyBossLuck(this.teamOf(p)));
     this.powerShards(m);
     const killer = m.lastHitBy ? this.players.get(m.lastHitBy) : undefined;
     this.hooks.onBossDown?.(m.kind, killer?.alive && !killer.away ? killer : undefined, this.alivePlayers());
@@ -2926,7 +2951,7 @@ export class DungeonSim {
       const bonus = Math.max(1, Math.round(this.plan.killingBlowBonus * (0.5 + this.rand()) * killer.fx.nexiumGain));
       killer.uncollected += bonus;
       this.emit({ t: "loot", amount: bonus, x: m.x, z: m.z, id: killer.id, bonus: true });
-      const extra = this.giveLoot(killer, "bonus", m.x, m.z, this.floor, luck);
+      const extra = this.giveLoot(killer, "bonus", m.x, m.z, this.floor, this.partyBossLuck(this.teamOf(killer)));
       const prize = extra.find((d) => d.kind === "gear");
       this.emit({
         t: "banner",
@@ -2965,11 +2990,13 @@ export class DungeonSim {
    * (growth/xp.ts). Fallen Legends get none.
    */
   floorXp(boss: boolean): FloorXpAward[] {
-    const team = [...this.players.values()].filter((p) => !p.away);
+    const inFight = [...this.players.values()].filter((p) => !p.away);
     const work = (p: SimPlayer) => p.floorDamage + 0.5 * p.floorTaken;
-    const total = team.reduce((n, p) => n + work(p), 0);
     const awards: FloorXpAward[] = [];
     for (const p of this.alivePlayers()) {
+      // Each Legend's share of the work is measured within their own party (strangers on a shared floor don't dilute it).
+      const team = inFight.filter((q) => this.groupOf(q) === this.groupOf(p));
+      const total = team.reduce((n, q) => n + work(q), 0);
       const first = this.floor > p.deepestFloor;
       const base = p.xpPending + (boss ? bossXp(this.floor) : clearXp(this.floor)) + (first ? discoveryXp(this.floor) : 0);
       const night = this.night ? Math.round(base * NIGHT_BONUS.xp) : base;

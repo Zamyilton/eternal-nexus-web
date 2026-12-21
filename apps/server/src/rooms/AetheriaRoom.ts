@@ -36,6 +36,7 @@
 // - World events (world/events.ts): the dragon's flights cross the capital's
 //   sky too, and world announcements reach its chat.
 
+import { count, countPlayer } from "../insights";
 import { upgradeDisintegration } from "../economy/rules";
 
 import { CloseCode, Room, matchMaker, type AuthContext, type Client } from "@colyseus/core";
@@ -95,6 +96,9 @@ import {
   isWalkable,
   maxVitals,
   partyStartFloors,
+  allowedStartFloors,
+  type SharedFloorRequest,
+  type SharedFloorResponse,
   visitSpot,
   type AdminFloorRequest,
   type AdminGrantRequest,
@@ -191,7 +195,8 @@ import {
 } from "@eternal-nexus/shared";
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin, testKit } from "../admin/tools";
 import { trackMissions } from "../missions";
-import { buyItem, chargePortal, chooseAffinity, grantStartingNexium, learnSkill, markControlsSeen, readOnly, setSkillBar } from "../economy/rules";
+import { placeOnSharedFloor } from "./TerraRoom";
+import { buyItem, chargePortal, chooseAffinity, grantStartingNexium, learnSkill, markControlsSeen, markGuideDone, readOnly, setSkillBar } from "../economy/rules";
 import { applyXp } from "../economy/growth";
 import { killApprenticeRule } from "../economy/apprentices";
 import { capitalInvasions, type CapitalInvasion } from "../world/capitalInvasions";
@@ -646,6 +651,10 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
 
     this.onMessage(HUB_MESSAGES.controlsSeen, (client) =>
       this.economy(client, (s) => getServices().store.mutate(s.uid, null, markControlsSeen)),
+    );
+    this.onMessage(HUB_MESSAGES.terraShared, (client, m: SharedFloorRequest) => this.handleSharedFloor(client, m));
+    this.onMessage(HUB_MESSAGES.guideDone, (client) =>
+      this.economy(client, (s) => getServices().store.mutate(s.uid, null, markGuideDone)),
     );
 
     this.onMessage(HUB_MESSAGES.equip, (client, message: EquipRequest) =>
@@ -1284,7 +1293,13 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     const legend = await store.loadLegend(uid);
     if (!legend) throw new Error("No Legend for this account yet");
     // Canon "Initial Spawn": paid once per Legend, new or existing, by the server.
-    await store.mutate(uid, "initial-spawn", grantStartingNexium);
+    let newLegend = false;
+    await store.mutate(uid, "initial-spawn", (cur) => {
+      const out = grantStartingNexium(cur);
+      if (out.ok && out.changed) newLegend = true;
+      return out;
+    });
+    if (newLegend) count("newLegends");
     // Levels for checkpoints reached before levels existed, once.
     const granted = await store.mutate(uid, "level-grant", grantLevels);
     await socialHub().prepare(uid, admin);
@@ -1301,6 +1316,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   }
 
   override async onJoin(client: Client, options: HubJoinOptions | undefined, auth: AuthData) {
+    countPlayer(auth.uid);
     // One body per Legend: a second tab replaces the first, and takes over where the first one stood.
     let takeOver: { x: number; z: number; rotY: number } | null = null;
     for (const [sessionId, other] of this.sessions) {
@@ -1853,14 +1869,41 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
           error: `Everyone travelling must have reached that checkpoint. Your party can start on floor ${allowed.join(", ")}.`,
         };
       }
-      const ticket = hub.issueRunTicket({ partyId: party.id, members: travellers, start });
-      const room = await matchMaker.createRoom("terra", { start, ticket } satisfies TerraJoinOptions);
+      let roomId: string;
+      if (m?.shared === true) {
+        // A shared floor: the party travels as one group onto a floor other Legends may be fighting.
+        roomId = (await placeOnSharedFloor(travellers, party.id, start)).roomId;
+      } else {
+        const ticket = hub.issueRunTicket({ partyId: party.id, members: travellers, start });
+        roomId = (await matchMaker.createRoom("terra", { start, ticket } satisfies TerraJoinOptions)).roomId;
+      }
+      const room = { roomId };
       hub.setRun(party.id, { roomId: room.roomId, members: travellers, start });
       for (const uid of travellers) hub.sendTo(uid, SOCIAL_MESSAGES.travel, { roomId: room.roomId, start } satisfies PartyTravelMessage);
       hub.partySystem(party, `${s.name} leads the party through the Portal Gate to floor ${start}.`);
       return { ok: true };
     } catch (e) {
       console.error("party run failed", e);
+      return { ok: false, error: "The Portal Gate wouldn't open. Try again." };
+    } finally {
+      s.busy = false;
+    }
+  }
+
+  /** A lone Legend through the Portal Gate onto a shared floor (TerraRoom placeOnSharedFloor); the client then joins it. */
+  private async handleSharedFloor(client: Client, m: SharedFloorRequest): Promise<SharedFloorResponse> {
+    const s = this.sessions.get(client.sessionId);
+    if (!s) return { ok: false, error: "Not in Aetheria." };
+    if (s.busy) return { ok: false, error: "Still working on your last request." };
+    const start = Number(m?.start);
+    s.busy = true;
+    try {
+      const { progress } = await getServices().store.mutate(s.uid, null, readOnly);
+      if (!allowedStartFloors(progress.checkpointFloor).includes(start)) return { ok: false, error: "You can't start on that floor." };
+      const placed = await placeOnSharedFloor([s.uid], "", start);
+      return { ok: true, roomId: placed.roomId, start, others: placed.others };
+    } catch (e) {
+      console.error("shared floor failed", e);
       return { ok: false, error: "The Portal Gate wouldn't open. Try again." };
     } finally {
       s.busy = false;

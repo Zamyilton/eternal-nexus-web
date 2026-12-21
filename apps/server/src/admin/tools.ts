@@ -35,7 +35,9 @@ import {
   WEATHERS,
   type AdminTransfersRequest,
   type AdminTransfersResponse,
+  type AdminInsightsResponse,
 } from "@eternal-nexus/shared";
+import { readInsights } from "../insights";
 import { adminGrant } from "../economy/rules";
 import { changeClassRule, testKitRule, type ClassChangeSummary } from "../economy/growth";
 import { classChangeListeners, progressListeners } from "../rooms/live";
@@ -317,6 +319,9 @@ export async function manageGrimoire(m: AdminGrimoireRequest): Promise<AdminResp
 
 /** Owner tools that work the same in every room: transfer history and reversals. */
 export function registerAdminAccountHandlers(room: Room, actorOf: (client: Client) => AdminActor | null, where: () => string) {
+  room.onMessage(ADMIN_MESSAGES.insights, (client) =>
+    runAdmin<AdminInsightsResponse>(actorOf(client), "insights", {}, where(), async () => ({ ok: true, ...(await readInsights()) })),
+  );
   room.onMessage(ADMIN_MESSAGES.grimoire, (client, m: AdminGrimoireRequest) =>
     runAdmin(actorOf(client), "grimoire", {
       name: String(m?.name ?? "").slice(0, 32),

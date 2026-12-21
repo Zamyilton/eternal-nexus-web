@@ -77,9 +77,12 @@ interface Party {
 }
 
 export interface RunTicket {
+  /** The party travelling ("" for a lone Legend on a shared floor). */
   partyId: string;
   members: string[];
   start: number;
+  /** A shared floor (several parties and lone Legends; TerraRoom placeOnSharedFloor). */
+  shared?: boolean;
   expiresAt: number;
 }
 

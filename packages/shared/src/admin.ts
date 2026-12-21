@@ -41,6 +41,8 @@ export const ADMIN_MESSAGES = {
   capitalInvasion: "admin:capitalInvasion",
   /** Grant a bound Legendary Grimoire, or bind/unbind a Mage grimoire by instance id. */
   grimoire: "admin:grimoire",
+  /** Crashes on players' devices and the daily numbers (insights.ts). */
+  insights: "admin:insights",
 } as const;
 
 export interface AdminGrimoireRequest {

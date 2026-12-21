@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { useEffect } from "react";
+import { reportError } from "@/lib/errorReport";
 
 // Last line of defence for the game client: any error that escapes a page shows
 // an in-game message with a retry instead of the browser's blank error page.
 export default function PlayError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
     console.error(error);
+    reportError(error, "boundary");
   }, [error]);
 
   return (

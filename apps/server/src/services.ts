@@ -2,6 +2,7 @@
 // and reading/writing their Legend. Production uses Firebase (firebaseStore.ts);
 // tests swap in the in-memory version with setServices().
 
+import type { ClientErrorReport, ClientErrorView, InsightCounter, InsightsDay } from "@eternal-nexus/shared";
 import type {
   AgeDeclarationMethod,
   AppearanceRecipe,
@@ -363,11 +364,24 @@ export interface AccountStore {
   excludedFromBoards(): Promise<string[]>;
 }
 
+/** The owner's insights (insights.ts): daily counters and players' crashes. Server only. */
+export interface OpsStore {
+  /** Adds to a day's counters and its falls-by-floor. */
+  bump(day: string, counts: Partial<Record<InsightCounter, number>>, fellAt: Record<string, number>): Promise<void>;
+  readDays(days: string[]): Promise<InsightsDay[]>;
+  /** Keeps a crash, merged with earlier ones of the same fingerprint. */
+  recordError(id: string, report: ClientErrorReport, at: number): Promise<void>;
+  /** The most recent crashes first. */
+  listErrors(limit: number): Promise<ClientErrorView[]>;
+}
+
 export interface Services {
   /** Checks an ID token; throws if it isn't valid. */
   verifyToken(token: string): Promise<VerifiedUser>;
   store: LegendStore;
   accounts: AccountStore;
+  /** Insights for the owner; kept in memory when absent. */
+  ops?: OpsStore;
 }
 
 let services: Services | null = null;

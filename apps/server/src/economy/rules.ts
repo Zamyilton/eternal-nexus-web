@@ -48,8 +48,10 @@ export function grantStartingNexium(current: ProgressDoc): Outcome {
   p.grants.initialSpawn = true;
   // Canon: the Grace of the Boundless is bestowed by the Nexus itself, seemingly at random.
   if (Math.random() < GRACE_CHANCE) p.grace = true;
-  // A brand-new Legend: show the controls card on this first visit, until they close it.
+  // A brand-new Legend: show the controls card on this first visit, until they close it,
+  // and the First Steps guide (firstSteps.ts) until it's finished or put away.
   p.grants.controlsCard = false;
+  p.grants.guide = false;
   return {
     ok: true,
     progress: p,
@@ -63,6 +65,15 @@ export function markControlsSeen(current: ProgressDoc): Outcome {
   if (current.grants.controlsCard !== false) return { ok: true, progress: current, changed: false };
   const p = clone(current);
   p.grants.controlsCard = true;
+  return { ok: true, progress: p, changed: true };
+}
+
+/** The First Steps guide was finished or put away: it never shows again. */
+export function markGuideDone(current: ProgressDoc): Outcome {
+  if (current.grants.guide !== false) return { ok: true, progress: current, changed: false };
+  const p = clone(current);
+  p.grants.guide = true;
+  delete p.grants.firstBank;
   return { ok: true, progress: p, changed: true };
 }
 
@@ -139,6 +150,8 @@ export function bankRun(current: ProgressDoc, runRef: string, amount: number, ch
   amount += addLoot(p, loot);
   p.nexium += amount;
   p.checkpointFloor = newCheckpoint;
+  // The First Steps guide's "bank what you find" step (only while it's showing).
+  if (p.grants.guide === false && amount > 0) p.grants.firstBank = true;
   return {
     ok: true,
     progress: p,

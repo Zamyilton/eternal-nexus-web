@@ -1,5 +1,6 @@
 // Builds the game server. index.ts starts it; tests start it with in-memory services.
 
+import { registerInsightRoutes } from "./insights";
 import { defineRoom, defineServer, matchMaker } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { registerAccountRoutes } from "./account/age";
@@ -70,6 +71,8 @@ export function makeServer() {
       registerStoreRoutes(app, (origin) => originAllowed(origin));
       // The leaderboards, public (leaderboards.ts); ranking starts with the server.
       registerLeaderboardRoutes(app, (origin) => originAllowed(origin));
+      // Crashes on players' devices, for the owner's insights (insights.ts).
+      registerInsightRoutes(app, (origin) => originAllowed(origin));
       void leaderboards().start();
       // Parser failures must not return Express development stack traces or
       // echo the submitted body (which can contain identity/payment data).

@@ -15,6 +15,8 @@ import {
   AETHERIA_ROOM,
   INVASION_MESSAGES,
   type InvasionStrikeResponse,
+  type SharedFloorRequest,
+  type SharedFloorResponse,
   type InvasionVisual,
   APPRENTICE_MESSAGES,
   CIVIC_QUEST_MESSAGES,
@@ -775,6 +777,15 @@ export class HubConnection {
     return this.ask(HUB_MESSAGES.controlsSeen, {});
   }
 
+  guideDone() {
+    return this.ask(HUB_MESSAGES.guideDone, {});
+  }
+
+  /** Through the Portal Gate alone onto a shared floor of Terra: the room to join. */
+  terraShared(start: number) {
+    return this.request<SharedFloorResponse>(HUB_MESSAGES.terraShared, { start } satisfies SharedFloorRequest);
+  }
+
   reallocate() {
     return this.ask(GROWTH_MESSAGES.reallocate, { requestId: newRequestId() });
   }
@@ -940,6 +951,7 @@ function safeJson(s: string): unknown {
 function friendlyError(message: string): string {
   if (/No Legend/i.test(message)) return "The server couldn't find your Legend yet.";
   if (/Confirm your age/i.test(message)) return "Confirm your age to play: reload the page.";
+  if (/\b50[234]\b|Bad Gateway|Service Unavailable|Gateway Timeout|timed? ?out/i.test(message)) return "The game server is waking up. Retrying…";
   if (/fetch|network|ECONN|Failed/i.test(message)) return "Can't reach the Aetheria server. Retrying…";
   return message;
 }

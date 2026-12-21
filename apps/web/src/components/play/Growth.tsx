@@ -5,6 +5,7 @@
 // Reallocator and the level-up moment. Every button asks the game server;
 // nothing here changes stats, gear or Nexium on its own.
 
+import { PanelTabsStrip } from "./panelTabs";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   BAG_UPGRADE,
@@ -218,6 +219,7 @@ export function StatsPanel({ name, classId, progress, allocate, setPanelState, o
           ✕
         </button>
       </div>
+      <PanelTabsStrip />
       <div className="hub-panel-body">
         <div className="xp-bar" role="meter" aria-label="Experience" aria-valuemin={0} aria-valuemax={xp.needed} aria-valuenow={xp.into}>
           <span className="xp-bar-fill" style={{ width: `${Math.round(xp.fraction * 100)}%` }} />

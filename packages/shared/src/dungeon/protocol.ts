@@ -16,14 +16,36 @@ export interface TerraJoinOptions {
   /** Floor to start on: 1, or the Legend's checkpoint (a party: one every member has). */
   start: number;
   /**
-   * Party runs only: the one-time ticket the game server issued when the leader
-   * opened the gate. Clients never make these; a made-up ticket is ignored.
+   * Party runs and shared floors only: the one-time ticket the game server issued
+   * when the gate opened. Clients never make these; a made-up ticket is ignored.
    */
   ticket?: string;
 }
 
 /** Seconds a dropped connection has to come back before the run is forfeit. */
 export const RECONNECT_SECONDS = 20;
+
+/**
+ * Shared floors (CLAUDE.md, canon "any number of Legends may enter"): several
+ * parties and lone Legends in one floor instance. Placeholders, need playtesting.
+ */
+export const SHARED_FLOOR = {
+  /** Legends at most in one shared floor (two full parties), so it runs on a mid-range phone. */
+  cap: 10,
+  /** Once one group is ready at the open doorway, the way down opens for everyone this many seconds later. */
+  descendWaitSeconds: 20,
+  /** A Legend placed on a shared floor has this long to arrive before their place is given up. */
+  admitSeconds: 30,
+} as const;
+
+/** Request (Aetheria, at the Portal Gate): enter Terra alone on a shared floor. Answered with {@link SharedFloorResponse}. */
+export interface SharedFloorRequest {
+  start: number;
+}
+export type SharedFloorResponse = { ok: true; roomId: string; start: number; others: number } | { ok: false; error: string };
+
+/** This device's choice at the Portal Gate: share Terra's floors with other Legends (default) or run privately. */
+export const SHARED_FLOOR_PREF_KEY = "en.sharedFloors";
 
 export const DUNGEON_MESSAGES = {
   hello: "hello",
@@ -120,6 +142,8 @@ export interface DungeonWelcome {
   progress: ProgressDoc;
   /** A party run (several Legends; the leader leads the way down). */
   party: boolean;
+  /** A shared floor: other parties and lone Legends may be here too (and more may arrive). */
+  shared?: boolean;
   /** Came back to a run after dropping out (nothing was charged again). */
   rejoined: boolean;
   /** The last few lines said in this run. */

@@ -817,6 +817,16 @@ export function TerraView() {
             Waiting for {snap!.gathering} more party member{snap!.gathering === 1 ? "" : "s"} to come through the gate…
           </div>
         )}
+        {phase === "intro" && snap?.shared && snap.strangers > 0 && (
+          <div className="terra-gathering" role="status">
+            Shared floor · {snap.strangers} other Legend{snap.strangers === 1 ? "" : "s"} here. A monster&apos;s loot goes to whoever lands the killing blow.
+          </div>
+        )}
+        {canLeave && !fell && (snap?.descendIn ?? 0) > 0 && (
+          <div className="terra-gathering" role="status">
+            The way down opens for everyone in {snap!.descendIn} s
+          </div>
+        )}
         {canLeave && !fell && !(sealed && snap?.atDoor) && (
           // Shows for a few seconds, then shrinks to a small button; gone on the next floor.
           <Announcement
@@ -871,10 +881,25 @@ export function TerraView() {
                 ))}
               </ol>
             )}
-            {!sealed && snap && !snap.leading && snap.leaderName && (
+            {!sealed && snap?.shared ? (
               <p className="muted small">
-                {snap.leaderName} leads the party down: the way opens when they walk through the door. You can still bank and return now.
+                {snap.descendIn > 0
+                  ? `The way down opens for everyone on this floor in ${snap.descendIn} seconds. Bank and return now if you'd rather not go.`
+                  : snap.leading
+                    ? "Everyone on this floor goes down together: walk through the door when you're ready. It opens once every party is ready, or a little after the first."
+                    : snap.leaderName
+                      ? `${snap.leaderName} leads your party down. You can still bank and return now.`
+                      : "You can still bank and return now."}
               </p>
+            ) : (
+              !sealed &&
+              snap &&
+              !snap.leading &&
+              snap.leaderName && (
+                <p className="muted small">
+                  {snap.leaderName} leads the party down: the way opens when they walk through the door. You can still bank and return now.
+                </p>
+              )
             )}
             <button type="button" className="btn btn-gold btn-small" disabled={leaving} onClick={leave}>
               {leaving ? "Banking…" : "Return to Aetheria"}

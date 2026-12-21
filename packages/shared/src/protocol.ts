@@ -164,6 +164,8 @@ export const HUB_MESSAGES = {
   controlsSeen: "controlsSeen",
   /** A new Legend finished or put away the First Steps guide (firstSteps.ts): never show it again. */
   guideDone: "guideDone",
+  /** Enter Terra alone on a shared floor (dungeon/protocol.ts SharedFloorRequest). */
+  terraShared: "terraShared",
   /** Start an emote (emotes.ts EmoteRequest). */
   emote: "emote",
   /** Sit on a bench seat (SitRequest), or get up ("stand"). */

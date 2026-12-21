@@ -4,8 +4,13 @@
 //   when the party leader opens the Portal Gate (AetheriaRoom, with a one-time
 //   ticket from the social hub); only the members who travelled may join, and
 //   the fight waits until they've all arrived (or a short time has passed).
-//   CLAUDE.md planned shared floor instances where parties meet; for now each
-//   party has its own room (docs/decisions.md).
+// - Shared floors (CLAUDE.md, canon): a lone Legend or a party can instead be
+//   placed on a floor other Legends are already fighting (placeOnSharedFloor).
+//   Strangers meet there; a monster's drops go to the killing blow's party,
+//   boss loot to everyone present with the bonus roll for the killing blow.
+//   Each party's leader says when they're ready at the doorway; the way down
+//   opens for everyone once all are ready, or SHARED_FLOOR.descendWaitSeconds
+//   after the first (the others can bank and return meanwhile).
 // - The server decides everything that matters: hits, damage, deaths, drops,
 //   floor clears, banking and checkpoints. Clients send where they are and
 //   which attack, skill or potion they used.
@@ -24,7 +29,7 @@
 // - Getting here costs the Portal Gate fee once per run (waived if the Legend can't pay).
 
 import { count, countFall, countPlayer } from "../insights";
-import { CloseCode, Room, type AuthContext, type Client } from "@colyseus/core";
+import { CloseCode, Room, matchMaker, type AuthContext, type Client } from "@colyseus/core";
 import { schema, t, type SchemaType } from "@colyseus/schema";
 import {
   ADMIN_MESSAGES,
@@ -41,6 +46,8 @@ import {
   RECONNECT_SECONDS,
   REVIVAL_CHARM,
   REJOIN_SECONDS,
+  SHARED_FLOOR,
+  TERRA_ROOM,
   allowedStartFloors,
   revivalCost,
   atExit,
@@ -180,6 +187,10 @@ export const DungeonLegend = schema(
     fx: t.uint16(),
     /** In a duel: the other duellist's key in legends (everyone sees the bubble around the two), or "". */
     duel: t.string(),
+    /** Shared floors: which party (or lone Legend) they're with, as a short label ("" otherwise). */
+    group: t.string(),
+    /** Leads their party (or themselves) down the stairs. */
+    leads: t.boolean(),
   },
   "DungeonLegend",
 );
@@ -289,6 +300,10 @@ export const TerraState = schema(
     leaderId: t.string(),
     /** Party runs: members still on their way through the Portal Gate (the fight waits for them). */
     gathering: t.uint8(),
+    /** Several parties and lone Legends share this floor. */
+    shared: t.boolean(),
+    /** Shared floors: seconds until the way down opens for everyone (0: nobody is ready yet). */
+    descendIn: t.uint8(),
   },
   "TerraState",
 );
@@ -354,6 +369,32 @@ const CHAT_ON_ARRIVAL = 20;
 
 /** Which run each Legend is in, so a second tab ends the first run. */
 const activeRuns = new Map<string, TerraRoom>();
+/** Shared floors open in this server process (one process for now; see docs/decisions.md). */
+const sharedFloors = new Set<TerraRoom>();
+
+/**
+ * Places a lone Legend (partyId "") or a travelling party on a shared floor:
+ * the fullest open floor on that start floor that has room for them and holds
+ * nobody they blocked (or who blocked them), else a new one. The client then
+ * joins the room by id; only Legends placed there get in.
+ */
+export async function placeOnSharedFloor(uids: string[], partyId: string, start: number): Promise<{ roomId: string; others: number }> {
+  const open = [...sharedFloors].filter((r) => r.canAdmit(uids, start)).sort((a, b) => b.headcount() - a.headcount());
+  const room = open[0];
+  if (room) {
+    const others = room.headcount();
+    room.admitGroup(uids, partyId, start);
+    return { roomId: room.roomId, others };
+  }
+  const ticket = socialHub().issueRunTicket({ partyId, members: uids, start, shared: true });
+  const created = await matchMaker.createRoom(TERRA_ROOM, { start, ticket } satisfies TerraJoinOptions);
+  return { roomId: created.roomId, others: 0 };
+}
+
+/** Test-only: the shared floors open now. */
+export function sharedFloorsForTests(): ReadonlySet<TerraRoom> {
+  return sharedFloors;
+}
 const joiningRuns = new Map<string, Promise<unknown>>();
 
 export class TerraRoom extends Room<{ state: TerraState }> {
@@ -385,6 +426,21 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   private uidOfPlayer = new Map<string, string>();
   /** Duels between Legends on this floor (pvp/duels.ts). */
   private duels!: Duels;
+  /** Several parties and lone Legends share this floor (placeOnSharedFloor). */
+  shared = false;
+  /** Shared floors: Legends placed here who haven't arrived yet (the floor they were placed on, and until when). */
+  private admissions = new Map<string, { start: number; expires: number }>();
+  /** Shared floors: each account's group, a party id or "solo:<uid>" ("" on other runs). */
+  private groupOfUid = new Map<string, string>();
+  /** Each Legend's group by their key in the fight. */
+  private groupOfPlayer = new Map<string, string>();
+  /** Short public labels for the groups (g1, g2…), for name tags. */
+  private groupLabels = new Map<string, string>();
+  /** Parties on this floor and the floor each began on (party HUD, rejoining). */
+  private partyStarts = new Map<string, number>();
+  /** Shared floors: groups whose leader is ready at the open doorway, and when the way down opens for all. */
+  private descentReady = new Set<string>();
+  private descendAt = 0;
 
   override onCreate(options: TerraJoinOptions) {
     monitorSessions(this, (client) => this.sessions.get(client.sessionId));
@@ -406,6 +462,19 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       // Room for a member to come back from a new connection while the old one is still closing;
       // only members get in anyway (onAuth).
       this.maxClients = this.party.members.length * 2;
+      if (this.party.partyId) this.partyStarts.set(this.party.partyId, this.party.start);
+      // Closed by the room itself (closeIfEmpty, EMPTY_ROOM_MS), so a stranger's refused join
+      // before the party arrives can't close it (Colyseus would dispose an empty room then).
+      this.autoDispose = false;
+      if (this.party.shared) {
+        this.shared = true;
+        this.state.shared = true;
+        this.maxClients = SHARED_FLOOR.cap * 2;
+        this.admitGroup(this.party.members, this.party.partyId, this.party.start);
+        sharedFloors.add(this);
+        // Places given to Legends who never arrived lapse, so the floor has room again.
+        this.clock.setInterval(() => this.expireAdmissions(), 1000);
+      }
     }
     this.sim = new EscortDungeonSim(
       {
@@ -441,6 +510,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
         terra: true,
         skillDrops: true,
         onBossDown: (kind, killer, present) => void this.bossDown(kind, killer, present),
+        // Shared floors: a kill pays the killing blow's party (canon: rivalry and stolen kills).
+        ...(this.shared ? { groupOf: (p: SimPlayer) => this.groupOfPlayer.get(p.id) ?? "" } : {}),
         // Duels, then the party's friendly sparring: blows between Legends land only with consent here.
         pvp: (a, b) => {
           const ua = this.uidOfPlayer.get(a.id);
@@ -663,7 +734,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     const { uid, adult, admin } = await verifyToken(context.token);
     // 18+ only: accounts that haven't confirmed their age can't play.
     if (!adult) throw new Error("Confirm your age first");
-    if (this.members.size > 0 && !this.members.has(uid)) throw new Error("This run belongs to another Legend.");
+    if (this.members.size > 0 && !this.members.has(uid))
+      throw new Error(this.shared ? "Your place on this floor has lapsed. Go through the Portal Gate again." : "This run belongs to another Legend.");
     if ([...this.sessions.values()].some((s) => s.uid === uid && (s.done || s.sentHome))) throw new Error("Your run has ended.");
     const legend = await store.loadLegend(uid);
     if (!legend) throw new Error("No Legend for this account yet");
@@ -671,10 +743,15 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     if (!granted.ok) throw new Error("This account has been closed.");
     const { progress } = granted;
     const start = validStart(options?.start);
-    // Coming back to a run you dropped out of: no checks on the start floor.
-    const rejoining = [...this.away.values()].some((a) => a.uid === uid);
+    // Coming back to a run you dropped out of (or still hold a connection to): no checks on the start floor.
+    const rejoining = [...this.away.values()].some((a) => a.uid === uid) || [...this.sessions.values()].some((s) => s.uid === uid);
     if (!rejoining) {
-      if (this.party) {
+      const placed = this.admissions.get(uid);
+      if (this.shared) {
+        // Placed on this floor at the gate; the way down waits for Legends on their way.
+        if (!placed) throw new Error("Your place on this floor has lapsed. Go through the Portal Gate again.");
+        if (start !== placed.start || this.sim.floor !== placed.start) throw new Error("This floor moved on. Go through the Portal Gate again.");
+      } else if (this.party) {
         // The party's start floor was checked against every member when the gate opened.
         if (start !== this.party.start) throw new Error("This run started on another floor.");
       } else {
@@ -700,8 +777,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     const other = activeRuns.get(auth.uid);
     if (other && other !== this) other.endRunFor(auth.uid, "You entered Terra from another tab.");
     activeRuns.set(auth.uid, this);
-    // Insights: a run begun (not a reconnection to one), and a player seen today.
-    if (!this.members.has(auth.uid)) count("runs");
+    // Insights: a player seen today (a run begun is counted below, on a fresh arrival).
     countPlayer(auth.uid);
     this.members.add(auth.uid);
     // Saved positions: they're in Terra now. Unless they come back through the gate (or fall), the capital puts them at the plaza.
@@ -747,6 +823,9 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       return;
     }
 
+    // A fresh arrival: a run begun, and on a shared floor, their place taken up.
+    count("runs");
+    this.admissions.delete(auth.uid);
     // The Portal Gate fee, once per run (waived if the Legend can't pay).
     let portalFee = 0;
     let progress = auth.progress;
@@ -761,6 +840,10 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     const build = buildOf(progress);
     const vitals = maxVitals(build.stats);
     const playerId = `L-${++this.seq}-${client.sessionId}`;
+    // Shared floors: their party (or themselves alone), set before the fight knows them.
+    const group = this.shared ? (this.groupOfUid.get(auth.uid) ?? `solo:${auth.uid}`) : "";
+    this.groupOfPlayer.set(playerId, group);
+    if (group && !this.groupLabels.has(group)) this.groupLabels.set(group, `g${this.groupLabels.size + 1}`);
     this.sim.addPlayer({
       id: playerId,
       name: auth.legend.name,
@@ -805,12 +888,14 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       inventory: progress.inventory,
       progress,
       playerId,
-      party: Boolean(this.party),
+      party: this.shared ? Boolean(group) && !group.startsWith("solo:") : Boolean(this.party),
+      shared: this.shared,
       rejoined: false,
       recentChat: this.chat.recent(auth.uid, CHAT_ON_ARRIVAL),
       controls: auth.controls,
     });
     if (this.party) this.chat.system(`${auth.legend.name} came through the Portal Gate.`);
+    if (this.shared) this.updatePartyRun();
     this.mirror();
   }
 
@@ -1007,8 +1092,12 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     this.state.legends.delete(playerId);
     this.members.delete(uid);
     this.updatePartyRun();
-    // Nobody left: the run is over.
-    if (this.sessions.size === 0 && this.away.size === 0) void this.disconnect();
+    this.closeIfEmpty();
+  }
+
+  /** Nobody left, and nobody on their way: the run is over. */
+  private closeIfEmpty() {
+    if (this.sessions.size === 0 && this.away.size === 0 && this.admissions.size === 0) void this.disconnect();
   }
 
   private onSky: SkyListener = (zone, state) => {
@@ -1016,6 +1105,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   };
 
   override onDispose() {
+    sharedFloors.delete(this);
     this.chants.clear();
     sky().listeners.delete(this.onSky);
     progressListeners.delete(this.onProgress);
@@ -1037,7 +1127,17 @@ export class TerraRoom extends Room<{ state: TerraState }> {
   private updatePartyRun() {
     if (!this.party) return;
     const members = [...this.sessions.values()].map((s) => s.uid).concat([...this.away.values()].map((a) => a.uid));
-    socialHub().setRun(this.party.partyId, members.length ? { roomId: this.roomId, members, start: this.party.start } : null);
+    if (!this.shared) {
+      socialHub().setRun(this.party.partyId, members.length ? { roomId: this.roomId, members, start: this.party.start } : null);
+      return;
+    }
+    // A shared floor: each party here keeps its own record (members still arriving count too).
+    const placed = [...new Set([...members, ...this.admissions.keys()])];
+    for (const [partyId, start] of this.partyStarts) {
+      const mine = placed.filter((uid) => this.groupOfUid.get(uid) === partyId);
+      socialHub().setRun(partyId, mine.length ? { roomId: this.roomId, members: mine, start } : null);
+      if (!mine.length) this.partyStarts.delete(partyId);
+    }
   }
 
   /* ---------- Tick ---------- */
@@ -1061,6 +1161,7 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     const events = this.sim.drainEvents();
     if (events.length) this.broadcast(DUNGEON_MESSAGES.fx, events satisfies CombatEvent[]);
     this.sendFallenHome();
+    if (this.shared) this.tryDescendShared();
     this.mirror();
     if (Date.now() - this.lastStatusAt > 500) {
       this.lastStatusAt = Date.now();
@@ -1109,10 +1210,125 @@ export class TerraRoom extends Room<{ state: TerraState }> {
 
   /** Who leads the way down: the party leader if they're here and standing, else the first member standing. */
   private runLeader(): string {
-    const standing = [...this.sessions.values()].filter((s) => this.sim.players.get(s.playerId)?.alive);
-    if (!this.party) return standing[0]?.playerId ?? "";
-    const leaderUid = socialHub().partyFor(standing[0]?.uid ?? "")?.leader;
-    return (standing.find((s) => s.uid === leaderUid) ?? standing[0])?.playerId ?? "";
+    return this.leaderOf("");
+  }
+
+  /** Standing Legends still in the run (not banked, not away) of one group ("" on a run with one party). */
+  private standingIn(group: string): Session[] {
+    return [...this.sessions.values()].filter((s) => {
+      const p = this.sim.players.get(s.playerId);
+      return !s.done && p?.alive && !p.away && (this.groupOfPlayer.get(s.playerId) ?? "") === group;
+    });
+  }
+
+  /** A group's leader down the stairs: their party leader if here and standing, else their first member standing. */
+  private leaderOf(group: string): string {
+    const standing = this.standingIn(group);
+    if (standing.length <= 1 || (!this.party && !this.shared)) return standing[0]?.playerId ?? "";
+    const leaderUid = socialHub().partyFor(standing[0]!.uid)?.leader;
+    return (standing.find((s) => s.uid === leaderUid) ?? standing[0])!.playerId;
+  }
+
+  /** Groups with someone standing on this floor. */
+  private standingGroups(): Set<string> {
+    const out = new Set<string>();
+    for (const s of this.sessions.values()) {
+      const p = this.sim.players.get(s.playerId);
+      if (!s.done && p?.alive && !p.away) out.add(this.groupOfPlayer.get(s.playerId) ?? "");
+    }
+    return out;
+  }
+
+  /* ---------- Shared floors ---------- */
+
+  /** Legends on this floor or on their way to it (banked and fallen ones who were sent home don't count). */
+  headcount(): number {
+    let n = this.admissions.size + this.away.size;
+    for (const s of this.sessions.values()) if (!s.done && !s.sentHome) n++;
+    return n;
+  }
+
+  /** Whether these Legends can be placed here: the same floor, still being fought, room for them, nobody blocked. */
+  canAdmit(uids: string[], start: number): boolean {
+    if (!this.shared || this.sim.floor !== start || this.descendAt || this.descentReady.size) return false;
+    if (this.sim.phase !== "intro" && this.sim.phase !== "fight") return false;
+    // Closing: everyone has gone.
+    if (this.everJoined && this.sessions.size === 0 && this.away.size === 0) return false;
+    if (uids.some((u) => this.members.has(u))) return false;
+    if (this.headcount() + uids.length > SHARED_FLOOR.cap) return false;
+    const hub = socialHub();
+    const here = [...this.members];
+    return !uids.some((a) => here.some((b) => hub.blockedEither(a, b)));
+  }
+
+  /** Gives these Legends a place here (a party travels as one group; a lone Legend is their own). */
+  admitGroup(uids: string[], partyId: string, start: number) {
+    const expires = Date.now() + SHARED_FLOOR.admitSeconds * 1000;
+    for (const uid of uids) {
+      this.members.add(uid);
+      this.groupOfUid.set(uid, partyId || `solo:${uid}`);
+      this.admissions.set(uid, { start, expires });
+    }
+    if (partyId) this.partyStarts.set(partyId, start);
+  }
+
+  private expireAdmissions() {
+    const now = Date.now();
+    let lapsed = false;
+    for (const [uid, a] of this.admissions) {
+      if (a.expires > now) continue;
+      lapsed = true;
+      this.admissions.delete(uid);
+      if (![...this.sessions.values()].some((s) => s.uid === uid)) {
+        this.members.delete(uid);
+        this.groupOfUid.delete(uid);
+      }
+    }
+    if (!lapsed) return;
+    this.updatePartyRun();
+    if (this.everJoined) this.closeIfEmpty();
+  }
+
+  /**
+   * Shared floors: a group's leader at the open doorway says they're ready.
+   * The way down opens for everyone standing once every group is ready, or
+   * SHARED_FLOOR.descendWaitSeconds after the first one was.
+   */
+  private readyToDescend(s: Session): DescendResponse {
+    const group = this.groupOfPlayer.get(s.playerId) ?? "";
+    const leader = this.leaderOf(group);
+    if (leader !== s.playerId) return { ok: false, error: `${this.state.legends.get(leader)?.name ?? "Your party leader"} leads your party down.` };
+    if (!this.descentReady.has(group)) {
+      this.descentReady.add(group);
+      if (!this.descendAt && !this.everyoneReady()) {
+        this.descendAt = Date.now() + SHARED_FLOOR.descendWaitSeconds * 1000;
+        this.chat.system(
+          `${s.name} is ready to go down. The way down opens for everyone on this floor in ${SHARED_FLOOR.descendWaitSeconds} seconds. Bank and return before then if you'd rather not go.`,
+        );
+      }
+    }
+    this.tryDescendShared();
+    return { ok: true };
+  }
+
+  private everyoneReady(): boolean {
+    return this.admissions.size === 0 && [...this.standingGroups()].every((g) => this.descentReady.has(g));
+  }
+
+  /** Takes the shared floor down once everyone is ready or the wait is over (never while someone is still arriving or deciding). */
+  private tryDescendShared() {
+    if (!this.descentReady.size) return;
+    if (!this.sim.canDescend() || this.sim.phase === "sealed" || this.sim.floor >= BUILT_FLOORS) return;
+    if (!this.everyoneReady() && Date.now() < this.descendAt) return;
+    if (this.admissions.size) return;
+    if ([...this.sessions.values()].some((x) => !x.sentHome && this.deciding(x))) return;
+    // Nobody ready is still standing (they banked or fell): wait for someone to step up again.
+    if (![...this.standingGroups()].some((g) => this.descentReady.has(g))) {
+      this.descentReady.clear();
+      this.descendAt = 0;
+      return;
+    }
+    this.descendNow();
   }
 
   /** Copies the fight into the shared state (only what changed is sent). */
@@ -1126,7 +1342,11 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     st.exitOpen = sim.exitOpen;
     st.night = sim.night;
     st.bossId = sim.bossId ?? "";
-    st.leaderId = this.runLeader();
+    st.leaderId = this.shared ? "" : this.runLeader();
+    st.descendIn = this.descendAt ? Math.max(1, Math.ceil((this.descendAt - Date.now()) / 1000)) : 0;
+    const leaders = new Set<string>();
+    if (this.shared) for (const g of this.standingGroups()) leaders.add(this.leaderOf(g));
+    else if (st.leaderId) leaders.add(st.leaderId);
 
     for (const [id] of [...st.legends]) {
       if (id.startsWith("ap-") && !sim.escorts.has(id)) st.legends.delete(id);
@@ -1159,6 +1379,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       l.fx = legendFx(sim.time, p);
       const duelUid = this.uidOfPlayer.get(p.id);
       l.duel = duelUid ? this.duels.foeBody(duelUid) : "";
+      l.group = this.groupLabels.get(this.groupOfPlayer.get(p.id) ?? "") ?? "";
+      l.leads = leaders.has(p.id);
     }
 
     sync(st.monsters, sim.monsters, DungeonMonster, (o, m) => {
@@ -1344,6 +1566,8 @@ export class TerraRoom extends Room<{ state: TerraState }> {
 
   /** Everyone in the run arrives at a floor's entrance (the way down, or an owner's jump). */
   private moveRunTo(floor: number) {
+    this.descentReady.clear();
+    this.descendAt = 0;
     this.sim.startFloor(floor);
     // A new floor: everyone on their feet.
     this.state.legends.forEach((l) => {
@@ -1432,9 +1656,16 @@ export class TerraRoom extends Room<{ state: TerraState }> {
     if (!this.sim.canDescend()) return { ok: false, error: "Clear the floor first." };
     if (this.sim.floor >= BUILT_FLOORS) return { ok: false, error: "The way down isn't open yet." };
     if (!atExit(this.sim.arena, me.p.x, me.p.z)) return { ok: false, error: "Walk to the open doorway." };
+    if (this.shared) return this.readyToDescend(me.s);
     if (this.party && this.runLeader() !== me.s.playerId) return { ok: false, error: "Your party leader leads the way down." };
     const deciding = [...this.sessions.values()].find((s) => !s.sentHome && this.deciding(s));
     if (deciding) return { ok: false, error: `Wait a moment: ${deciding.name} is deciding whether to get back up.` };
+    this.descendNow();
+    return { ok: true };
+  }
+
+  /** Down the stairs: everyone standing goes; fallen Legends go home. */
+  private descendNow() {
     // Fallen members don't come along: they go home now if they haven't already.
     for (const [sessionId, s] of this.sessions) {
       if (!this.sim.players.get(s.playerId)?.alive && !s.sentHome) {
@@ -1445,7 +1676,6 @@ export class TerraRoom extends Room<{ state: TerraState }> {
       }
     }
     this.moveRunTo(this.sim.floor + 1);
-    return { ok: true };
   }
 
   private async handleLeave(client: Client): Promise<LeaveResponse> {

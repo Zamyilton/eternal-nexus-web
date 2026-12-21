@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
+  SHARED_FLOOR,
   CLASSES,
   MARTIAL_RANKS,
   APPRENTICE_DAYS,
@@ -58,6 +59,7 @@ import { AffinityPicker, SkillBarEditor } from "./Magic";
 import { useSocial } from "./Social";
 import type { HubConnection, HubStatus } from "@/lib/hub";
 import { GetNexium } from "./GetNexium";
+import { setSharedFloorsWanted, sharedFloorsWanted } from "@/lib/sharedFloors";
 import { RankTab, rankTitle } from "./Ranks";
 import { MiniBar, StatsPlate } from "../hud/GameHud";
 import { Leaderboards, socialSource } from "./Leaderboards";
@@ -753,6 +755,36 @@ export function PlacesPanel({
 
 /* ---------- The Portal Gate ---------- */
 
+/** Where a Terra run goes: a shared floor (other Legends may be there) or a private one. */
+type EnterTerra = (start: number, shared: boolean) => Promise<string | null> | void;
+
+/** The gate's choice: share Terra's floors with other Legends (remembered on this device). */
+function useSharedChoice() {
+  const [shared, setShared] = useState(true);
+  useEffect(() => setShared(sharedFloorsWanted()), []);
+  const toggle = (
+    <label className="portal-shared">
+      <input
+        type="checkbox"
+        checked={shared}
+        onChange={(e) => {
+          setShared(e.target.checked);
+          setSharedFloorsWanted(e.target.checked);
+        }}
+      />
+      <span>
+        <strong>Share the floor with other Legends</strong>
+        <span className="muted small">
+          {shared
+            ? ` Up to ${SHARED_FLOOR.cap} Legends on one floor. A monster's loot goes to whoever lands the killing blow (and their party); boss loot goes to everyone there.`
+            : " A private run: only you (and your party) on each floor."}
+        </span>
+      </span>
+    </label>
+  );
+  return { shared, toggle };
+}
+
 /** The capital's Portal Gate (canon: gates connect the galaxy's capitals): Terra, or another world. */
 export function PortalPanel(props: Parameters<typeof TerraPortal>[0]) {
   const [dest, setDest] = useState<"terra" | "worlds">("terra");
@@ -791,7 +823,7 @@ function TerraPortal({
   progress: ProgressDoc;
   online: boolean;
   onClose: () => void;
-  onEnter: (start: number) => void;
+  onEnter: EnterTerra;
   /** Party runs: the leader takes everyone in Aetheria through together. */
   social?: SocialClient | null;
   ownName?: string;
@@ -799,6 +831,9 @@ function TerraPortal({
   onPlanet?: (planet: "arcadia") => Promise<string | null>;
 }) {
   useSocial(social ?? null);
+  const { shared, toggle } = useSharedChoice();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const party = social?.state.party ?? null;
   if (party && party.members.length > 1 && social) {
     return (
@@ -811,9 +846,18 @@ function TerraPortal({
         online={online}
         onClose={onClose}
         onEnter={onEnter}
+        shared={shared}
+        toggle={toggle}
       />
     );
   }
+  const enter = async (f: number) => {
+    setBusy(true);
+    setError(null);
+    const err = await onEnter(f, shared);
+    setBusy(false);
+    if (err) setError(err);
+  };
   const starts = allowedStartFloors(progress.checkpointFloor);
   const deepest = starts.at(-1)!;
   const others = starts.filter((f) => f !== 1 && f !== deepest);
@@ -837,19 +881,21 @@ function TerraPortal({
       <p className="muted small">
         {potions > 0 ? `You carry ${healing} health and ${mana} mana potions.` : "You carry no potions. The Market sells them."}
       </p>
+      {toggle}
       {!online && <p className="hub-msg hub-msg-err">Not connected to the game server.</p>}
       <div className="portal-starts">
         {[deepest, ...(deepest === 1 ? [] : [1])].map((f) => (
-          <button key={f} type="button" className={`btn ${f === deepest ? "btn-gold" : ""}`} disabled={!online} onClick={() => onEnter(f)}>
-            {f === 1 ? "Enter at floor 1" : `Resume at floor ${f} (checkpoint · ${tierOf(f)})`}
+          <button key={f} type="button" className={`btn ${f === deepest ? "btn-gold" : ""}`} disabled={!online || busy} onClick={() => void enter(f)}>
+            {busy ? "Opening the gate…" : f === 1 ? "Enter at floor 1" : `Resume at floor ${f} (checkpoint · ${tierOf(f)})`}
           </button>
         ))}
       </div>
+      {error && <p className="hub-msg hub-msg-err">{error}</p>}
       {others.length > 0 && (
         <div className="portal-others">
           <span className="muted small">Or start at an earlier checkpoint:</span>
           {others.map((f) => (
-            <button key={f} type="button" className="btn btn-small" disabled={!online} onClick={() => onEnter(f)}>
+            <button key={f} type="button" className="btn btn-small" disabled={!online || busy} onClick={() => void enter(f)}>
               Floor {f}
             </button>
           ))}
@@ -925,6 +971,8 @@ function PartyPortal({
   online,
   onClose,
   onEnter,
+  shared,
+  toggle,
 }: {
   tabs?: ReactNode;
   party: PartyView;
@@ -933,7 +981,10 @@ function PartyPortal({
   progress: ProgressDoc;
   online: boolean;
   onClose: () => void;
-  onEnter: (start: number) => void;
+  onEnter: EnterTerra;
+  /** Share the floor with other Legends, and the switch for it. */
+  shared: boolean;
+  toggle: ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -944,7 +995,7 @@ function PartyPortal({
   const lead = async (start: number) => {
     setBusy(true);
     setError(null);
-    const res = await social.partyRun(start);
+    const res = await social.partyRun(start, shared);
     setBusy(false);
     if (!res.ok) setError(res.error);
   };
@@ -969,7 +1020,9 @@ function PartyPortal({
             </li>
             <li>Boss loot goes to everyone standing; the killing blow wins a bonus roll.</li>
             <li>You lead the way down. Anyone can bank and return from a cleared floor.</li>
+            {shared && <li>On a shared floor other Legends may be fighting too: a monster&apos;s loot goes to the party that lands the killing blow.</li>}
           </ul>
+          {toggle}
           <p className="muted small">The run can start on floor 1 or at a checkpoint every traveller has reached.</p>
           {!online && <p className="hub-msg hub-msg-err">Not connected to the game server.</p>}
           <div className="portal-starts">
@@ -993,12 +1046,25 @@ function PartyPortal({
             <strong>{party.leader}</strong> leads your party: when they open the gate, everyone in Aetheria travels together.
           </p>
           <p className="muted small">Or go on your own (your party stays a party):</p>
+          {toggle}
           <div className="portal-others">
             {allowedStartFloors(progress.checkpointFloor)
               .slice()
               .reverse()
               .map((f) => (
-                <button key={f} type="button" className="btn btn-small" disabled={!online} onClick={() => onEnter(f)}>
+                <button
+                  key={f}
+                  type="button"
+                  className="btn btn-small"
+                  disabled={!online || busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    setError(null);
+                    const err = await onEnter(f, shared);
+                    setBusy(false);
+                    if (err) setError(err);
+                  }}
+                >
                   Alone to floor {f}
                 </button>
               ))}

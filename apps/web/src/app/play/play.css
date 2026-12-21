@@ -1695,6 +1695,26 @@
   gap: 6px;
   margin-top: 10px;
 }
+/* Share the floor with other Legends (or run privately). */
+.portal-shared {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid rgba(232, 196, 106, 0.28);
+  border-radius: 10px;
+  background: rgba(232, 196, 106, 0.06);
+  cursor: pointer;
+}
+.portal-shared input {
+  margin-top: 4px;
+  accent-color: var(--gold);
+  flex-shrink: 0;
+}
+.portal-shared .muted {
+  display: block;
+}
 
 /* ---------- 18+ age check ---------- */
 .age-badge {

@@ -15,6 +15,8 @@ import {
   AETHERIA_ROOM,
   INVASION_MESSAGES,
   type InvasionStrikeResponse,
+  type SharedFloorRequest,
+  type SharedFloorResponse,
   type InvasionVisual,
   APPRENTICE_MESSAGES,
   CIVIC_QUEST_MESSAGES,
@@ -777,6 +779,11 @@ export class HubConnection {
 
   guideDone() {
     return this.ask(HUB_MESSAGES.guideDone, {});
+  }
+
+  /** Through the Portal Gate alone onto a shared floor of Terra: the room to join. */
+  terraShared(start: number) {
+    return this.request<SharedFloorResponse>(HUB_MESSAGES.terraShared, { start } satisfies SharedFloorRequest);
   }
 
   reallocate() {

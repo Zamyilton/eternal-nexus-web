@@ -154,6 +154,8 @@ export interface FriendReplyRequest {
 }
 export interface PartyRunRequest {
   start: number;
+  /** Share the floor with other parties and lone Legends (dungeon/protocol.ts SHARED_FLOOR). */
+  shared?: boolean;
 }
 
 /** `choices`: a typed name matched several Legends (names.ts); the player picks one and asks again with it. */

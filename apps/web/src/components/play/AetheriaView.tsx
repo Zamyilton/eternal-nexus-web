@@ -1004,7 +1004,20 @@ export function AetheriaView() {
           progress={progress}
           online={online}
           onClose={() => setPanel(null)}
-          onEnter={(start) => { playSample("warp"); router.push(`/play/terra?start=${start}`); }}
+          onEnter={async (start, shared) => {
+            if (!shared) {
+              playSample("warp");
+              router.push(`/play/terra?start=${start}`);
+              return null;
+            }
+            // A shared floor: the server picks one other Legends are on (or opens a new one).
+            if (!hub) return "Not connected to the game server.";
+            const res = await hub.terraShared(start);
+            if (!res.ok) return res.error;
+            playSample("warp");
+            router.push(`/play/terra?run=${encodeURIComponent(res.roomId)}&start=${res.start}`);
+            return null;
+          }}
           social={social}
           ownName={legend.name}
           onPlanet={async (planet) => {

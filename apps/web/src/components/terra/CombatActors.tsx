@@ -554,6 +554,8 @@ const SHOT_COLORS: Record<string, string> = {
   "light-lance": "#FFF1B0", "dusk-bolt": "#7A4FD6",
   orb: "#E5484D", ring: "#B07CFF", spiral: "#FF5FA2", bolt: "#FFD27A",
   pulse: "#C9B8FF", quake: "#C8A070",
+  // The Archer's Lodge's arrows and the Red Room's needle.
+  "aimed-shot": "#EAF7EE", "piercing-arrow": "#BFF5D8", "death-mark": "#E5484D",
 };
 type ShotShape = "generic" | "flame" | "ice" | "lightning" | "earth" | "water" | "wind" | "light" | "dark";
 const MAX_SHOTS = 240;

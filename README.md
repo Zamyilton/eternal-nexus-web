@@ -98,6 +98,11 @@ roads, buildings, nature, labels, collision and the spawn point.
 material, a few dozen draw calls). Change the map there, then re-render the 2D
 fallback postcard with `npm run postcard` in `tools/models`.
 
+Seraphina teaches archery to every class at the Archer's Lodge. Tyrian teaches
+the Red Room's arts. The Red Room is hidden: its name and Tyrian show only to
+Legends it has let in (level 15, or a member's referral; `packages/shared/src/redRoom.ts`).
+The server checks access before he talks, teaches or is travelled to.
+
 Other Legends in the capital come from the hub room's shared state
 (`lib/hub.ts`, `play/HubPeople.tsx`): each is drawn from their saved
 appearance recipe with a name tag, gliding between the ~10 position updates a

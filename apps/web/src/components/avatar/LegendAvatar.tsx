@@ -6,7 +6,8 @@ import * as THREE from "three";
 import { worldUniforms } from "../sky/wind";
 import { visualTimeScale } from "../fx/look";
 import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.js";
-import type { AppearanceRecipe, ClassId, GearLookRecipe, PanelState } from "@eternal-nexus/shared";
+import { SKIN_TONES, type AppearanceRecipe, type ClassId, type GearLookRecipe, type PanelState } from "@eternal-nexus/shared";
+import { disposeExtra, makeBow, makeElfEars } from "./npcExtras";
 import { LevelUpAura, PathAura, StatsHologram, glowSprite } from "./GrowthFx";
 import { PowerAura, auraColorFor } from "./PowerAura";
 import { Dust, newMotion, stepMotion, type DustApi } from "./bodyMotion";
@@ -245,15 +246,18 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout, classId: ClassI
   const glowSprites: THREE.Sprite[] = [];
   let weaponHand: THREE.Object3D | null = null;
   let weaponHolster: THREE.Object3D | null = null;
+  /** Pieces made from simple shapes (npcExtras.ts), freed with the Legend. */
+  const procItems: THREE.Object3D[] = [];
   for (const [index, g] of layout.gear.entries()) {
-    const src = assets.bundles[g.bundle]?.scene.getObjectByName(bone(g.node));
+    const src = g.procedural ? null : assets.bundles[g.bundle]?.scene.getObjectByName(bone(g.node));
     const slot = bones.get(bone(g.slot));
-    if (!src || !slot) continue;
+    if ((!src && !g.procedural) || !slot) continue;
     // Keep the node's own transform: mesh quantization stores the dequantization offset/scale there.
-    const item = src.clone();
+    const item = src ? src.clone() : makeBow();
+    if (!src) procItems.push(item);
     item.traverse((o) => {
       const m = o as THREE.Mesh;
-      if (!m.isMesh) return;
+      if (!m.isMesh || !src) return;
       m.castShadow = true;
       const mat = materialFor(
         (m.material as THREE.MeshStandardMaterial).map,
@@ -345,6 +349,7 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout, classId: ClassI
       glows.forEach((m) => m.dispose());
       glowSprites.forEach((sp) => sp.material.dispose());
       textureKeys.forEach(releaseRecolored);
+      procItems.forEach(disposeExtra);
     },
   };
 }
@@ -429,6 +434,10 @@ export interface LegendAvatarProps {
   stance?: StanceName | null;
   /** No weapon in hand. */
   unarmed?: boolean;
+  /** A Denizen's own weapon instead of the class's (Seraphina's bow, Tyrian's daggers). */
+  ownWeapon?: "bow" | "daggers";
+  /** Pointed elven ears (Seraphina). */
+  elf?: boolean;
   /** Server-owned combat draw flag. A callback reads live network state without a React re-render. */
   weaponDrawn?: boolean | (() => boolean);
   /** Which fall to play when dead (monsters vary; C is the skeletons' collapse). */
@@ -474,6 +483,8 @@ export function LegendAvatar({
   flashAt,
   stance = null,
   unarmed = false,
+  ownWeapon,
+  elf = false,
   weaponDrawn = true,
   deathStyle = "A",
   fidget = true,
@@ -488,8 +499,8 @@ export function LegendAvatar({
   auraOutput = 1,
 }: LegendAvatarProps) {
   // Rebuild only when the look actually changes, not when a new recipe object with the same values arrives.
-  const lookKey = `${classId}|${unarmed}|${JSON.stringify(recipe)}|${JSON.stringify(gear ?? {})}`;
-  const recipeLayout = useMemo(() => layoutFor(recipe, classId, unarmed, gear), [lookKey]);
+  const lookKey = `${classId}|${unarmed}|${ownWeapon ?? ""}|${JSON.stringify(recipe)}|${JSON.stringify(gear ?? {})}`;
+  const recipeLayout = useMemo(() => layoutFor(recipe, classId, unarmed, gear, ownWeapon), [lookKey]);
   const layout = layoutOverride ?? recipeLayout;
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
@@ -513,6 +524,22 @@ export function LegendAvatar({
     if (previous && previous !== built) previous.dispose();
     onReadyRef.current?.();
   }, [built]);
+
+  // Elven ears (npcExtras.ts; the longbow is built with the rest of the gear).
+  const skinHex = SKIN_TONES[recipe.sk]?.hex ?? SKIN_TONES[0]!.hex;
+  useEffect(() => {
+    if (!shown) return;
+    const added: THREE.Object3D[] = [];
+    if (elf) {
+      const head = shown.root.getObjectByName(bone("head"));
+      if (head) {
+        const ears = makeElfEars(skinHex);
+        head.add(ears);
+        added.push(ears);
+      }
+    }
+    return () => added.forEach(disposeExtra);
+  }, [shown, elf, skinHex]);
 
   useEffect(
     () => () => {

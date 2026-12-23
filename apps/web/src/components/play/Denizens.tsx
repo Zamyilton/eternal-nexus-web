@@ -77,6 +77,8 @@ const GREETING: Record<NpcId, MoveName> = {
   rorik: "salute",
   thalorin: "bow",
   lyanna: "bow",
+  seraphina: "nod",
+  tyrian: "nod",
   "market-trader": "beckon",
   reallocator: "nod",
   blacksmith: "wave",
@@ -288,9 +290,15 @@ function Denizen({
     const serverStrike = hub?.npcStrikeAt.get(id) ?? 0;
     if (serverStrike > lastRaidStrike.current) {
       lastRaidStrike.current = serverStrike;
-      play(id === "thalorin" || id === "lyanna" ? "cast" : "slash");
+      play(id === "thalorin" || id === "lyanna" ? "cast" : id === "seraphina" ? "shoot" : "slash");
       if (id === "thalorin" || id === "lyanna") {
         fxApi.current?.burst({ at: { x: b.x, y: 1.5, z: b.z }, color: "#C8A2FF", count: 24, speed: 2.5, life: 0.9, size: 0.1 });
+      } else if (id === "seraphina") {
+        // An arrow loosed: a bright streak off the bow along her facing.
+        const fx = Math.sin(b.yaw);
+        const fz = Math.cos(b.yaw);
+        fxApi.current?.burst({ at: { x: b.x + fx * 0.6, y: 1.3, z: b.z + fz * 0.6 }, color: "#BFF5D8", count: 10, speed: 1.4, life: 0.4, size: 0.07 });
+        fxApi.current?.flash({ at: { x: b.x + fx * 0.7, y: 1.3, z: b.z + fz * 0.7 }, color: "#E8FFF2", size: 0.5, life: 0.12 });
       } else {
         swing.current?.show(b.x, b.z, b.yaw, 3, Math.PI * .85, { delay: MOVES.slash.impact });
       }
@@ -457,6 +465,8 @@ function Denizen({
         recipe={npc.appearance}
         classId={npc.weaponClass}
         unarmed={npc.unarmed}
+        ownWeapon={npc.weapon}
+        elf={npc.elf}
         animation={anim}
         oneShot={oneShot}
         stance={stance}

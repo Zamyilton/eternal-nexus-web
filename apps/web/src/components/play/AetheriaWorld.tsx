@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
 import {
   aetheriaTown,
+  townFor,
   clearDistance,
   HEX_W,
   INTERACT_RADIUS,
@@ -296,7 +297,10 @@ export default function AetheriaWorld({
   auraAffinity,
   auraOutput = 1,
   lightOn = false,
+  redRoom = false,
 }: {
+  /** Let into the Red Room: its name and Tyrian are shown (redRoom.ts). */
+  redRoom?: boolean;
   /** The nearest free seat (or null). */
   onNearSeat: (seat: Seat | null) => void;
   /** A plot's sign, a house's front door, or inside a house. */
@@ -340,7 +344,8 @@ export default function AetheriaWorld({
   const swing = useRef<SwingFx | null>(null);
   const shake = useRef(0);
   const q = useQuality();
-  const layout = aetheriaTown();
+  // The town as this Legend sees it: the Red Room's name and Tyrian only for those let in (redRoom.ts).
+  const layout = useMemo(() => townFor(aetheriaTown(), redRoom), [redRoom]);
   // The town's walls, the Hearthward's houses (solid), and the inside of the house the Legend is in.
   const walkable = useMemo(
     () => (x: number, z: number) => (hub ? hub.houses.walkable(x, z, 0.35, (bx, bz) => isWalkable(layout, bx, bz)) : isWalkable(layout, x, z)),

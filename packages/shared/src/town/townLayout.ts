@@ -13,7 +13,7 @@
 // Canon gives no location for the Church (High Priestess Lyanna), the Combat
 // Training Ground (Commander Rorik), the Transformation Sage or the market;
 // their spots here are layout choices (docs/decisions.md). The Red Room is
-// "not openly advertised", so it has no marker.
+// "not openly advertised": its marker shows only to Legends allowed in.
 
 import { WORLD_BOARDS, type BoardId } from "../leaderboards";
 import { INTERACT_RADIUS, type NpcId } from "../economy";
@@ -110,6 +110,8 @@ export interface Landmark {
   z: number;
   /** Label height above the ground, metres. */
   labelY: number;
+  /** Shown only to Legends allowed in (the Red Room, redRoom.ts). */
+  secret?: true;
 }
 
 /** A solid circle on the ground: Legends can't walk (or jump) through it. */
@@ -352,6 +354,7 @@ export function buildTown(): TownLayout {
         subtitle: "Elemental Sovereign Seraphina · Southern District",
         height: 2.1,
       },
+      npc: { id: "seraphina", forward: 1.05 },
       dressing: [
         ["target", 0.95, 0.55, Math.PI],
         ["target", 0.95, -0.55, Math.PI],
@@ -458,7 +461,16 @@ export function buildTown(): TownLayout {
     { hex: [0, -3], model: "building_home_A_blue", faces: [0, -2], footprint: 0.45, dressing: [["bucket_water", 0.5, 0.4]] },
     { hex: [-2, -1], model: "building_home_B_blue", faces: [-2, 0], footprint: 0.5 },
     { hex: [1, 2], model: "building_home_A_blue", faces: [1, 1], footprint: 0.45 },
-    { hex: [-3, 3], model: "building_home_B_blue", faces: [-2, 2], footprint: 0.5 },
+    // The Red Room: an ordinary house past the stage, no sign on it (canon: "not openly advertised").
+    // Its name and Tyrian show only to Legends with access (redRoom.ts).
+    {
+      hex: [-3, 3],
+      model: "building_home_B_blue",
+      faces: [-2, 2],
+      footprint: 0.5,
+      landmark: { id: "red-room", name: "The Red Room", subtitle: "Zodiac Paragon Tyrian", height: 1.4, secret: true },
+      npc: { id: "tyrian", forward: 0.95 },
+    },
     { hex: [2, -3], model: "building_home_A_blue", faces: [1, -2], footprint: 0.45 },
   ];
 
@@ -480,7 +492,8 @@ export function buildTown(): TownLayout {
     if (site.npc) {
       const d = site.npc.forward * S;
       npcs.push({ id: site.npc.id, x: x + fx * d, z: z + fz * d, rotY });
-      blockers.push({ x: x + fx * d, z: z + fz * d, r: NPC_RADIUS, h: 0 });
+      // A hidden Denizen (Tyrian) mustn't be an invisible wall to those who can't see him.
+      if (!site.landmark?.secret) blockers.push({ x: x + fx * d, z: z + fz * d, r: NPC_RADIUS, h: 0 });
     }
     if (site.landmark) {
       landmarks.push({
@@ -490,6 +503,7 @@ export function buildTown(): TownLayout {
         x,
         z,
         labelY: site.landmark.height * S + 1.6,
+        ...(site.landmark.secret ? { secret: true as const } : {}),
       });
     }
   }

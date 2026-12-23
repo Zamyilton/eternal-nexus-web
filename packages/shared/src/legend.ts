@@ -167,6 +167,10 @@ export interface ProgressDoc {
   powers?: PowerProgress;
   /** Canon's Grace of the Boundless (economy.ts skillAllowed): bestowed at random, never bought. Server only. */
   grace?: true;
+  /** The Red Room (redRoom.ts): when access came and how (a referrer's uid and name, or "reputation"); written by the server only. */
+  redRoom?: { at: number; by: string; from?: string };
+  /** Legends this one has referred to the Red Room (redRoom.ts RED_ROOM.referrals); written by the server only. */
+  redRoomReferrals?: number;
   /** Uses of each skill (skillLevels.ts: a skill's level grows with use); written by the server only. */
   skillUses?: Record<string, number>;
   /** Skill Books, Scrolls and skill cores held (skillBooks.ts): skill id → count; written by the server only. */
@@ -494,6 +498,20 @@ export function normalizeProgress(data: unknown): ProgressDoc {
     ...(books ? { books } : {}),
     ...(firstBlood?.length ? { firstBlood } : {}),
     ...(d.grace === true ? { grace: true as const } : {}),
+    ...(d.redRoom && typeof d.redRoom === "object" &&
+      typeof (d.redRoom as Record<string, unknown>).by === "string" &&
+      typeof (d.redRoom as Record<string, unknown>).at === "number"
+      ? {
+          redRoom: {
+            at: (d.redRoom as { at: number }).at,
+            by: (d.redRoom as { by: string }).by.slice(0, 64),
+            ...(typeof (d.redRoom as Record<string, unknown>).from === "string"
+              ? { from: ((d.redRoom as Record<string, unknown>).from as string).slice(0, 32) }
+              : {}),
+          },
+        }
+      : {}),
+    ...(nonNegativeInt(d.redRoomReferrals, 0) > 0 ? { redRoomReferrals: nonNegativeInt(d.redRoomReferrals, 0) } : {}),
     ...(discovered?.length ? { discovered } : {}),
     ...(d.civicQuest && typeof d.civicQuest === "object" &&
       typeof (d.civicQuest as Record<string, unknown>).id === "string" &&

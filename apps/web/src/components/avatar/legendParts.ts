@@ -198,6 +198,8 @@ export interface MeshPart {
 export interface GearPart {
   bundle: BundleId;
   node: string;
+  /** Made from simple shapes rather than taken from a pack (npcExtras.ts); `bundle` is then not downloaded. */
+  procedural?: "bow";
   /** Hand slot bone the weapon attaches to. */
   slot: "handslot.r" | "handslot.l";
   /**
@@ -378,7 +380,23 @@ const HEADGEAR: Record<NonNullable<GearLookRecipe["h"]>, number> = { hood: 5, ha
  * Legend opts into their saved cosmetic look. Weapons, off-hands and auras
  * still follow equipped gear and class; stats are calculated elsewhere.
  */
-export function layoutFor(recipe: AppearanceRecipe, classId: ClassId, unarmed = false, gear: GearLookRecipe = {}): LegendLayout {
+/** A Denizen's own weapon (economy.ts NpcDefinition.weapon). The bow is procedural (npcExtras.ts): no pack has one. */
+const OWN_WEAPONS: Record<"bow" | "daggers", GearPart[]> = {
+  // Held upright at the side, the top tipped slightly forward.
+  bow: [{ bundle: "arms", node: "bow", slot: "handslot.l", pose: [0.12, 0, -0.08], procedural: "bow" }],
+  daggers: [
+    { bundle: "arms", node: "dagger", slot: "handslot.r", pose: [0.3, 0, 0.25] },
+    { bundle: "arms", node: "dagger", slot: "handslot.l", pose: [0.3, 0, -0.25] },
+  ],
+};
+
+export function layoutFor(
+  recipe: AppearanceRecipe,
+  classId: ClassId,
+  unarmed = false,
+  gear: GearLookRecipe = {},
+  own?: "bow" | "daggers",
+): LegendLayout {
   // The path (subclass, branch): an off-hand piece, perhaps a hood, an aura.
   const path = gear.s ? pathLook({ subclass: gear.s as never, ...(gear.br ? { branch: gear.br as never } : {}) }) : null;
   const showArmor = recipe.showArmor !== false;
@@ -396,7 +414,7 @@ export function layoutFor(recipe: AppearanceRecipe, classId: ClassId, unarmed = 
   const weapon = unarmed ? [] : (gear.w && WEAPONS[gear.w]) || GEAR[classId];
   // A weapon of another class's kind (a stale look) falls back to the class's own.
   const fits = weapon.length === 0 || unarmed || weaponFitsClass(gear.w, classId);
-  let arms = fits ? weapon : GEAR[classId];
+  let arms = own && !unarmed ? OWN_WEAPONS[own] : fits ? weapon : GEAR[classId];
   if (path?.offhand && !unarmed && gear.w !== "grimoire") {
     arms = [
       ...arms.filter((g) => g.slot !== "handslot.l"),
@@ -411,7 +429,7 @@ export function layoutFor(recipe: AppearanceRecipe, classId: ClassId, unarmed = 
       { bundle: "arms", node: "spellbook_open", slot: "handslot.l", pose: [0, 0, 0] },
     ];
   }
-  const bundles = [...new Set([...parts.map((p) => p.bundle), ...arms.map((g) => g.bundle)])];
+  const bundles = [...new Set([...parts.map((p) => p.bundle), ...arms.filter((g) => !g.procedural).map((g) => g.bundle)])];
   const rarity = gear.r && gear.r !== "common" && fits && !unarmed ? RARITY[gear.r].color : undefined;
   return {
     weaponGlow: rarity,

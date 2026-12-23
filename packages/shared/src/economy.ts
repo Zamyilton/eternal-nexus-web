@@ -28,7 +28,7 @@ export const STARTING_NEXIUM = 500;
 
 /* ---------- Denizens (NPCs) in the capital ---------- */
 
-export type NpcId = "kaelan" | "thalorin" | "rorik" | "lyanna" | "market-trader" | "reallocator" | "blacksmith";
+export type NpcId = "kaelan" | "thalorin" | "rorik" | "lyanna" | "seraphina" | "tyrian" | "market-trader" | "reallocator" | "blacksmith";
 
 export interface NpcDefinition {
   id: NpcId;
@@ -46,6 +46,12 @@ export interface NpcDefinition {
   weaponClass: ClassId;
   /** Carries no weapon (Commander Rorik teaches unarmed combat). */
   unarmed?: boolean;
+  /** A weapon of their own instead of the class's (Seraphina's bow, Tyrian's daggers). */
+  weapon?: "bow" | "daggers";
+  /** Elven ears (canon: Seraphina is an Elven Archer). */
+  elf?: true;
+  /** Seen only by Legends allowed in (the Red Room, redRoom.ts). */
+  secret?: true;
   /** One line shown when the panel opens. */
   intro: string;
 }
@@ -94,6 +100,35 @@ export const NPCS: Record<NpcId, NpcDefinition> = {
     weaponClass: "mage",
     unarmed: true,
     intro: "A divine healer who teaches the art of healing magic to every Legend, and the gentle light that keeps the dark at bay.",
+  },
+  // Canon: the Archer's Lodge, "a prestigious academy dedicated to the art of archery", head instructor
+  // "Elemental Sovereign Seraphina, Elven Archer". Archery is "one of the basics obtained by birth or
+  // acquired in the future": she teaches every Legend, whatever their class.
+  seraphina: {
+    id: "seraphina",
+    name: "Elemental Sovereign Seraphina",
+    title: "The Archer's Lodge",
+    siteId: "archers-lodge",
+    role: "trainer",
+    appearance: { v: 2, hd: 1, fc: 0, hs: 2, hc: 3, sk: 0, bd: 0, of: 0, oc: 4, gd: 1 },
+    weaponClass: "merchant",
+    weapon: "bow",
+    elf: true,
+    intro: "An elven archer of the Elemental Sovereign rank. She teaches precision, agility and mastery over the bow to any Legend willing to drill.",
+  },
+  // Canon: the Red Room, "a secretive facility not openly advertised", where "Zodiac Paragon Tyrian, a
+  // master of stealth and subterfuge, trains rogues and assassins in the art of infiltration and deception".
+  tyrian: {
+    id: "tyrian",
+    name: "Zodiac Paragon Tyrian",
+    title: "The Red Room",
+    siteId: "red-room",
+    role: "trainer",
+    appearance: { v: 2, hd: 0, fc: 0, hs: 5, hc: 0, sk: 4, bd: 0, of: 6, oc: 6, gd: 0 },
+    weaponClass: "swordsman",
+    weapon: "daggers",
+    secret: true,
+    intro: "A master of stealth and subterfuge. He doesn't ask how you found the door; he asks what you mean to do with what he teaches.",
   },
   "market-trader": {
     id: "market-trader",
@@ -156,6 +191,8 @@ export interface SkillDefinition {
   tier?: MasteryTier;
   /** Learn this one first (the Church's healing line). */
   requires?: string;
+  /** Taught only to Legends allowed into this place (the Red Room, redRoom.ts). */
+  secret?: "red-room";
   /** Martial Arts rank needed to learn it (canon: higher ranks unlock new abilities). */
   rank?: MartialRankTier;
   /** Only Legends on this subclass's path (canon: subclasses have their own abilities). */
@@ -561,6 +598,83 @@ export const SKILLS: Record<string, SkillDefinition> = Object.fromEntries(
       manaCost: 4,
       description: "A floating orb of light that follows you and lights up the dark: nights, fog, the dungeon. Others see it too.",
     }),
+    /* The Archer's Lodge (Elemental Sovereign Seraphina): archery for every Legend (canon) */
+    skill({
+      id: "aimed-shot",
+      name: "Aimed Shot",
+      classId: "any",
+      trainer: "seraphina",
+      price: 140,
+      manaCost: 5,
+      description: "Draw, hold, loose: a fast arrow that flies far and strikes weak points more often than not.",
+    }),
+    skill({
+      id: "piercing-arrow",
+      name: "Piercing Arrow",
+      classId: "any",
+      trainer: "seraphina",
+      price: 380,
+      manaCost: 8,
+      level: 5,
+      requires: "aimed-shot",
+      description: "An arrow driven hard enough to pass through every foe in its line.",
+    }),
+    skill({
+      id: "hawk-eye",
+      name: "Hawk Eye",
+      classId: "any",
+      trainer: "seraphina",
+      price: 600,
+      manaCost: 10,
+      level: 8,
+      requires: "aimed-shot",
+      description: "Steady your breath and your eye: for a while every strike finds a weak point more often.",
+    }),
+    skill({
+      id: "arrow-volley",
+      name: "Arrow Volley",
+      classId: "any",
+      trainer: "seraphina",
+      price: 900,
+      manaCost: 16,
+      level: 12,
+      requires: "piercing-arrow",
+      description: "Loose a rain of arrows on a spot ahead: everything under it is struck again and again.",
+    }),
+    /* The Red Room (Zodiac Paragon Tyrian): infiltration, deception and assassination, for those let in (canon) */
+    skill({
+      id: "vanish",
+      name: "Vanish",
+      classId: "any",
+      trainer: "tyrian",
+      price: 450,
+      manaCost: 8,
+      secret: "red-room",
+      description: "Slip a few steps aside and fade from sight: monsters lose you for a moment.",
+    }),
+    skill({
+      id: "backstab",
+      name: "Backstab",
+      classId: "any",
+      trainer: "tyrian",
+      price: 700,
+      manaCost: 7,
+      level: 15,
+      secret: "red-room",
+      description: "A short, vicious blade to an exposed back: little reach, a great chance of a critical strike.",
+    }),
+    skill({
+      id: "death-mark",
+      name: "Death Mark",
+      classId: "any",
+      trainer: "tyrian",
+      price: 1100,
+      manaCost: 10,
+      level: 18,
+      requires: "vanish",
+      secret: "red-room",
+      description: "A thrown needle that marks its target: for a while it takes more damage from everyone.",
+    }),
     // Canon's Special Powers: not tied to any class, never taught (powers.ts).
     ...POWER_LIST.flatMap((pw) =>
       pw.abilities.map((a) =>
@@ -581,7 +695,7 @@ export function skillsTaughtBy(npc: NpcId): SkillDefinition[] {
   return SKILL_LIST.filter((s) => s.trainer === npc && !s.retired && !s.power && !s.rare);
 }
 
-/** Can this class use this skill (its own class's, or the Church's)? */
+/** Can this class use this skill (its own class's, or one open to all: the Church's, the Lodge's, the Red Room's)? */
 export function skillForClass(skill: SkillDefinition, classId: ClassId): boolean {
   return skill.classId === "any" || skill.classId === classId;
 }
@@ -619,7 +733,7 @@ const branchLabel = (classId: ClassId, id: BranchId) =>
 export function learnBlock(
   skill: SkillDefinition,
   classId: ClassId,
-  p: Pick<ProgressDoc, "skills" | "level" | "magic"> & Partial<Pick<ProgressDoc, "martialRank" | "subclass" | "branch" | "grace">>,
+  p: Pick<ProgressDoc, "skills" | "level" | "magic"> & Partial<Pick<ProgressDoc, "martialRank" | "subclass" | "branch" | "grace" | "redRoom">>,
   /** How it's learned: from a trainer, or by reading a Skill Book / absorbing a skill core (skillBooks.ts). */
   via: "trainer" | "book" = "trainer",
 ): string | null {
@@ -632,6 +746,8 @@ export function learnBlock(
       ? "The Grace of the Boundless opens other classes' skills only once you have mastered your own."
       : "Your mana circuit rejects skills from another class.";
   if (p.skills.includes(skill.id)) return "You already know this skill.";
+  // Not from a trainer nor a book: the Red Room's arts go only to those it has let in.
+  if (skill.secret === "red-room" && !p.redRoom) return "Only those let in may learn this.";
   if (skill.rank && (p.martialRank ?? 1) < skill.rank) return `Reach the rank of ${getMartialRank(skill.rank)?.name ?? skill.rank} first.`;
   if (skill.subclass && p.subclass !== skill.subclass) return `Only Legends on the ${subclassLabel(classId, skill.subclass)} path learn this.`;
   if (skill.branch && p.branch !== skill.branch) return `Only a ${branchLabel(classId, skill.branch)} learns this.`;

@@ -219,7 +219,7 @@ test("Joining needs a valid token and an existing Legend", async () => {
 
 test("Every NPC stands where a Legend can reach and talk to them", () => {
   const town = aetheriaTown();
-  assert.equal(town.npcs.length, 7);
+  assert.equal(town.npcs.length, 9);
   for (const n of town.npcs) {
     const spot = visitSpot(town, n.id);
     assert.ok(spot, `${n.id}: has a clear spot to travel to`);

@@ -73,6 +73,9 @@ const PLAYER_SHOT_COLORS: Record<string, string> = {
   "frost-bolt": "#8FD8FF",
   "lightning-bolt": "#FFE27A",
   "turret-bolt": "#E8C46A",
+  "aimed-shot": "#EAF7EE",
+  "piercing-arrow": "#BFF5D8",
+  "death-mark": "#E5484D",
 };
 
 /** Lasting spell areas, from above. */
@@ -82,6 +85,7 @@ const FIELD_2D: Record<string, { fill: string; edge: string }> = {
   thunderstorm: { fill: "rgba(40,36,60,0.45)", edge: "#FFE27A" },
   caltrops: { fill: "rgba(156,142,122,0.25)", edge: "#E8C46A" },
   smoke: { fill: "rgba(123,116,134,0.55)", edge: "#B9B2C4" },
+  volley: { fill: "rgba(127,179,148,0.2)", edge: "#F4FFF6" },
   blades: { fill: "rgba(232,196,106,0.18)", edge: "#FFF3D6" },
   tempest: { fill: "rgba(169,139,255,0.25)", edge: "#EDE6FF" },
   contraband: { fill: "rgba(94,107,74,0.5)", edge: "#B5C27A" },

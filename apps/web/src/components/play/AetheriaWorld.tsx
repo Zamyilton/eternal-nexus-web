@@ -26,6 +26,7 @@ import {
 } from "@eternal-nexus/shared";
 import type { HubConnection } from "@/lib/hub";
 import { ContextLossWatcher } from "../three/ContextLossWatcher";
+import { GlowPass } from "../fx/GlowPass";
 import { AetheriaTown } from "../town/AetheriaTown";
 import type { Controls } from "./controls";
 import { FollowCamera, type Clearance } from "./FollowCamera";
@@ -373,6 +374,7 @@ export default function AetheriaWorld({
       <SkySystem layout={layout} focus={body} />
 
       <ContextLossWatcher />
+      <GlowPass />
       <AetheriaTown layout={layout} />
       <WalkingLegend
         recipe={recipe}

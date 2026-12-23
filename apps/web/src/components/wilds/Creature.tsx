@@ -53,6 +53,9 @@ interface Built {
   materials: THREE.MeshLambertMaterial[];
 }
 
+/** Its own glow: a faint wash normally, a stronger inner light for heavily tinted (corrupted) creatures. */
+const glowBase = (tintMix: number) => (tintMix > 0.6 ? 0.1 : 0.18);
+
 /** Palette atlases are tiny (32 × 32): sampled crisply, never blurred. */
 function crisp(map: THREE.Texture | null | undefined) {
   if (!map) return null;
@@ -68,9 +71,9 @@ function crisp(map: THREE.Texture | null | undefined) {
  * lifted towards KayKit's bright palette, re-tinted by luminance (so the
  * model's own shading and details survive), and a soft rim of light.
  */
-function kayKitLook(material: THREE.MeshLambertMaterial, tint: string): THREE.MeshLambertMaterial {
+function kayKitLook(material: THREE.MeshLambertMaterial, tint: string, strength = 0.55): THREE.MeshLambertMaterial {
   const t = new THREE.Color(tint);
-  const mix = tint.toUpperCase() === "#FFFFFF" ? 0 : 0.55;
+  const mix = tint.toUpperCase() === "#FFFFFF" ? 0 : strength;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTint = { value: t };
     shader.uniforms.uTintMix = { value: mix };
@@ -94,7 +97,7 @@ totalEmissiveRadiance += ( diffuseColor.rgb * 0.6 + 0.25 ) * kkRim * 0.35;`,
   return material;
 }
 
-function build(gltf: GLTF, name: string, look: Pick<MonsterLook, "tint" | "glow" | "opacity">, fog = true): Built | null {
+function build(gltf: GLTF, name: string, look: Pick<MonsterLook, "tint" | "glow" | "opacity">, fog = true, tintMix = 0.55): Built | null {
   const src = gltf.scene.getObjectByName(name);
   if (!src) return null;
   const root = cloneSkeleton(src);
@@ -112,7 +115,7 @@ function build(gltf: GLTF, name: string, look: Pick<MonsterLook, "tint" | "glow"
           map: crisp(old.map),
           color: new THREE.Color(old.map ? "#FFFFFF" : old.color),
           emissive: new THREE.Color(look.glow),
-          emissiveIntensity: look.glow === "#000000" ? 0 : 0.18,
+          emissiveIntensity: look.glow === "#000000" ? 0 : glowBase(tintMix),
           flatShading: true,
           transparent: look.opacity < 1,
           opacity: look.opacity,
@@ -120,6 +123,7 @@ function build(gltf: GLTF, name: string, look: Pick<MonsterLook, "tint" | "glow"
           fog,
         }),
         look.tint,
+        tintMix,
       );
       cache.set(old.uuid, mat);
       materials.push(mat);
@@ -172,6 +176,7 @@ export function Creature({
   flashAt,
   hover = 0,
   fog = true,
+  tintMix = 0.55,
 }: {
   name: string;
   look: Pick<MonsterLook, "tint" | "glow" | "opacity" | "scale">;
@@ -183,9 +188,11 @@ export function Creature({
   hover?: number;
   /** false: never lost in the fog (the dragon high in the sky, seen from far off). */
   fog?: boolean;
+  /** How strongly `look.tint` replaces the model's own colours (0.55; corrupted invaders go further). */
+  tintMix?: number;
 }) {
   const gltf = useCreatureModel(name);
-  const built = useMemo(() => (gltf ? build(gltf, name, look, fog) : null), [gltf, name, look, fog]);
+  const built = useMemo(() => (gltf ? build(gltf, name, look, fog, tintMix) : null), [gltf, name, look, fog, tintMix]);
   const current = useRef<THREE.AnimationAction | undefined>(undefined);
   const holder = useRef<THREE.Group>(null);
   const jolt = useRef(0);
@@ -255,7 +262,7 @@ export function Creature({
     const k = flashAt ? Math.max(0, 1 - (performance.now() - (flashAt.current ?? 0)) / 140) : 0;
     for (const m of built.materials) {
       m.emissive.copy(glow).lerp(white, k);
-      m.emissiveIntensity = (look.glow === "#000000" ? 0 : 0.18) + k * 0.9;
+      m.emissiveIntensity = (look.glow === "#000000" ? 0 : glowBase(tintMix)) + k * 0.9;
     }
   });
 

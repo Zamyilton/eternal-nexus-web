@@ -27,6 +27,7 @@ import { screenFlash } from "../fx/screen";
 import { SkySystem } from "../sky/SkySystem";
 import { activeSky } from "../sky/activeSky";
 import { ContextLossWatcher } from "../three/ContextLossWatcher";
+import { GlowPass } from "../fx/GlowPass";
 import { aimLocked, cameraAim, lockFacing, type Controls } from "../play/controls";
 import { FollowCamera } from "../play/FollowCamera";
 import { WalkingLegend, type Teleport } from "../play/WalkingLegend";
@@ -93,6 +94,7 @@ export default function WildsWorld(props: WildsWorldProps) {
       shadows={q.shadowMap > 0}
     >
       <ContextLossWatcher />
+      <GlowPass />
       <Wilds {...props} />
     </Canvas>
   );

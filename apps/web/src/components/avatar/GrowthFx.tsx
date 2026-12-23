@@ -16,7 +16,7 @@ const HEAL = "#7CF2B0";
 /* ---------- A soft round glow (weapon halos, the orb) ---------- */
 
 let glowTex: THREE.CanvasTexture | null = null;
-function glowTexture(): THREE.CanvasTexture {
+export function glowTexture(): THREE.CanvasTexture {
   if (glowTex) return glowTex;
   const c = document.createElement("canvas");
   c.width = c.height = 64;

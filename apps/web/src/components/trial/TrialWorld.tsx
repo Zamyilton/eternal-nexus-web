@@ -26,6 +26,7 @@ import { useQuality } from "../fx/quality";
 import { castFx, moveFor } from "../fx/spells";
 import { SkySystem } from "../sky/SkySystem";
 import { ContextLossWatcher } from "../three/ContextLossWatcher";
+import { GlowPass } from "../fx/GlowPass";
 import { NamePlate } from "../three/NamePlate";
 import { AetheriaTown } from "../town/AetheriaTown";
 import { aimLocked, cameraAim, lockFacing, type Controls } from "../play/controls";
@@ -108,6 +109,7 @@ export default function TrialWorld(props: TrialWorldProps) {
       shadows={q.shadowMap > 0}
     >
       <ContextLossWatcher />
+      <GlowPass />
       <Trial {...props} />
     </Canvas>
   );

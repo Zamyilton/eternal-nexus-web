@@ -26,8 +26,8 @@ const MODES: Array<{ id: ControlMode; label: string; note: string }> = [
 ];
 
 const QUALITIES: Array<{ id: GraphicsQuality; label: string; note: string }> = [
-  { id: "low", label: "Low", note: "Fewest effects, for older phones" },
-  { id: "medium", label: "Medium", note: "Full magic, lighter particles" },
+  { id: "low", label: "Low", note: "Fewest effects, no glow, for older phones" },
+  { id: "medium", label: "Medium", note: "Full magic and a softer glow, lighter particles" },
   { id: "high", label: "High", note: "Every glow and spark" },
 ];
 

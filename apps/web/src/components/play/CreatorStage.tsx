@@ -5,6 +5,7 @@ import type { AppearanceRecipe, ClassId, GearLookRecipe } from "@eternal-nexus/s
 import { LegendAvatar } from "../avatar/LegendAvatar";
 import { Orbit } from "../three/Orbit";
 import { ContextLossWatcher } from "../three/ContextLossWatcher";
+import { GlowPass } from "../fx/GlowPass";
 import { toon } from "../three/toon";
 import { MagicCircle } from "../fx/MagicCircle";
 
@@ -26,6 +27,7 @@ export default function CreatorStage({ recipe, classId, gear, glow: glowOver }: 
       <directionalLight position={[-3, 2, -2]} intensity={0.6} color={glow} />
 
       <ContextLossWatcher />
+      <GlowPass />
       <LegendAvatar recipe={recipe} classId={classId} animation="idle" gear={gear} />
 
       {/* Rune pedestal */}

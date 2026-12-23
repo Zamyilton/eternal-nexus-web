@@ -1107,3 +1107,17 @@ CLAUDE.md: "Several parties can share one floor instance, so strangers meet; bos
 - **Safety**: name tags show a crest for your own party members only; blocked Legends are never placed together; room chat on a shared floor goes through the same filter, limits, reports and blocks as everywhere.
 - **Placeholders**: the 10-Legend cap, the 20-second wait, the 30-second arrival window, the gate wording.
 
+
+## Graphics upgrade: glow, auras, invaders and body motion (December 2026, owner's request)
+
+The owner asked for better animations, a better aura, better invasion monsters and better graphics overall. All of this is client-side and cosmetic. The server still owns every outcome.
+
+- **Glow (bloom)** is added to every 3D scene (capital, wilds, Terra, trials, the character creator). Only light brighter than the scene's surfaces glows: spells, auras, embers, torches, magic circles. It runs at full resolution on High and half resolution on Medium, and is off on Low (Settings → Graphics). Medium also loses a little edge smoothing compared with High.
+- **Auras** are now drawn by shaders. Flame tongues lick up the Legend's silhouette, with a hotter core, rising embers and a breathing rune ring on the ground. Stronger Legends burn taller, brighter and faster, and the strongest send pressure rings across the ground. The colours are unchanged (Swordsman white, Merchant gold, Mage by element). Concealed and dampened auras still show only what the server allows.
+- **Capital invaders** were all one pink slime. Canon's invasions are "hordes of monsters, demons, or invaders" (docs/canon.md, Invasion Events) but don't say which monsters invade Aetheria. The web edition now draws a mixed, **corrupted** horde from the creature models it already ships: raptors, wolves, winged demons, sporelings, spectres, bulls and slimes, with dark hides and crimson or void auras.
+  - The breed is chosen from the invader's server id, so everyone sees the same beast.
+  - Invaders climb out of a hostile rune circle when they arrive and face the way they move.
+  - When they fall, they play their death, sink and burn away. Hits flash with a burst of light and a ring.
+  - Which beasts make up an invasion is a **placeholder** until the owner decides who invades the capital and why.
+- **Body motion** applies to every Legend, other players and Denizens: they lean into speed, bank into turns, stretch as they jump, squash on landing, and kick up dust when running, stopping hard or landing. Dust is off on Low.
+- Legends get a soft **rim light** so they read against grass, stone and dark dungeons.

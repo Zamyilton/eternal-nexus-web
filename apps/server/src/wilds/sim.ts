@@ -49,6 +49,7 @@ import {
   type SpawnCamp,
   type WildsLayout,
   type WildsZoneId,
+  isBoundBook,
 } from "@eternal-nexus/shared";
 import { DungeonSim, type LegendBlow, type SimHooks, type SimMonster, type SimPlayer } from "../dungeon/sim";
 
@@ -788,8 +789,15 @@ export class WildsSim extends DungeonSim {
     const nexium = Math.floor(held.uncollected * DEATH_DROP.nexiumShare);
     const items: SimPlayer["loot"] = [];
     const keptItems: SimPlayer["loot"] = [];
-    for (const it of held.loot) (this.rand() < DEATH_DROP.itemChance ? items : keptItems).push(it);
-    if (!items.length && keptItems.length) items.push(keptItems.splice(Math.floor(this.rand() * keptItems.length), 1)[0]!);
+    // Bound finds (Power Shards, skill fragments, skill cores) never fall into another Legend's hands.
+    const bound = (it: SimPlayer["loot"][number]) => it.kind === "shard" || it.kind === "fragment" || (it.kind === "book" && isBoundBook(it.skill));
+    for (const it of held.loot) (!bound(it) && this.rand() < DEATH_DROP.itemChance ? items : keptItems).push(it);
+    const loose = keptItems.filter((it) => !bound(it));
+    if (!items.length && loose.length) {
+      const pick = loose[Math.floor(this.rand() * loose.length)]!;
+      keptItems.splice(keptItems.indexOf(pick), 1);
+      items.push(pick);
+    }
     return { nexium, items, keptNexium: held.uncollected - nexium, keptItems };
   }
 }

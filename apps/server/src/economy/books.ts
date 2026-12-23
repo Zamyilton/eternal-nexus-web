@@ -3,6 +3,8 @@
 // store's transaction; the server alone writes books, skills and firsts.
 
 import {
+  bindBlock,
+  FRAGMENTS,
   bookName,
   bookSellPrice,
   learnBlock,
@@ -38,6 +40,23 @@ export function readBookRule(skillId: unknown, classId: ClassId) {
     p.skills.push(skill.id);
     slotIn(p, skill.id);
     return { ok: true, progress: p, changed: true, entry: { kind: "book", ref: `read:${skill.id}`, quantity: 1, nexium: 0, balanceAfter: p.nexium } };
+  };
+}
+
+/** Bind a set of skill fragments into their core (skillFragments.ts); the core is then absorbed like any other. */
+export function bindFragmentsRule(skillId: unknown, classId: ClassId) {
+  return (current: ProgressDoc): Outcome => {
+    const id = typeof skillId === "string" ? skillId : "";
+    const block = bindBlock(id, classId, current);
+    if (block) return { ok: false, error: block };
+    const p = structuredClone(current);
+    const left = (p.fragments![id] ?? 0) - FRAGMENTS.perCore;
+    if (left > 0) p.fragments![id] = left;
+    else delete p.fragments![id];
+    if (!Object.keys(p.fragments!).length) delete p.fragments;
+    p.books ??= {};
+    p.books[id] = 1;
+    return { ok: true, progress: p, changed: true, entry: { kind: "book", ref: `bind:${id}`, quantity: FRAGMENTS.perCore, nexium: 0, balanceAfter: p.nexium } };
   };
 }
 

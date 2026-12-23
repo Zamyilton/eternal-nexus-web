@@ -193,6 +193,7 @@ import {
   type MoveCopyResponse,
   type HouseNotice,
   hasRedRoom,
+  FRAGMENT_MESSAGES,
   redRoomByReputation,
   redRoomInvitation,
   referralsLeft,
@@ -222,7 +223,7 @@ import { hireApprenticeRule, renameApprenticeRule } from "../economy/apprentices
 import { civicQuestRule } from "../economy/civicQuests";
 import { dragonTool, worldEvents, type WorldListener } from "../world/events";
 import { attuneRule } from "../economy/powers";
-import { bookNote, readBookRule, sellBookRule } from "../economy/books";
+import { bindFragmentsRule, bookNote, readBookRule, sellBookRule } from "../economy/books";
 import { issueTicket } from "../world/travel";
 import { openByReferral, openByReputation, returnReferral, spendReferral } from "../economy/redRoom";
 import { beginTrialRule, ceremonySeenRule, choosePathRule } from "../economy/ranks";
@@ -789,6 +790,14 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
         if (!validRequestId(m?.requestId)) return { ok: false, error: "Bad request." };
         const out = await getServices().store.mutate(s.uid, `book-${m.requestId}`, readBookRule(m?.skill, s.classId));
         return out.ok ? { ...out, note: bookNote(String(m.skill)) } : out;
+      }),
+    );
+    // Skill fragments (skillFragments.ts): a full set binds into its core.
+    this.onMessage(FRAGMENT_MESSAGES.bind, (client, m: { skill?: unknown; requestId?: unknown }) =>
+      this.economy(client, async (s) => {
+        if (!validRequestId(m?.requestId)) return { ok: false, error: "Bad request." };
+        const out = await getServices().store.mutate(s.uid, `bind-${m.requestId}`, bindFragmentsRule(m?.skill, s.classId));
+        return out.ok ? { ...out, note: `The fragments fuse into a ${bookName(String(m.skill))}. Absorb it to learn the skill.` } : out;
       }),
     );
     this.onMessage(BOOK_MESSAGES.sell, (client, m: { skill?: unknown; requestId?: unknown }) =>

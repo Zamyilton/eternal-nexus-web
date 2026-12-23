@@ -12,6 +12,8 @@ import type { User } from "firebase/auth";
 import {
   POWER_MESSAGES,
   BOOK_MESSAGES,
+  FRAGMENT_MESSAGES,
+  type BindFragmentsRequest,
   AETHERIA_ROOM,
   INVASION_MESSAGES,
   type InvasionStrikeResponse,
@@ -738,6 +740,11 @@ export class HubConnection {
   /** Sell a book to the Grand Library. */
   sellBook(skill: string) {
     return this.ask(BOOK_MESSAGES.sell, { skill, requestId: newRequestId() }) as Promise<HubResponse & { note?: string }>;
+  }
+
+  /** Bind a full set of skill fragments into their core (skillFragments.ts). */
+  bindFragments(skill: string) {
+    return this.ask(FRAGMENT_MESSAGES.bind, { skill, requestId: newRequestId() } satisfies BindFragmentsRequest) as Promise<HubResponse & { note?: string }>;
   }
 
   /** At Tyrian's side: vouch for a Legend (redRoom.ts). */

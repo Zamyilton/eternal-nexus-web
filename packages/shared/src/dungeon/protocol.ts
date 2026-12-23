@@ -242,7 +242,7 @@ export type CombatEvent =
 
 /** One found item, for the pickup feed. */
 export interface DropView {
-  kind: "gear" | "material" | "potion" | "shard" | "book";
+  kind: "gear" | "material" | "potion" | "shard" | "book" | "fragment";
   name: string;
   count: number;
   /** Gear only. */

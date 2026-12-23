@@ -210,6 +210,10 @@ h1 .age-18 {
 .book.rarity-legendary { border-color: rgba(232, 196, 106, 0.8); box-shadow: 0 0 14px rgba(232, 196, 106, 0.18); }
 .book p { margin: 0.25rem 0; }
 .book-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.35rem; }
+.books-sub { margin: 1rem 0 0.2rem; font-size: 1.05rem; }
+.fragment-meter { display: flex; gap: 0.25rem; margin: 0.35rem 0 0.2rem; }
+.fragment-meter span { width: 1.1rem; height: 0.45rem; border-radius: 2px; background: rgba(237, 230, 214, 0.15); }
+.fragment-meter span.is-on { background: var(--void, #A98BFF); box-shadow: 0 0 6px rgba(169, 139, 255, 0.7); }
 
 /* Portal Gate destinations */
 .portal-tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0 0 0.75rem; }

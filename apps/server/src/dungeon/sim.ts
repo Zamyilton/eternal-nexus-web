@@ -26,6 +26,8 @@ import {
   bookName,
   bookRarity,
   rollSkillDrop,
+  rollFragment,
+  fragmentName,
   STATUS_BOSS_SHARE,
   masteryPerHit,
   skillForClass,
@@ -3053,6 +3055,9 @@ export class DungeonSim {
       // Its own random draws, so books never shift the fight's other luck.
       const book = rollSkillDrop(source, floor, p.classId, tilt, this.shardRand);
       if (book) drops.push({ kind: "book", skill: book, count: 1 });
+      // Canon "skill fragments": a shard of a core this Legend doesn't know yet.
+      const fragment = rollFragment(source, floor, p.classId, p.skills, tilt, this.shardRand);
+      if (fragment) drops.push({ kind: "fragment", skill: fragment, count: 1 });
     }
     if (!drops.length) return [];
     p.loot.push(...drops);
@@ -3063,7 +3068,9 @@ export class DungeonSim {
           ? { kind: "shard", name: `${POWERS[d.power].name.split(" ")[0]} Shard`, count: d.count, rarity: "legendary" as const }
           : d.kind === "book"
             ? { kind: "book", name: bookName(d.skill), count: d.count, rarity: SKILLS[d.skill] ? bookRarity(SKILLS[d.skill]!) : ("rare" as const) }
-            : { kind: d.kind, name: d.kind === "material" ? (MATERIALS[d.id]?.name ?? d.id) : (ITEMS[d.id]?.name ?? d.id), count: d.count },
+            : d.kind === "fragment"
+              ? { kind: "fragment", name: fragmentName(d.skill), count: d.count, rarity: "elite" as const }
+              : { kind: d.kind, name: d.kind === "material" ? (MATERIALS[d.id]?.name ?? d.id) : (ITEMS[d.id]?.name ?? d.id), count: d.count },
     );
     this.emit({ t: "drop", id: p.id, x, z, items });
     return items;

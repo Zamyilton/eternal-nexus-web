@@ -3,8 +3,11 @@
 // store's transaction; the server alone writes books, skills and firsts.
 
 import {
+  bindBlock,
+  FRAGMENTS,
   bookName,
   bookSellPrice,
+  isBoundBook,
   learnBlock,
   SKILLS,
   type ClassId,
@@ -41,11 +44,30 @@ export function readBookRule(skillId: unknown, classId: ClassId) {
   };
 }
 
-/** Sell one book or core to the Grand Library. */
+/** Bind a set of skill fragments into their core (skillFragments.ts); the core is then absorbed like any other. */
+export function bindFragmentsRule(skillId: unknown, classId: ClassId) {
+  return (current: ProgressDoc): Outcome => {
+    const id = typeof skillId === "string" ? skillId : "";
+    const block = bindBlock(id, classId, current);
+    if (block) return { ok: false, error: block };
+    const p = structuredClone(current);
+    const left = (p.fragments![id] ?? 0) - FRAGMENTS.perCore;
+    if (left > 0) p.fragments![id] = left;
+    else delete p.fragments![id];
+    if (!Object.keys(p.fragments!).length) delete p.fragments;
+    p.books ??= {};
+    p.books[id] = 1;
+    return { ok: true, progress: p, changed: true, entry: { kind: "book", ref: `bind:${id}`, quantity: FRAGMENTS.perCore, nexium: 0, balanceAfter: p.nexium } };
+  };
+}
+
+/** Sell one book to the Grand Library (never a bound skill core). */
 export function sellBookRule(skillId: unknown) {
   return (current: ProgressDoc): Outcome => {
     const id = typeof skillId === "string" ? skillId : "";
     if (!SKILLS[id] || !(current.books?.[id] ?? 0)) return { ok: false, error: "You don't have that book." };
+    // Skill cores are bound to the Legend who won them: the Library won't take them (owner's request).
+    if (isBoundBook(id)) return { ok: false, error: "A skill core is bound to you. The Grand Library won't take it." };
     const price = bookSellPrice(id);
     const p = structuredClone(current);
     p.books![id]! -= 1;

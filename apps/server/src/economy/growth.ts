@@ -64,6 +64,8 @@ import {
   type ProgressDoc,
   type StatId,
   POWERS,
+  FRAGMENTS,
+  isFragmentSkill,
 } from "@eternal-nexus/shared";
 import type { Outcome } from "./rules";
 
@@ -392,6 +394,11 @@ export function addLoot(p: ProgressDoc, drops: LootDrop[]): number {
       const keep = Math.max(0, Math.min(d.count, BOOK_MAX_STACK - owned));
       if (keep > 0) p.books[d.skill] = owned + keep;
       sold += Math.round(bookSellPrice(d.skill) * (d.count - keep));
+    } else if (d.kind === "fragment") {
+      // Bound skill fragments: kept up to a stack (never sold: past it, they're simply lost).
+      if (!isFragmentSkill(d.skill)) continue;
+      p.fragments ??= {};
+      p.fragments[d.skill] = Math.min(FRAGMENTS.maxStack, (p.fragments[d.skill] ?? 0) + Math.max(0, Math.floor(d.count)));
     } else if (d.kind === "shard") {
       // Bound Power Shards: kept with the Legend's powers, never sold or stacked away.
       if (!POWERS[d.power]) continue;

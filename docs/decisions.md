@@ -1136,3 +1136,15 @@ Canon names both trainers and what they teach but gives no skill list, prices or
   - **His arts.** Vanish, Backstab (level 15) and Death Mark (level 18) are open to every class, like archery. They never drop as skill books, so the secret holds. Names, prices and numbers are placeholders.
   - **No hidden lore given away.** Tyrian, like every Denizen, never names the Red Room or himself in what he says (`dialogue/forbidden.ts` and the tests still hold). The invitation note's wording is a placeholder.
 - **Dialogue** for both is written to fit canon's one-line descriptions. Their personalities are ours, and marked as placeholders in their files.
+
+## Skill fragments (December 2026, canon "Monster Skill Drops")
+
+Canon: "Certain monsters across the galaxy carry skill fragments, skill crystals, or ability cores within them", and bosses drop "occasional skill fragments". Canon doesn't say what a fragment does, so this is our reading:
+
+- **A fragment is a piece of a skill core**: one of the six skills no trainer teaches (`rareSkills.ts`). Gather **5** of one kind (placeholder) and bind them into the core, then absorb the core as before. Fragments drop more often than whole cores, so hunting a core always gets somewhere.
+- **Where they drop:** elite monsters (3%), chests (2.5%), bosses (20%) and the killing blow's bonus roll (30%), all placeholders. Never from ordinary monsters. Luck raises the chance by up to half, as for books. They come only from the depth where that core can be found, only for the finder's own class, and never for a core the Legend already knows.
+- **Bound**, like cores and Power Shards: never given, sold or traded. A Legend holds up to 10 of a kind. They ride in the run bag: lost if the Legend falls before banking, banked with the run.
+- **Cores can't be sold** (owner's request): the Grand Library no longer buys skill cores, so five fragments can't be thrown away for a few Nexium. (A core past the stack of 9 when a run is banked still goes for the Library's price, as before.)
+- **One core at a time:** a Legend holding an unabsorbed core of that skill must absorb it before binding another set.
+- **Falling in the wilds:** bound finds (Power Shards, skill fragments, skill cores) now never drop into the pouch another Legend can pick up. Before, a shard or core could fall into it. This fixes that for all three.
+- **Skill crystals** (canon's other word) aren't built. Canon gives them no separate role, and skill levels already grow only through use ("cannot be shortcut").

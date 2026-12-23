@@ -30,6 +30,7 @@ import { normalizeLogin, type LoginState } from "./dailyLogin";
 import { normalizePowers, type PowerProgress } from "./powers";
 import { normalizeSkillUses } from "./skillLevels";
 import { normalizeBooks } from "./skillBooks";
+import { normalizeFragments } from "./skillFragments";
 import { normalizeMagic, type MagicProgress } from "./magic";
 import { normalizeSkillBar } from "./skillBar";
 import { normalizePurchaseLots, normalizeTransferDay, type PurchaseLot, type TransferDay } from "./transfers";
@@ -175,6 +176,8 @@ export interface ProgressDoc {
   skillUses?: Record<string, number>;
   /** Skill Books, Scrolls and skill cores held (skillBooks.ts): skill id → count; written by the server only. */
   books?: Record<string, number>;
+  /** Skill fragments held (skillFragments.ts): core skill id → count; bound; written by the server only. */
+  fragments?: Record<string, number>;
   /** Bosses whose first server-wide fall this Legend shared (canon First Blood: ×1.2 XP there for good). Server only. */
   firstBlood?: string[];
   /** Monster kinds this Legend has defeated (the bestiary); written by the server only. */
@@ -437,6 +440,7 @@ export function normalizeProgress(data: unknown): ProgressDoc {
   const strList = (v: unknown, max: number) => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && x.length <= 40))].slice(0, max) : undefined);
   const bestiary = strList(d.bestiary, 500);
   const books = normalizeBooks(d.books);
+  const fragments = normalizeFragments(d.fragments);
   const firstBlood = strList(d.firstBlood, 20);
   const discovered = strList(d.discovered, 100);
   const transfers = normalizeTransferDay(d.transfers);
@@ -496,6 +500,7 @@ export function normalizeProgress(data: unknown): ProgressDoc {
     ...(skillUses ? { skillUses } : {}),
     ...(bestiary?.length ? { bestiary } : {}),
     ...(books ? { books } : {}),
+    ...(fragments ? { fragments } : {}),
     ...(firstBlood?.length ? { firstBlood } : {}),
     ...(d.grace === true ? { grace: true as const } : {}),
     ...(d.redRoom && typeof d.redRoom === "object" &&

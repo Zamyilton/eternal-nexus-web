@@ -14,7 +14,7 @@ import {
 import { WildsSim } from "./wilds/sim";
 import type { SimPlayer } from "./dungeon/sim";
 import { addLoot } from "./economy/growth";
-import { bindFragmentsRule, readBookRule } from "./economy/books";
+import { bindFragmentsRule, readBookRule, sellBookRule } from "./economy/books";
 
 const gravebreaker = RARE_SKILL_LIST.find((s) => s.id === "gravebreaker")!;
 const seq = (...v: number[]) => {
@@ -59,6 +59,8 @@ test("Banked fragments stack to a limit and survive a save; a set binds into the
   assert.equal(bound.progress.books![gravebreaker.id], 1);
   // One core at a time: absorb it before binding another.
   assert.equal(bindFragmentsRule(gravebreaker.id, "swordsman")(bound.progress).ok, false);
+  // Bound: the Grand Library won't buy a core.
+  assert.equal(sellBookRule(gravebreaker.id)(bound.progress).ok, false);
   const learned = readBookRule(gravebreaker.id, "swordsman")(bound.progress);
   assert.ok(learned.ok);
   assert.ok(learned.progress.skills.includes(gravebreaker.id));

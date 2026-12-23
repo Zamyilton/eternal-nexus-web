@@ -68,7 +68,7 @@ export function BooksPanel({
       <p className="muted small">
         Found in chests and on bosses. Read one to learn its skill at once, if you meet its class and rank requirements. Another class&apos;s
         book is rejected by your mana circuit: sell it to the Grand Library or give it to a friend. Skill cores, torn from strong monsters, are
-        bound to you.
+        bound to you: they can&apos;t be sold or given.
       </p>
       {books.length === 0 ? (
         <p className="muted small">You carry no books yet. Open chests and fell bosses in Terra and the wilds.</p>
@@ -96,9 +96,11 @@ export function BooksPanel({
                   <button type="button" className="btn btn-small btn-gold" disabled={!online || busy !== null || block !== null} onClick={() => void act(id, "read")}>
                     {busy === id ? "…" : skill.rare === "core" ? "Absorb" : "Read"}
                   </button>
-                  <button type="button" className="btn btn-small" disabled={!online || busy !== null} onClick={() => void act(id, "sell")}>
-                    Sell · {bookSellPrice(id).toLocaleString()} Nexium
-                  </button>
+                  {!bound && (
+                    <button type="button" className="btn btn-small" disabled={!online || busy !== null} onClick={() => void act(id, "sell")}>
+                      Sell · {bookSellPrice(id).toLocaleString()} Nexium
+                    </button>
+                  )}
                   {!bound && (
                     <button type="button" className="btn btn-small btn-ghost" disabled={!online} onClick={() => setGiving(giving === id ? null : id)}>
                       Give

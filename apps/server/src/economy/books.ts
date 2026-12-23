@@ -7,6 +7,7 @@ import {
   FRAGMENTS,
   bookName,
   bookSellPrice,
+  isBoundBook,
   learnBlock,
   SKILLS,
   type ClassId,
@@ -60,11 +61,13 @@ export function bindFragmentsRule(skillId: unknown, classId: ClassId) {
   };
 }
 
-/** Sell one book or core to the Grand Library. */
+/** Sell one book to the Grand Library (never a bound skill core). */
 export function sellBookRule(skillId: unknown) {
   return (current: ProgressDoc): Outcome => {
     const id = typeof skillId === "string" ? skillId : "";
     if (!SKILLS[id] || !(current.books?.[id] ?? 0)) return { ok: false, error: "You don't have that book." };
+    // Skill cores are bound to the Legend who won them: the Library won't take them (owner's request).
+    if (isBoundBook(id)) return { ok: false, error: "A skill core is bound to you. The Grand Library won't take it." };
     const price = bookSellPrice(id);
     const p = structuredClone(current);
     p.books![id]! -= 1;

@@ -615,6 +615,20 @@ export const SKILL_COMBAT: Record<string, SkillCombat> = {
   "restoring-touch": { skillId: "restoring-touch", cooldown: 14, effect: { kind: "heal", target: "ally", amount: 70, radius: 7 } },
   sanctuary: { skillId: "sanctuary", cooldown: 22, effect: { kind: "heal", target: "area", amount: 40, radius: 5 } },
   "light-orb": { skillId: "light-orb", cooldown: 2, effect: { kind: "light" } },
+
+  /* The Archer's Lodge (Seraphina): open to every class (canon: archery is one of the basics). Placeholder numbers. */
+  "aimed-shot": attack("aimed-shot", 3, { name: "Aimed Shot", damage: 26, shape: shot(26, 16, 0.2), critBonus: 0.25, knockback: 0.3 }),
+  "piercing-arrow": attack("piercing-arrow", 7, { name: "Piercing Arrow", damage: 34, shape: shot(28, 17, 0.24, true), critBonus: 0.15, knockback: 0.4 }),
+  "hawk-eye": { skillId: "hawk-eye", cooldown: 22, effect: { kind: "buff", target: "self", radius: 0, seconds: 8, crit: 0.25, look: "hawk" } },
+  "arrow-volley": {
+    skillId: "arrow-volley",
+    cooldown: 14,
+    effect: { kind: "zone", radius: 3, seconds: 2.4, tick: 0.3, damage: 15, mode: "strike", castRange: 12, look: "volley" },
+  },
+  /* The Red Room (Tyrian): open to every class let in. Placeholder numbers. */
+  vanish: { skillId: "vanish", cooldown: 14, effect: { kind: "dash", distance: 3, width: 0, damage: 0, cloak: 3, look: "shadow" } },
+  backstab: attack("backstab", 6, { name: "Backstab", damage: 46, shape: melee(1.9, 70), critBonus: 0.5, knockback: 0.4 }),
+  "death-mark": attack("death-mark", 16, { name: "Death Mark", damage: 8, shape: shot(24, 13, 0.18), knockback: 0, onHit: { expose: { factor: 1.35, seconds: 7 } } }),
   // Canon's Special Powers (powers.ts): open to every class, earned from bosses.
   ...POWER_COMBAT,
   ...RARE_SKILL_COMBAT,

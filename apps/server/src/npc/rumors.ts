@@ -8,6 +8,8 @@ const voices: Record<NpcId, (fact: string) => string> = {
   thalorin: fact => "A fascinating name appears in the records: " + fact + ".",
   rorik: fact => "Field report, recruit: " + fact + ". That's verified.",
   lyanna: fact => "Word travels through the Church that " + fact + ". May they stay safe.",
+  seraphina: fact => "From the Lodge roof you see a great deal. For instance: " + fact + ".",
+  tyrian: fact => "Quietly, friend: " + fact + ". The records say so, and records don't lie. People do.",
   "market-trader": fact => "The stalls are buzzing about this one: " + fact + ". It's in the records!",
   reallocator: fact => "My ledgers agree that " + fact + ". Evidence, not gossip.",
   blacksmith: fact => "A customer told me " + fact + ". The public boards back them up.",

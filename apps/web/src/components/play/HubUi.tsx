@@ -48,6 +48,10 @@ import {
   type TravelPlace,
   type PartyView,
   type ProgressDoc,
+  RED_ROOM,
+  denizensFor,
+  gearSoldBy,
+  referralsLeft,
 } from "@eternal-nexus/shared";
 import { SkyClock } from "../sky/SkyClock";
 import { PanelTabsStrip } from "./panelTabs";
@@ -233,7 +237,7 @@ function Message({ message }: { message: { ok: boolean; text: string } | null })
 
 /* ---------- Denizen panel (trainer or market) ---------- */
 
-type NpcTab = "talk" | "train" | "apprentices" | "rank" | "board" | "weapons" | "wares" | "gear" | "sell" | "upgrade" | "realloc";
+type NpcTab = "talk" | "train" | "refer" | "apprentices" | "rank" | "board" | "weapons" | "wares" | "gear" | "sell" | "upgrade" | "realloc";
 
 /** The class trainers run rank trials (trials.ts CLASS_TRAINER). */
 const RANK_TRAINERS: readonly NpcId[] = ["kaelan", "thalorin", "rorik"];
@@ -242,6 +246,7 @@ const TABS: Record<NpcDefinition["role"], Array<[NpcTab, string]>> = {
   trainer: [
     ["talk", "Talk"],
     ["train", "Train"],
+    ["refer", "Refer"],
     ["apprentices", "Apprentices"],
     ["rank", "Rank"],
     ["board", "Board"],
@@ -295,7 +300,13 @@ export function NpcPanel({
   const [apDays, setApDays] = useState<ApprenticeDays>(1);
   const [apName, setApName] = useState("");
   useEffect(() => setTab(startTab ?? "talk"), [npcId, startTab]);
-  const tabs = TABS[npc.role].filter(([t]) => (t !== "rank" && t !== "board" && t !== "apprentices") || RANK_TRAINERS.includes(npcId));
+  const tabs = TABS[npc.role].filter(
+    ([t]) =>
+      (t === "rank" || t === "board" || t === "apprentices" ? RANK_TRAINERS.includes(npcId)
+        : t === "refer" ? npcId === "tyrian"
+          : t === "weapons" ? gearSoldBy(npcId).length > 0
+            : true),
+  );
   // Their class's leaderboard (the board standing beside them in 3D).
   const classBoard = trainerBoard(npcId);
   const boardSource = useMemo(() => socialSource(hub?.social ?? null), [hub]);
@@ -406,6 +417,7 @@ export function NpcPanel({
               <Message message={message} />
             </>
           )}
+          {tab === "refer" && npcId === "tyrian" && <ReferTab progress={progress} hub={hub} online={!offline} />}
           {tab === "rank" && (
             <RankTab
               npcId={npcId}
@@ -430,6 +442,36 @@ export function NpcPanel({
         </>
       )}
     </Panel>
+  );
+}
+
+/** Tyrian's side: vouch for a few Legends by name (redRoom.ts referrals). */
+function ReferTab({ progress, hub, online }: { progress: ProgressDoc; hub: HubConnection | null; online: boolean }) {
+  const { busy, message, run } = useAction();
+  const [name, setName] = useState("");
+  const left = referralsLeft(progress);
+  return (
+    <section className="hub-note" aria-label="Vouch for a Legend">
+      <h3>Vouch for someone</h3>
+      <p>
+        Give a Legend&apos;s name and they&apos;ll find a note in their pack showing them the way. You may vouch for {RED_ROOM.referrals}, ever.
+        Choose people who can keep quiet.
+      </p>
+      <p className="muted small">{left > 0 ? `${left} left.` : "You've vouched for all you may."}</p>
+      <label className="picker-label">
+        Their name
+        <input value={name} maxLength={32} onChange={(e) => setName(e.target.value)} placeholder="A Legend's name" />
+      </label>
+      <button
+        type="button"
+        className="btn btn-small"
+        disabled={!hub || !online || busy !== null || left <= 0 || !name.trim()}
+        onClick={() => run("refer", () => hub!.referToRedRoom(name.trim()), `${name.trim()} will find the note.`)}
+      >
+        {busy === "refer" ? "Writing…" : "Vouch"}
+      </button>
+      <Message message={message} />
+    </section>
   );
 }
 
@@ -639,11 +681,14 @@ export function PlacesPanel({
   onPlace,
   onHearthward,
   onBoards,
+  progress,
 }: {
   hub: HubConnection | null;
   online: boolean;
   onClose: () => void;
   onArrive: (npcId: NpcId) => void;
+  /** Whose places these are (the Red Room is listed only for those let in). */
+  progress?: Pick<ProgressDoc, "redRoom">;
   /** The Hall of Depths board beside the Portal Gate (how the 2D view reads the leaderboards in the world). */
   onBoards?: () => void;
   /** The Hearthward's plots (player housing). */
@@ -724,7 +769,7 @@ export function PlacesPanel({
               </button>
             </li>
           ))}
-        {NPC_LIST.map((npc) => (
+        {denizensFor(NPC_LIST, Boolean(progress?.redRoom)).map((npc) => (
           <li key={npc.id} className="hub-row">
             <div className="hub-row-main">
               <div className="hub-row-name">{npc.name}</div>

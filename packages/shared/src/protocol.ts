@@ -52,6 +52,13 @@ export interface MoveMessage {
 }
 
 /** Client → server requests (sent with room.request, answered with a {@link HubResponse}). */
+/** Vouch for a Legend by name, at Tyrian's side (redRoom.ts). */
+export interface RedRoomReferRequest {
+  name: string;
+  /** Client-generated id; repeating it never spends a referral twice. */
+  requestId: string;
+}
+
 export interface LearnSkillRequest {
   skillId: string;
   /** Client-generated id; repeating it never charges twice. */
@@ -152,6 +159,8 @@ export interface SnapMessage {
 export const HUB_MESSAGES = {
   move: "move",
   learn: "learn",
+  /** A Red Room member vouches for another Legend (RedRoomReferRequest; redRoom.ts). */
+  redRoomRefer: "redRoomRefer",
   buy: "buy",
   equip: "equip",
   travel: "travel",

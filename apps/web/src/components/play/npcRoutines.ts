@@ -224,6 +224,31 @@ export function nextRoutine(id: NpcId, rng: () => number, dummy?: { side: number
         { kind: "say", pool: "idle" },
       ];
     }
+    case "seraphina": {
+      // Drills at the Lodge: a few aimed shots down the lane, then a still, watchful wait.
+      if (roll < 0.55) {
+        const acts: Act[] = [
+          { kind: "face", turn: between(-0.35, 0.35, rng) },
+          { kind: "idle", secs: 0.7, stance: "windAim" },
+        ];
+        for (let i = 0; i < 2 + Math.floor(rng() * 3); i++) acts.push({ kind: "move", name: "shoot", after: between(0.9, 1.5, rng), stance: "windAim" });
+        acts.push({ kind: "idle", secs: between(1.2, 2, rng), stance: null }, { kind: "face", turn: 0 });
+        return acts;
+      }
+      if (roll < 0.8) return [{ kind: "say", pool: rng() < 0.5 ? "call" : "idle" }, { kind: "idle", secs: between(2.5, 4, rng), stance: "armsCrossed" }];
+      return [{ kind: "idle", secs: between(3, 5, rng), stance: "handsBehind" }];
+    }
+    case "tyrian": {
+      // Still, watchful, arms folded; now and then a word or a slow look round.
+      if (roll < 0.5) return [{ kind: "idle", secs: between(3, 6, rng), stance: "armsCrossed" }, { kind: "say", pool: "idle" }];
+      if (roll < 0.8)
+        return [
+          { kind: "face", turn: between(-0.6, 0.6, rng) },
+          { kind: "idle", secs: between(1.5, 2.5, rng), stance: "handsBehind" },
+          { kind: "face", turn: 0 },
+        ];
+      return [{ kind: "move", name: "nod", after: 0.9 }, { kind: "idle", secs: between(2, 3, rng), stance: "armsCrossed" }];
+    }
     case "reallocator": {
       if (roll < 0.6) {
         return [

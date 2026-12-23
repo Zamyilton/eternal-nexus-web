@@ -21,6 +21,8 @@ export const BUFF_COLOR: Record<string, string> = {
   blessing: "#E8C46A",
   gold: "#FFD76A",
   patron: "#7CF2B0",
+  // Seraphina's Hawk Eye.
+  hawk: "#9FE8C8",
 };
 
 /** The streak a dash leaves (Lunge, Shadowstep, Teleport). */

@@ -25,6 +25,7 @@ import {
   type TravelPlace,
   type BoardId,
   type BoardSpot,
+  redRoomInvitation,
 } from "@eternal-nexus/shared";
 import { BureauPanel, ForestGatePanel } from "../wilds/CapitalPanels";
 import { FloorPlan, HousePanel, PlotsPanel, housePrompt, houseTalkLabel } from "../housing/HouseUi";
@@ -388,6 +389,21 @@ export function AetheriaView() {
     notify({ text, ms, weight });
   }, []);
 
+  // The Red Room's note, once, even if the door opened while they were away (a member vouched for them).
+  useEffect(() => {
+    const room = progress.redRoom;
+    if (!room || !hub?.welcome) return;
+    const key = `en-red-room-note:${room.at}`;
+    try {
+      if (localStorage.getItem(key)) return;
+      localStorage.setItem(key, "1");
+    } catch {
+      return;
+    }
+    // The server sends the note to Legends online when it happens; this covers those who weren't.
+    if (Date.now() - room.at > 15_000) flash(redRoomInvitation(room.by === "reputation" ? "reputation" : { name: room.from ?? "Someone" }), 9000, "important");
+  }, [progress.redRoom?.at, hub, flash]);
+
   /** Sit on the nearest free seat, or get up from the one you're on. */
   const sitOrStand = useCallback(async () => {
     if (controls.seat) {
@@ -750,6 +766,7 @@ export function AetheriaView() {
         <AetheriaWorld
           recipe={legend.appearance}
           classId={legend.classId}
+          redRoom={Boolean(progress.redRoom)}
           hub={hub}
           controls={controls}
           muted={muted}
@@ -1083,6 +1100,7 @@ export function AetheriaView() {
           }}
           hub={hub}
           online={online}
+          progress={progress}
           onClose={() => setPanel(null)}
           onArrive={(id) => {
             setPanel({ kind: "npc", id });

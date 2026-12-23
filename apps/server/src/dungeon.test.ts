@@ -703,3 +703,18 @@ async function waitFor(check: () => boolean, ms = 3000) {
     await new Promise((r) => setTimeout(r, 20));
   }
 }
+
+test("Archery and the Red Room's arts work in a fight, for any class", () => {
+  for (const classId of ["swordsman", "mage", "merchant"] as const) {
+    const { sim, p } = soloSim(classId, 21);
+    sim.startFloor(1);
+    for (const id of ["aimed-shot", "piercing-arrow", "hawk-eye", "arrow-volley", "vanish", "backstab", "death-mark"]) {
+      p.skills.add(id);
+      p.mana = 999;
+      assert.equal(sim.skill("p", id, 0, 4), null, `${classId}: ${id}`);
+      sim.step(0.1);
+    }
+    for (let i = 0; i < 60; i++) sim.step(1 / 30);
+    assert.ok(p.alive);
+  }
+});

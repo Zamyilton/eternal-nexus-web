@@ -40,7 +40,8 @@ export function bookName(skillId: string): string {
 
 /** Skills a book can hold: anything a trainer teaches (never Special Powers, cores or Legendary Skills). */
 export function canBeBook(skill: SkillDefinition | undefined): boolean {
-  return Boolean(skill && !skill.retired && !skill.power && !skill.rare && skill.price > 0);
+  // The Red Room's arts are never found in loot: only Tyrian teaches them (redRoom.ts).
+  return Boolean(skill && !skill.retired && !skill.power && !skill.rare && !skill.secret && skill.price > 0);
 }
 const BOOKABLE = SKILL_LIST.filter((s) => canBeBook(s));
 

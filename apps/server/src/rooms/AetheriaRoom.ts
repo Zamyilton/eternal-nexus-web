@@ -192,6 +192,11 @@ import {
   type MoveCopyRequest,
   type MoveCopyResponse,
   type HouseNotice,
+  hasRedRoom,
+  redRoomByReputation,
+  redRoomInvitation,
+  referralsLeft,
+  type RedRoomReferRequest,
 } from "@eternal-nexus/shared";
 import { grantDetails, grantNexium, registerAdminAccountHandlers, runAdmin, testKit } from "../admin/tools";
 import { trackMissions } from "../missions";
@@ -219,6 +224,7 @@ import { dragonTool, worldEvents, type WorldListener } from "../world/events";
 import { attuneRule } from "../economy/powers";
 import { bookNote, readBookRule, sellBookRule } from "../economy/books";
 import { issueTicket } from "../world/travel";
+import { openByReferral, openByReputation, returnReferral, spendReferral } from "../economy/redRoom";
 import { beginTrialRule, ceremonySeenRule, choosePathRule } from "../economy/ranks";
 import { issueTrialTicket } from "../trials/tickets";
 import { HouseHost } from "../housing/host";
@@ -365,9 +371,7 @@ const TRAVEL_COOLDOWN_MS = 2000;
 
 const town = aetheriaTown();
 const npcStand = (id: NpcId) => town.npcs.find((n) => n.id === id);
-/** Seraphina's Archer Lodge is a landmark, not yet a general-purpose dialogue NPC. */
-const invasionDefender = (id: string): { x: number; z: number } | undefined =>
-  id === "seraphina" ? town.landmarks.find((l) => l.id === "archers-lodge") : npcStand(id as NpcId);
+const invasionDefender = (id: string): { x: number; z: number } | undefined => npcStand(id as NpcId);
 // NPC stands are intentionally collision-blockers for Legends. Defenders must
 // not collide with their OWN 0-height stand while walking away to fight.
 // All buildings, props, other NPC stands and player houses stay solid.
@@ -731,6 +735,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
 
     this.onMessage(HUB_MESSAGES.travel, (client, message: TravelRequest) => this.handleTravel(client, message));
     this.onMessage(NPC_TALK_MESSAGES.talk, (client, message: NpcTalkRequest) => this.handleTalk(client, message));
+    this.onMessage(HUB_MESSAGES.redRoomRefer, (client, message: RedRoomReferRequest) => this.referToRedRoom(client, message));
     this.onMessage(HUB_MESSAGES.chat, (client, message: ChatSendRequest): ChatResponse => this.chat.say(client, message?.text));
     this.onMessage(
       HUB_MESSAGES.report,
@@ -876,6 +881,8 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   }
 
   private onClassChange: ClassChangeListener = () => {};
+  /** Legends whose Red Room door is being opened right now (so it opens once). */
+  private redRoomOpening = new Set<string>();
   private onProgress: ProgressListener = () => {};
   /** The sky: everyone in the capital sees the same clock and weather. */
   private onSky: SkyListener = (zone, state) => {
@@ -1276,6 +1283,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     }
     this.syncCapitalGuard(uid, progress);
     this.houses.progressSeen(uid, progress);
+    void this.redRoomByStanding(uid, progress);
     socialHub().update(uid, hubStatus(progress));
   }
 
@@ -1399,6 +1407,7 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     this.chat.join(client.sessionId, auth.uid, auth.legend.name);
     this.houses.join(client.sessionId, auth.uid, auth.legend.name);
     this.syncCapitalGuard(auth.uid, auth.progress);
+    void this.redRoomByStanding(auth.uid, auth.progress);
     socialHub().attach({
       uid: auth.uid,
       name: auth.legend.name,
@@ -1696,8 +1705,10 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   private handleTravel(client: Client, m: TravelRequest): HubResponse | { ok: true; x: number; z: number; rotY: number } {
     const s = this.sessions.get(client.sessionId);
     const p = this.state.legends.get(client.sessionId);
-    const stand = typeof m?.npcId === "string" && m.npcId in NPCS ? npcStand(m.npcId) : undefined;
     if (!s || !p) return { ok: false, error: "Not in Aetheria." };
+    // Nobody is shown the way to the Red Room (redRoom.ts) unless they've been let in.
+    const hidden = typeof m?.npcId === "string" && m.npcId in NPCS && NPCS[m.npcId as NpcId].secret && !hasRedRoom(s.progress);
+    const stand = typeof m?.npcId === "string" && m.npcId in NPCS && !hidden ? npcStand(m.npcId) : undefined;
     const plot = typeof m?.plot === "string" ? town.plots.find((p) => p.id === m.plot) : undefined;
     const place =
       m?.place === "forest-gate" ? town.forestGate.stand
@@ -1733,7 +1744,8 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
     // Background citizens wander locally and offer no rewards directly, so
     // proximity is validated by client on click; trainer services still use
     // the existing authoritative fixed NPC collision/proximity rule.
-    if (!isCivilianId(npcId) && !this.isNear(client, npcId)) return { ok: false, error: `Walk over to ${NPCS[npcId as keyof typeof NPCS].name} to talk.` };
+    if (!isCivilianId(npcId) && !this.isNear(client, npcId))
+      return { ok: false, error: NPCS[npcId as keyof typeof NPCS].secret ? "Nobody by that name here." : `Walk over to ${NPCS[npcId as keyof typeof NPCS].name} to talk.` };
     if (wanted(s)) return { ok: false, error: "The Denizen retreats warily. Your reputation precedes you." };
     try {
       return await talk(s, m, async () => (await getServices().store.mutate(s.uid, null, readOnly)).progress);
@@ -1746,7 +1758,52 @@ export class AetheriaRoom extends Room<{ state: AetheriaState }> {
   private isNear(client: Client, npc: NpcId): boolean {
     const p = this.state.legends.get(client.sessionId);
     const stand = npcStand(npc);
+    // Tyrian isn't there at all for Legends the Red Room hasn't let in (redRoom.ts).
+    if (NPCS[npc].secret && !hasRedRoom(this.sessions.get(client.sessionId)?.progress ?? {})) return false;
     return Boolean(p && stand && Math.hypot(p.x - stand.x, p.z - stand.z) <= INTERACT_RADIUS);
+  }
+
+  /** Canon's reputation threshold: the Red Room opens by itself to a Legend whose standing has grown (redRoom.ts). */
+  private async redRoomByStanding(uid: string, progress: ProgressDoc) {
+    if (!redRoomByReputation(progress) || this.redRoomOpening.has(uid)) return;
+    this.redRoomOpening.add(uid);
+    try {
+      const out = await getServices().store.mutate(uid, null, (cur) => openByReputation(cur));
+      if (!out.ok || out.duplicate) return;
+      for (const listen of progressListeners) listen(uid, out.progress);
+      socialHub().sendTo(uid, GROWTH_MESSAGES.progress, { progress: out.progress });
+      socialHub().notice(uid, redRoomInvitation("reputation"));
+    } catch (e) {
+      console.error("red room by standing failed", e);
+    } finally {
+      this.redRoomOpening.delete(uid);
+    }
+  }
+
+  /** Canon's referral: a member vouches for another Legend by name, from Tyrian's side (a few, ever). */
+  private referToRedRoom(client: Client, m: RedRoomReferRequest): Promise<HubResponse> {
+    return this.economy(client, async (s) => {
+      if (!validRequestId(m?.requestId)) return { ok: false, error: "Bad request." };
+      if (!this.isNear(client, "tyrian")) return { ok: false, error: "Only at his side, friend." };
+      if (referralsLeft(s.progress) <= 0) return { ok: false, error: "You've vouched for all you may." };
+      const target = typeof m?.name === "string" ? await socialHub().lookup(m.name) : null;
+      if (!target) return { ok: false, error: "There's no Legend by that name." };
+      if (target.uid === s.uid) return { ok: false, error: "You're already in, friend." };
+      // Count the referral first (so the limit holds), then open the door to them; undo the count if they're already in.
+      const spent = await getServices().store.mutate(s.uid, `refer-${m.requestId}`, spendReferral);
+      if (!spent.ok || spent.duplicate) return spent;
+      const opened = await getServices().store.mutate(target.uid, `referred-${m.requestId}`, (cur) =>
+        openByReferral(cur, { uid: s.uid, name: s.name }, target.name),
+      );
+      if (!opened.ok) {
+        const back = await getServices().store.mutate(s.uid, null, returnReferral);
+        return { ok: false, error: opened.error, ...(back.ok ? { progress: back.progress } : {}) };
+      }
+      for (const listen of progressListeners) listen(target.uid, opened.progress);
+      socialHub().sendTo(target.uid, GROWTH_MESSAGES.progress, { progress: opened.progress });
+      socialHub().notice(target.uid, redRoomInvitation({ name: s.name }));
+      return spent;
+    });
   }
 
   /* ---------- The Forest Gate and the Enforcers' Bureau ---------- */

@@ -35,6 +35,7 @@ export * from "./dailyLogin";
 export * from "./guilds";
 export * from "./voices";
 export * from "./powers";
+export * from "./redRoom";
 export * from "./xpEvents";
 export * from "./skillLevels";
 export * from "./rareSkills";

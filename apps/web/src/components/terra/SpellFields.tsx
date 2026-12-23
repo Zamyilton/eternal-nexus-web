@@ -28,6 +28,8 @@ const FIELD_LOOK: Record<string, { color: string; accent: string; additive: bool
   thunderstorm: { color: "#3A3550", accent: ELEMENTS.lightning.color, additive: false, opacity: 0.4 },
   caltrops: { color: "#9C8E7A", accent: "#E8C46A", additive: false, opacity: 0.35 },
   smoke: { color: "#7B7486", accent: "#B9B2C4", additive: false, opacity: 0.55 },
+  // Seraphina's Arrow Volley: a pale ring with arrows raining in.
+  volley: { color: "#7FB394", accent: "#F4FFF6", additive: true, opacity: 0.22 },
   ...PATH_FIELDS,
 };
 const MAX_FIELDS = 12;
@@ -248,9 +250,22 @@ export function SpellFields({ conn, fxApi }: { conn: TerraConnection; fxApi: Ref
           else if (f.look === "blizzard") fx.mote(x, 2.6, z, look.accent, 0.1, 0.9, 0.6, -2.6, 0.2);
           else if (f.look === "smoke") fx.mote(x, 0.4 + Math.random(), z, look.accent, 0.6, 1.2, 0, 0.3, 0);
           else if (f.look === "caltrops") fx.mote(x, 0.08, z, look.accent, 0.06, 0.3, 0, 0, 0);
+          else if (f.look === "volley") fx.mote(x, 3.4, z, look.accent, 0.07, 0.3, 0, -11, 0);
           else fx.mote(x, 3 + Math.random(), z, "#6A6380", 0.5, 0.8, 0, 0, 0);
         }
         owed.current.set(id, o);
+        // Arrows landing: small bright hits (the server picks the real targets).
+        if (f.look === "volley") {
+          const due = nextStrike.current.get(id) ?? 0;
+          if (t > due) {
+            nextStrike.current.set(id, t + 0.12 + Math.random() * 0.15);
+            const a = Math.random() * Math.PI * 2;
+            const r = Math.sqrt(Math.random()) * f.r;
+            const x = f.x + Math.cos(a) * r;
+            const z = f.z + Math.sin(a) * r;
+            fx.burst({ at: { x, y: 0.1, z }, color: look.accent, color2: "#BFF5D8", count: 4, speed: 1.6, life: 0.2, size: 0.06, gravity: 4, up: 1 });
+          }
+        }
         // The storm strikes now and then (the server picks the real targets; this is the show).
         if (f.look === "thunderstorm") {
           const due = nextStrike.current.get(id) ?? 0;

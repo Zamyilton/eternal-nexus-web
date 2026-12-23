@@ -8,7 +8,9 @@ import { LYANNA } from "./lyanna";
 import { MARKET_TRADER } from "./marketTrader";
 import { REALLOCATOR } from "./reallocator";
 import { RORIK } from "./rorik";
+import { SERAPHINA } from "./seraphina";
 import { THALORIN } from "./thalorin";
+import { TYRIAN } from "./tyrian";
 import type { NpcDialogue } from "./types";
 
 export const DIALOGUES: Record<NpcId, NpcDialogue> = {
@@ -16,6 +18,8 @@ export const DIALOGUES: Record<NpcId, NpcDialogue> = {
   thalorin: THALORIN,
   rorik: RORIK,
   lyanna: LYANNA,
+  seraphina: SERAPHINA,
+  tyrian: TYRIAN,
   "market-trader": MARKET_TRADER,
   reallocator: REALLOCATOR,
   blacksmith: BLACKSMITH,

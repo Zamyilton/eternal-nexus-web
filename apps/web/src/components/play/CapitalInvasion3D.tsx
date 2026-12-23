@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
-import { CREATURE_META, DEFAULT_APPEARANCE, aetheriaTown, apprenticeRankName, apprenticeStrikeOf, type InvasionVisual } from "@eternal-nexus/shared";
+import { CREATURE_META, DEFAULT_APPEARANCE, apprenticeRankName, apprenticeStrikeOf, type InvasionVisual } from "@eternal-nexus/shared";
 import type { HubConnection } from "@/lib/hub";
 import { Creature, creatureScale } from "../wilds/Creature";
 import { LegendAvatar } from "../avatar/LegendAvatar";
@@ -19,7 +19,6 @@ import { CIRCLES } from "../fx/spells";
 
 export function CapitalInvasionScene({ hub }: { hub: HubConnection }) {
   const [mobIds, setMobIds] = useState<string[]>([]);
-  const [raidActive, setRaidActive] = useState(false);
   const [guardIds, setGuardIds] = useState<string[]>([]);
   const [hits, setHits] = useState<Array<InvasionVisual & { at: number; key: number }>>([]);
   const [falls, setFalls] = useState<Array<{ id: string; x: number; z: number; at: number }>>([]);
@@ -34,8 +33,6 @@ export function CapitalInvasionScene({ hub }: { hub: HubConnection }) {
   }, [hub]);
   useFrame(() => {
     const view = hub.invasionView();
-    const active = view.endsAt > Date.now() && view.invaders.length > 0;
-    setRaidActive((was) => was === active ? was : active);
     const mobs = view.invaders.map((m) => m.id).join("|");
     const guards = view.guards.map((g) => g.id).join("|");
     if (mobs !== prev.current.mobs) { prev.current.mobs = mobs; setMobIds(view.invaders.map((m) => m.id)); }
@@ -46,7 +43,6 @@ export function CapitalInvasionScene({ hub }: { hub: HubConnection }) {
   return <>
     {mobIds.map((id) => <Invader3D key={id} hub={hub} id={id} />)}
     {guardIds.map((id) => <Guard3D key={id} hub={hub} id={id} />)}
-    {raidActive && <Seraphina3D hub={hub} />}
     {hits.map((h) => <InvasionImpact key={h.key} event={h} />)}
     {falls.map((f) => <FallenInvader key={`${f.id}:${f.at}`} {...f} />)}
   </>;
@@ -266,36 +262,6 @@ function Guard3D({ hub, id }: { hub: HubConnection; id: string }) {
 
 const gClass = (trainer: "kaelan" | "thalorin" | "rorik") =>
   trainer === "thalorin" ? "mage" : trainer === "rorik" ? "merchant" : "swordsman";
-
-/** Seraphina fights from the Archer's Lodge; the common NPC roster has no
- * selectable Archer Lodge dialogue actor yet. Her shots are confirmed by the server. */
-function Seraphina3D({ hub }: { hub: HubConnection }) {
-  const lodge = aetheriaTown().landmarks.find((spot) => spot.id === "archers-lodge");
-  const [shot, setShot] = useState<{ name: "cast"; key: number } | null>(null);
-  const [anim, setAnim] = useState<"idle" | "walk">("idle");
-  const group = useRef<THREE.Group>(null);
-  const last = useRef(0);
-  useFrame((_, dt) => {
-    const at = hub.npcStrikeAt.get("seraphina") ?? 0;
-    if (at > last.current) { last.current = at; setShot((current) => ({ name: "cast", key: (current?.key ?? 0) + 1 })); }
-    const defender = hub.invasionView().defenders.find(d => d.id === "seraphina");
-    if (!defender || !group.current) return;
-    const k = 1 - Math.exp(-Math.min(dt, .1) * 10);
-    group.current.position.x += (defender.x - group.current.position.x) * k;
-    group.current.position.z += (defender.z - group.current.position.z) * k;
-    const angle = Math.atan2(Math.sin(defender.rotY - group.current.rotation.y), Math.cos(defender.rotY - group.current.rotation.y));
-    group.current.rotation.y += angle * k;
-    setAnim(defender.gait ? "walk" : "idle");
-  });
-  if (!lodge) return null;
-  // Archer bow animation assets aren't available yet: Merchant crossbow is a temporary visual.
-  return <group ref={group} position={[lodge.x + 1.9, 0, lodge.z + 1.2]}>
-    <LegendAvatar recipe={DEFAULT_APPEARANCE} classId="merchant" weaponDrawn
-      animation={anim} oneShot={shot} />
-    <NamePlate title="Elemental Sovereign Seraphina" subtitle="Archer's Lodge · Capital Defender"
-      position={[0, 2.1, 0]} height={0.43} near={[1.2, 2]} far={[30, 40]} color="#E9D5FF"/>
-  </group>;
-}
 
 /** A hit lands: a hot flash, a star of light and a ring snapping outward (the glow pass makes them bloom). */
 function InvasionImpact({ event }: { event: InvasionVisual & { at: number } }) {

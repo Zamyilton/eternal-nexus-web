@@ -64,6 +64,7 @@ import {
   type HubJoinOptions,
   type HubResponse,
   type LearnSkillRequest,
+  type RedRoomReferRequest,
   type MoveMessage,
   type NpcId,
   type NpcTalkRequest,
@@ -737,6 +738,11 @@ export class HubConnection {
   /** Sell a book to the Grand Library. */
   sellBook(skill: string) {
     return this.ask(BOOK_MESSAGES.sell, { skill, requestId: newRequestId() }) as Promise<HubResponse & { note?: string }>;
+  }
+
+  /** At Tyrian's side: vouch for a Legend (redRoom.ts). */
+  referToRedRoom(name: string) {
+    return this.ask(HUB_MESSAGES.redRoomRefer, { name, requestId: newRequestId() } satisfies RedRoomReferRequest);
   }
 
   learn(skillId: string) {

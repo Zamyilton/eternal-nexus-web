@@ -78,7 +78,18 @@ export function moveFor(attackId: string, combo = 0): MoveName {
     case "arcane-ward":
       return "ward";
     case "crossbow-bolt":
+    // The Archer's Lodge (any class) and the Red Room's thrown needle.
+    case "aimed-shot":
+    case "piercing-arrow":
+    case "arrow-volley":
+    case "death-mark":
       return "shoot";
+    case "hawk-eye":
+      return "ward";
+    case "vanish":
+      return "trap";
+    case "backstab":
+      return "stab";
     case "lucky-shot":
       return "luckyShot";
     case "snare-trap":

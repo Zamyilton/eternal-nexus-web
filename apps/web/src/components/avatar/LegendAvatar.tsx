@@ -9,6 +9,7 @@ import { clone as cloneSkeleton } from "three/examples/jsm/utils/SkeletonUtils.j
 import type { AppearanceRecipe, ClassId, GearLookRecipe, PanelState } from "@eternal-nexus/shared";
 import { LevelUpAura, PathAura, StatsHologram, glowSprite } from "./GrowthFx";
 import { PowerAura, auraColorFor } from "./PowerAura";
+import { Dust, newMotion, stepMotion, type DustApi } from "./bodyMotion";
 import { blobShadowTexture } from "../three/toon";
 import { useExtraAnims, useLegendAssets, type LegendAssets } from "./legendAssets";
 import {
@@ -67,7 +68,9 @@ function capeInWind(material: THREE.MeshLambertMaterial, geometry: THREE.BufferG
   const top = box.max.y.toFixed(4);
   const height = Math.max(1e-4, box.max.y - box.min.y).toFixed(4);
   const depth = Math.max(1e-4, box.max.y - box.min.y).toFixed(4);
-  material.onBeforeCompile = (shader) => {
+  const before = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    before.call(material, shader, renderer);
     shader.uniforms.uWindTime = worldUniforms.uWindTime;
     shader.uniforms.uWind = worldUniforms.uWind;
     shader.vertexShader = shader.vertexShader
@@ -82,7 +85,23 @@ transformed.z -= capeK * ${depth} * (0.06 + 0.22 * uWind) * (0.8 + 0.2 * capeWav
 transformed.x += capeK * ${depth} * 0.05 * uWind * capeWave;`,
       );
   };
-  material.customProgramCacheKey = () => `cape:${top}:${height}`;
+  material.customProgramCacheKey = () => `legend-rim:cape:${top}:${height}`;
+}
+
+/**
+ * A soft rim of light around a Legend's silhouette, so they read against
+ * grass, stone and a dark dungeon alike (the creatures have one too).
+ */
+function legendRim(material: THREE.MeshLambertMaterial) {
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <emissivemap_fragment>",
+      `#include <emissivemap_fragment>
+float legendRim = pow( 1.0 - clamp( abs( dot( normal, normalize( vViewPosition ) ) ), 0.0, 1.0 ), 3.0 );
+totalEmissiveRadiance += ( diffuseColor.rgb * 0.5 + vec3( 0.32, 0.29, 0.24 ) ) * legendRim * 0.3;`,
+    );
+  };
+  material.customProgramCacheKey = () => "legend-rim";
 }
 
 interface BuiltLegend {
@@ -148,6 +167,7 @@ function buildLegend(assets: LegendAssets, layout: LegendLayout, classId: ClassI
     const tex = map ? acquireRecolored(map, key, groups) : null;
     if (map) textureKeys.push(key);
     const m = new THREE.MeshLambertMaterial({ map: tex });
+    legendRim(m);
     list.push(m);
     return m;
   };
@@ -658,6 +678,10 @@ export function LegendAvatar({
   }, [shown, tint?.color, tint?.glow, tint?.opacity]);
 
   const body = useRef<THREE.Group>(null);
+  const outer = useRef<THREE.Group>(null);
+  const leanGroup = useRef<THREE.Group>(null);
+  const motion = useRef(newMotion());
+  const dustApi = useRef<DustApi | null>(null);
   const poseGroup = useRef<THREE.Group>(null);
   const flipPivot = useRef<THREE.Group>(null);
   const shadow = useRef<THREE.Mesh>(null);
@@ -792,21 +816,29 @@ export function LegendAvatar({
       // The shadow stays on the ground and shrinks as the Legend rises.
       shadow.current?.scale.setScalar(Math.max(0.55, 1 - y * 0.35));
     }
+    // Lean into speed and turns, squash on landing, dust underfoot (not while seated, lying or fallen).
+    if (outer.current && leanGroup.current) {
+      const a = animationRef.current;
+      const calm = a === "dead" || isPosture(a) || Boolean(layoutOverride);
+      stepMotion(motion.current, outer.current, leanGroup.current, liftRef?.current ?? 0, Math.min(delta, 0.1), calm, dustApi.current);
+    }
   });
 
   return (
-    <group position={position} rotation={[0, rotationY, 0]}>
+    <group ref={outer} position={position} rotation={[0, rotationY, 0]}>
       <mesh ref={shadow} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.005, 0]}>
         <planeGeometry args={[1, 1]} />
         <meshBasicMaterial map={blobShadowTexture()} transparent depthWrite={false} />
       </mesh>
       <group ref={body}>
+        <group ref={leanGroup}>
         <group ref={poseGroup}>
           <group ref={flipPivot} position={[0, FLIP_PIVOT, 0]}>
             <group position={[0, -FLIP_PIVOT, 0]}>
               {shown ? <primitive object={shown.root} scale={LEGEND_SCALE} /> : <SummoningGlyph y={0.8} />}
             </group>
           </group>
+        </group>
         </group>
         {/* New parts still downloading: keep the current look and show a small glyph above the head. */}
         {shown && !ready && <SummoningGlyph y={1.95} size={0.16} />}
@@ -817,6 +849,7 @@ export function LegendAvatar({
       {(classId === "mage" || classId === "swordsman") && staffGlint > 0 && (
         <StaffSheathGlint at={staffGlint} color={classId === "mage" ? "#AB83FF" : "#E8C46A"} light={classId === "mage" ? "#B29AFF" : "#FFE2A0"} />
       )}
+      {!layoutOverride && <Dust api={dustApi} />}
       {layout.aura && auraOutput > 0 && <PathAura color={layout.aura} output={auraOutput} />}
       {!layoutOverride && !unarmed && (
         <PowerAura color={auraColorFor(classId, gear?.br, auraAffinity)} level={auraLevel} strength={auraStrength} output={auraOutput} />

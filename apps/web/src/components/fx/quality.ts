@@ -28,6 +28,13 @@ export interface QualityParams {
   motes: number;
   /** Grass tufts swaying in the wind (capital). */
   grass: number;
+  /**
+   * Glow (bloom) around bright light: spells, auras, embers. 0 off; otherwise
+   * the glow's resolution as a share of the screen's (lower is cheaper).
+   */
+  glow: number;
+  /** Dust kicked up by running and landing Legends. */
+  dust: boolean;
 }
 
 export const QUALITY: Record<GraphicsQuality, QualityParams> = {
@@ -43,6 +50,8 @@ export const QUALITY: Record<GraphicsQuality, QualityParams> = {
     rain: 350,
     motes: 0,
     grass: 0,
+    glow: 0,
+    dust: false,
   },
   medium: {
     maxDpr: 1.5,
@@ -56,6 +65,8 @@ export const QUALITY: Record<GraphicsQuality, QualityParams> = {
     rain: 1400,
     motes: 140,
     grass: 900,
+    glow: 0.5,
+    dust: true,
   },
   high: {
     maxDpr: 1.75,
@@ -69,6 +80,8 @@ export const QUALITY: Record<GraphicsQuality, QualityParams> = {
     rain: 4000,
     motes: 360,
     grass: 2200,
+    glow: 1,
+    dust: true,
   },
 };
 

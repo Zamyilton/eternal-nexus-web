@@ -38,6 +38,7 @@ import { LightOrbs, type OrbSource } from "../fx/LightOrbs";
 import { DuelDomes } from "../fx/DuelDome";
 import { SpellFields } from "./SpellFields";
 import { ContextLossWatcher } from "../three/ContextLossWatcher";
+import { GlowPass } from "../fx/GlowPass";
 import { aimLocked, cameraAim, lockFacing, type Controls } from "../play/controls";
 import { FollowCamera } from "../play/FollowCamera";
 import { WalkingLegend, type Teleport } from "../play/WalkingLegend";
@@ -103,6 +104,7 @@ export default function DungeonWorld(props: DungeonWorldProps) {
       gl={{ antialias: true, powerPreference: "high-performance" }}
     >
       <ContextLossWatcher />
+      <GlowPass />
       <Floor {...props} />
     </Canvas>
   );
